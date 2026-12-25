@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "ChunkStreamer.hpp"
@@ -424,7 +425,7 @@ namespace merutilm::biome {
         {
             const vkh::ScopedNewCommandBufferExecutor executor(core, wc.getCommandPool());
             const VkCommandBuffer cbh = executor.getCommandBuffer().getCommandBufferHandle();
-            vkh::BufferImageContextUtils::cmdFillBuffer(cbh, countBuffer, 0, VK_WHOLE_SIZE, 0);
+            vkh::BufferImageContextUtils::cmdClearBuffer(cbh, countBuffer, 0, VK_WHOLE_SIZE, 0);
             for (uint32_t b = 0; b < batch.size(); ++b) {
                 densityPass->setGroupCount({DENSITY_GROUPS, DENSITY_GROUPS, DENSITY_GROUPS});
                 densityPass->setParams(paramsFor(b, static_cast<uint32_t>(DensityMode::LATTICE), 0, 0));
@@ -448,7 +449,7 @@ namespace merutilm::biome {
             }
         }
         const std::vector<uint32_t> counts =
-                vkh::BufferImageContextUtils::readbackBufferAs<uint32_t>(core, wc.getCommandPool(), countBuffer);
+                vkh::BufferImageContextUtils::readbackBuffer<uint32_t>(core, wc.getCommandPool(), countBuffer);
 
         if (validatedBatches < ChunkValidation::VALIDATED_BATCHES) {
             validateSlot0(paramsFor(0, 0, 0, 0));
@@ -495,7 +496,7 @@ namespace merutilm::biome {
                 barrier.cmdMemoryBarrier(VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                                          VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
             }
-            vkh::BufferImageContextUtils::cmdFillBuffer(cbh, countBuffer, 0, VK_WHOLE_SIZE, 0);
+            vkh::BufferImageContextUtils::cmdClearBuffer(cbh, countBuffer, 0, VK_WHOLE_SIZE, 0);
             {
                 vkh::ScopedPipelineBarrierRecorder barrier(cbh);
                 barrier.cmdMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -566,7 +567,7 @@ namespace merutilm::biome {
         const uint32_t samples = chunkSampleCount();
         const glm::vec3 origin = glm::vec3(params.origin);
         const float voxel = params.origin.w;
-        const std::vector<float> gpu = vkh::BufferImageContextUtils::readbackBufferAs<float>(
+        const std::vector<float> gpu = vkh::BufferImageContextUtils::readbackBuffer<float>(
                 core, wc.getCommandPool(), scratchBuffer, 0, sizeof(float) * samples);
         ChunkValidation &v = stats.validation;
         constexpr int S = Constants::CHUNK_SAMPLES;
@@ -594,7 +595,7 @@ namespace merutilm::biome {
         vkh::Core &core = engine.getCore();
         const VkDeviceSize offset = sizeof(float) * (static_cast<VkDeviceSize>(batchSlot) * chunkScratchCount() +
                                                      chunkSampleCount());
-        const std::vector<float> gpu = vkh::BufferImageContextUtils::readbackBufferAs<float>(
+        const std::vector<float> gpu = vkh::BufferImageContextUtils::readbackBuffer<float>(
                 core, wc.getCommandPool(), scratchBuffer, offset, sizeof(float) * faceSampleCount());
         const uint32_t face = params.b.z & 7u;
         const int axis = static_cast<int>(face >> 1);
@@ -639,9 +640,9 @@ namespace merutilm::biome {
         if (extent == 0) {
             return report;
         }
-        const std::vector<PackedVertex> vertexData = vkh::BufferImageContextUtils::readbackBufferAs<PackedVertex>(
+        const std::vector<PackedVertex> vertexData = vkh::BufferImageContextUtils::readbackBuffer<PackedVertex>(
                 core, wc.getCommandPool(), vertexBuffer, 0, sizeof(PackedVertex) * vertexExtent);
-        const std::vector<uint16_t> indexData = vkh::BufferImageContextUtils::readbackBufferAs<uint16_t>(
+        const std::vector<uint16_t> indexData = vkh::BufferImageContextUtils::readbackBuffer<uint16_t>(
                 core, wc.getCommandPool(), indexBuffer, 0, sizeof(uint16_t) * 3ull * extent);
 
         // Vertices of neighbouring chunks are computed in different chunk-local frames, so equal points can differ

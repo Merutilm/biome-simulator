@@ -1,0 +1,15 @@
+[submodule "extern/imgui"]
+	path = extern/imgui
+	url = https://github.com/ocornut/imgui.git
+[submodule "extern/stb"]
+	path = extern/stb
+	url = git@github.com:nothings/stb
+[submodule "extern/vma"]
+	path = extern/vma
+	url = git@github.com:GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
+[submodule "extern/Transvoxel"]
+	path = extern/Transvoxel
+	url = https://github.com/EricLengyel/Transvoxel.git
+[submodule "extern/vulkan-helper"]
+	path = extern/vulkan-helper
+	url = git@github.com:merutilm/vulkan-helper.git

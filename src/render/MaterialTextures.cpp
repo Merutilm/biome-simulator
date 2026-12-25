@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "MaterialTextures.hpp"
@@ -15,10 +16,11 @@ namespace merutilm::biome {
     MaterialTextures::MaterialTextures(vkh::Engine &engine, vkh::WindowContext &wc, const uint32_t size) :
         core(engine.getCore()) {
         const MaterialBake bake = bakeMaterials(size);
-        albedo = vkh::BufferImageContextUtils::imageArrayFromBytes(core, wc.getCommandPool(), VK_FORMAT_R8G8B8A8_SRGB, size,
-                                                                   size, bake.layers, 4, bake.albedo.data());
-        surface = vkh::BufferImageContextUtils::imageArrayFromBytes(core, wc.getCommandPool(), VK_FORMAT_R8G8B8A8_UNORM,
-                                                                    size, size, bake.layers, 4, bake.surface.data());
+        albedo = vkh::BufferImageContextUtils::imageFromByteColorArray(
+                core, wc.getCommandPool(), VK_FORMAT_R8G8B8A8_SRGB, size, size, bake.layers, 4, 8, true, bake.albedo.data());
+        surface = vkh::BufferImageContextUtils::imageFromByteColorArray(
+                core, wc.getCommandPool(), VK_FORMAT_R8G8B8A8_UNORM, size, size, bake.layers, 4, 8, true,
+                bake.surface.data());
         current = this;
     }
 

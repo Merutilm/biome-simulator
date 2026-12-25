@@ -2,14 +2,16 @@
 
 Created by Claude Opus 5.5 on 2026-12-22.
 
-## extern/ (not included)
+## extern/ (git submodules)
 | path | source |
 |---|---|
-| extern/vulkan-helper | merutilm/vulkan-helper + 0001-feat-P0-extensions-for-GPU-driven-terrain-biome-sim.patch |
-| extern/imgui | ocornut/imgui @ 4ae4a14 (same as RFF-2.0) |
+| extern/vulkan-helper | merutilm/vulkan-helper |
+| extern/imgui | ocornut/imgui @ 4ae4a14 |
 | extern/stb | nothings/stb @ 2186693 (same as RFF-2.0) |
-| extern/VulkanMemoryAllocator | GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator (header only) |
-| extern/Transvoxel | EricLengyel/Transvoxel (MIT, tables -> shaders/include/transvoxel_tables.glsl) |
+| extern/vma | GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator @ v3.5.0 (header only) |
+| extern/Transvoxel | EricLengyel/Transvoxel @ 51a494f (MIT, tables -> shaders/include/transvoxel_tables.glsl) |
+
+    git submodule update --init
 
 ## build / run
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
