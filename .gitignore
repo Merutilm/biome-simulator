@@ -5,3 +5,7 @@ bin-*/
 extern/
 shaders/out/
 *.png
+history
+.idea
+cmake-build-debug
+cmake-build-release
