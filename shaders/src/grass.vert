@@ -1,0 +1,76 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+//
+// Created by Claude Opus 5.5 on 2026-12-23.
+//
+// Grass: instanced indirect draw of the tufts the cull pass kept (gl_InstanceIndex -> visible list -> tuft).
+// 45 vertices per tuft (15 triangles), unit height, scaled per tuft. Far tufts (thinned by the cull pass) are widened
+// so the coverage stays; tufts shrink to nothing at the grass radius. Wind: travelling gusts, tips only.
+
+#include "terrain_common.glsl"
+#include "scene_common.glsl"
+#include "vegetation_common.glsl"
+#include "wind.glsl"
+
+layout (push_constant) uniform Push { ScenePush scene; };
+
+struct Tuft {
+    vec3 local;
+    uint packed;
+};
+
+layout (std430, set = 0, binding = 0) readonly buffer Vertices { VegetationVertex vertices[]; };
+layout (std430, set = 0, binding = 1) readonly buffer Tufts { Tuft tufts[]; };
+layout (std430, set = 0, binding = 3) readonly buffer SlotChunks { ivec4 slotChunks[]; };
+layout (std430, set = 0, binding = 4) readonly buffer Visible { uint visible[]; };
+
+layout (location = 0) out vec3 outRelPos;
+layout (location = 1) out vec3 outNormal;
+layout (location = 2) out vec3 outAlbedo;
+layout (location = 3) flat out uint outMaterial;
+layout (location = 4) out float outHeight;
+layout (location = 5) out vec2 outUv;
+layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass
+
+const uint VERTICES_PER_TUFT = 45u; // GRASS_TUFT_TRIANGLES * 3
+const uint TUFTS_PER_SLOT = 174592u; // GrassSystem::SLOT_CAPACITY
+const float GRASS_RADIUS = 150.0;   // GrassSystem::RADIUS
+const float FULL_DENSITY_DISTANCE = 18.0;
+
+void main() {
+    uint index = visible[gl_InstanceIndex];
+    Tuft t = tufts[index];
+    uint slot = index / TUFTS_PER_SLOT;
+    uint variant = (t.packed >> 16) & 15u;
+    VegetationVertex v = vertices[variant * VERTICES_PER_TUFT + uint(gl_VertexIndex)];
+
+    vec3 root = vec3(slotChunks[slot].xyz - scene.cameraChunk.xyz) * CHUNK_SIZE0 - scene.cameraFrac.xyz + t.local;
+    float d = length(root);
+    float keep = d < FULL_DENSITY_DISTANCE ? 1.0 : pow(FULL_DENSITY_DISTANCE / d, 1.7);
+    float widen = min(2.6, inversesqrt(max(keep, 0.02)));
+    float height = float((t.packed >> 8) & 255u) / 255.0 * 2.0;
+    height *= (1.0 + 0.25 * (1.0 - keep)) * (1.0 - smoothstep(GRASS_RADIUS - 30.0, GRASS_RADIUS, d));
+    mat3 rotation = yawRotation(float(t.packed & 255u) / 255.0 * 6.2831853);
+    vec3 local = rotation * vec3(v.position.x * height * widen, v.position.y * height, v.position.z * height * widen);
+
+    float time = scene.cameraFrac.w;
+    vec2 worldXZ = root.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0;
+    float gust = windGust(worldXZ, time);
+    float flutter = sin(time * 4.7 + dot(worldXZ, vec2(1.3, 0.7))) * 0.25;
+    float bend = v.position.y * v.position.y * height * 0.35 * (gust + flutter);
+    local.xz += WIND_DIRECTION * bend;
+    local.y -= bend * bend * 0.5 / max(height, 0.05);
+
+    vec3 rel = root + local;
+    outRelPos = rel;
+    outNormal = rotation * unpackVegetationNormal(v.packed);
+    float tint = 0.85 + 0.3 * float((t.packed >> 20) & 15u) / 15.0;
+    vec3 albedo = unpackVegetationAlbedo(v.packed);
+    if ((v.packed >> 30) == 1u) albedo.b = albedo.g * 0.62; // leaf material: blue bits hold card data
+    outAlbedo = albedo * sqrt(tint);
+    outMaterial = v.packed >> 30;
+    outUv = vec2(0.0);
+    outKind = 3u | 8u;
+    outHeight = v.position.y * 12.0; // vegetation.frag canopy term: dark at the root, full at the tip
+    gl_Position = scene.viewProj * vec4(rel, 1.0);
+}

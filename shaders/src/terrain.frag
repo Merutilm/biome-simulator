@@ -1,0 +1,28 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+//
+// Created by Claude Opus 5.5 on 2026-12-22.
+//
+// Terrain fragment: shading in terrain_shading.glsl (shared with the water reflections), then fog.
+
+#include "scene_common.glsl"
+
+layout (push_constant) uniform Push { ScenePush scene; };
+layout (set = 0, binding = 2) uniform accelerationStructureEXT tlas;
+#define MAT_BINDING 3
+#define GI_BINDING 5
+
+#include "terrain_shading.glsl"
+
+layout (location = 0) in vec3 inRelPos;
+layout (location = 1) in vec3 inWorldPos;
+layout (location = 2) in vec3 inNormal;
+
+layout (location = 0) out vec4 outColor;
+
+void main() {
+    bool final;
+    vec3 color = shadeTerrainEx(inRelPos, normalize(inNormal), dFdx(inRelPos), dFdy(inRelPos), true, final);
+    outColor = vec4(final ? color : sceneFog(color, inRelPos, scene), 1.0);
+}

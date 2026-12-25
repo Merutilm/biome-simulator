@@ -1,0 +1,170 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+//
+// Created by Claude Opus 5.5 on 2026-12-23.
+//
+// Vegetation shading: two-sided leaves (normal flipped toward the viewer) with back-lit translucency, bark, glowing
+// mushroom spots. Sun shadows from the same TLAS as the terrain (trees shadow the ground, each other and themselves).
+
+#include "scene_common.glsl"
+
+layout (push_constant) uniform Push { ScenePush scene; };
+layout (set = 0, binding = 2) uniform accelerationStructureEXT tlas;
+#define MAT_BINDING 5
+#define GI_BINDING 7
+
+#include "terrain_shading.glsl"
+
+layout (location = 0) in vec3 inRelPos;
+layout (location = 1) in vec3 inNormal;
+layout (location = 2) in vec3 inAlbedo;
+layout (location = 3) flat in uint inMaterial;
+layout (location = 4) in float inHeight;
+layout (location = 5) in vec2 inUv;
+layout (location = 6) flat in uint inKind;
+layout (location = 0) out vec4 outColor;
+
+const uint MATERIAL_BARK = 0u;
+const uint MATERIAL_LEAF = 1u;
+const uint MATERIAL_GLOW = 2u;
+const uint MATERIAL_FLESH = 3u; // mushroom: smooth fibrous flesh, glow keyed from the interpolated colour
+
+// tangent-space normal onto the surface, frame from screen derivatives (cotangent frame, Schueler 2013)
+vec3 perturbNormal(vec3 n, vec3 p, vec2 uv, vec3 tn) {
+    vec3 dp1 = dFdx(p), dp2 = dFdy(p);
+    vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+    vec3 dp2perp = cross(dp2, n), dp1perp = cross(n, dp1);
+    vec3 t = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 b = dp2perp * duv1.y + dp1perp * duv2.y;
+    float invmax = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+    return normalize(t * invmax * tn.x + b * invmax * tn.y + n * tn.z);
+}
+
+void main() {
+    vec3 n = normalize(inNormal);
+    vec3 geomN = n;
+    bool leaf = inMaterial == MATERIAL_LEAF;
+    bool grass = (inKind & 8u) != 0u;
+    bool rock = (inKind & 4u) != 0u;
+    uint card = inKind & 3u;
+    // leaves carry crown-bent shading normals (both faces shade alike, the canopy reads as a volume): no flip
+    vec3 albedo = inAlbedo * inAlbedo; // stored as sqrt (gamma 2)
+    float roughness = leaf ? (grass ? 0.8 : 0.5) : 0.85;
+    float cavity = 1.0;
+
+    vec3 pw = inRelPos + cameraWorld(scene);
+    vec3 chunkPos = inRelPos + scene.cameraFrac.xyz; // texture space: chunk-relative (tile sizes divide 64 m)
+    float distance = length(inRelPos);
+    float near = 1.0 - smoothstep(25.0, 70.0, distance);
+    float texDetail = 1.0 - smoothstep(150.0, 600.0, distance);
+
+    // leaf cards: alpha-tested cluster textures (coverage kept through the mips: threshold scaled by the lod)
+    vec4 leafTex = vec4(1.0);
+    if (leaf && card < 3u) {
+        int layer = MAT_LEAF_BROAD + int(card);
+        leafTex = texture(matAlbedo, vec3(inUv, float(layer)));
+        float lod = textureQueryLod(matAlbedo, inUv).x;
+        vec4 surf = texture(matSurface, vec3(inUv, float(layer)));
+        n = perturbNormal(n, inRelPos, inUv, vec3(surf.xy * 2.0 - 1.0, 1.0) * vec3(0.8, 0.8, 1.0));
+        if (leafTex.a * (1.0 + 0.3 * max(lod, 0.0)) < 0.5) discard;
+        albedo *= leafTex.rgb / max(materialMean(layer), vec3(0.02));
+        roughness = surf.b;
+        cavity = surf.a;
+    }
+    // procedural world-space variation (trees are static)
+    if (inMaterial == MATERIAL_BARK && rock) {
+        // boulders: triplanar rock layer tinted by the vertex colour
+        vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(0.0), vec4(0.0), vec4(0.0));
+        Surface srf = triplanarMaterials(chunkPos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz,
+                                         ivec4(MAT_ROCK, 0, 0, 0), vec4(1, 0, 0, 0), tints, texDetail, false);
+        albedo = srf.albedo;
+        n = srf.normal;
+        roughness = srf.roughness;
+        cavity = srf.ao;
+        float moss = smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
+        albedo = mix(albedo, vec3(0.10, 0.16, 0.05), moss * 0.7);
+    } else if (inMaterial == MATERIAL_BARK) {
+        if (abs(n.y) < 0.75 && texDetail > 0.0) {
+            // bark texture, two vertical projections (u around the stem, v up): 0.5 m x 1.6 m tiles
+            vec2 wxz = pow(abs(n.xz), vec2(4.0));
+            wxz /= wxz.x + wxz.y + 1e-5;
+            vec2 scale = vec2(128.0, 40.0) / 64.0;
+            vec2 uvX = vec2(chunkPos.z, chunkPos.y) * scale;
+            vec2 uvZ = vec2(chunkPos.x, chunkPos.y) * scale;
+            vec4 ax = texture(matAlbedo, vec3(uvX, float(MAT_BARK)));
+            vec4 az = texture(matAlbedo, vec3(uvZ, float(MAT_BARK)));
+            vec4 sx = texture(matSurface, vec3(uvX, float(MAT_BARK)));
+            vec4 sz = texture(matSurface, vec3(uvZ, float(MAT_BARK)));
+            vec3 tex = ax.rgb * wxz.x + az.rgb * wxz.y;
+            albedo *= mix(vec3(1.0), tex / max(materialMean(MAT_BARK), vec3(0.02)), texDetail);
+            // whiteout onto the two vertical projections
+            vec2 tx = (sx.xy * 2.0 - 1.0) * texDetail, tz = (sz.xy * 2.0 - 1.0) * texDetail;
+            vec3 nx = vec3(tx + n.zy, abs(n.x) * sign(n.x));
+            vec3 nz = vec3(tz + n.xy, abs(n.z) * sign(n.z));
+            n = normalize(nx.zyx * wxz.x + nz.xyz * wxz.y);
+            cavity = mix(1.0, sx.a * wxz.x + sz.a * wxz.y, texDetail);
+            roughness = 0.9;
+        } else if (abs(n.y) >= 0.75) {
+            // horizontal bark-material surfaces (mushroom caps, gill undersides): soft mottling
+            albedo *= 0.85 + 0.3 * (gradientNoise(pw * 2.2, 203u) * 0.5 + 0.5);
+        }
+    } else if (inMaterial == MATERIAL_FLESH) {
+        // flesh: fine fibres along the surface (soft, no fissures), gentle mottling
+        float fibre = gradientNoise(vec3(pw.x * 14.0, pw.y * 1.2, pw.z * 14.0), 206u) * 0.5 + 0.5;
+        float mottle = gradientNoise(pw * 1.1, 207u) * 0.5 + 0.5;
+        albedo *= (0.93 + 0.12 * fibre) * (0.9 + 0.2 * mottle);
+        roughness = 0.6;
+    } else if (leaf) {
+        // foliage: clump-scale hue / brightness variation (sun-bleached vs deep), fine speckle on untextured leaves
+        float clump = gradientNoise(pw * 0.33, 204u) * 0.5 + 0.5;
+        albedo *= mix(vec3(0.78, 0.86, 0.80), vec3(1.18, 1.10, 0.85), clump);
+        if (card == 3u) albedo *= 0.88 + 0.24 * (gradientNoise(pw * 5.0, 205u) * 0.5 + 0.5);
+    }
+    vec3 emission = inMaterial == MATERIAL_GLOW ? vec3(0.35, 0.95, 0.85) * 2.5 : vec3(0.0);
+    if (inMaterial == MATERIAL_FLESH) {
+        // glowing warts: cyan vertices (g > r) blend smoothly across triangles -> round spots
+        float glow = smoothstep(0.08, 0.2, inAlbedo.g - inAlbedo.r);
+        emission = vec3(0.35, 0.95, 0.85) * 2.5 * glow;
+        albedo = mix(albedo, vec3(0.85, 0.95, 0.92), glow);
+    }
+    if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
+        outColor = vec4(inRockView(n, inRelPos, emission), 1.0);
+        return;
+    }
+
+    vec3 sunDir = KEY_DIR; // the moon at night
+    vec3 p = pw;
+    uint seed = uint(scene.cameraChunk.w);
+    float mountain;
+    float depth = baseHeight(p.xz, seed, mountain) - p.y;
+    float underground = smoothstep(6.0, 18.0, depth);
+    float visibility = 0.0;
+    float ndl = dot(n, sunDir);
+    float back = leaf ? max(-ndl, 0.0) : 0.0;
+    if ((max(ndl, 0.0) > 0.0 || back > 0.0) && KEY_ON && underground < 1.0 &&
+        (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u) {
+        // leaves: offset along the face toward the sun so the leaf itself does not occlude its translucency
+        visibility = sunVisibility(inRelPos, dot(geomN, sunDir) >= 0.0 ? geomN : -geomN, sunDir);
+    } else if ((cameraFlags(scene) & RENDER_NO_SHADOWS) != 0u) {
+        visibility = 1.0;
+    }
+    visibility *= cloudShadow(p, sunDir);
+    vec3 sun = KEY_COLOR * visibility;
+    // translucency: thin leaves / blades pass warm-green light through
+    vec3 direct = sun * (max(ndl, 0.0) + back * (grass ? 0.3 : 0.45) * vec3(0.9, 1.1, 0.6) * (grass ? 1.0 : leafTex.a));
+    vec3 v = -inRelPos / max(distance, 1e-3);
+    vec3 spec = sun * ggxSpecular(n, v, sunDir, roughness, vec3(leaf ? 0.05 : 0.04)) * (grass ? 0.35 : 1.0);
+
+    // ambient: probe GI (or sky), canopy self-occlusion inside crowns, contact AO on wood / rock
+    float canopy = leaf && !grass ? mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)) : (grass ? mix(0.55, 1.0, smoothstep(0.0, 12.0, inHeight)) : 0.8);
+    vec3 sky = ambientIrradiance(inRelPos, n, geomN, true) * canopy * cavity;
+    // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
+    if (leaf && !grass) sky *= 1.0 + 0.35 * leafTex.a;
+    if (!leaf && !grass) sky *= rtAmbientOcclusion(inRelPos, geomN, distance);
+    vec3 cave = vec3(0.10, 0.095, 0.088);
+    vec3 ambient = mix(sky, cave, underground);
+    vec3 color = albedo * (direct + ambient) + spec + emission;
+    if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) color = vec3(0.5) * ambient;
+    outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
+}

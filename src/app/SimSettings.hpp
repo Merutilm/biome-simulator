@@ -1,0 +1,62 @@
+//
+// Created by Claude Opus 5.5 on 2026-12-22.
+//
+
+#pragma once
+#include <cstdint>
+
+namespace merutilm::biome {
+
+    enum class IndirectLighting { PROBE_GI, SKY_AMBIENT_RTAO };
+
+    /** Everything the options menu edits. The app reads it every frame. */
+    struct SimSettings {
+        struct Time {
+            float hour = 15.5f;       // 0..24
+            float speed = 60.0f;      // simulated seconds per real second
+            bool paused = true;
+        } time;
+
+        struct World {
+            int seed = 1337;          // < 2^24: passed to shaders as an exact float
+            enum class Weather { NATURAL, STORM, FOG } weather = Weather::NATURAL; // NATURAL: from the climate fields
+        } world;
+
+        struct Graphics {
+            float renderScale = 0.67f; // internal resolution / output resolution (TAAU; DLSS sets it from its mode)
+            enum class Upscaler { TAAU, DLSS } upscaler = Upscaler::TAAU;
+            int dlssQuality = 0;              // 0 quality, 1 balanced, 2 performance (DlssUpscaler::Quality)
+            float viewDistance = 2500.0f;
+            bool shadows = true;              // RT sun shadows
+            bool lightShafts = true;          // RT volumetric sun scattering
+            float lightShaftStrength = 1.0f;
+            bool waterReflections = true;     // RT reflections on the sea
+        bool bloom = true;                // glare around bright light
+        float bloomStrength = 1.0f;
+        bool lensFlare = true;            // ghosts / halo when the sun is in view
+        float glareStrength = 1.0f;       // sun glare: corona, starburst, veiling glare
+        bool autoExposure = true;         // eye adaptation ("pupil")
+        float exposureCompensation = 0.0f; // EV
+        bool particles = true;            // floating dust motes
+            IndirectLighting indirect = IndirectLighting::PROBE_GI;
+            bool rtAo = true;                 // ray-traced contact AO
+            bool clouds = true;               // volumetric clouds + cloud shadows
+            bool farTrees = true;             // tree impostors out to 5.4 km
+            bool taa = true;                  // temporal anti-aliasing
+            float depthOfField = 0.2f;       // aperture (0 = off)
+            float motionBlur = 0.5f;          // shutter fraction (0 = off)
+            float vignette = 0.6f;
+            float filmGrain = 0.2f;
+            bool colorGrading = true;
+        } graphics;
+
+        struct Controls {
+            float mouseSensitivity = 1.0f;
+            float moveSpeed = 12.0f;  // m/s, x4 with shift
+            bool walk = true;         // follow the ground (no collision otherwise)
+            float eyeHeight = 1.7f;
+        } controls;
+
+        static constexpr int MAX_SEED = (1 << 24) - 1;
+    };
+} // namespace merutilm::biome

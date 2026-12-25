@@ -1,0 +1,68 @@
+#version 460
+//
+// Created by Claude Opus 5.5 on 2026-12-23.
+//
+// Eye adaptation ("pupil"): centre-weighted log-average luminance of the 1/32 bloom level, then exponential adaptation
+// toward it - fast toward brighter scenes (pupil constricts, ~0.4 s), slow toward darker ones (~2.5 s).
+// Low adapted luminance also drives the scotopic (rod vision) desaturation in present.frag.
+
+layout (local_size_x = 16, local_size_y = 16) in;
+
+layout (set = 0, binding = 0) uniform sampler2D luminanceSource; // bloom level 5 (1/32)
+layout (std430, set = 0, binding = 1) buffer Exposure {
+    float adapted;   // adapted scene luminance
+    float exposure;  // multiplier applied before tone mapping
+    float target;    // last measured luminance
+    float pad;
+} state;
+
+layout (push_constant) uniform Push {
+    float dt;
+    float autoEnabled;   // 0: manual
+    float compensation;  // EV
+    float reset;         // 1: jump to the target (first frame, teleports)
+} pc;
+
+shared float sums[256];
+shared float weights[256];
+shared float linear[256];
+
+void main() {
+    uint i = gl_LocalInvocationIndex;
+    vec2 uv = (vec2(gl_LocalInvocationID.xy) + 0.5) / 16.0;
+    vec3 c = textureLod(luminanceSource, uv, 0.0).rgb;
+    float lum = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+    float w = exp(-dot(uv - 0.5, uv - 0.5) * 4.0); // centre weighted
+    sums[i] = log(lum) * w;
+    weights[i] = w;
+    linear[i] = min(lum, 50.0) * w; // arithmetic mean (the sun disc capped)
+    barrier();
+    for (uint s = 128u; s > 0u; s >>= 1u) {
+        if (i < s) {
+            sums[i] += sums[i + s];
+            weights[i] += weights[i + s];
+            linear[i] += linear[i + s];
+        }
+        barrier();
+    }
+    if (i != 0u) return;
+    // metering: geometric mean of the log-average (mid tones) and the arithmetic mean (weights the bright areas: a
+    // forest with sun patches is not exposed for the shade alone, so the patches do not burn out)
+    float logAverage = exp(sums[0] / weights[0]);
+    float mean = linear[0] / weights[0];
+    float target = clamp(sqrt(logAverage * max(mean, logAverage)), 0.065, 12.0); // floor: the eye stays partly closed
+    float adapted = state.adapted;
+    if (pc.reset > 0.5 || !(adapted > 0.0) || isinf(adapted)) {
+        adapted = target;
+    } else {
+        float rate = target > adapted ? 2.5 : 0.4;
+        adapted += (target - adapted) * (1.0 - exp(-pc.dt * rate));
+    }
+    state.adapted = adapted;
+    state.target = target;
+    float key = 0.17 * exp2(pc.compensation);
+    // bright scenes are only partly compensated (snow, sunlit sand and sky stay bright, as the eye sees them)
+    // the eye never fully compensates: dark scenes stay darker, bright ones brighter (snow stays white)
+    float effective = adapted < 0.5 ? 0.5 * pow(adapted / 0.5, 0.8) : 0.5 * pow(adapted / 0.5, 0.5);
+    state.exposure = pc.autoEnabled > 0.5 ? key / effective : 1.1 * exp2(pc.compensation);
+}

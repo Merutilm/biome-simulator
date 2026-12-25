@@ -1,0 +1,101 @@
+//
+// Created by Claude Opus 5.5 on 2026-12-23.
+//
+
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <glm/glm.hpp>
+
+namespace merutilm::biome {
+
+    /** 16-byte vegetation vertex (same layout as the terrain PackedVertex, so BLAS inputs look alike). */
+    struct VegetationVertex {
+        glm::vec3 position;
+        // bits 0-15: normal (octahedral, snorm8 x2), 16-29: sqrt(albedo) R5 G5 B4, 30-31: material
+        // (LEAF: the B4 bits hold the card corner (0-1) and texture variant (2-3, 3 = none); blue = 0.62 green)
+        uint32_t packed;
+    };
+    static_assert(sizeof(VegetationVertex) == 16);
+
+    enum class VegetationMaterial : uint32_t { BARK = 0, LEAF = 1, GLOW = 2, FLESH = 3 };
+
+    struct VegetationMesh {
+        std::vector<VegetationVertex> vertices;
+        std::vector<uint32_t> indices;
+        float height = 0;        // bounding extents (m), for placement / impostors
+        float radius = 0;
+        [[nodiscard]] uint32_t triangles() const { return static_cast<uint32_t>(indices.size() / 3); }
+    };
+
+    enum class TreeArchetype { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG };
+    enum class CrownShape { ELLIPSOID, UMBRELLA, COLUMN, DOME };
+
+    /** Parameters of one species (the global species pool of design §3.4 is a list of these). */
+    struct TreeSpecies {
+        std::string name;
+        TreeArchetype archetype = TreeArchetype::SPACE_COLONIZATION;
+        // size
+        glm::vec2 height = {14, 20};          // total height range (m), sampled per variant
+        float crownBase = 0.35f;              // crown starts at this fraction of the height
+        float crownRadius = 0.35f;            // crown radius as a fraction of the height
+        CrownShape crownShape = CrownShape::ELLIPSOID;
+        // space colonization
+        int attractors = 900;
+        int stems = 1;                        // > 1: shrub, several stems fan out from the root (no trunk)
+        float segment = 0.45f;                // growth step (m)
+        float influence = 6.0f;               // in segments
+        float kill = 2.2f;                    // in segments
+        glm::vec3 tropism = {0, 0.25f, 0};    // added to every growth direction (up = phototropism)
+        // wood
+        float tipRadius = 0.012f;             // m
+        float pipeExponent = 2.4f;            // da Vinci / pipe model: r^n = sum child r^n
+        glm::vec3 barkColor = {0.30f, 0.24f, 0.18f};
+        bool birchBark = false;               // white bark with dark lenticel bands
+        // leaves
+        glm::vec3 leafColor = {0.20f, 0.36f, 0.10f};
+        float leafSize = 0.16f;               // m (half length)
+        int leavesPerTip = 6;
+        float leafRadiusLimit = 0.03f;        // nodes thinner than this carry leaves too
+        int targetTriangles = 30000;          // budget: leaves are thinned to stay under it
+        bool needleLeaves = false;            // space-colonization tree with needle sprays (pines)
+        bool leafless = false;                // dead trees
+        // palm archetype (palms, tree ferns, yuccas)
+        int fronds = 0;                       // 0: 18-24
+        float frondLength = 0;                // 0: 3.5-5 m
+        bool stiffFronds = false;             // yucca: straight sword leaves, no leaflets
+        float trunkRadius = 0.24f;            // palm-type trunk base radius (m)
+        // climate fitness (design §3.4): triangular in temperature (deg C) and humidity, (min, optimum, max)
+        glm::vec3 temperature = {-60, 10, 60};
+        glm::vec3 humidity = {0, 0.5f, 1};
+        bool understory = false;              // placed by the shrub layer (dense, near the camera only)
+        bool beachOnly = false;               // only on the beach (0.8 .. 3 m above the sea): driftwood
+        bool mountainOnly = false;            // only on mountain flanks (scree), steeper ground allowed
+        bool cave = false;                    // cave biomes only (never on the surface)
+        float abundance = 1.0f;               // placement weight multiplier (on top of the climate fitness)
+        bool rock = false;                    // boulders: rock material (triplanar rock texture), any climate
+    };
+
+    /** Climate fitness in [0, 1]: product of the triangular temperature and humidity responses. */
+    float speciesFitness(const TreeSpecies &species, float temperature, float humidity);
+
+    static constexpr uint32_t TREE_LODS = 3; // 0: full, 1: ~1/7, 2: ~1/45 of the triangles
+
+    /** The archetypes shown in the lineup (the full ~40-species pool is data for M8). */
+    const std::vector<TreeSpecies> &defaultSpecies();
+
+    /**
+     * Deterministic: same (worldSeed, species index, variant) -> same skeleton for every LOD. LOD 1/2 drop thin
+     * branches, use fewer tube sides and fewer, larger leaves (coverage kept), or decimate (rule-based archetypes).
+     */
+    VegetationMesh generateTree(const TreeSpecies &species, uint32_t worldSeed, uint32_t speciesIndex, uint32_t variant,
+                                uint32_t lod = 0);
+
+    static constexpr uint32_t GRASS_VARIANTS = 11; // 0-3 meadow, 4 savanna, 5 tundra, 6 reed, 7 fern, 8-10 flowering
+
+    /** Grass tuft: 5 blades x 3 triangles (bent quad + tip), unit height (scaled per instance). */
+    VegetationMesh generateGrassTuft(uint32_t worldSeed, uint32_t variant);
+    static constexpr uint32_t GRASS_TUFT_TRIANGLES = 15;
+} // namespace merutilm::biome

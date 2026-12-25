@@ -1,0 +1,32 @@
+//
+// Created by Claude Opus 5.5 on 2026-12-23.
+//
+// Vegetation vertex / instance layouts shared by vegetation.vert and grass.vert.
+
+struct VegetationVertex {
+    vec3 position;
+    uint packed; // 0-15 normal (oct snorm8 x2), 16-29 sqrt(albedo) R5 G5 B4, 30-31 material
+};
+struct VegetationInstance {
+    vec4 positionYaw; // xyz relative to the camera's LOD-0 chunk origin, w yaw
+    vec4 params;      // trees: x scale; grass: x height, y variant
+};
+
+vec3 unpackVegetationNormal(uint packed) {
+    vec2 e = vec2(float(int(packed << 24) >> 24), float(int(packed << 16) >> 24)) / 127.0;
+    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+    if (n.z < 0.0) {
+        n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    }
+    return normalize(n);
+}
+
+vec3 unpackVegetationAlbedo(uint packed) {
+    uint albedo = (packed >> 16) & 0x3FFFu;
+    return vec3(float(albedo & 31u) / 31.0, float((albedo >> 5) & 31u) / 31.0, float((albedo >> 10) & 15u) / 15.0);
+}
+
+mat3 yawRotation(float yaw) {
+    float c = cos(yaw), s = sin(yaw);
+    return mat3(vec3(c, 0, -s), vec3(0, 1, 0), vec3(s, 0, c)); // x' = c x + s z, z' = -s x + c z
+}

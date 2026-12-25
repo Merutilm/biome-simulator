@@ -1,0 +1,1411 @@
+//
+// Created by Claude Opus 5.5 on 2026-12-23.
+//
+// Procedural trees. Branching: Space Colonization (Runions, Lane, Prusinkiewicz 2007) inside a crown envelope, or
+// rule-based models where it fits better (conifer whorls, palm, giant mushroom). Wood: pipe-model radii, tubes with
+// parallel-transport frames along branch chains. Leaves: small opaque polygons (no alpha test: RT shadows stay opaque).
+
+#include "TreeGenerator.hpp"
+#include "terrain/Density.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <random>
+#include <unordered_map>
+
+namespace merutilm::biome {
+
+    namespace {
+        constexpr float PI = std::numbers::pi_v<float>;
+
+        // ---------------- packing ----------------
+
+        uint32_t packNormal(glm::vec3 n) {
+            n /= std::abs(n.x) + std::abs(n.y) + std::abs(n.z) + 1e-9f;
+            glm::vec2 e = n.z >= 0 ? glm::vec2(n.x, n.y)
+                                   : (1.0f - glm::abs(glm::vec2(n.y, n.x))) *
+                                             glm::vec2(n.x >= 0 ? 1.0f : -1.0f, n.y >= 0 ? 1.0f : -1.0f);
+            auto snorm8 = [](const float v) {
+                return static_cast<uint32_t>(static_cast<int>(std::lround(std::clamp(v, -1.0f, 1.0f) * 127.0f)) & 0xFF);
+            };
+            return snorm8(e.x) | snorm8(e.y) << 8;
+        }
+
+        uint32_t packAlbedo(const glm::vec3 c, VegetationMaterial material) {
+            const glm::vec3 s = glm::sqrt(glm::clamp(c, 0.0f, 1.0f)); // gamma 2: more precision in dark colours
+            const uint32_t r = static_cast<uint32_t>(std::lround(s.r * 31.0f));
+            const uint32_t g = static_cast<uint32_t>(std::lround(s.g * 31.0f));
+            // leaves: blue follows green in the shader; the 4 bits hold card corner / variant (default 3 = no card)
+            const uint32_t b = material == VegetationMaterial::LEAF ? 12u : static_cast<uint32_t>(std::lround(s.b * 15.0f));
+            return (r | g << 5 | b << 10) << 16 | static_cast<uint32_t>(material) << 30;
+        }
+
+        struct MeshBuilder {
+            VegetationMesh mesh;
+
+            uint32_t vertex(const glm::vec3 p, const glm::vec3 n, const glm::vec3 color, const VegetationMaterial m) {
+                mesh.vertices.push_back({p, packNormal(glm::normalize(n)) | packAlbedo(color, m)});
+                mesh.height = std::max(mesh.height, p.y);
+                mesh.radius = std::max(mesh.radius, glm::length(glm::vec2(p.x, p.z)));
+                return static_cast<uint32_t>(mesh.vertices.size() - 1);
+            }
+
+            /** Leaf-card vertex: the 4 blue bits carry the card corner (0-1) and texture variant (2-3, 3 = none). */
+            uint32_t leafVertex(const glm::vec3 p, const glm::vec3 n, const glm::vec3 color, const uint32_t corner,
+                                const uint32_t variant) {
+                const uint32_t i = vertex(p, n, color, VegetationMaterial::LEAF);
+                mesh.vertices[i].packed = (mesh.vertices[i].packed & ~(15u << 26)) | ((corner | variant << 2) & 15u) << 26;
+                return i;
+            }
+
+            void triangle(const uint32_t a, const uint32_t b, const uint32_t c) {
+                mesh.indices.insert(mesh.indices.end(), {a, b, c});
+            }
+        };
+
+        // ---------------- deterministic random ----------------
+
+        struct Rng {
+            std::mt19937 engine;
+
+            explicit Rng(const uint32_t seed) : engine(seed) {}
+
+            float uniform(const float lo = 0, const float hi = 1) {
+                return std::uniform_real_distribution<float>(lo, hi)(engine);
+            }
+
+            glm::vec3 unitVector() {
+                const float z = uniform(-1, 1), a = uniform(0, 2 * PI), r = std::sqrt(1 - z * z);
+                return {r * std::cos(a), z, r * std::sin(a)};
+            }
+        };
+
+        uint32_t seedOf(const uint32_t world, const uint32_t species, const uint32_t variant) {
+            uint32_t h = world * 0x9E3779B1u ^ species * 0x85EBCA77u ^ variant * 0xC2B2AE3Du;
+            h ^= h >> 15;
+            h *= 0x2C1B3C6Du;
+            h ^= h >> 12;
+            return h;
+        }
+
+        glm::vec3 anyPerpendicular(const glm::vec3 d) {
+            const glm::vec3 a = std::abs(d.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+            return glm::normalize(glm::cross(d, a));
+        }
+
+        // ---------------- skeleton ----------------
+
+        struct Node {
+            glm::vec3 position;
+            int parent;
+            std::vector<int> children;
+            float radius = 0;
+        };
+
+        struct Skeleton {
+            std::vector<Node> nodes;
+
+            int add(const glm::vec3 p, const int parent) {
+                nodes.push_back({p, parent, {}, 0});
+                const int i = static_cast<int>(nodes.size() - 1);
+                if (parent >= 0) nodes[parent].children.push_back(i);
+                return i;
+            }
+
+            /** Pipe model from the tips down. */
+            void computeRadii(const float tip, const float exponent) {
+                for (int i = static_cast<int>(nodes.size()) - 1; i >= 0; --i) {
+                    Node &n = nodes[i];
+                    if (n.children.empty()) {
+                        n.radius = tip;
+                    } else {
+                        float sum = 0;
+                        for (const int c: n.children) sum += std::pow(nodes[c].radius, exponent);
+                        n.radius = std::pow(sum, 1.0f / exponent);
+                    }
+                }
+            }
+        };
+
+        // ---------------- space colonization ----------------
+
+        bool insideCrown(const TreeSpecies &s, const glm::vec3 p, const float height) {
+            const float base = height * s.crownBase;
+            const float radius = height * s.crownRadius;
+            const float h = height - base;
+            const float y = (p.y - base) / h; // 0 .. 1 inside the crown band
+            if (y < 0 || y > 1) return false;
+            const float r = glm::length(glm::vec2(p.x, p.z)) / radius;
+            switch (s.crownShape) {
+                case CrownShape::ELLIPSOID: return r * r + (2 * y - 1) * (2 * y - 1) <= 1;
+                case CrownShape::UMBRELLA: // flat-topped wide cap in the upper part
+                    return y > 0.55f && r * r + std::pow((y - 0.8f) / 0.25f, 2.0f) <= 1;
+                case CrownShape::COLUMN: return r <= 0.55f * std::sqrt(std::max(0.0f, 1 - std::pow(2 * y - 1, 4.0f)));
+                case CrownShape::DOME: return r * r + y * y <= 1; // shrub: widest at the ground
+            }
+            return false;
+        }
+
+        Skeleton spaceColonization(const TreeSpecies &s, Rng &rng, const float height) {
+            Skeleton sk;
+            const float segment = s.segment;
+            const float influence = s.influence * segment;
+            const float kill = s.kill * segment;
+
+            std::vector<glm::vec3> attractors;
+            const float extent = height * s.crownRadius;
+            while (static_cast<int>(attractors.size()) < s.attractors) {
+                const glm::vec3 p = {rng.uniform(-extent, extent), rng.uniform(height * s.crownBase, height),
+                                     rng.uniform(-extent, extent)};
+                if (insideCrown(s, p, height)) attractors.push_back(p);
+            }
+
+            // trunk: straight with a little wander until it reaches the attractor cloud
+            int tip = sk.add({0, 0, 0}, -1);
+            glm::vec3 lean = glm::vec3(rng.uniform(-0.08f, 0.08f), 1, rng.uniform(-0.08f, 0.08f));
+            auto nearAttractor = [&](const glm::vec3 p) {
+                for (const glm::vec3 &a: attractors)
+                    if (glm::distance(a, p) < influence) return true;
+                return false;
+            };
+            if (s.stems > 1) {
+                // shrub: stems fan out from the root, a few segments each, then colonization takes over
+                for (int stem = 0; stem < s.stems; ++stem) {
+                    const float angle = (static_cast<float>(stem) + rng.uniform(-0.3f, 0.3f)) * 6.2831853f /
+                                        static_cast<float>(s.stems);
+                    const glm::vec3 dir =
+                            glm::normalize(glm::vec3(std::cos(angle) * 0.55f, 1, std::sin(angle) * 0.55f));
+                    int stemTip = 0;
+                    for (int k = 0; k < 3; ++k) {
+                        stemTip = sk.add(sk.nodes[stemTip].position + glm::normalize(dir + rng.unitVector() * 0.1f) * segment,
+                                         stemTip);
+                    }
+                }
+                tip = static_cast<int>(sk.nodes.size()) - 1;
+            }
+            while (!nearAttractor(sk.nodes[tip].position) && sk.nodes[tip].position.y < height) {
+                const glm::vec3 dir = glm::normalize(lean + rng.unitVector() * 0.05f);
+                tip = sk.add(sk.nodes[tip].position + dir * segment, tip);
+            }
+
+            // grid over the nodes for the nearest-node queries
+            const float cell = influence;
+            auto key = [cell](const glm::vec3 p) {
+                const glm::ivec3 c = glm::ivec3(glm::floor(p / cell));
+                return (static_cast<int64_t>(c.x) * 73856093) ^ (static_cast<int64_t>(c.y) * 19349663) ^
+                       (static_cast<int64_t>(c.z) * 83492791);
+            };
+            std::unordered_map<int64_t, std::vector<int>> grid;
+            for (int i = 0; i < static_cast<int>(sk.nodes.size()); ++i) grid[key(sk.nodes[i].position)].push_back(i);
+
+            for (int iteration = 0; iteration < 400 && !attractors.empty(); ++iteration) {
+                std::unordered_map<int, glm::vec3> pull;
+                std::vector<char> killed(attractors.size(), 0);
+                for (size_t a = 0; a < attractors.size(); ++a) {
+                    const glm::vec3 p = attractors[a];
+                    const glm::ivec3 c = glm::ivec3(glm::floor(p / cell));
+                    int best = -1;
+                    float bestDist = influence;
+                    for (int dz = -1; dz <= 1; ++dz)
+                        for (int dy = -1; dy <= 1; ++dy)
+                            for (int dx = -1; dx <= 1; ++dx) {
+                                const glm::vec3 q = (glm::vec3(c + glm::ivec3(dx, dy, dz)) + 0.5f) * cell;
+                                const auto it = grid.find(key(q));
+                                if (it == grid.end()) continue;
+                                for (const int n: it->second) {
+                                    const float d = glm::distance(sk.nodes[n].position, p);
+                                    if (d < kill) killed[a] = 1;
+                                    if (d < bestDist) {
+                                        bestDist = d;
+                                        best = n;
+                                    }
+                                }
+                            }
+                    if (best >= 0 && !killed[a]) pull[best] += glm::normalize(p - sk.nodes[best].position);
+                }
+                std::vector<glm::vec3> remaining;
+                for (size_t a = 0; a < attractors.size(); ++a)
+                    if (!killed[a]) remaining.push_back(attractors[a]);
+                attractors.swap(remaining);
+                if (pull.empty()) break;
+                std::vector<std::pair<int, glm::vec3>> ordered(pull.begin(), pull.end());
+                std::ranges::sort(ordered, [](const auto &x, const auto &y) { return x.first < y.first; });
+                for (const auto &[n, dirSum]: ordered) {
+                    glm::vec3 dir = glm::normalize(dirSum) + s.tropism;
+                    if (glm::length(dir) < 1e-4f) continue;
+                    dir = glm::normalize(dir + rng.unitVector() * 0.08f);
+                    const int child = sk.add(sk.nodes[n].position + dir * segment, n);
+                    grid[key(sk.nodes[child].position)].push_back(child);
+                }
+            }
+            return sk;
+        }
+
+        // ---------------- conifer (whorls) ----------------
+
+        Skeleton conifer(const TreeSpecies &s, Rng &rng, const float height) {
+            Skeleton sk;
+            int trunk = sk.add({0, 0, 0}, -1);
+            const float crownStart = height * s.crownBase;
+            const float crownRadius = height * s.crownRadius;
+            const float step = s.segment;
+            float nextWhorl = crownStart;
+            for (float y = step; y <= height; y += step) {
+                trunk = sk.add({rng.uniform(-0.01f, 0.01f), y, rng.uniform(-0.01f, 0.01f)}, trunk);
+                if (y < nextWhorl || y > height - 0.4f) continue;
+                nextWhorl = y + rng.uniform(0.35f, 0.6f);
+                const float rel = (y - crownStart) / (height - crownStart);
+                const float length = crownRadius * (1.0f - rel) * rng.uniform(0.85f, 1.1f) + 0.3f;
+                const int branches = 5 + static_cast<int>(rng.uniform(0, 3));
+                const float phase = rng.uniform(0, 2 * PI);
+                for (int b = 0; b < branches; ++b) {
+                    const float a = phase + 2 * PI * (static_cast<float>(b) + rng.uniform(-0.2f, 0.2f)) / branches;
+                    glm::vec3 dir = glm::normalize(glm::vec3(std::cos(a), rng.uniform(-0.05f, 0.25f), std::sin(a)));
+                    int node = trunk;
+                    const int segments = std::max(2, static_cast<int>(length / step));
+                    for (int k = 0; k < segments; ++k) {
+                        dir = glm::normalize(dir + glm::vec3(0, -0.07f, 0)); // droop
+                        node = sk.add(sk.nodes[node].position + dir * step, node);
+                        // side twigs, alternating
+                        if (k % 2 == 1 && k < segments - 1) {
+                            const glm::vec3 side = glm::normalize(glm::cross(dir, glm::vec3(0, 1, 0))) *
+                                                   (k % 4 == 1 ? 1.0f : -1.0f);
+                            int twig = node;
+                            const int twigSegments = std::max(1, (segments - k) / 3);
+                            for (int t = 0; t < twigSegments; ++t) {
+                                twig = sk.add(sk.nodes[twig].position +
+                                                      glm::normalize(side + dir * 0.6f + glm::vec3(0, -0.15f, 0)) * step * 0.8f,
+                                              twig);
+                            }
+                        }
+                    }
+                }
+            }
+            return sk;
+        }
+
+        // ---------------- wood mesh ----------------
+
+        glm::vec3 barkColor(const TreeSpecies &s, const glm::vec3 p, Rng &rng) {
+            glm::vec3 c = s.barkColor * rng.uniform(0.85f, 1.1f);
+            if (s.birchBark) {
+                const float band = std::sin(p.y * 9.0f + std::sin(p.x * 13.0f + p.z * 7.0f) * 2.0f);
+                if (band > 0.82f) c = glm::vec3(0.08f, 0.07f, 0.06f);
+            }
+            return c;
+        }
+
+        /** Tubes along chains: each node continues with its thickest child; other children start new chains. */
+        void buildWood(MeshBuilder &mb, const Skeleton &sk, const TreeSpecies &s, Rng &rng, const uint32_t lod = 0) {
+            const float minStartRadius = lod == 0 ? 0.0f : (lod == 1 ? 0.018f : 0.06f);
+            const size_t stride = lod == 0 ? 1 : (lod == 1 ? 2 : 4);
+            std::vector<int> starts = {0};
+            for (size_t si = 0; si < starts.size(); ++si) {
+                std::vector<int> chain;
+                int n = starts[si];
+                if (sk.nodes[n].parent >= 0) chain.push_back(sk.nodes[n].parent); // start inside the parent
+                while (true) {
+                    chain.push_back(n);
+                    const Node &node = sk.nodes[n];
+                    if (node.children.empty()) break;
+                    int thickest = node.children[0];
+                    for (const int c: node.children)
+                        if (sk.nodes[c].radius > sk.nodes[thickest].radius) thickest = c;
+                    for (const int c: node.children)
+                        if (c != thickest) starts.push_back(c);
+                    n = thickest;
+                }
+                if (chain.size() < 2) continue;
+                const float startRadius = sk.nodes[chain[1]].radius;
+                if (si > 0 && startRadius < minStartRadius) continue; // the trunk chain always stays
+                const int sides = lod == 0 ? std::clamp(3 + static_cast<int>(startRadius * 60.0f), 3, 12)
+                                : lod == 1 ? std::clamp(3 + static_cast<int>(startRadius * 25.0f), 3, 6)
+                                           : (startRadius > 0.15f ? 5 : 3);
+                glm::vec3 dir = glm::normalize(sk.nodes[chain[1]].position - sk.nodes[chain[0]].position);
+                glm::vec3 side = anyPerpendicular(dir);
+                int previousRing = -1;
+                for (size_t k = 0; k < chain.size(); ++k) {
+                    if (k != 0 && k + 1 != chain.size() && k % stride != 0) continue;
+                    const Node &node = sk.nodes[chain[k]];
+                    const glm::vec3 next = k + 1 < chain.size() ? sk.nodes[chain[k + 1]].position : node.position + dir;
+                    const glm::vec3 newDir = glm::normalize(next - (k > 0 ? sk.nodes[chain[k - 1]].position : node.position));
+                    // parallel transport of the side vector
+                    side = glm::normalize(side - newDir * glm::dot(side, newDir));
+                    dir = newDir;
+                    const glm::vec3 up = glm::cross(dir, side);
+                    // the first ring sits inside the parent, with the child's radius
+                    const float radius = k == 0 ? sk.nodes[chain[1]].radius : node.radius;
+                    const int ring = static_cast<int>(mb.mesh.vertices.size());
+                    const glm::vec3 color = barkColor(s, node.position, rng);
+                    for (int j = 0; j < sides; ++j) {
+                        const float a = 2 * PI * static_cast<float>(j) / static_cast<float>(sides);
+                        const glm::vec3 n = side * std::cos(a) + up * std::sin(a);
+                        mb.vertex(node.position + n * radius, n, color, VegetationMaterial::BARK);
+                    }
+                    if (previousRing >= 0) {
+                        for (int j = 0; j < sides; ++j) {
+                            const uint32_t a0 = previousRing + j, a1 = previousRing + (j + 1) % sides;
+                            const uint32_t b0 = ring + j, b1 = ring + (j + 1) % sides;
+                            mb.triangle(a0, b0, b1);
+                            mb.triangle(a0, b1, a1);
+                        }
+                    }
+                    previousRing = ring;
+                }
+            }
+        }
+
+        // ---------------- leaves ----------------
+
+        void addLeaf(MeshBuilder &mb, const glm::vec3 base, const glm::vec3 dir, const glm::vec3 normal, const float size,
+                     const glm::vec3 color, const float width = 0.45f) {
+            // diamond with a bent midrib: 5 vertices, 4 triangles... kept at 4 vertices / 2 triangles for the budget
+            const glm::vec3 across = glm::normalize(glm::cross(dir, normal)) * size * width;
+            const uint32_t a = mb.vertex(base, normal, color, VegetationMaterial::LEAF);
+            const uint32_t b = mb.vertex(base + dir * size + across, normal, color, VegetationMaterial::LEAF);
+            const uint32_t c = mb.vertex(base + dir * size * 2.0f, normal, color * 1.08f, VegetationMaterial::LEAF);
+            const uint32_t d = mb.vertex(base + dir * size - across, normal, color, VegetationMaterial::LEAF);
+            mb.triangle(a, b, c);
+            mb.triangle(a, c, d);
+        }
+
+        /**
+         * Alpha-tested leaf card (cluster texture, variant 0 broad / 1 small / 2 needles): base on the twig, extending
+         * `length` along dir, `width` across. Vertices carry the crown-bent `shading` normal; the texture's normal map
+         * adds the leaf relief in the fragment shader.
+         */
+        void addLeafCard(MeshBuilder &mb, const glm::vec3 base, const glm::vec3 dir, const glm::vec3 normal,
+                         const glm::vec3 shading, const float length, const float width, const glm::vec3 color,
+                         const uint32_t variant) {
+            const glm::vec3 across = glm::normalize(glm::cross(dir, normal)) * width * 0.5f;
+            const glm::vec3 tip = base + dir * length;
+            const uint32_t a = mb.leafVertex(base - across, shading, color * 0.9f, 0, variant);
+            const uint32_t b = mb.leafVertex(base + across, shading, color * 0.9f, 1, variant);
+            const uint32_t c = mb.leafVertex(tip + across, shading, color * 1.08f, 2, variant);
+            const uint32_t d = mb.leafVertex(tip - across, shading, color * 1.08f, 3, variant);
+            mb.triangle(a, b, c);
+            mb.triangle(a, c, d);
+        }
+
+        void buildLeaves(MeshBuilder &mb, const Skeleton &sk, const TreeSpecies &s, Rng &rng, bool needles,
+                         const uint32_t lod = 0) {
+            if (s.leafless) return;
+            needles = needles || s.needleLeaves;
+            const bool cards = lod <= 1; // alpha-tested cluster cards; LOD 2 keeps opaque diamonds
+            const uint32_t cardVariant = needles ? 2u : (s.leafSize < 0.3f ? 1u : 0u);
+            const int perLeaf = 2;
+            const float lodScale = lod == 0 ? 1.0f : (lod == 1 ? 1.0f / 7.0f : 1.0f / 45.0f);
+            std::vector<int> carriers;
+            for (int i = 0; i < static_cast<int>(sk.nodes.size()); ++i) {
+                const Node &n = sk.nodes[i];
+                if (n.parent >= 0 && (n.children.empty() || n.radius < s.leafRadiusLimit)) carriers.push_back(i);
+            }
+            const int woodTriangles = static_cast<int>(mb.mesh.indices.size() / 3);
+            const int leafBudget =
+                    std::max(lod == 0 ? 0 : 24, static_cast<int>(static_cast<float>(s.targetTriangles) * lodScale) - woodTriangles) /
+                    perLeaf;
+            const float wanted = static_cast<float>(carriers.size()) * static_cast<float>(s.leavesPerTip);
+            const float keep = std::min(1.0f, static_cast<float>(leafBudget) / std::max(1.0f, wanted));
+            // coarser LODs: fewer leaves, each larger so the crown keeps its coverage (area ~ count * size^2)
+            const float keep0 = std::min(1.0f, static_cast<float>(s.targetTriangles) * 0.7f / (needles ? 2.0f : 4.0f) /
+                                                       std::max(1.0f, wanted));
+            const float sizeScale = lod == 0 ? 1.0f : std::clamp(std::sqrt(keep0 / std::max(keep, 1e-4f)) * (needles ? 1.0f : 1.15f),
+                                                                  1.0f, 7.0f);
+            const glm::vec3 centre = {0, mb.mesh.height * 0.6f, 0};
+            for (const int i : carriers) {
+                const Node &n = sk.nodes[i];
+                const glm::vec3 branchDir = glm::normalize(n.position - sk.nodes[n.parent].position);
+                const glm::vec3 tint = s.leafColor * rng.uniform(0.8f, 1.15f) * glm::vec3(rng.uniform(0.95f, 1.08f), 1, 1);
+                for (int l = 0; l < s.leavesPerTip; ++l) {
+                    if (rng.uniform() > keep) continue;
+                    if (needles) {
+                        // needle spray: a flat fan along the twig, facing up-ish
+                        const glm::vec3 d = glm::normalize(branchDir + rng.unitVector() * 0.35f);
+                        const glm::vec3 nrm = glm::normalize(glm::vec3(0, 1, 0) + rng.unitVector() * 0.3f);
+                        const glm::vec3 at = n.position - branchDir * s.segment * rng.uniform(0, 1);
+                        if (cards) {
+                            const float size = s.leafSize * sizeScale;
+                            addLeafCard(mb, at - d * size * 0.2f, d, nrm, nrm, size * 2.2f, size * 1.3f, tint, cardVariant);
+                        } else {
+                            addLeaf(mb, at, d, nrm, s.leafSize * sizeScale, tint, 0.5f);
+                        }
+                    } else {
+                        // broad leaves: outward from the crown centre, random tilt
+                        const glm::vec3 out = glm::normalize(n.position - centre + glm::vec3(0, 0.3f, 0));
+                        const glm::vec3 d = glm::normalize(out * 0.6f + rng.unitVector() * 0.8f);
+                        glm::vec3 nrm = glm::normalize(glm::vec3(0, 1, 0) + out * 0.6f + rng.unitVector() * 0.5f);
+                        nrm = glm::normalize(nrm - d * glm::dot(nrm, d));
+                        // shading normal: mostly the crown's outward direction (canopy reads as a volume)
+                        const glm::vec3 crownOut = glm::normalize(n.position - centre);
+                        const glm::vec3 shading = glm::normalize(glm::mix(nrm, crownOut, 0.7f));
+                        // one leaf stands for a cluster (opaque, no alpha test): wide, spread around the twig
+                        const float size = s.leafSize * sizeScale * rng.uniform(0.75f, 1.25f);
+                        const glm::vec3 at = n.position + rng.unitVector() * size * 1.2f - d * size * 0.6f;
+                        if (cards) {
+                            addLeafCard(mb, at - d * size * 0.3f, d, nrm, shading, size * 2.1f, size * 1.6f, tint, cardVariant);
+                        } else {
+                            addLeaf(mb, at, d, shading, size, tint, 0.7f);
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------- palm ----------------
+
+        void buildPalm(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
+            // trunk: curved, ring bulges
+            Skeleton sk;
+            int node = sk.add({0, 0, 0}, -1);
+            const glm::vec3 lean = glm::normalize(glm::vec3(rng.uniform(-1, 1), 0, rng.uniform(-1, 1))) * rng.uniform(0.15f, 0.35f);
+            const int segments = static_cast<int>(height / 0.35f);
+            for (int i = 1; i <= segments; ++i) {
+                const float t = static_cast<float>(i) / segments;
+                node = sk.add(glm::vec3(lean.x, 0, lean.z) * height * t * t + glm::vec3(0, height * t, 0), node);
+            }
+            for (size_t i = 0; i < sk.nodes.size(); ++i) {
+                const float t = static_cast<float>(i) / segments;
+                sk.nodes[i].radius = s.trunkRadius * (1.0f - 0.33f * t) * (1.0f + 0.08f * std::sin(static_cast<float>(i) * 2.2f));
+            }
+            buildWood(mb, sk, s, rng, lod);
+            const glm::vec3 top = sk.nodes.back().position;
+            // fronds
+            const int fronds = s.fronds > 0 ? s.fronds + static_cast<int>(rng.uniform(0, 4))
+                                            : 18 + static_cast<int>(rng.uniform(0, 6));
+            for (int f = 0; f < fronds; ++f) {
+                const float a = 2 * PI * (static_cast<float>(f) + rng.uniform(-0.3f, 0.3f)) / fronds;
+                const float rise = rng.uniform(0.1f, 0.9f);
+                const glm::vec3 out = glm::vec3(std::cos(a), 0, std::sin(a));
+                const float length = s.frondLength > 0 ? s.frondLength * rng.uniform(0.8f, 1.15f) : rng.uniform(3.5f, 5.0f);
+                const glm::vec3 tint0 = s.leafColor * rng.uniform(0.85f, 1.1f);
+                if (s.stiffFronds) {
+                    // yucca: straight sword leaves in a spherical rosette (upper ones point up, lower ones droop)
+                    const float elevation = rng.uniform(-0.6f, 1.3f);
+                    const glm::vec3 d = glm::normalize(out + glm::vec3(0, elevation, 0));
+                    const glm::vec3 nrm = glm::normalize(glm::cross(glm::cross(d, glm::vec3(0, 1, 0)), d) + glm::vec3(0, 0.01f, 0));
+                    addLeaf(mb, top, d, glm::dot(nrm, glm::vec3(0, 1, 0)) < 0 ? -nrm : nrm, length * 0.5f, tint0, 0.07f);
+                    continue;
+                }
+                glm::vec3 p = top;
+                glm::vec3 dir = glm::normalize(out + glm::vec3(0, rise, 0));
+                const int pieces = lod == 0 ? 34 : (lod == 1 ? 12 : 5);
+                const float leafletWidth = 0.14f * std::sqrt(34.0f / static_cast<float>(pieces));
+                const float arc = 0.11f * 34.0f / static_cast<float>(pieces);
+                const glm::vec3 tint = tint0;
+                for (int k = 0; k < pieces; ++k) {
+                    dir = glm::normalize(dir + glm::vec3(0, -arc, 0)); // the frond arcs over
+                    const glm::vec3 next = p + dir * (length / pieces);
+                    const float t = static_cast<float>(k) / pieces;
+                    const float leaflet = 0.75f * std::sin(PI * std::min(1.0f, t * 1.15f + 0.05f));
+                    const glm::vec3 across = glm::normalize(glm::cross(dir, glm::vec3(0, 1, 0)));
+                    const glm::vec3 nrm = glm::normalize(glm::cross(across, dir));
+                    for (const float sign: {1.0f, -1.0f}) {
+                        for (int pair = 0; pair < 2; ++pair) { // two leaflets per side and piece
+                            const glm::vec3 lDir = glm::normalize(across * sign + dir * (0.35f + 0.25f * static_cast<float>(pair)) +
+                                                                  glm::vec3(0, -0.3f - 0.1f * pair, 0));
+                            addLeaf(mb, p + dir * (length / pieces) * 0.5f * static_cast<float>(pair), lDir, nrm,
+                                    (leaflet * 0.5f + 0.05f) * length / 4.25f, tint * (pair ? 0.92f : 1.0f), leafletWidth);
+                        }
+                    }
+                    p = next;
+                }
+            }
+        }
+
+        // ---------------- giant mushroom ----------------
+
+        /**
+         * Parametric grid (u periodic around the axis, v open), normals from central differences of the positions,
+         * flipped to agree with orient(p). Returns the first vertex index.
+         */
+        template<typename Position, typename Colour, typename Material, typename Orient>
+        uint32_t lathe(MeshBuilder &mb, const int radial, const int rings, Position position, Colour colour,
+                       Material material, Orient orient) {
+            std::vector<glm::vec3> grid(static_cast<size_t>(radial) * (rings + 1));
+            for (int r = 0; r <= rings; ++r)
+                for (int j = 0; j < radial; ++j)
+                    grid[r * radial + j] = position(static_cast<float>(j) / radial, static_cast<float>(r) / rings);
+            const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
+            for (int r = 0; r <= rings; ++r) {
+                for (int j = 0; j < radial; ++j) {
+                    const glm::vec3 p = grid[r * radial + j];
+                    const glm::vec3 du = grid[r * radial + (j + 1) % radial] - grid[r * radial + (j + radial - 1) % radial];
+                    const glm::vec3 dv = grid[std::min(r + 1, rings) * radial + j] - grid[std::max(r - 1, 0) * radial + j];
+                    glm::vec3 n = glm::cross(dv, du);
+                    if (glm::dot(n, n) < 1e-12f) n = orient(p);
+                    n = glm::normalize(n);
+                    if (glm::dot(n, orient(p)) < 0) n = -n;
+                    const float u = static_cast<float>(j) / radial, v = static_cast<float>(r) / rings;
+                    mb.vertex(p, n, colour(u, v, p), material(u, v, p));
+                }
+            }
+            for (int r = 0; r < rings; ++r)
+                for (int j = 0; j < radial; ++j) {
+                    const uint32_t a0 = first + r * radial + j, a1 = first + r * radial + (j + 1) % radial;
+                    const uint32_t b0 = a0 + radial, b1 = a1 + radial;
+                    mb.triangle(a0, b0, b1);
+                    mb.triangle(a0, b1, a1);
+                }
+            return first;
+        }
+
+        /**
+         * Giant cave mushroom (~24k triangles): fibrous twisted stem with a bulbous foot in a torn volva cup, a
+         * drooping ring (annulus), a convex cap with an umbo, wavy in-rolled rim and raised glowing warts, the cap
+         * underside and ~190 gill plates (full / 3/4 / 1/2 length, deepest mid-way).
+         */
+        void buildMushroom(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height) {
+            const glm::vec3 bend = glm::vec3(rng.uniform(-1, 1), 0, rng.uniform(-1, 1)) * 0.10f * height;
+            const float stemRadius = height * rng.uniform(0.065f, 0.085f);
+            const float capRadius = height * rng.uniform(0.48f, 0.6f);
+            const float capHeight = capRadius * rng.uniform(0.38f, 0.5f);
+            const float twist = rng.uniform(0.4f, 0.9f);
+            const float phase[6] = {rng.uniform(0, 2 * PI), rng.uniform(0, 2 * PI), rng.uniform(0, 2 * PI),
+                                    rng.uniform(0, 2 * PI), rng.uniform(0, 2 * PI), rng.uniform(0, 2 * PI)};
+            const auto axis = [&](const float t) { return bend * std::sin(t * PI) + glm::vec3(0, height * t, 0); };
+            const glm::vec3 top = axis(1.0f);
+            const float undersideY = top.y - capHeight * 0.12f; // where the stem meets the cap
+            const float stemTop = 1.0f - (top.y - undersideY) / height;
+
+            // ---- stem: fibrous ridges along a slow twist, bulbous foot, slightly embedded in the ground
+            const auto stemRadiusAt = [&](const float t, const float a) {
+                const float base = stemRadius * (1.0f - 0.22f * t + 0.75f * std::exp(-t * 9.0f));
+                const float ridge = 0.035f * std::sin(13.0f * (a + t * twist) + phase[0]) +
+                                    0.02f * std::sin(29.0f * (a + t * twist * 0.7f) + phase[1]);
+                return base * (1.0f + ridge);
+            };
+            const auto stemPos = [&](const float u, const float v) {
+                const float t = v * stemTop - 0.03f * (1.0f - v);
+                const float a = 2 * PI * u;
+                return axis(std::max(t, 0.0f)) + glm::vec3(std::cos(a), 0, std::sin(a)) * stemRadiusAt(t, a) +
+                       glm::vec3(0, std::min(t, 0.0f) * height, 0);
+            };
+            const glm::vec3 stemColour = s.barkColor;
+            lathe(mb, 48, 40, stemPos,
+                  [&](float u, float v, glm::vec3) {
+                      const float streak = 0.5f + 0.5f * std::sin(41.0f * u * 2 * PI + phase[2] + v * 3.0f);
+                      const float dirt = std::exp(-v * 6.0f); // foot: soil-stained
+                      return glm::mix(stemColour * (0.88f + 0.12f * streak), glm::vec3(0.36f, 0.30f, 0.24f), dirt * 0.7f);
+                  },
+                  [](float, float, glm::vec3) { return VegetationMaterial::FLESH; },
+                  [&](const glm::vec3 p) {
+                      const glm::vec3 c = axis(std::clamp(p.y / height, 0.0f, 1.0f));
+                      return glm::normalize(glm::vec3(p.x - c.x, 0.001f, p.z - c.z));
+                  });
+
+            // ---- volva: torn cup around the foot (two-sided)
+            const float footRadius = stemRadiusAt(0.0f, 0.0f);
+            lathe(mb, 48, 5,
+                  [&](const float u, const float v) {
+                      const float a = 2 * PI * u;
+                      const float lobes = 0.55f + 0.45f * std::abs(std::sin(a * 2.5f + phase[3]));
+                      const float h = height * 0.07f * lobes * v;
+                      const float r = footRadius * (1.08f + 0.25f * std::sin(v * PI * 0.8f)) + 0.02f * height * v * v;
+                      return glm::vec3(std::cos(a) * r, h - 0.05f, std::sin(a) * r);
+                  },
+                  [&](float, float v, glm::vec3) { return glm::mix(glm::vec3(0.34f, 0.29f, 0.23f), stemColour * 0.8f, v); },
+                  [](float, float, glm::vec3) { return VegetationMaterial::LEAF; },
+                  [](const glm::vec3 p) { return glm::normalize(glm::vec3(p.x, 0.0f, p.z)); });
+
+            // ---- annulus: a skirt drooping from the upper stem, ragged lower edge (two-sided)
+            const float ringT = stemTop * rng.uniform(0.68f, 0.78f);
+            lathe(mb, 48, 4,
+                  [&](const float u, const float v) {
+                      const float a = 2 * PI * u;
+                      const float r0 = stemRadiusAt(ringT, a) * 0.98f;
+                      const float rag = 1.0f + 0.18f * std::sin(a * 9.0f + phase[4]) * std::sin(a * 4.0f) * v;
+                      const float r = r0 + stemRadius * 0.55f * std::sin(v * PI * 0.5f) * rag;
+                      const float y = -stemRadius * 0.9f * v * v * rag;
+                      return axis(ringT) + glm::vec3(std::cos(a) * r, y, std::sin(a) * r);
+                  },
+                  [&](float, float v, glm::vec3) { return stemColour * (0.95f - 0.15f * v); },
+                  [](float, float, glm::vec3) { return VegetationMaterial::LEAF; },
+                  [&](const glm::vec3 p) {
+                      const glm::vec3 c = axis(ringT);
+                      return glm::normalize(glm::vec3(p.x - c.x, 0.3f, p.z - c.z));
+                  });
+
+            // ---- cap top: convex, umbo, wavy in-rolled rim, raised glowing warts
+            const auto rimWave = [&](const float a) {
+                return 1.0f + 0.045f * std::sin(3 * a + phase[0]) + 0.025f * std::sin(7 * a + phase[1]) +
+                       0.012f * std::sin(17 * a + phase[2]);
+            };
+            const auto capBase = [&](const float u, const float v) {
+                const float a = 2 * PI * u;
+                const float r = capRadius * rimWave(a) * std::pow(std::sin(v * PI * 0.5f), 0.85f);
+                const float droop = v > 0.78f ? (v - 0.78f) / 0.22f : 0.0f;
+                const float y = capHeight * std::cos(v * PI * 0.5f) + capHeight * 0.10f * std::exp(-v * v / 0.02f) -
+                                capHeight * 0.35f * droop * droop - capHeight * 0.12f;
+                const float inroll = 1.0f - 0.04f * droop * droop;
+                return top + glm::vec3(std::cos(a) * r * inroll, y, std::sin(a) * r * inroll);
+            };
+            struct Wart {
+                glm::vec3 centre;
+                float radius;
+            };
+            std::vector<Wart> warts;
+            for (int i = 0; i < 42; ++i) {
+                const float v = std::sqrt(rng.uniform(0.01f, 0.85f));
+                warts.push_back({capBase(rng.uniform(0, 1), v), capRadius * rng.uniform(0.045f, 0.09f)});
+            }
+            const auto wartWeight = [&](const glm::vec3 p) {
+                float w = 0;
+                for (const Wart &wart: warts) {
+                    const float d = glm::length(p - wart.centre) / wart.radius;
+                    w = std::max(w, std::max(0.0f, 1.0f - d * d));
+                }
+                return w;
+            };
+            const glm::vec3 capCentreBelow = top - glm::vec3(0, capHeight * 1.5f, 0);
+            const glm::vec3 capDark = s.leafColor * 0.6f, capLight = glm::mix(s.leafColor, glm::vec3(0.75f, 0.6f, 0.6f), 0.3f);
+            lathe(mb, 160, 40,
+                  [&](const float u, const float v) {
+                      const glm::vec3 p = capBase(u, v);
+                      const glm::vec3 out = glm::normalize(p - capCentreBelow);
+                      return p + out * (capRadius * 0.018f * wartWeight(p));
+                  },
+                  [&](const float u, const float v, const glm::vec3 p) {
+                      const float w = wartWeight(p);
+                      if (w > 0.5f) return glm::vec3(0.55f, 0.95f, 0.9f); // cyan: vegetation.frag glow key
+                      const float mottle = 0.5f + 0.25f * std::sin(23 * u * 2 * PI + v * 9 + phase[3]) *
+                                                          std::sin(11 * u * 2 * PI - v * 13 + phase[4]);
+                      const glm::vec3 base = glm::mix(capDark, capLight, std::pow(v, 1.3f)) * (0.85f + 0.3f * mottle);
+                      return glm::mix(base, glm::vec3(0.75f, 0.72f, 0.66f), w * 1.6f); // pale halo around warts
+                  },
+                  // glow is decided per pixel from the interpolated colour (round spots, not per-triangle steps)
+                  [](float, float, glm::vec3) { return VegetationMaterial::FLESH; },
+                  [&](const glm::vec3 p) { return glm::normalize(p - capCentreBelow); });
+
+            // ---- underside surface: rim -> stem, rising toward the stem
+            const glm::vec3 gillColour = {0.62f, 0.54f, 0.45f};
+            const auto underPos = [&](const float u, const float w) { // w 0 rim .. 1 stem
+                const float a = 2 * PI * u;
+                const glm::vec3 rim = capBase(u, 1.0f);
+                const float r = glm::mix(glm::length(glm::vec2(rim.x - top.x, rim.z - top.z)) * 0.995f,
+                                         stemRadiusAt(stemTop, a), w);
+                const float y = glm::mix(rim.y, undersideY, std::pow(w, 0.55f));
+                return glm::vec3(top.x + std::cos(a) * r, y, top.z + std::sin(a) * r);
+            };
+            lathe(mb, 160, 8, underPos,
+                  [&](float, float w, glm::vec3) { return gillColour * (0.55f + 0.2f * w); },
+                  [](float, float, glm::vec3) { return VegetationMaterial::FLESH; },
+                  [](glm::vec3) { return glm::vec3(0, -1, 0); });
+
+            // ---- gills: radial plates hanging from the underside; full, 3/4 and 1/2 length
+            constexpr int GILLS = 192, SEGMENTS = 10;
+            for (int g = 0; g < GILLS; ++g) {
+                const float u = (static_cast<float>(g) + 0.5f) / GILLS;
+                const float a = 2 * PI * u;
+                const float start = g % 4 == 0 ? 0.0f : g % 2 == 0 ? 0.25f : 0.5f; // from the stem (w = 1 - s)
+                const glm::vec3 side = glm::normalize(glm::vec3(-std::sin(a), 0, std::cos(a)) * 0.4f + glm::vec3(0, -1, 0));
+                uint32_t prevTop = 0, prevBottom = 0;
+                for (int k = 0; k <= SEGMENTS; ++k) {
+                    const float s01 = start + (1.0f - start) * static_cast<float>(k) / SEGMENTS; // 0 stem .. 1 rim
+                    const glm::vec3 upper = underPos(u, 1.0f - s01) + glm::vec3(0, 0.01f, 0);
+                    const float span = (s01 - start) / (1.0f - start);
+                    const float depth = capHeight * 0.26f * std::pow(std::sin(span * PI), 0.6f) *
+                                        (start == 0.0f ? 1.0f : 0.8f);
+                    const glm::vec3 lower = upper - glm::vec3(0, depth + 0.005f, 0);
+                    const uint32_t t = mb.vertex(upper, side, gillColour * 0.7f, VegetationMaterial::LEAF);
+                    const uint32_t b = mb.vertex(lower, side, gillColour * 1.1f, VegetationMaterial::LEAF);
+                    if (k > 0) {
+                        mb.triangle(prevTop, t, b);
+                        mb.triangle(prevTop, b, prevBottom);
+                    }
+                    prevTop = t;
+                    prevBottom = b;
+                }
+            }
+        }
+        /**
+         * Vertex clustering: vertices in the same cell (edge `cell` m) merge (first one's attributes, mean position);
+         * triangles that collapse are dropped. For solid rule-based meshes (mushroom) at a distance.
+         */
+        void decimate(VegetationMesh &mesh, const float cell) {
+            std::unordered_map<uint64_t, uint32_t> cells;
+            std::vector<uint32_t> remap(mesh.vertices.size());
+            std::vector<VegetationVertex> out;
+            std::vector<glm::vec4> sums;
+            for (size_t i = 0; i < mesh.vertices.size(); ++i) {
+                const glm::ivec3 c = glm::ivec3(glm::floor(mesh.vertices[i].position / cell));
+                const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(c.x) & 0x1FFFFF) << 42) |
+                                     (static_cast<uint64_t>(static_cast<uint32_t>(c.y) & 0x1FFFFF) << 21) |
+                                     (static_cast<uint64_t>(static_cast<uint32_t>(c.z) & 0x1FFFFF));
+                auto [it, inserted] = cells.try_emplace(key, static_cast<uint32_t>(out.size()));
+                if (inserted) {
+                    out.push_back(mesh.vertices[i]);
+                    sums.emplace_back(0.0f);
+                }
+                sums[it->second] += glm::vec4(mesh.vertices[i].position, 1.0f);
+                remap[i] = it->second;
+            }
+            for (size_t i = 0; i < out.size(); ++i) out[i].position = glm::vec3(sums[i]) / sums[i].w;
+            std::vector<uint32_t> indices;
+            for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
+                const uint32_t a = remap[mesh.indices[t]], b = remap[mesh.indices[t + 1]], c = remap[mesh.indices[t + 2]];
+                if (a != b && b != c && a != c) indices.insert(indices.end(), {a, b, c});
+            }
+            mesh.vertices = std::move(out);
+            mesh.indices = std::move(indices);
+        }
+
+        // ---------------- rock ----------------
+
+        /**
+         * Boulder: subdivided icosahedron (LOD 0/1/2: 3/2/1 subdivisions = 1280/320/80 triangles) displaced by noise
+         * (lumpy, a few flat facets), squashed, flat-bottomed and sunk into the ground. Rock material (BARK + the
+         * instance's rock flag): the fragment shader applies the triplanar rock texture.
+         */
+        void buildRock(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
+            std::vector<glm::vec3> verts;
+            std::vector<glm::uvec3> faces;
+            const float t = (1.0f + std::sqrt(5.0f)) * 0.5f;
+            for (const glm::vec3 v: {glm::vec3(-1, t, 0), glm::vec3(1, t, 0), glm::vec3(-1, -t, 0), glm::vec3(1, -t, 0),
+                                     glm::vec3(0, -1, t), glm::vec3(0, 1, t), glm::vec3(0, -1, -t), glm::vec3(0, 1, -t),
+                                     glm::vec3(t, 0, -1), glm::vec3(t, 0, 1), glm::vec3(-t, 0, -1), glm::vec3(-t, 0, 1)}) {
+                verts.push_back(glm::normalize(v));
+            }
+            faces = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4}, {11, 10, 2},
+                     {10, 7, 6}, {7, 1, 8}, {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5},
+                     {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
+            const int subdivisions = lod == 0 ? 3 : (lod == 1 ? 2 : 1);
+            for (int sdv = 0; sdv < subdivisions; ++sdv) {
+                std::unordered_map<uint64_t, uint32_t> mid;
+                const auto midpoint = [&](const uint32_t a, const uint32_t b) {
+                    const uint64_t key = static_cast<uint64_t>(std::min(a, b)) << 32 | std::max(a, b);
+                    if (const auto it = mid.find(key); it != mid.end()) return it->second;
+                    verts.push_back(glm::normalize(verts[a] + verts[b]));
+                    return mid[key] = static_cast<uint32_t>(verts.size() - 1);
+                };
+                std::vector<glm::uvec3> next;
+                for (const glm::uvec3 f: faces) {
+                    const uint32_t ab = midpoint(f.x, f.y), bc = midpoint(f.y, f.z), ca = midpoint(f.z, f.x);
+                    next.push_back({f.x, ab, ca});
+                    next.push_back({f.y, bc, ab});
+                    next.push_back({f.z, ca, bc});
+                    next.push_back({ab, bc, ca});
+                }
+                faces = std::move(next);
+            }
+            const uint32_t noiseSeed = static_cast<uint32_t>(rng.uniform(0, 1e6f));
+            const glm::vec3 squash = {rng.uniform(0.85f, 1.15f), rng.uniform(0.5f, 0.8f), rng.uniform(0.75f, 1.05f)};
+            // flat facets: a few cut planes (fractured faces)
+            glm::vec4 cuts[3];
+            for (glm::vec4 &c: cuts) c = glm::vec4(rng.unitVector(), rng.uniform(0.72f, 0.88f));
+            std::vector<glm::vec3> positions(verts.size());
+            for (size_t i = 0; i < verts.size(); ++i) {
+                const glm::vec3 d = verts[i];
+                float r = 1.0f + 0.28f * calc::fbm(d * 1.4f + glm::vec3(3.1f), 3, noiseSeed) +
+                          0.07f * calc::gradient_noise(d * 5.0f, noiseSeed + 7u);
+                glm::vec3 p = d * r;
+                for (const glm::vec4 &c: cuts) {
+                    const float k = glm::dot(p, glm::vec3(c));
+                    if (k > c.w) p -= glm::vec3(c) * (k - c.w) * 0.85f;
+                }
+                p *= squash;
+                if (p.y < -0.25f) p.y = -0.25f + (p.y + 0.25f) * 0.25f; // flat bottom
+                positions[i] = p * (height * 0.5f) + glm::vec3(0, height * 0.12f, 0);
+            }
+            std::vector<glm::vec3> normals(verts.size(), glm::vec3(0));
+            for (const glm::uvec3 f: faces) {
+                const glm::vec3 n = glm::cross(positions[f.y] - positions[f.x], positions[f.z] - positions[f.x]);
+                normals[f.x] += n;
+                normals[f.y] += n;
+                normals[f.z] += n;
+            }
+            const uint32_t base = static_cast<uint32_t>(mb.mesh.vertices.size());
+            for (size_t i = 0; i < verts.size(); ++i) {
+                const float shade = 0.85f + 0.25f * glm::smoothstep(-0.2f, 0.6f, verts[i].y);
+                mb.vertex(positions[i], normals[i], s.barkColor * shade * rng.uniform(0.94f, 1.06f), VegetationMaterial::BARK);
+            }
+            for (const glm::uvec3 f: faces) mb.triangle(base + f.x, base + f.y, base + f.z);
+        }
+
+        // ---------------- fallen log / driftwood ----------------
+
+        /** A fallen trunk lying along x: tapered, slightly bent cylinder (bark), broken ends, 0-3 branch stubs. The
+         *  species height range is the length; the radius follows it. */
+        void buildLog(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float length, const uint32_t lod) {
+            const int sides = lod == 0 ? 10 : (lod == 1 ? 7 : 5);
+            const int rings = lod == 0 ? 9 : 4;
+            const float r0 = length * rng.uniform(0.035f, 0.05f);
+            const float bend = rng.uniform(-0.06f, 0.06f) * length;
+            const auto centre = [&](const float u) {
+                return glm::vec3((u - 0.5f) * length, 0.0f, bend * 4.0f * u * (1.0f - u));
+            };
+            const uint32_t base = static_cast<uint32_t>(mb.mesh.vertices.size());
+            for (int i = 0; i <= rings; ++i) {
+                const float u = static_cast<float>(i) / rings;
+                const float r = r0 * (1.0f - 0.35f * u) * (1.0f + 0.08f * std::sin(u * 17.0f));
+                const glm::vec3 c = centre(u) + glm::vec3(0, r * 0.8f, 0); // sunk a little into the ground
+                for (int k = 0; k < sides; ++k) {
+                    const float a = static_cast<float>(k) / sides * 6.2831853f;
+                    const glm::vec3 n = {0.0f, std::cos(a), std::sin(a)};
+                    const float rough = 1.0f + 0.06f * calc::gradient_noise(glm::vec3(u * 9.0f, a, 1.7f), 11u);
+                    const float moss = s.barkColor.r < 0.45f ? glm::smoothstep(0.3f, 0.9f, n.y) * 0.5f : 0.0f;
+                    const glm::vec3 col = glm::mix(s.barkColor, glm::vec3(0.16f, 0.24f, 0.08f), moss) * rng.uniform(0.92f, 1.06f);
+                    mb.vertex(c + n * r * rough, n, col, VegetationMaterial::BARK);
+                }
+            }
+            for (int i = 0; i < rings; ++i) {
+                for (int k = 0; k < sides; ++k) {
+                    const uint32_t a = base + i * sides + k, b = base + i * sides + (k + 1) % sides;
+                    mb.triangle(a, b + sides, b);
+                    mb.triangle(a, a + sides, b + sides);
+                }
+            }
+            // broken ends: jagged caps (pale heartwood)
+            for (int end = 0; end < 2; ++end) {
+                const float u = static_cast<float>(end);
+                const float r = r0 * (1.0f - 0.35f * u);
+                const glm::vec3 c = centre(u) + glm::vec3(0, r * 0.8f, 0) + glm::vec3(end ? 1.0f : -1.0f, 0, 0) * r * 0.3f;
+                const glm::vec3 n = {end ? 1.0f : -1.0f, 0, 0};
+                const uint32_t ci = mb.vertex(c, n, s.barkColor * 1.6f, VegetationMaterial::BARK);
+                const uint32_t ring = base + end * rings * sides;
+                for (int k = 0; k < sides; ++k) {
+                    if (end) mb.triangle(ci, ring + k, ring + (k + 1) % sides);
+                    else mb.triangle(ci, ring + (k + 1) % sides, ring + k);
+                }
+            }
+            // branch stubs
+            const int stubs = static_cast<int>(rng.uniform(0, 3.99f));
+            for (int b = 0; b < stubs && lod < 2; ++b) {
+                const float u = rng.uniform(0.25f, 0.85f);
+                const float a = rng.uniform(0.3f, 2.8f);
+                const glm::vec3 dir = glm::normalize(glm::vec3(rng.uniform(-0.4f, 0.4f), std::sin(a), std::cos(a)));
+                const float r = r0 * 0.3f;
+                const glm::vec3 c0 = centre(u) + glm::vec3(0, r0 * 0.8f, 0);
+                const glm::vec3 c1 = c0 + dir * (r0 * rng.uniform(1.5f, 3.5f));
+                const glm::vec3 side = glm::normalize(glm::cross(dir, glm::vec3(1, 0, 0)));
+                const glm::vec3 up = glm::cross(side, dir);
+                const uint32_t sb = static_cast<uint32_t>(mb.mesh.vertices.size());
+                for (int k = 0; k < 4; ++k) {
+                    const float t = static_cast<float>(k) / 4 * 6.2831853f;
+                    const glm::vec3 n = side * std::cos(t) + up * std::sin(t);
+                    mb.vertex(c0 + n * r, n, s.barkColor, VegetationMaterial::BARK);
+                    mb.vertex(c1 + n * r * 0.5f, n, s.barkColor, VegetationMaterial::BARK);
+                }
+                for (int k = 0; k < 4; ++k) {
+                    const uint32_t a0 = sb + k * 2, a1 = sb + ((k + 1) % 4) * 2;
+                    mb.triangle(a0, a1, a1 + 1);
+                    mb.triangle(a0, a1 + 1, a0 + 1);
+                }
+            }
+        }
+
+        // ---------------- cactus ----------------
+
+        /** Saguaro: ribbed column with 0-4 arms that leave sideways and turn up; ribs 14-20, rounded tops. */
+        void buildCactus(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
+            const int ribs = 14 + static_cast<int>(rng.uniform(0, 6.99f));
+            const int sides = lod == 0 ? ribs * 3 : (lod == 1 ? ribs : 7);
+            const float ribDepth = lod == 2 ? 0.0f : 0.07f;
+            const float trunkRadius = height * rng.uniform(0.045f, 0.06f);
+            const auto tube = [&](const std::vector<glm::vec3> &points, const float r0, const float r1) {
+                glm::vec3 dir = glm::normalize(points[1] - points[0]);
+                glm::vec3 side = anyPerpendicular(dir);
+                int previous = -1;
+                const size_t count = points.size();
+                for (size_t k = 0; k < count; ++k) {
+                    const glm::vec3 next = k + 1 < count ? points[k + 1] : points[k] + dir;
+                    const glm::vec3 newDir = glm::normalize(next - (k > 0 ? points[k - 1] : points[k]));
+                    side = glm::normalize(side - newDir * glm::dot(side, newDir));
+                    dir = newDir;
+                    const glm::vec3 up = glm::cross(dir, side);
+                    const float t = static_cast<float>(k) / static_cast<float>(count - 1);
+                    // rounded top: the last 30 % closes like a quarter ellipse
+                    const float cap = t > 0.7f ? std::sqrt(std::max(0.0f, 1.0f - std::pow((t - 0.7f) / 0.3f, 2.0f))) : 1.0f;
+                    const float radius = glm::mix(r0, r1, t) * std::max(cap, 0.02f);
+                    const int ring = static_cast<int>(mb.mesh.vertices.size());
+                    for (int j = 0; j < sides; ++j) {
+                        const float a = 2 * PI * static_cast<float>(j) / static_cast<float>(sides);
+                        const float rib = std::cos(a * static_cast<float>(ribs));
+                        const glm::vec3 radial = side * std::cos(a) + up * std::sin(a);
+                        const glm::vec3 tangent = -side * std::sin(a) + up * std::cos(a);
+                        const glm::vec3 n = glm::normalize(radial + tangent * (0.6f * std::sin(a * static_cast<float>(ribs))) * (ribDepth > 0 ? 1.0f : 0.0f) +
+                                                           dir * (1.0f - cap));
+                        const glm::vec3 colour = s.barkColor * (0.82f + 0.28f * (rib * 0.5f + 0.5f));
+                        mb.vertex(points[k] + radial * radius * (1.0f + ribDepth * rib), n, colour, VegetationMaterial::BARK);
+                    }
+                    if (previous >= 0) {
+                        for (int j = 0; j < sides; ++j) {
+                            const uint32_t a0 = previous + j, a1 = previous + (j + 1) % sides;
+                            const uint32_t b0 = ring + j, b1 = ring + (j + 1) % sides;
+                            mb.triangle(a0, b0, b1);
+                            mb.triangle(a0, b1, a1);
+                        }
+                    }
+                    previous = ring;
+                }
+            };
+            const int rings = lod == 0 ? 28 : (lod == 1 ? 12 : 6);
+            const glm::vec3 lean = glm::vec3(rng.uniform(-1, 1), 0, rng.uniform(-1, 1)) * 0.04f * height;
+            std::vector<glm::vec3> trunk;
+            for (int i = 0; i <= rings; ++i) {
+                const float t = static_cast<float>(i) / rings;
+                trunk.push_back(glm::vec3(0, -0.2f + (height + 0.2f) * t, 0) + lean * t * t);
+            }
+            tube(trunk, trunkRadius * 1.05f, trunkRadius * 0.9f);
+            const int arms = static_cast<int>(rng.uniform(0, 4.99f));
+            for (int a = 0; a < arms; ++a) {
+                const float angle = rng.uniform(0, 2 * PI);
+                const glm::vec3 out = {std::cos(angle), 0, std::sin(angle)};
+                const float y0 = height * rng.uniform(0.3f, 0.62f);
+                const float reach = trunkRadius * rng.uniform(2.6f, 4.0f);
+                const float rise = height * rng.uniform(0.18f, 0.35f);
+                const glm::vec3 p0 = glm::vec3(0, y0, 0) + lean * (y0 / height) * (y0 / height);
+                const glm::vec3 p1 = p0 + out * reach;               // bezier control: elbow
+                const glm::vec3 p2 = p0 + out * reach + glm::vec3(0, rise, 0);
+                std::vector<glm::vec3> arm;
+                const int armRings = std::max(5, rings * 2 / 3);
+                for (int i = 0; i <= armRings; ++i) {
+                    const float t = static_cast<float>(i) / armRings;
+                    arm.push_back((1 - t) * (1 - t) * p0 + 2 * (1 - t) * t * p1 + t * t * p2);
+                }
+                tube(arm, trunkRadius * 0.62f, trunkRadius * 0.55f);
+            }
+        }
+    } // namespace
+
+    const std::vector<TreeSpecies> &defaultSpecies() {
+        static const std::vector<TreeSpecies> species = [] {
+            std::vector<TreeSpecies> v;
+            TreeSpecies oak;
+            oak.name = "참나무";
+            oak.height = {14, 19};
+            oak.crownBase = 0.28f;
+            oak.crownRadius = 0.42f;
+            oak.attractors = 1100;
+            oak.tropism = {0, 0.12f, 0};
+            oak.barkColor = {0.27f, 0.22f, 0.17f};
+            oak.leafColor = {0.17f, 0.33f, 0.09f};
+            oak.leafSize = 0.56f;
+            oak.leavesPerTip = 7;
+            oak.targetTriangles = 42000;
+            v.push_back(oak);
+
+            TreeSpecies birch;
+            birch.name = "자작나무";
+            birch.height = {15, 21};
+            birch.crownBase = 0.4f;
+            birch.crownRadius = 0.24f;
+            birch.crownShape = CrownShape::COLUMN;
+            birch.attractors = 1100;
+            birch.segment = 0.35f;
+            birch.tropism = {0, 0.35f, 0};
+            birch.barkColor = {0.82f, 0.80f, 0.74f};
+            birch.birchBark = true;
+            birch.leafColor = {0.33f, 0.46f, 0.12f};
+            birch.leafSize = 0.35f;
+            birch.leavesPerTip = 16;
+            birch.leafRadiusLimit = 0.025f;
+            birch.targetTriangles = 30000;
+            v.push_back(birch);
+
+            TreeSpecies spruce;
+            spruce.name = "가문비나무";
+            spruce.archetype = TreeArchetype::CONIFER;
+            spruce.height = {18, 26};
+            spruce.crownBase = 0.12f;
+            spruce.crownRadius = 0.2f;
+            spruce.segment = 0.3f;
+            spruce.tipRadius = 0.008f;
+            spruce.barkColor = {0.25f, 0.18f, 0.13f};
+            spruce.leafColor = {0.08f, 0.20f, 0.10f};
+            spruce.leafSize = 0.18f;
+            spruce.leavesPerTip = 5;
+            spruce.leafRadiusLimit = 0.02f;
+            spruce.targetTriangles = 45000;
+            v.push_back(spruce);
+
+            TreeSpecies acacia;
+            acacia.name = "아카시아";
+            acacia.height = {8, 12};
+            acacia.crownBase = 0.45f;
+            acacia.crownRadius = 0.75f;
+            acacia.crownShape = CrownShape::UMBRELLA;
+            acacia.attractors = 800;
+            acacia.segment = 0.35f;
+            acacia.tropism = {0, 0.05f, 0};
+            acacia.barkColor = {0.30f, 0.25f, 0.20f};
+            acacia.leafColor = {0.24f, 0.33f, 0.11f};
+            acacia.leafSize = 0.40f;
+            acacia.leavesPerTip = 9;
+            acacia.targetTriangles = 28000;
+            v.push_back(acacia);
+
+            TreeSpecies palm;
+            palm.name = "야자수";
+            palm.archetype = TreeArchetype::PALM;
+            palm.height = {9, 14};
+            palm.barkColor = {0.42f, 0.36f, 0.27f};
+            palm.leafColor = {0.20f, 0.38f, 0.10f};
+            v.push_back(palm);
+
+            TreeSpecies mushroom;
+            mushroom.name = "거대 버섯 (동굴)";
+            mushroom.archetype = TreeArchetype::MUSHROOM;
+            mushroom.height = {7, 12};
+            mushroom.barkColor = {0.80f, 0.76f, 0.68f}; // stem
+            mushroom.leafColor = {0.46f, 0.20f, 0.33f}; // cap (dark centre -> lighter rim)
+            v.push_back(mushroom);
+
+            TreeSpecies shrub;
+            shrub.name = "덤불 (관목)";
+            shrub.height = {1.4f, 2.6f};
+            shrub.crownBase = 0.08f;
+            shrub.crownRadius = 0.85f;
+            shrub.crownShape = CrownShape::DOME;
+            shrub.stems = 6;
+            shrub.attractors = 900;
+            shrub.segment = 0.11f;
+            shrub.tropism = {0, 0.08f, 0};
+            shrub.tipRadius = 0.004f;
+            shrub.barkColor = {0.30f, 0.25f, 0.19f};
+            shrub.leafColor = {0.15f, 0.30f, 0.08f};
+            shrub.leafSize = 0.17f;
+            shrub.leavesPerTip = 6;
+            shrub.leafRadiusLimit = 0.012f;
+            shrub.targetTriangles = 9000;
+            shrub.understory = true;
+            v.push_back(shrub);
+
+            // ---- pool expansion (biomes need >= 5 species each, design §3.4) ----
+            const auto broadleaf = [](const char *name, glm::vec2 height, float crownBase, float crownRadius,
+                                      CrownShape shape, glm::vec3 bark, glm::vec3 leaf, float leafSize, int target) {
+                TreeSpecies t;
+                t.name = name;
+                t.height = height;
+                t.crownBase = crownBase;
+                t.crownRadius = crownRadius;
+                t.crownShape = shape;
+                t.barkColor = bark;
+                t.leafColor = leaf;
+                t.leafSize = leafSize;
+                t.leavesPerTip = 7;
+                t.targetTriangles = target;
+                return t;
+            };
+            TreeSpecies maple = broadleaf("단풍나무", {12, 18}, 0.3f, 0.45f, CrownShape::ELLIPSOID, {0.33f, 0.27f, 0.22f},
+                                          {0.20f, 0.34f, 0.08f}, 0.5f, 36000);
+            maple.attractors = 1000;
+            maple.tropism = {0, 0.15f, 0};
+            v.push_back(maple); // 7
+
+            TreeSpecies beech = broadleaf("너도밤나무", {20, 28}, 0.42f, 0.33f, CrownShape::ELLIPSOID, {0.45f, 0.44f, 0.41f},
+                                          {0.22f, 0.38f, 0.10f}, 0.48f, 40000);
+            beech.segment = 0.5f;
+            v.push_back(beech); // 8
+
+            TreeSpecies pine = broadleaf("소나무", {16, 24}, 0.62f, 0.3f, CrownShape::UMBRELLA, {0.42f, 0.26f, 0.18f},
+                                         {0.13f, 0.25f, 0.09f}, 0.3f, 34000);
+            pine.needleLeaves = true;
+            pine.leavesPerTip = 8;
+            pine.tropism = {0, 0.3f, 0};
+            v.push_back(pine); // 9
+
+            TreeSpecies fir = spruce;
+            fir.name = "전나무";
+            fir.height = {16, 26};
+            fir.crownBase = 0.08f;
+            fir.crownRadius = 0.17f;
+            fir.barkColor = {0.32f, 0.30f, 0.28f};
+            fir.leafColor = {0.06f, 0.17f, 0.08f};
+            v.push_back(fir); // 10
+
+            TreeSpecies larch = spruce;
+            larch.name = "낙엽송";
+            larch.height = {14, 22};
+            larch.crownBase = 0.2f;
+            larch.crownRadius = 0.2f;
+            larch.leafColor = {0.28f, 0.42f, 0.12f};
+            larch.leavesPerTip = 3;
+            larch.targetTriangles = 30000;
+            v.push_back(larch); // 11
+
+            TreeSpecies dwarfBirch = shrub;
+            dwarfBirch.name = "난쟁이 자작";
+            dwarfBirch.height = {0.5f, 1.1f};
+            dwarfBirch.crownRadius = 0.9f;
+            dwarfBirch.stems = 5;
+            dwarfBirch.segment = 0.06f;
+            dwarfBirch.leafSize = 0.09f;
+            dwarfBirch.leafColor = {0.24f, 0.34f, 0.10f};
+            dwarfBirch.targetTriangles = 5000;
+            v.push_back(dwarfBirch); // 12
+
+            TreeSpecies krummholz = spruce;
+            krummholz.name = "눈잣나무";
+            krummholz.height = {1.2f, 2.6f};
+            krummholz.crownBase = 0.02f;
+            krummholz.crownRadius = 0.55f;
+            krummholz.segment = 0.15f;
+            krummholz.leafSize = 0.14f;
+            krummholz.targetTriangles = 9000;
+            krummholz.understory = true;
+            v.push_back(krummholz); // 13
+
+            TreeSpecies kapok = broadleaf("케이폭", {30, 42}, 0.68f, 0.3f, CrownShape::UMBRELLA, {0.50f, 0.48f, 0.42f},
+                                          {0.16f, 0.32f, 0.08f}, 0.7f, 45000);
+            kapok.attractors = 1200;
+            kapok.segment = 0.7f;
+            v.push_back(kapok); // 14
+
+            TreeSpecies banyan = broadleaf("반얀나무", {16, 24}, 0.3f, 0.55f, CrownShape::ELLIPSOID, {0.40f, 0.36f, 0.30f},
+                                           {0.12f, 0.28f, 0.07f}, 0.55f, 45000);
+            banyan.stems = 3;
+            banyan.segment = 0.55f;
+            v.push_back(banyan); // 15
+
+            TreeSpecies treeFern = palm;
+            treeFern.name = "나무고사리";
+            treeFern.height = {3, 6};
+            treeFern.fronds = 14;
+            treeFern.frondLength = 2.2f;
+            treeFern.trunkRadius = 0.12f;
+            treeFern.barkColor = {0.20f, 0.16f, 0.12f};
+            treeFern.leafColor = {0.18f, 0.40f, 0.10f};
+            treeFern.understory = true;
+            v.push_back(treeFern); // 16
+
+            TreeSpecies baobab = broadleaf("바오밥", {10, 16}, 0.62f, 0.35f, CrownShape::UMBRELLA, {0.52f, 0.45f, 0.38f},
+                                           {0.22f, 0.33f, 0.10f}, 0.35f, 22000);
+            baobab.pipeExponent = 1.6f;
+            baobab.tipRadius = 0.03f;
+            baobab.leavesPerTip = 4;
+            v.push_back(baobab); // 17
+
+            TreeSpecies cactus;
+            cactus.name = "사와로 선인장";
+            cactus.archetype = TreeArchetype::CACTUS;
+            cactus.height = {4, 11};
+            cactus.barkColor = {0.22f, 0.34f, 0.16f};
+            v.push_back(cactus); // 18
+
+            TreeSpecies yucca = palm;
+            yucca.name = "유카";
+            yucca.height = {1.5f, 4.0f};
+            yucca.fronds = 64;
+            yucca.frondLength = 0.9f;
+            yucca.stiffFronds = true;
+            yucca.trunkRadius = 0.1f;
+            yucca.barkColor = {0.35f, 0.30f, 0.22f};
+            yucca.leafColor = {0.35f, 0.42f, 0.22f};
+            v.push_back(yucca); // 19
+
+            TreeSpecies dryBush = shrub;
+            dryBush.name = "마른 덤불";
+            dryBush.height = {0.8f, 1.6f};
+            dryBush.leafSize = 0.08f;
+            dryBush.leavesPerTip = 3;
+            dryBush.barkColor = {0.38f, 0.34f, 0.29f};
+            dryBush.leafColor = {0.30f, 0.33f, 0.18f};
+            dryBush.targetTriangles = 6000;
+            v.push_back(dryBush); // 20
+
+            TreeSpecies dead = broadleaf("고사목", {5, 10}, 0.35f, 0.35f, CrownShape::ELLIPSOID, {0.42f, 0.40f, 0.36f},
+                                         {0, 0, 0}, 0.1f, 9000);
+            dead.leafless = true;
+            dead.attractors = 400;
+            v.push_back(dead); // 21
+
+            TreeSpecies willow = broadleaf("버드나무", {10, 15}, 0.2f, 0.5f, CrownShape::ELLIPSOID, {0.32f, 0.28f, 0.22f},
+                                           {0.30f, 0.42f, 0.12f}, 0.3f, 38000);
+            willow.tropism = {0, -0.3f, 0};
+            willow.leavesPerTip = 9;
+            v.push_back(willow); // 22
+
+            TreeSpecies cypress = spruce;
+            cypress.name = "낙우송";
+            cypress.height = {18, 28};
+            cypress.crownBase = 0.3f;
+            cypress.crownRadius = 0.22f;
+            cypress.barkColor = {0.40f, 0.30f, 0.24f};
+            cypress.leafColor = {0.20f, 0.33f, 0.12f};
+            v.push_back(cypress); // 23
+
+            // climate fitness (T deg C, H 0..1): (min, optimum, max)
+            struct Fit {
+                const char *name;
+                glm::vec3 t, h;
+            };
+            static constexpr Fit FITS[] = {
+                    {"참나무", {4, 14, 25}, {0.25f, 0.7f, 1.01f}},     {"자작나무", {-8, 6, 19}, {0.28f, 0.6f, 0.99f}},
+                    {"가문비나무", {-12, 1, 13}, {0.3f, 0.65f, 1.01f}}, {"아카시아", {18, 28, 42}, {0.06f, 0.4f, 0.68f}},
+                    {"야자수", {19, 29, 42}, {0.28f, 0.8f, 1.01f}},     {"덤불 (관목)", {-9, 16, 40}, {0.12f, 0.55f, 1.01f}},
+                    {"단풍나무", {3, 12, 21}, {0.42f, 0.75f, 1.01f}},   {"너도밤나무", {5, 13, 21}, {0.48f, 0.8f, 1.01f}},
+                    {"소나무", {-6, 8, 23}, {0.22f, 0.5f, 0.82f}},      {"전나무", {-9, 0, 11}, {0.45f, 0.75f, 1.01f}},
+                    {"낙엽송", {-14, -3, 7}, {0.28f, 0.55f, 0.85f}},    {"난쟁이 자작", {-16, -6, 5}, {0.18f, 0.5f, 0.95f}},
+                    {"눈잣나무", {-16, -6, 7}, {0.15f, 0.5f, 0.95f}},   {"케이폭", {21, 28, 42}, {0.62f, 0.9f, 1.01f}},
+                    {"반얀나무", {19, 27, 42}, {0.58f, 0.85f, 1.01f}},  {"나무고사리", {15, 25, 37}, {0.68f, 0.92f, 1.01f}},
+                    {"바오밥", {20, 29, 42}, {0.1f, 0.35f, 0.58f}},     {"사와로 선인장", {19, 32, 48}, {-0.01f, 0.08f, 0.32f}},
+                    {"유카", {14, 28, 44}, {-0.01f, 0.15f, 0.38f}},     {"마른 덤불", {8, 30, 48}, {-0.01f, 0.18f, 0.56f}},
+                    {"고사목", {-16, 20, 48}, {-0.01f, 0.15f, 0.52f}},  {"버드나무", {3, 16, 31}, {0.66f, 0.95f, 1.01f}},
+                    {"낙우송", {9, 20, 33}, {0.76f, 0.95f, 1.01f}},
+            };
+            for (TreeSpecies &t: v) {
+                for (const Fit &f: FITS) {
+                    if (t.name == f.name) {
+                        t.temperature = f.t;
+                        t.humidity = f.h;
+                    }
+                }
+            }
+            for (const char *u: {"난쟁이 자작", "마른 덤불", "덤불 (관목)", "눈잣나무", "나무고사리"}) {
+                for (TreeSpecies &t: v) if (t.name == u) t.understory = true;
+            }
+            for (TreeSpecies &t: v) if (t.archetype == TreeArchetype::MUSHROOM) t.cave = true;
+
+            // boulders: every climate, two sizes (stones with the understory, boulders with the trees)
+            TreeSpecies stone;
+            stone.name = "바위";
+            stone.archetype = TreeArchetype::ROCK;
+            stone.height = {0.35f, 1.3f};
+            stone.barkColor = {0.40f, 0.38f, 0.35f};
+            stone.temperature = {-80, 5, 80};
+            stone.humidity = {-1.0f, 0.3f, 2.0f};
+            stone.understory = true;
+            stone.rock = true;
+            stone.abundance = 0.45f;
+            v.push_back(stone);
+            TreeSpecies boulder = stone;
+            boulder.name = "큰 바위";
+            boulder.height = {1.8f, 4.5f};
+            boulder.understory = false;
+            boulder.abundance = 0.12f;
+            v.push_back(boulder);
+            // scree: small sharp stones on mountain flanks (below cliffs), many of them
+            TreeSpecies scree = stone;
+            scree.name = "너덜 돌";
+            scree.height = {0.25f, 0.8f};
+            scree.barkColor = {0.46f, 0.44f, 0.41f};
+            scree.mountainOnly = true;
+            scree.abundance = 1.6f;
+            v.push_back(scree);
+            // fallen logs in forests (mossy), driftwood on beaches (bleached)
+            TreeSpecies log;
+            log.name = "쓰러진 통나무";
+            log.archetype = TreeArchetype::LOG;
+            log.height = {4.0f, 9.0f};
+            log.barkColor = {0.24f, 0.20f, 0.15f};
+            log.temperature = {-8, 12, 34};
+            log.humidity = {0.35f, 0.75f, 1.3f};
+            log.understory = true;
+            log.abundance = 0.25f;
+            v.push_back(log);
+            TreeSpecies drift = log;
+            drift.name = "유목";
+            drift.height = {2.0f, 6.0f};
+            drift.barkColor = {0.64f, 0.60f, 0.54f};
+            drift.temperature = {-10, 15, 40};
+            drift.humidity = {-1.0f, 0.5f, 2.0f};
+            drift.beachOnly = true;
+            drift.abundance = 2.5f;
+            v.push_back(drift);
+            return v;
+        }();
+        return species;
+    }
+
+    VegetationMesh generateGrassTuft(const uint32_t worldSeed, const uint32_t variant) {
+        Rng rng(seedOf(worldSeed, 0xFFFFu, variant));
+        struct Style {
+            glm::vec2 width, lean, height;
+            float baseWidth, midWidth, midHeight, topHeight;
+            glm::vec3 tip, base;
+        };
+        // 0-3 meadow (fresh, deep, dry, olive), 4 savanna, 5 tundra, 6 reed, 7 fern
+        static constexpr Style STYLES[GRASS_VARIANTS] = {
+                {{0.035f, 0.05f}, {0.12f, 0.35f}, {0.7f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.36f, 0.56f, 0.14f}, {0.13f, 0.25f, 0.06f}},
+                {{0.035f, 0.05f}, {0.12f, 0.35f}, {0.7f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.22f, 0.42f, 0.10f}, {0.08f, 0.19f, 0.04f}},
+                {{0.035f, 0.05f}, {0.12f, 0.35f}, {0.7f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.55f, 0.54f, 0.22f}, {0.19f, 0.24f, 0.09f}},
+                {{0.035f, 0.05f}, {0.12f, 0.35f}, {0.7f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.34f, 0.44f, 0.16f}, {0.12f, 0.20f, 0.06f}},
+                {{0.022f, 0.032f}, {0.08f, 0.25f}, {0.8f, 1.0f}, 1.0f, 0.7f, 0.6f, 1.0f, {0.66f, 0.55f, 0.27f}, {0.30f, 0.26f, 0.12f}},
+                {{0.05f, 0.07f}, {0.30f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.8f, 0.55f, 1.0f, {0.44f, 0.41f, 0.22f}, {0.20f, 0.17f, 0.10f}},
+                {{0.018f, 0.028f}, {0.02f, 0.10f}, {0.8f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.42f, 0.50f, 0.20f}, {0.16f, 0.22f, 0.08f}},
+                {{0.13f, 0.17f}, {0.75f, 1.00f}, {0.8f, 1.0f}, 0.3f, 1.0f, 0.55f, 0.32f, {0.22f, 0.42f, 0.10f}, {0.09f, 0.19f, 0.05f}},
+        };
+        // 8-10: flowering meadow tuft: 3 blades, the two tallest carry a 3-petal head (yellow, white, violet)
+        const bool flowering = variant >= 8;
+        const Style &st = STYLES[flowering ? 0 : variant % 8];
+        MeshBuilder mb;
+        const int BLADES = flowering ? 3 : 5;
+        for (int b = 0; b < BLADES; ++b) {
+            const float yaw = (static_cast<float>(b) + rng.uniform(-0.35f, 0.35f)) * 6.2831853f / BLADES;
+            const glm::vec3 out = {std::cos(yaw), 0, std::sin(yaw)};
+            const glm::vec3 side = glm::normalize(glm::cross(out, glm::vec3(0, 1, 0)) + out * rng.uniform(-0.4f, 0.4f));
+            const glm::vec3 root = out * rng.uniform(0.0f, 0.10f);
+            const float height = rng.uniform(st.height.x, st.height.y);
+            const float lean = rng.uniform(st.lean.x, st.lean.y); // outward reach of the tip (fraction of height)
+            const float width = rng.uniform(st.width.x, st.width.y); // half width at unit height
+            // bend: mid at midHeight leans ~0.4 as much as the tip; ferns arc over (tip lower than mid)
+            const glm::vec3 mid = root + glm::vec3(0, st.midHeight * height, 0) + out * (lean * height * 0.42f);
+            const glm::vec3 top = root + glm::vec3(0, st.topHeight * height, 0) + out * (lean * height);
+            const glm::vec3 face = glm::normalize(glm::cross(side, top - root));
+            const glm::vec3 n = glm::normalize(glm::vec3(0, 1, 0) * 0.7f + face * 0.5f); // mostly up: soft field lighting
+            const glm::vec3 midColor = glm::mix(st.base, st.tip, 0.6f);
+            const uint32_t v0 = mb.vertex(root - side * width * st.baseWidth, n, st.base, VegetationMaterial::LEAF);
+            const uint32_t v1 = mb.vertex(root + side * width * st.baseWidth, n, st.base, VegetationMaterial::LEAF);
+            const uint32_t v2 = mb.vertex(mid + side * width * st.midWidth, n, midColor, VegetationMaterial::LEAF);
+            const uint32_t v3 = mb.vertex(mid - side * width * st.midWidth, n, midColor, VegetationMaterial::LEAF);
+            const uint32_t v4 = mb.vertex(top, n, st.tip, VegetationMaterial::LEAF);
+            mb.triangle(v0, v1, v2);
+            mb.triangle(v0, v2, v3);
+            mb.triangle(v3, v2, v4);
+            if (flowering && b < 2) {
+                // petal colours keep g - r small (the flesh material glows where g exceeds r)
+                static constexpr glm::vec3 PETALS[3] = {{0.95f, 0.78f, 0.12f}, {0.93f, 0.92f, 0.86f}, {0.58f, 0.36f, 0.86f}};
+                const glm::vec3 petal = PETALS[(variant - 8) % 3] * rng.uniform(0.85f, 1.05f);
+                const glm::vec3 up = {0, 1, 0};
+                const uint32_t c = mb.vertex(top + up * 0.01f, up, petal * 0.8f, VegetationMaterial::FLESH);
+                const float r = rng.uniform(0.12f, 0.18f); // (tuft units: x the tuft height, ~6-12 cm)
+                const float a0 = rng.uniform(0.0f, 6.2831853f);
+                for (int k = 0; k < 3; ++k) {
+                    const float a = a0 + static_cast<float>(k) * 2.0943951f;
+                    const glm::vec3 pa = top + glm::vec3(std::cos(a - 0.5f), 0.02f, std::sin(a - 0.5f)) * r;
+                    const glm::vec3 pb = top + glm::vec3(std::cos(a + 0.5f), 0.02f, std::sin(a + 0.5f)) * r;
+                    mb.triangle(c, mb.vertex(pa, up, petal, VegetationMaterial::FLESH),
+                                mb.vertex(pb, up, petal, VegetationMaterial::FLESH));
+                }
+            }
+        }
+        return std::move(mb.mesh);
+    }
+
+    float speciesFitness(const TreeSpecies &species, const float temperature, const float humidity) {
+        const auto ramp = [](const float v, const glm::vec3 r) {
+            if (v <= r.x || v >= r.z) return 0.0f;
+            return v < r.y ? (v - r.x) / std::max(r.y - r.x, 1e-3f) : (r.z - v) / std::max(r.z - r.y, 1e-3f);
+        };
+        if (species.cave) return 0.0f;
+        return ramp(temperature, species.temperature) * ramp(humidity, species.humidity) * species.abundance;
+    }
+
+    VegetationMesh generateTree(const TreeSpecies &species, const uint32_t worldSeed, const uint32_t speciesIndex,
+                                const uint32_t variant, const uint32_t lod) {
+        Rng rng(seedOf(worldSeed, speciesIndex, variant));
+        const float height = rng.uniform(species.height.x, species.height.y);
+        MeshBuilder mb;
+        switch (species.archetype) {
+            case TreeArchetype::SPACE_COLONIZATION:
+            case TreeArchetype::CONIFER: {
+                Skeleton sk = species.archetype == TreeArchetype::CONIFER ? conifer(species, rng, height)
+                                                                          : spaceColonization(species, rng, height);
+                sk.computeRadii(species.tipRadius, species.pipeExponent);
+                buildWood(mb, sk, species, rng, lod);
+                buildLeaves(mb, sk, species, rng, species.archetype == TreeArchetype::CONIFER, lod);
+                break;
+            }
+            case TreeArchetype::PALM: buildPalm(mb, species, rng, height, lod); break;
+            case TreeArchetype::MUSHROOM:
+                buildMushroom(mb, species, rng, height);
+                if (lod > 0) decimate(mb.mesh, lod == 1 ? 0.3f : 0.9f);
+                break;
+            case TreeArchetype::CACTUS: buildCactus(mb, species, rng, height, lod); break;
+            case TreeArchetype::ROCK: buildRock(mb, species, rng, height, lod); break;
+            case TreeArchetype::LOG: buildLog(mb, species, rng, height, lod); break;
+        }
+        return std::move(mb.mesh);
+    }
+} // namespace merutilm::biome

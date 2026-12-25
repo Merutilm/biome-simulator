@@ -1,0 +1,361 @@
+//
+// Created by Claude Opus 5.5 on 2026-12-22.
+//
+
+#pragma once
+#include <functional>
+#include <optional>
+#include "Density.hpp"
+#include "Climate.hpp"
+#include "TerrainLayout.hpp"
+
+namespace merutilm::biome {
+
+    struct SpawnPoint {
+        glm::dvec3 eye;
+        glm::dvec3 lookAt;
+    };
+
+    /**
+     * Picks a spawn for the seed: the 320 m tile (within +-19 km) that mixes sea, lowland and mountains best, then a
+     * lowland point in it, looking at the tile's highest point. CPU reference only (base height), ~1 s.
+     */
+    inline SpawnPoint findSpawn(const uint32_t seed, const float eyeHeight) {
+        constexpr float TILE = 320.0f;
+        constexpr int RADIUS = 60;
+        constexpr int SAMPLES = 16;
+        constexpr float STEP = TILE / SAMPLES;
+        float bestScore = 0;
+        glm::vec2 bestTile = {0, 0};
+        for (int tz = -RADIUS; tz <= RADIUS; ++tz) {
+            for (int tx = -RADIUS; tx <= RADIUS; ++tx) {
+                const glm::vec2 origin = glm::vec2(tx, tz) * TILE;
+                int sea = 0, high = 0, mid = 0;
+                for (int z = 0; z < SAMPLES; ++z) {
+                    for (int x = 0; x < SAMPLES; ++x) {
+                        float mountain;
+                        const float h = calc::base_height(origin + (glm::vec2(x, z) + 0.5f) * STEP, seed, &mountain);
+                        if (h < Constants::SEA_LEVEL) ++sea;
+                        else if (h > 45.0f) ++high;
+                        else ++mid;
+                    }
+                }
+                constexpr float N = SAMPLES * SAMPLES;
+                const float fs = sea / N, fh = high / N, fm = mid / N;
+                const bool coast = fs > 0.08f && fs < 0.3f;
+                const bool mountains = fh > 0.15f && fh < 0.45f;
+                if (const float score = coast && mountains ? fm + fh : 0.0f; score > bestScore) {
+                    bestScore = score;
+                    bestTile = origin;
+                }
+            }
+        }
+
+        // inside the tile: lowland point nearest to the tile centre, and the highest point to look at
+        glm::vec2 stand = bestTile + TILE * 0.5f;
+        glm::vec2 peak = stand;
+        float peakHeight = -1e9f;
+        float bestDistance = 1e9f;
+        for (int z = 0; z < SAMPLES; ++z) {
+            for (int x = 0; x < SAMPLES; ++x) {
+                const glm::vec2 p = bestTile + (glm::vec2(x, z) + 0.5f) * STEP;
+                float mountain;
+                const float h = calc::base_height(p, seed, &mountain);
+                if (h > peakHeight) {
+                    peakHeight = h;
+                    peak = p;
+                }
+                const float distance = glm::length(p - (bestTile + TILE * 0.5f));
+                if (h > 6.0f && h < 22.0f && distance < bestDistance) {
+                    bestDistance = distance;
+                    stand = p;
+                }
+            }
+        }
+        const float ground = calc::surface_height(stand.x, stand.y, seed);
+        const float peakGround = calc::surface_height(peak.x, peak.y, seed);
+        return {.eye = {stand.x, ground + eyeHeight, stand.y}, .lookAt = {peak.x, peakGround * 0.6f, peak.y}};
+    }
+
+    /**
+     * Debug / capture helper: an open cave point at height y near (x, z), looking along the longest open direction.
+     * Spirals outward in 6 m steps up to +-3 km; uses the LOD-0 density (full caves).
+     */
+    inline std::optional<SpawnPoint> findCaveSpot(const uint32_t seed, const float y, const glm::vec2 near,
+                                                  const float clearance = 6.0f, const float minRun = 50.0f,
+                                                  const std::function<bool(glm::vec3)> &filter = {}) {
+        auto open = [&](const glm::vec3 p) { return calc::terrain_density(p, seed) < -0.3f; };
+        constexpr float STEP = 6.0f;
+        constexpr int RINGS = 500;
+        for (int ring = 0; ring <= RINGS; ++ring) {
+            for (int i = -ring; i <= ring; ++i) {
+                for (int side = 0; side < 4; ++side) {
+                    const glm::ivec2 c = side == 0 ? glm::ivec2(i, -ring) : side == 1 ? glm::ivec2(i, ring)
+                                       : side == 2 ? glm::ivec2(-ring, i) : glm::ivec2(ring, i);
+                    if (ring > 0 && (side >= 2) && (i == -ring || i == ring)) continue; // corners once
+                    const glm::vec3 p = {near.x + c.x * STEP, y, near.y + c.y * STEP};
+                    if ((filter && !filter(p)) || !open(p) || !open(p + glm::vec3(0, 5, 0))) {
+                        continue;
+                    }
+                    int sides = 0; // clearance in at least two opposite directions (fissures are narrow)
+                    sides += open(p + glm::vec3(clearance, 0, 0)) && open(p - glm::vec3(clearance, 0, 0));
+                    sides += open(p + glm::vec3(0, 0, clearance)) && open(p - glm::vec3(0, 0, clearance));
+                    if (sides == 0) {
+                        continue;
+                    }
+                    // longest open run among 16 horizontal directions
+                    float bestRun = 0;
+                    glm::vec3 bestDir = {1, 0, 0};
+                    for (int k = 0; k < 16; ++k) {
+                        const float a = static_cast<float>(k) * 0.3926991f;
+                        const glm::vec3 dir = {std::cos(a), 0, std::sin(a)};
+                        float run = 0;
+                        while (run < 120.0f && open(p + dir * (run + 2.0f))) run += 2.0f;
+                        if (run > bestRun) {
+                            bestRun = run;
+                            bestDir = dir;
+                        }
+                    }
+                    if (bestRun < minRun) continue;
+                    return SpawnPoint{glm::dvec3(p), glm::dvec3(p + bestDir * 40.0f - glm::vec3(0, 8, 0))};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    /** Debug / capture helper: nearest column (500 m spiral, <= 100 km) whose seabed lies deeper than minFloorDepth. */
+    inline std::optional<glm::vec2> findSea(const uint32_t seed, const glm::vec2 near, const float minFloorDepth) {
+        for (int ring = 0; ring <= 200; ++ring) {
+            for (int i = -ring; i <= ring; ++i) {
+                for (int side = 0; side < 4; ++side) {
+                    const glm::ivec2 c = side == 0 ? glm::ivec2(i, -ring) : side == 1 ? glm::ivec2(i, ring)
+                                       : side == 2 ? glm::ivec2(-ring, i) : glm::ivec2(ring, i);
+                    const glm::vec2 xz = near + glm::vec2(c) * 500.0f;
+                    float m;
+                    if (calc::base_height(xz, seed, &m) < -minFloorDepth) return xz;
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    /**
+     * Capture helper: nearest river or lake (open water at least ~1 m deep, above the sea), seen from its shore: the
+     * nearest dry ground (>= 1 m above the water) in 24 directions, eye at eyeHeight, looking across the water.
+     */
+    inline std::optional<SpawnPoint> findWaterSpot(const uint32_t seed, const glm::vec2 near,
+                                                   const calc::InlandWater::Kind kind, const float eyeHeight,
+                                                   const float maxTemperature = 100.0f) {
+        const int rings = maxTemperature < 50.0f ? 400 : 120;
+        const float spacing = maxTemperature < 50.0f ? 150.0f : 60.0f;
+        for (int ring = 0; ring <= rings; ++ring) {
+            for (int i = -ring; i <= ring; ++i) {
+                for (int side = 0; side < 4; ++side) {
+                    const glm::ivec2 c = side == 0 ? glm::ivec2(i, -ring) : side == 1 ? glm::ivec2(i, ring)
+                                       : side == 2 ? glm::ivec2(-ring, i) : glm::ivec2(ring, i);
+                    const glm::vec2 xz = near + glm::vec2(c) * spacing;
+                    if (maxTemperature < 50.0f && calc::climate_temperature_sea(xz, seed) > maxTemperature + 3.0f) continue;
+                    const calc::InlandWater w = calc::inland_water(xz, seed);
+                    if (w.kind != kind || w.level < 2.0f) continue;
+                    if (calc::climate_temperature_sea(xz, seed) - 0.0065f * w.level > maxTemperature) continue;
+                    float m;
+                    if (calc::base_height(xz, seed, &m) > w.level - 1.0f) continue;
+                    if (calc::surface_height(xz.x, xz.y, seed) > w.level - 0.6f) continue;
+                    // shore: nearest dry ground
+                    float best = 1e9f;
+                    glm::vec2 shore{};
+                    for (int a = 0; a < 24; ++a) {
+                        const glm::vec2 dir = {std::cos(a * 0.2618f), std::sin(a * 0.2618f)};
+                        for (float d = 4.0f; d < 500.0f; d += 4.0f) {
+                            const glm::vec2 q = xz + dir * d;
+                            if (calc::surface_height(q.x, q.y, seed) > w.level + 1.0f) {
+                                if (d < best) {
+                                    best = d;
+                                    shore = q + dir * 6.0f;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    if (best > 1e8f) continue;
+                    const float y = calc::surface_height(shore.x, shore.y, seed);
+                    const glm::vec2 across = xz + (xz - shore) * 1.5f;
+                    return SpawnPoint{.eye = {shore.x, y + eyeHeight, shore.y},
+                                      .lookAt = {across.x, w.level, across.y}};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    /** Debug / capture helper: nearest doline (300 m cells) with a cenote pit in clear karst, viewed from above its rim. */
+    inline std::optional<SpawnPoint> findCenote(const uint32_t seed, const glm::vec2 near) {
+        for (int ring = 0; ring <= 120; ++ring) {
+            for (int i = -ring; i <= ring; ++i) {
+                for (int side = 0; side < 4; ++side) {
+                    const glm::ivec2 c = side == 0 ? glm::ivec2(i, -ring) : side == 1 ? glm::ivec2(i, ring)
+                                       : side == 2 ? glm::ivec2(-ring, i) : glm::ivec2(ring, i);
+                    const glm::vec2 xz = near + glm::vec2(c) * 300.0f;
+                    calc::Doline dl;
+                    if (!calc::doline_at(xz, seed, dl) || dl.pitDepth < 200.0f) continue;
+                    float m;
+                    const float h = calc::base_height(dl.centre, seed, &m);
+                    if (h < 10.0f || calc::karst_mask(dl.centre, h + dl.depth, seed) < 0.6f) continue;
+                    const float ex = dl.centre.x + dl.radius * 1.3f;
+                    const glm::vec3 eye = {ex, calc::surface_height(ex, dl.centre.y, seed) + 25.0f, dl.centre.y};
+                    return SpawnPoint{glm::dvec3(eye), glm::dvec3(dl.centre.x, h - 60.0f, dl.centre.y)};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    /**
+     * Nearest flat dry land for the tree lineup (6 columns x 4 rows, 24 x 26 m): every sampled ground height in
+     * 3 .. 80 m with less than 12 m relief. Returns the centre of the first row (y = its ground height).
+     */
+    inline glm::dvec3 findLineupSite(const uint32_t seed, const glm::vec2 near) {
+        for (int ring = 0; ring <= 120; ++ring) {
+            for (int i = -ring; i <= ring; ++i) {
+                for (int side = 0; side < 4; ++side) {
+                    const glm::ivec2 c = side == 0 ? glm::ivec2(i, -ring) : side == 1 ? glm::ivec2(i, ring)
+                                       : side == 2 ? glm::ivec2(-ring, i) : glm::ivec2(ring, i);
+                    const glm::vec2 centre = near + glm::vec2(c) * 40.0f;
+                    float lo = 1e9f, hi = -1e9f;
+                    for (int z = -3; z <= 4; ++z) // includes the camera spot ~50 m in front
+                        for (int x = -3; x <= 3; ++x) {
+                            const float h = calc::surface_height(centre.x + x * 24.0f, centre.y + z * 26.0f, seed);
+                            lo = std::min(lo, h);
+                            hi = std::max(hi, h);
+                        }
+                    if (lo > 3.0f && hi < 80.0f && hi - lo < 7.0f) {
+                        return {centre.x, calc::surface_height(centre.x, centre.y, seed), centre.y};
+                    }
+                }
+            }
+        }
+        return {near.x, calc::surface_height(near.x, near.y, seed), near.y};
+    }
+
+    /**
+     * Nearest region of a biome (rings of 300 m samples out to 90 km): the biome must be primary with a small blend at
+     * the sample and at four neighbours 150 m away (coast: next to the sea; alpine: high, rugged mountains). The eye
+     * is placed eyeHeight above the true surface, looking toward the most open of 16 directions.
+     */
+    inline std::optional<SpawnPoint> findBiomeSpot(const uint32_t seed, const glm::vec2 near, const Biome target,
+                                                   const float eyeHeight) {
+        const auto classify = [&](const glm::vec2 xz, float &height, float &mountain) {
+            height = calc::base_height(xz, seed, &mountain);
+            const float bx = calc::base_height(xz + glm::vec2(4, 0), seed, &mountain) - height;
+            const float bz = calc::base_height(xz + glm::vec2(0, 4), seed, &mountain) - height;
+            calc::base_height(xz, seed, &mountain);
+            const float upY = 4.0f / std::sqrt(16.0f + bx * bx + bz * bz);
+            return climate::sample(xz, height, upY, seed);
+        };
+        const auto matches = [&](const glm::vec2 xz) {
+            float h, m;
+            const BiomeSample s = classify(xz, h, m);
+            if (target == Biome::ALPINE) return h > 1800.0f && h < 3200.0f && m > 0.45f; // high, rugged, below the snow
+            if (target == Biome::SNOW) return s.primary == Biome::SNOW && h > 2500.0f;     // snowfields on the ranges
+            if (target == Biome::COAST) return s.primary == Biome::COAST && h > 1.6f;
+            return s.primary == target && s.blend < 0.2f;
+        };
+        constexpr float STEP = 300.0f;
+        for (int ring = 0; ring <= 300; ++ring) {
+            for (int i = -ring; i <= ring; ++i) {
+                for (int side = 0; side < 4; ++side) {
+                    if (ring > 0 && (side >= 2) && (i == -ring || i == ring)) continue; // corners once
+                    const glm::ivec2 c = side == 0 ? glm::ivec2(i, -ring) : side == 1 ? glm::ivec2(i, ring)
+                                       : side == 2 ? glm::ivec2(-ring, i) : glm::ivec2(ring, i);
+                    const glm::vec2 xz = near + glm::vec2(c) * STEP;
+                    if (!matches(xz)) continue;
+                    bool ok = true;
+                    if (target == Biome::COAST) {
+                        ok = false;
+                        for (const glm::vec2 o: {glm::vec2(120, 0), glm::vec2(-120, 0), glm::vec2(0, 120), glm::vec2(0, -120)}) {
+                            float mtn;
+                            if (calc::base_height(xz + o, seed, &mtn) < -3.0f) ok = true;
+                        }
+                    } else if (target != Biome::ALPINE && target != Biome::SNOW) {
+                        for (const glm::vec2 o: {glm::vec2(150, 0), glm::vec2(-150, 0), glm::vec2(0, 150), glm::vec2(0, -150)}) {
+                            if (!matches(xz + o)) ok = false;
+                        }
+                    }
+                    if (!ok) continue;
+                    const float ground = calc::surface_height(xz.x, xz.y, seed);
+                    if (ground < 0.8f) continue;
+                    // stand on walkable ground (a vantage point, not a cliff edge or a 40 degree flank)
+                    {
+                        float steepest = 0.0f;
+                        for (const glm::vec2 o: {glm::vec2(5, 0), glm::vec2(-5, 0), glm::vec2(0, 5), glm::vec2(0, -5)}) {
+                            steepest = std::max(steepest, std::abs(calc::surface_height(xz.x + o.x, xz.y + o.y, seed) - ground) / 5.0f);
+                        }
+                        if (steepest > (target == Biome::ALPINE || target == Biome::SNOW ? 0.6f : 0.35f)) continue;
+                    }
+                    // most open direction: smallest max elevation angle of the terrain 3 .. 400 m ahead (true surface
+                    // near the eye: hillocks, ledges and cliffs of the 3D density; base height beyond 90 m)
+                    // per direction: near obstruction (true surface 3 .. 90 m), far obstruction / peaks / sea terms
+                    float nearW[16], restW[16];
+                    for (int k = 0; k < 16; ++k) {
+                        const float a = 6.2831853f * static_cast<float>(k) / 16.0f;
+                        const glm::vec2 dir = {std::cos(a), std::sin(a)};
+                        float nearWorst = -1e9f;
+                        for (const float d: {3.0f, 6.0f, 10.0f, 20.0f, 45.0f, 90.0f}) {
+                            const glm::vec2 q = xz + dir * d;
+                            const float h = calc::surface_height(q.x, q.y, seed);
+                            nearWorst = std::max(nearWorst, (h - ground - eyeHeight) / d);
+                        }
+                        float worst = -1e9f;
+                        // looking over a drop shows sky and far haze only: prefer views where the ground stays in frame
+                        {
+                            const glm::vec2 q = xz + dir * 30.0f;
+                            const float drop = (calc::surface_height(q.x, q.y, seed) - ground) / 30.0f;
+                            if (drop < -0.3f) worst = (-0.3f - drop) * 1.5f;
+                        }
+                        for (const float d: {160.0f, 260.0f, 400.0f}) {
+                            float mtn;
+                            const float h = calc::base_height(xz + dir * d, seed, &mtn);
+                            worst = std::max(worst, (h - ground - eyeHeight) / d);
+                        }
+                        if (target == Biome::COAST) {
+                            float mtn; // face the sea
+                            if (calc::base_height(xz + dir * 150.0f, seed, &mtn) > -1.0f) worst += 10.0f;
+                        }
+                        if (target == Biome::ALPINE || target == Biome::SNOW) {
+                            // face the peaks: reward high terrain 1.5 - 6 km away
+                            float peak = -1e9f;
+                            for (const float d: {1500.0f, 3000.0f, 6000.0f}) {
+                                float mtn;
+                                peak = std::max(peak, (calc::base_height(xz + dir * d, seed, &mtn) - ground) / d);
+                            }
+                            worst = std::max(worst, 0.0f) * 2.0f - peak;
+                        }
+                        nearW[k] = nearWorst;
+                        restW[k] = worst;
+                    }
+                    // the frame is ~70 degrees wide: a slope beside the view direction fills half of it, so the
+                    // near obstruction counts over the neighbouring directions too (+-22.5 deg), and weighs most
+                    float best = 1e9f;
+                    float bestNear = 1e9f;
+                    glm::vec2 bestDir = {1, 0};
+                    for (int k = 0; k < 16; ++k) {
+                        const float nearCone = std::max(nearW[k], std::max(nearW[(k + 15) % 16], nearW[(k + 1) % 16]));
+                        const float score = std::max(nearCone, 0.0f) * 6.0f + std::max(nearW[k], restW[k]);
+                        if (score < best) {
+                            best = score;
+                            bestNear = nearCone;
+                            const float a = 6.2831853f * static_cast<float>(k) / 16.0f;
+                            bestDir = {std::cos(a), std::sin(a)};
+                        }
+                    }
+                    // a view blocked within 90 m in every direction (gully, against a cliff): try the next sample
+                    if (bestNear > (target == Biome::ALPINE || target == Biome::SNOW ? 0.15f : 0.2f)) continue;
+                    const glm::dvec3 eye = {xz.x, ground + eyeHeight, xz.y};
+                    return SpawnPoint{eye, eye + glm::dvec3(bestDir.x, 0.0, bestDir.y) * 100.0};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+} // namespace merutilm::biome

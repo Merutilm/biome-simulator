@@ -1,0 +1,157 @@
+//
+// Created by Claude Opus 5.5 on 2026-12-22.
+//
+
+#pragma once
+#include <vulkan-helper/engine/internal/RendererImGui.hpp>
+#include <vulkan-helper/engine/sync/TimestampQueryPool.hpp>
+#include "../terrain/ChunkStreamer.hpp"
+#include "../vegetation/VegetationLibrary.hpp"
+#include "../vegetation/GrassSystem.hpp"
+#include "../vulkan/RenderGraphs.hpp"
+#include "../vulkan/PostComputePipelines.hpp"
+#include "../render/GiVolume.hpp"
+#include "../render/MaterialTextures.hpp"
+#include "../render/DlssUpscaler.hpp"
+
+namespace merutilm::biome {
+
+    /** Post-processing / atmosphere options the app passes every frame. */
+    struct PostSettings {
+        float bloom = 0.05f;        // bloom strength (0 = off)
+        float glare = 1.0f;         // sun glare (veiling glare, corona, starburst)
+        float lensFlare = 1.0f;     // lens flare ghosts (0 = off)
+        bool autoExposure = true;   // eye adaptation ("pupil")
+        float compensation = 0.0f;  // EV
+        bool scotopic = true;       // rod vision at night
+        bool particles = true;      // floating dust motes
+        float dt = 1.0f / 60.0f;    // adaptation time step (s)
+        bool resetExposure = false; // jump to the measured luminance (first frame, teleports)
+        // realism options
+        bool taa = true;             // temporal anti-aliasing / TAAU (sub-pixel jitter + history)
+        bool dlss = false;           // DLSS instead of TAAU (only when available)
+        DlssUpscaler::Quality dlssQuality = DlssUpscaler::Quality::QUALITY;
+        bool clouds = true;          // volumetric clouds + cloud shadows
+        bool farTrees = true;        // tree impostors beyond the real trees (720 m .. 5.4 km)
+        bool gi = true;              // probe GI (else analytic sky ambient)
+        bool ao = true;              // ray-traced contact AO
+        float dof = 0.2f;           // depth of field aperture (0 = off), auto-focus on the screen centre
+        float motionBlur = 0.5f;     // camera motion blur shutter fraction (0 = off)
+        float vignette = 0.6f;
+        float grain = 0.2f;
+        float grading = 1.0f;        // colour grading strength
+        bool debugGi = false;        // surfaces show indirect light only
+    };
+
+    /** GPU time per stage of the frame (timestamp queries), ms. */
+    struct FrameTimings {
+        static constexpr uint32_t STAGES = 8;
+        static constexpr const char *NAMES[STAGES] = {"TLAS·풀 컬링", "GI 프로브", "씬 (래스터·셰이딩)",
+                                                      "빛줄기·구름", "TAA", "블룸·노출", "합성 (DOF·톤맵)", "UI"};
+        double stageMs[STAGES] = {};
+        double sceneMs = 0;   // scene raster + shading
+        double presentMs = 0; // everything after the scene up to the swapchain pass
+        double imguiMs = 0;
+        double totalMs = 0;
+    };
+
+    /**
+     * Frame = TLAS build -> scene pass (internal resolution, HDR) -> light shafts (quarter resolution) -> tonemap pass
+     * (swapchain) -> ImGui pass (swapchain, load).
+     */
+    class BiomeRenderer final : public vkh::RendererImGui {
+        RenderGraphScene *sceneGraph = nullptr;
+        RenderGraphPresent *presentGraph = nullptr;
+        RenderGraphVolumetric *volumetricGraph = nullptr;
+        RenderGraphClouds *cloudsGraph = nullptr;
+        RenderGraphPost<SharedImageIndices::MF_TAA, GPCTaa> *taaGraph = nullptr;
+        vkh::RenderContext *cloudsContext = nullptr;
+        vkh::RenderContext *taaContext = nullptr;
+        vkh::BufferContext framesBuffer = {}; // FrameData per frame in flight (host visible)
+        glm::mat4 prevViewProj = glm::mat4(1.0f);
+        glm::dvec3 prevCameraPosition = {};
+        uint64_t temporalFrame = 0;
+        bool historyReset = true;
+        bool taaImagesUndefined = true; // first frame / resize: both TAA images get cleared into SHADER_READ_ONLY
+        vkh::RenderContext *sceneContext = nullptr;
+        vkh::RenderContext *volumetricContext = nullptr;
+        vkh::RenderContext *presentContext = nullptr;
+        std::vector<vkh::RenderContext *> bloomContexts = {}; // down 1..5, up 4..1
+        std::vector<std::unique_ptr<vkh::PipelineConfigurator>> computeConfigurators = {};
+        CPCExposure *exposurePass = nullptr;
+        CPCDlssPrep *dlssPrep = nullptr;       // only when DLSS is available
+        DlssUpscaler *dlss = nullptr;
+        bool dlssReset = true;
+        CPCGiUpdate *giPass = nullptr;
+        std::unique_ptr<MaterialTextures> materials = nullptr; // before the pipelines (their descriptors sample it)
+        std::unique_ptr<GiVolume> giVolume = nullptr;
+        vkh::BufferContext exposureBuffer = {};
+        PostSettings post = {};
+        VkExtent2D lastBloomExtent = {};
+        std::unique_ptr<vkh::TimestampQueryPool> timestamps = nullptr;
+        ScenePush scene = {};
+        glm::dvec3 cameraPosition = {};
+        ChunkStreamer *streamer = nullptr;
+        VegetationLibrary *vegetation = nullptr;
+        GrassSystem *grass = nullptr;
+        FrameTimings lastTimings = {};
+
+    public:
+        template<typename F>
+            requires std::is_invocable_v<F>
+        explicit BiomeRenderer(vkh::Engine &engine, vkh::WindowContext &wc, F &&imguiFunc) :
+            RendererImGui(engine, wc, std::forward<F>(imguiFunc)) {
+            BiomeRenderer::init();
+        }
+
+        ~BiomeRenderer() override { BiomeRenderer::cleanup(); }
+
+        void bindStreamer(ChunkStreamer &chunkStreamer);
+
+        /** DLSS path (the DLSS input images must exist in the shared image context, see refreshSharedImgContexts). */
+        void attachDlss(DlssUpscaler &upscaler);
+
+    private:
+        void cmdDlss(VkCommandBuffer cbh, uint32_t frameIndex, VkExtent2D internal, glm::vec2 jitterNdc,
+                     const PostSettings &post);
+
+    public:
+
+        void bindVegetation(VegetationLibrary &library);
+
+        void bindGrass(GrassSystem &system);
+
+        void setSwampVisible(bool visible);
+
+        /** Full GI probe updates for a few frames (after a teleport). */
+        void resetGi() const { if (giVolume) giVolume->requestWarmup(8); }
+
+        /** Drops the TAA history (teleports, camera cuts); imagesRecreated: the TAA images are new (undefined layout). */
+        void resetHistory(const bool imagesRecreated = false) {
+            historyReset = true;
+            dlssReset = true;
+            if (imagesRecreated) taaImagesUndefined = true;
+        }
+
+        void setPostSettings(const PostSettings &settings) { post = settings; }
+
+        /** Exposure state (adapted luminance, exposure, measured luminance), host visible. */
+        [[nodiscard]] const float *getExposureState() const {
+            return reinterpret_cast<const float *>(exposureBuffer.mappedMemory);
+        }
+
+        void setScene(const ScenePush &push, const glm::dvec3 &camera) {
+            scene = push;
+            cameraPosition = camera;
+        }
+
+        [[nodiscard]] const FrameTimings &getLastTimings() const { return lastTimings; }
+
+    protected:
+        void init() override;
+
+        void cleanup() override;
+
+        void cmdRender(uint32_t swapchainImageIndex) override;
+    };
+} // namespace merutilm::biome

@@ -1,0 +1,58 @@
+#version 460
+//
+// Created by Claude Opus 5.5 on 2026-12-23.
+//
+// Per frame: thins the resident tufts with distance (a tuft survives while its random rank < keep(d)), culls them
+// against the frustum and appends the survivors' indices to this frame's visible list. A second, single-thread
+// dispatch (finalize) clamps the count into the indirect draw command.
+
+layout (local_size_x = 256) in;
+
+struct Tuft {
+    vec3 local;
+    uint packed;
+};
+
+layout (std430, set = 0, binding = 0) readonly buffer Tufts { Tuft tufts[]; };
+layout (std430, set = 0, binding = 1) readonly buffer SlotChunks { ivec4 slotChunks[]; };
+layout (std430, set = 0, binding = 2) readonly buffer SlotActive { uint slotActive[]; }; // [frame][slot]
+layout (std430, set = 0, binding = 3) readonly buffer Counters { uint counters[]; };
+layout (std430, set = 0, binding = 4) writeonly buffer Visible { uint visible[]; };
+// per frame: vertexCount, instanceCount, firstVertex, firstInstance, visibleCounter, pad x3
+layout (std430, set = 0, binding = 5) buffer Commands { uint commands[]; };
+
+layout (push_constant) uniform Push {
+    mat4 viewProj;
+    ivec4 cameraChunk; // xyz, w frame index
+    vec4 cameraFrac;   // xyz, w grass radius
+    uvec4 counts;      // x slots, y tufts per slot, z max visible, w finalize
+} pc;
+
+const float CHUNK_SIZE0 = 64.0;
+const float FULL_DENSITY_DISTANCE = 18.0;
+
+void main() {
+    uint frame = uint(pc.cameraChunk.w);
+    uint cmd = frame * 8u;
+    if (pc.counts.w != 0u) {
+        if (gl_GlobalInvocationID.x == 0u) commands[cmd + 1u] = min(commands[cmd + 4u], pc.counts.z);
+        return;
+    }
+    uint slot = gl_WorkGroupID.y;
+    uint i = gl_GlobalInvocationID.x;
+    if (slotActive[frame * pc.counts.x + slot] == 0u) return;
+    if (i >= min(counters[slot], pc.counts.y)) return;
+    uint index = slot * pc.counts.y + i;
+    Tuft t = tufts[index];
+    vec3 rel = vec3(slotChunks[slot].xyz - pc.cameraChunk.xyz) * CHUNK_SIZE0 - pc.cameraFrac.xyz + t.local;
+    float d = length(rel);
+    if (d > pc.cameraFrac.w) return;
+    float keep = d < FULL_DENSITY_DISTANCE ? 1.0 : pow(FULL_DENSITY_DISTANCE / d, 1.7);
+    if (float(t.packed >> 24) / 255.0 >= keep) return;
+    vec4 clip = pc.viewProj * vec4(rel + vec3(0.0, 0.4, 0.0), 1.0);
+    float margin = 2.5; // m: tuft size incl. far widening
+    if (clip.w < -margin || abs(clip.x) > clip.w + margin * 2.0 || abs(clip.y) > clip.w + margin * 2.0) return;
+    uint slotIndex = atomicAdd(commands[cmd + 4u], 1u);
+    if (slotIndex >= pc.counts.z) return;
+    visible[frame * pc.counts.z + slotIndex] = index;
+}

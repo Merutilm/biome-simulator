@@ -1,0 +1,593 @@
+//
+// Created by Claude Opus 5.5 on 2026-12-22.
+//
+
+#include "ScenePipelines.hpp"
+#include "PostComputePipelines.hpp"
+#include <vulkan-helper/engine/repo/GlobalSamplerRepo.hpp>
+#include <vulkan-helper/engine/img/StorageImage.hpp>
+#include "render/GiVolume.hpp"
+#include "render/MaterialTextures.hpp"
+
+namespace merutilm::biome {
+
+    namespace {
+        VkSamplerCreateInfo samplerInfo(const VkFilter filter) {
+            return {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+                    .pNext = nullptr,
+                    .flags = 0,
+                    .magFilter = filter,
+                    .minFilter = filter,
+                    .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+                    .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                    .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                    .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                    .mipLodBias = 0,
+                    .anisotropyEnable = VK_FALSE,
+                    .maxAnisotropy = 1,
+                    .compareEnable = VK_FALSE,
+                    .compareOp = VK_COMPARE_OP_ALWAYS,
+                    .minLod = 0,
+                    .maxLod = 0,
+                    .borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
+                    .unnormalizedCoordinates = VK_FALSE};
+        }
+
+        VkSamplerCreateInfo repeatSamplerInfo() {
+            VkSamplerCreateInfo info = samplerInfo(VK_FILTER_LINEAR);
+            info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+            info.addressModeU = info.addressModeV = info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+            info.maxLod = VK_LOD_CLAMP_NONE;
+            return info;
+        }
+    } // namespace
+
+    void GPCSceneBase::appendSurfaceInputs(vkh::DescriptorManager &manager, const uint32_t base) {
+        vkh::Sampler &repeat = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(repeatSamplerInfo());
+        const MaterialTextures &materials = MaterialTextures::get();
+        auto albedo = std::make_unique<vkh::CombinedImageSampler>(wc.core, repeat, false);
+        albedo->setImageContext(materials.getAlbedo());
+        auto surface = std::make_unique<vkh::CombinedImageSampler>(wc.core, repeat, false);
+        surface->setImageContext(materials.getSurface());
+        manager.appendCombinedImgSampler(base, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(albedo));
+        manager.appendCombinedImgSampler(base + 1, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(surface));
+        manager.appendExternSSBO(base + 2, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(GiVolume::get().getBuffer()));
+    }
+
+    void GPCSceneBase::configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) {
+        vkh::HostDataObjectManager manager;
+        manager.reserve<ScenePush>(PUSH_SCENE);
+        scenePush = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                                        std::move(manager));
+        pipelineLayoutManager.appendPushConstantManager(scenePush.get());
+    }
+
+    // ---------------- terrain ----------------
+
+    void GPCTerrain::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        manager.appendExternSSBO(0, VK_SHADER_STAGE_VERTEX_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        manager.appendExternSSBO(1, VK_SHADER_STAGE_VERTEX_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        // written by bindBuffers once the TLAS exist (no null acceleration structure descriptors)
+        manager.appendAccelerationStructure(2, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                            std::make_unique<vkh::ExternAccelerationStructure>());
+        appendSurfaceInputs(manager, 3);
+        appendUniqueDescriptor(SET_TERRAIN, descriptors, std::move(manager));
+    }
+
+    void GPCTerrain::bindBuffers(const vkh::BufferContext &vertexPool, const vkh::BufferContext &indexPool,
+                                 const vkh::BufferContext &chunkTable,
+                                 const std::vector<VkAccelerationStructureKHR> &tlas) {
+        indexBuffer = &indexPool;
+        vkh::Descriptor &descriptor = getDescriptor(SET_TERRAIN);
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 2).handles = tlas;
+        descriptor.get<vkh::ExternShaderStorage>(0, 0).context = vertexPool;
+        descriptor.get<vkh::ExternShaderStorage>(0, 1).context = chunkTable;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCTerrain::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex,
+                               vkh::DescIndexPicker &&descIndices) {
+        if (drawBuffer == nullptr || indexBuffer == nullptr || drawCount == 0) {
+            return;
+        }
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        cmdBindIndexBuffer(cbh, *indexBuffer, 0, VK_INDEX_TYPE_UINT16);
+        cmdDrawIndexedIndirect(cbh, *drawBuffer, drawOffset, drawCount); // multiDrawIndirect when drawCount > 1
+    }
+
+    // ---------------- water ----------------
+
+    void GPCWater::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        for (uint32_t binding = 0; binding < 3; ++binding) { // vertex pool, index pool, chunk table
+            manager.appendExternSSBO(binding, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                     std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        }
+        manager.appendAccelerationStructure(3, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                            std::make_unique<vkh::ExternAccelerationStructure>());
+        appendSurfaceInputs(manager, 4);
+        appendUniqueDescriptor(SET_WATER, descriptors, std::move(manager));
+    }
+
+    void GPCWater::bindBuffers(const vkh::BufferContext &vertexPool, const vkh::BufferContext &indexPool,
+                               const vkh::BufferContext &chunkTable, const std::vector<VkAccelerationStructureKHR> &tlas) {
+        vkh::Descriptor &descriptor = getDescriptor(SET_WATER);
+        descriptor.get<vkh::ExternShaderStorage>(0, 0).context = vertexPool;
+        descriptor.get<vkh::ExternShaderStorage>(0, 1).context = indexPool;
+        descriptor.get<vkh::ExternShaderStorage>(0, 2).context = chunkTable;
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 3).handles = tlas;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCWater::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        // instance 0: sea; instance 1: swamp water (only when swamps are near the camera)
+        vkCmdDraw(cbh, GRID_QUADS * GRID_QUADS * 6, 1, 0, 0);
+        if (swampVisible) vkCmdDraw(cbh, GRID_QUADS * GRID_QUADS * 6, 1, 0, 1);
+    }
+
+    // ---------------- far tree impostors ----------------
+
+    void GPCFarTrees::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        manager.appendAccelerationStructure(0, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                            std::make_unique<vkh::ExternAccelerationStructure>());
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void GPCFarTrees::bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas) {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 0).handles = tlas;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCFarTrees::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        if (!enabled) return;
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        vkCmdDraw(cbh, 6, BANDS * SIDE * SIDE, 0, 0);
+    }
+
+    // ---------------- lava ----------------
+
+    void GPCLava::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        cmdDrawNonIndexed(cbh, 6);
+    }
+
+    // ---------------- vegetation ----------------
+
+    void GPCVegetation::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        manager.appendExternSSBO(0, VK_SHADER_STAGE_VERTEX_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        manager.appendExternSSBO(1, VK_SHADER_STAGE_VERTEX_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        manager.appendAccelerationStructure(2, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                            std::make_unique<vkh::ExternAccelerationStructure>());
+        for (const uint32_t binding: {3u, 4u}) { // unused here: keeps the layout of the grass pipeline (same fragment shader)
+            manager.appendExternSSBO(binding, VK_SHADER_STAGE_VERTEX_BIT,
+                                     std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        }
+        appendSurfaceInputs(manager, 5);
+        appendUniqueDescriptor(SET_VEGETATION, descriptors, std::move(manager));
+    }
+
+    void GPCVegetation::bindBuffers(const vkh::BufferContext &vertices, const vkh::BufferContext &indices,
+                                    const vkh::BufferContext &instances,
+                                    const std::vector<VkAccelerationStructureKHR> &tlas) {
+        indexBuffer = &indices;
+        vkh::Descriptor &descriptor = getDescriptor(SET_VEGETATION);
+        descriptor.get<vkh::ExternShaderStorage>(0, 0).context = vertices;
+        descriptor.get<vkh::ExternShaderStorage>(0, 1).context = instances;
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 2).handles = tlas;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCVegetation::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex,
+                                  vkh::DescIndexPicker &&descIndices) {
+        if (indexBuffer == nullptr || draws.empty()) {
+            return;
+        }
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        cmdBindIndexBuffer(cbh, *indexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        for (const Draw &d: draws) {
+            vkCmdDrawIndexed(cbh, d.indexCount, d.instanceCount, d.firstIndex, d.vertexOffset, d.firstInstance);
+        }
+    }
+
+    // ---------------- grass ----------------
+
+    void GPCGrass::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        for (const uint32_t binding: {0u, 1u}) {
+            manager.appendExternSSBO(binding, VK_SHADER_STAGE_VERTEX_BIT,
+                                     std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        }
+        manager.appendAccelerationStructure(2, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                            std::make_unique<vkh::ExternAccelerationStructure>());
+        for (const uint32_t binding: {3u, 4u}) {
+            manager.appendExternSSBO(binding, VK_SHADER_STAGE_VERTEX_BIT,
+                                     std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        }
+        appendSurfaceInputs(manager, 5);
+        appendUniqueDescriptor(SET_GRASS, descriptors, std::move(manager));
+    }
+
+    void GPCGrass::bindBuffers(const vkh::BufferContext &variants, const vkh::BufferContext &tufts,
+                               const vkh::BufferContext &slotChunks, const vkh::BufferContext &visible,
+                               const vkh::BufferContext &commandBuffer,
+                               const std::vector<VkAccelerationStructureKHR> &tlas) {
+        commands = &commandBuffer;
+        vkh::Descriptor &descriptor = getDescriptor(SET_GRASS);
+        descriptor.get<vkh::ExternShaderStorage>(0, 0).context = variants;
+        descriptor.get<vkh::ExternShaderStorage>(0, 1).context = tufts;
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 2).handles = tlas;
+        descriptor.get<vkh::ExternShaderStorage>(0, 3).context = slotChunks;
+        descriptor.get<vkh::ExternShaderStorage>(0, 4).context = visible;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCGrass::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        if (commands == nullptr) {
+            return;
+        }
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        vkCmdDrawIndirect(cbh, commands->buffer, commandOffset, 1, sizeof(VkDrawIndirectCommand));
+    }
+
+    // ---------------- volumetric ----------------
+
+    void GPCVolumetric::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::Sampler &nearest = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_NEAREST));
+        auto depth = std::make_unique<vkh::CombinedImageSampler>(wc.core, nearest, true);
+        depth->setImageContextMF(wc.getSharedImageContext().getImageContextMF(SharedImageIndices::MF_SCENE_DEPTH));
+        vkh::DescriptorManager manager;
+        manager.appendCombinedImgSampler(0, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(depth));
+        manager.appendAccelerationStructure(1, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                            std::make_unique<vkh::ExternAccelerationStructure>());
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void GPCVolumetric::bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas) {
+        tlasHandles = tlas;
+        writeAll();
+    }
+
+    void GPCVolumetric::renderContextRefreshed() {
+        if (!tlasHandles.empty()) {
+            writeAll(); // the depth image is recreated on resize / render scale changes
+        }
+    }
+
+    void GPCVolumetric::writeAll() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        descriptor.get<vkh::CombinedImageSampler>(0, 0).setImageContextMF(
+                wc.getSharedImageContext().getImageContextMF(SharedImageIndices::MF_SCENE_DEPTH));
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 1).handles = tlasHandles;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCVolumetric::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex,
+                                  vkh::DescIndexPicker &&descIndices) {
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        cmdDrawNonIndexed(cbh, 3);
+    }
+
+    // ---------------- sky ----------------
+
+    void GPCSky::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        cmdDrawNonIndexed(cbh, 3);
+    }
+
+    // ---------------- present ----------------
+
+    void GPCPresent::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<PresentPush>(PUSH_PRESENT);
+        presentPush = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_FRAGMENT_BIT, std::move(host));
+        manager.appendPushConstantManager(presentPush.get());
+    }
+
+    void GPCPresent::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::Sampler &linear = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_LINEAR));
+        vkh::Sampler &nearest = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_NEAREST));
+        auto &shared = wc.getSharedImageContext();
+        vkh::DescriptorManager manager;
+        const std::pair<uint32_t, bool> inputs[] = {{SharedImageIndices::MF_TAA, true},
+                                                    {SharedImageIndices::MF_BLOOM_UP_1, true},
+                                                    {SharedImageIndices::MF_SCENE_DEPTH, false}};
+        for (uint32_t i = 0; i < 3; ++i) {
+            auto sampler = std::make_unique<vkh::CombinedImageSampler>(wc.core, inputs[i].second ? linear : nearest, true);
+            sampler->setImageContextMF(shared.getImageContextMF(inputs[i].first));
+            manager.appendCombinedImgSampler(i, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(sampler));
+        }
+        for (const uint32_t binding: {3u, 4u}) {
+            manager.appendExternSSBO(binding, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                     std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        }
+        appendUniqueDescriptor(SET_SCENE, descriptors, std::move(manager));
+    }
+
+    void GPCPresent::bindExposure(const vkh::BufferContext &buffer) {
+        exposure = &buffer;
+        writeAll();
+    }
+
+    void GPCPresent::renderContextRefreshed() { writeAll(); }
+
+    void GPCPresent::writeAll() {
+        // shared images are recreated on resize: re-point the samplers and rewrite both frames
+        vkh::Descriptor &descriptor = getDescriptor(SET_SCENE);
+        auto &shared = wc.getSharedImageContext();
+        const uint32_t images[] = {SharedImageIndices::MF_TAA, SharedImageIndices::MF_BLOOM_UP_1,
+                                   SharedImageIndices::MF_SCENE_DEPTH};
+        for (uint32_t i = 0; i < 3; ++i) descriptor.get<vkh::CombinedImageSampler>(0, i).setImageContextMF(shared.getImageContextMF(images[i]));
+        if (exposure != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, 3).context = *exposure;
+        if (frames != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, 4).context = *frames;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    // ---------------- clouds ----------------
+
+    void GPCClouds::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::Sampler &nearest = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_NEAREST));
+        auto depth = std::make_unique<vkh::CombinedImageSampler>(wc.core, nearest, true);
+        depth->setImageContextMF(wc.getSharedImageContext().getImageContextMF(SharedImageIndices::MF_SCENE_DEPTH));
+        vkh::DescriptorManager manager;
+        manager.appendCombinedImgSampler(0, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(depth));
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void GPCClouds::renderContextRefreshed() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        descriptor.get<vkh::CombinedImageSampler>(0, 0).setImageContextMF(
+                wc.getSharedImageContext().getImageContextMF(SharedImageIndices::MF_SCENE_DEPTH));
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCClouds::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        cmdDrawNonIndexed(cbh, 3);
+    }
+
+    // ---------------- TAA ----------------
+
+    void GPCTaa::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<glm::uvec4>(PUSH_SLOT);
+        push = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_FRAGMENT_BIT, std::move(host));
+        manager.appendPushConstantManager(push.get());
+    }
+
+    namespace {
+        /** The other frame-in-flight images: frame i samples image 1 - i (the previous frame's output). */
+        vkh::MultiframeImageContext swapped(const vkh::MultiframeImageContext &images) {
+            vkh::MultiframeImageContext result = images;
+            if (result.size() == 2) std::swap(result[0], result[1]);
+            return result;
+        }
+    } // namespace
+
+    void GPCTaa::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::Sampler &linear = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_LINEAR));
+        vkh::Sampler &nearest = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_NEAREST));
+        auto &shared = wc.getSharedImageContext();
+        vkh::DescriptorManager manager;
+        const std::pair<uint32_t, bool> inputs[] = {{SharedImageIndices::MF_SCENE_COLOR, false},
+                                                    {SharedImageIndices::MF_VOLUMETRIC, true},
+                                                    {SharedImageIndices::MF_CLOUDS, true},
+                                                    {SharedImageIndices::MF_SCENE_DEPTH, false}};
+        for (uint32_t i = 0; i < 4; ++i) {
+            auto sampler = std::make_unique<vkh::CombinedImageSampler>(wc.core, inputs[i].second ? linear : nearest, true);
+            sampler->setImageContextMF(shared.getImageContextMF(inputs[i].first));
+            manager.appendCombinedImgSampler(i, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(sampler));
+        }
+        auto history = std::make_unique<vkh::CombinedImageSampler>(wc.core, linear, true);
+        history->setImageContextMF(swapped(shared.getImageContextMF(SharedImageIndices::MF_TAA)));
+        manager.appendCombinedImgSampler(4, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(history));
+        manager.appendExternSSBO(5, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void GPCTaa::writeAll() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        auto &shared = wc.getSharedImageContext();
+        const uint32_t images[] = {SharedImageIndices::MF_SCENE_COLOR, SharedImageIndices::MF_VOLUMETRIC,
+                                   SharedImageIndices::MF_CLOUDS, SharedImageIndices::MF_SCENE_DEPTH};
+        for (uint32_t i = 0; i < 4; ++i) descriptor.get<vkh::CombinedImageSampler>(0, i).setImageContextMF(shared.getImageContextMF(images[i]));
+        descriptor.get<vkh::CombinedImageSampler>(0, 4).setImageContextMF(swapped(shared.getImageContextMF(SharedImageIndices::MF_TAA)));
+        if (frames != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, 5).context = *frames;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    // ---------------- post inputs (bloom) ----------------
+
+    void GPCPostInputs::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::Sampler &linear = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_LINEAR));
+        vkh::DescriptorManager manager;
+        for (uint32_t i = 0; i < inputs.size(); ++i) {
+            auto sampler = std::make_unique<vkh::CombinedImageSampler>(wc.core, linear, true);
+            sampler->setImageContextMF(wc.getSharedImageContext().getImageContextMF(inputs[i]));
+            manager.appendCombinedImgSampler(i, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(sampler));
+        }
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void GPCPostInputs::renderContextRefreshed() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        for (uint32_t i = 0; i < inputs.size(); ++i) {
+            descriptor.get<vkh::CombinedImageSampler>(0, i).setImageContextMF(wc.getSharedImageContext().getImageContextMF(inputs[i]));
+        }
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    // ---------------- particles ----------------
+
+    void GPCParticles::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        manager.appendAccelerationStructure(0, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternAccelerationStructure>());
+        appendUniqueDescriptor(SET_PARTICLES, descriptors, std::move(manager));
+    }
+
+    void GPCParticles::bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas) {
+        vkh::Descriptor &descriptor = getDescriptor(SET_PARTICLES);
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 0).handles = tlas;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCParticles::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        if (!enabled) return;
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        vkCmdDraw(cbh, PARTICLES * 6, 1, 0, 0);
+        vkCmdDraw(cbh, PRECIP_PARTICLES * 6, 1, 0, 1); // rain / snow (the shader drops them when it is dry)
+    }
+    // ---------------- GI probe update ----------------
+
+    void CPCGiUpdate::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<ScenePush>(PUSH_SCENE);
+        scenePush = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_COMPUTE_BIT, std::move(host));
+        manager.appendPushConstantManager(scenePush.get());
+    }
+
+    void CPCGiUpdate::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        manager.appendExternSSBO(0, VK_SHADER_STAGE_COMPUTE_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(GiVolume::get().getBuffer()));
+        manager.appendAccelerationStructure(1, VK_SHADER_STAGE_COMPUTE_BIT, std::make_unique<vkh::ExternAccelerationStructure>());
+        for (const uint32_t binding: {2u, 3u, 4u}) {
+            manager.appendExternSSBO(binding, VK_SHADER_STAGE_COMPUTE_BIT,
+                                     std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        }
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void CPCGiUpdate::bindBuffers(const vkh::BufferContext &vertexPool, const vkh::BufferContext &indexPool,
+                                  const vkh::BufferContext &chunkTable, const std::vector<VkAccelerationStructureKHR> &tlas) {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 1).handles = tlas;
+        descriptor.get<vkh::ExternShaderStorage>(0, 2).context = vertexPool;
+        descriptor.get<vkh::ExternShaderStorage>(0, 3).context = indexPool;
+        descriptor.get<vkh::ExternShaderStorage>(0, 4).context = chunkTable;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+        bound = true;
+    }
+
+    // ---------------- exposure ----------------
+
+    void CPCExposure::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<ExposureParams>(PUSH_PARAMS);
+        paramsPush = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_COMPUTE_BIT, std::move(host));
+        manager.appendPushConstantManager(paramsPush.get());
+    }
+
+    void CPCExposure::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::Sampler &linear = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_LINEAR));
+        auto sampler = std::make_unique<vkh::CombinedImageSampler>(wc.core, linear, true);
+        sampler->setImageContextMF(wc.getSharedImageContext().getImageContextMF(SOURCE));
+        vkh::DescriptorManager manager;
+        manager.appendCombinedImgSampler(0, VK_SHADER_STAGE_COMPUTE_BIT, std::move(sampler));
+        manager.appendExternSSBO(1, VK_SHADER_STAGE_COMPUTE_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void CPCExposure::writeAll() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        descriptor.get<vkh::CombinedImageSampler>(0, 0).setImageContextMF(wc.getSharedImageContext().getImageContextMF(SOURCE));
+        if (state != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, 1).context = *state;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    // ---------------- DLSS inputs ----------------
+
+    void CPCDlssPrep::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<glm::uvec4>(PUSH_SLOT);
+        slotPush = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_COMPUTE_BIT, std::move(host));
+        manager.appendPushConstantManager(slotPush.get());
+    }
+
+    void CPCDlssPrep::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::Sampler &linear = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_LINEAR));
+        vkh::Sampler &nearest = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_NEAREST));
+        auto &shared = wc.getSharedImageContext();
+        vkh::DescriptorManager manager;
+        const std::pair<uint32_t, vkh::Sampler *> inputs[] = {{SharedImageIndices::MF_SCENE_COLOR, &nearest},
+                                                              {SharedImageIndices::MF_VOLUMETRIC, &linear},
+                                                              {SharedImageIndices::MF_CLOUDS, &linear},
+                                                              {SharedImageIndices::MF_SCENE_DEPTH, &nearest}};
+        uint32_t binding = 0;
+        for (const auto &[index, sampler]: inputs) {
+            auto s = std::make_unique<vkh::CombinedImageSampler>(wc.core, *sampler, true);
+            s->setImageContextMF(shared.getImageContextMF(index));
+            manager.appendCombinedImgSampler(binding++, VK_SHADER_STAGE_COMPUTE_BIT, std::move(s));
+        }
+        manager.appendExternSSBO(4, VK_SHADER_STAGE_COMPUTE_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        for (const uint32_t index: {SharedImageIndices::MF_DLSS_COLOR, SharedImageIndices::MF_DLSS_MOTION}) {
+            auto image = std::make_unique<vkh::StorageImage>(wc.core, true);
+            image->setImageContextMF(shared.getImageContextMF(index));
+            manager.appendStorageImage(index == SharedImageIndices::MF_DLSS_COLOR ? 5 : 6, VK_SHADER_STAGE_COMPUTE_BIT,
+                                       std::move(image));
+        }
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void CPCDlssPrep::writeAll() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        auto &shared = wc.getSharedImageContext();
+        const uint32_t inputs[] = {SharedImageIndices::MF_SCENE_COLOR, SharedImageIndices::MF_VOLUMETRIC,
+                                   SharedImageIndices::MF_CLOUDS, SharedImageIndices::MF_SCENE_DEPTH};
+        for (uint32_t b = 0; b < 4; ++b) descriptor.get<vkh::CombinedImageSampler>(0, b).setImageContextMF(shared.getImageContextMF(inputs[b]));
+        if (frames != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, 4).context = *frames;
+        descriptor.get<vkh::StorageImage>(0, 5).setImageContextMF(shared.getImageContextMF(SharedImageIndices::MF_DLSS_COLOR));
+        descriptor.get<vkh::StorageImage>(0, 6).setImageContextMF(shared.getImageContextMF(SharedImageIndices::MF_DLSS_MOTION));
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+} // namespace merutilm::biome

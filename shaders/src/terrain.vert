@@ -1,0 +1,30 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+//
+// Created by Claude Opus 5.5 on 2026-12-22.
+//
+// Vertex pulling from the shared vertex pool (gl_VertexIndex = uint16 index + the chunk's vertexOffset). gl_InstanceIndex = chunk table slot (firstInstance of the indirect command).
+// Chunk origin minus camera is evaluated in integers first, so precision does not depend on the distance
+// from the world origin.
+
+#include "terrain_common.glsl"
+#include "scene_common.glsl"
+
+layout (push_constant) uniform Push { ScenePush scene; };
+layout (std430, set = 0, binding = 0) readonly buffer Pool { PackedVertex vertices[]; };
+layout (std430, set = 0, binding = 1) readonly buffer Chunks { ChunkEntry chunks[]; };
+
+layout (location = 0) out vec3 outRelPos;
+layout (location = 1) out vec3 outWorldPos;
+layout (location = 2) out vec3 outNormal;
+
+void main() {
+    PackedVertex v = vertices[gl_VertexIndex];
+    ivec4 chunk = chunks[gl_InstanceIndex].coordLevel;
+    ivec3 originChunks0 = chunk.xyz * (1 << chunk.w); // chunk origin in LOD-0 chunk units
+    vec3 rel = vec3(originChunks0 - scene.cameraChunk.xyz) * CHUNK_SIZE0 - scene.cameraFrac.xyz + v.local;
+    outRelPos = rel;
+    outWorldPos = rel + cameraWorld(scene);
+    outNormal = decodeNormal(v.normalOct);
+    gl_Position = scene.viewProj * vec4(rel, 1.0);
+}

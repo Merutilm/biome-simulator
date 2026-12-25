@@ -1,0 +1,141 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_16bit_storage : require
+//
+// Created by Claude Opus 5.5 on 2026-12-23.
+//
+// Grass generation for one LOD-0 chunk (once, when the chunk enters the grass radius): one thread per terrain
+// triangle. Tufts per triangle ~ area x biome density (patchy), dropped on steep, wet or covered ground (an upward ray
+// against terrain only: cave floors and overhangs get none). Deterministic in (chunk, triangle, seed).
+
+layout (local_size_x = 64) in;
+
+#include "terrain_common.glsl"
+#include "density.glsl"
+#include "climate.glsl"
+
+struct Tuft {
+    vec3 local;  // chunk-local position (m)
+    uint packed; // yaw 8 | height 8 (x 2 m / 255) | variant 4 | tint 4 | rank 8
+};
+
+layout (std430, set = 0, binding = 0) readonly buffer Pool { PackedVertex vertices[]; };
+layout (std430, set = 0, binding = 1) readonly buffer Indices { uint16_t indices[]; };
+layout (std430, set = 0, binding = 2) readonly buffer Chunks { ChunkEntry chunks[]; };
+layout (std430, set = 0, binding = 3) writeonly buffer Tufts { Tuft tufts[]; };
+layout (std430, set = 0, binding = 4) buffer Counters { uint counters[]; };
+layout (set = 0, binding = 5) uniform accelerationStructureEXT tlas;
+
+layout (push_constant) uniform Push {
+    ivec4 chunk;       // xyz LOD-0 chunk, w chunk table slot
+    ivec4 cameraChunk; // xyz camera LOD-0 chunk, w seed
+    uvec4 slot;        // x grass slot, y triangles, z tufts per slot
+} pc;
+
+const uint TERRAIN_RAY_MASK = 0x01u;
+const uint MAX_TUFTS_PER_TRIANGLE = 512u;
+
+uint hashU(uint x) {
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+float unitHash(uint h) { return float(h >> 8) * (1.0 / 16777216.0); }
+
+void main() {
+    uint tri = gl_GlobalInvocationID.x;
+    if (tri >= pc.slot.y) return;
+    uint seed = uint(pc.cameraChunk.w);
+    ChunkEntry e = chunks[pc.chunk.w];
+    uint base = (e.mesh.y + tri) * 3u;
+    PackedVertex v0 = vertices[e.mesh.x + uint(indices[base])];
+    PackedVertex v1 = vertices[e.mesh.x + uint(indices[base + 1u])];
+    PackedVertex v2 = vertices[e.mesh.x + uint(indices[base + 2u])];
+    vec3 a = v0.local, b = v1.local, c = v2.local;
+    vec3 cr = cross(b - a, c - a);
+    float area = 0.5 * length(cr);
+    if (area < 1e-4) return;
+    vec3 n = cr / (2.0 * area);
+    vec3 nv = decodeNormal(v0.normalOct) + decodeNormal(v1.normalOct) + decodeNormal(v2.normalOct);
+    if (dot(n, nv) < 0.0) n = -n;
+    if (n.y < 0.62) return;
+
+    vec3 triCentre = (a + b + c) / 3.0;
+    vec3 world = vec3(pc.chunk.xyz) * CHUNK_SIZE0 + triCentre;
+    if (world.y < 0.6) return; // sea / wet beach
+
+    // swamp water: none in deeper water, only reeds in the shallow margin
+    float baseMountain;
+    InlandWater inland;
+    float groundBase = baseHeightWater(world.xz, seed, baseMountain, inland);
+    bool reedsOnly = false;
+    // rivers and lakes: none under water, reeds along the waterline
+    if (inland.kind != WATER_NONE) {
+        float waterDepth = inland.level - world.y;
+        if (waterDepth > 0.35) return;
+        reedsOnly = waterDepth > -0.25;
+    }
+    if (swampWeight(world.xz, groundBase, seed) >= 0.5) {
+        float waterDepth = groundBase + SWAMP_WATER_OFFSET - world.y;
+        if (waterDepth > 0.45) return;
+        reedsOnly = waterDepth > -0.05;
+    }
+    BiomeSample bs = biomeSample(world.xz, world.y, n.y, seed);
+    float meadow = fbm(vec3(world.xz / 40.0, 9.3), 2, seed + 120u) * 0.5 + 0.5;
+    float density = mix(GRASS_DENSITY[bs.primary], GRASS_DENSITY[bs.secondary], bs.blend) *
+                    smoothstep(0.62, 0.8, n.y) * mix(0.55, 1.15, meadow);
+    uint h = hashU(tri * 0x9E3779B1u ^ hashU(uint(pc.chunk.x) * 73856093u ^ uint(pc.chunk.y) * 19349663u ^
+                                             uint(pc.chunk.z) * 83492791u ^ seed));
+    uint count = min(uint(floor(area * density + unitHash(h))), MAX_TUFTS_PER_TRIANGLE);
+    if (count == 0u) return;
+
+    // covered ground (cave floor, overhang): no grass
+    vec3 origin = vec3(pc.chunk.xyz - pc.cameraChunk.xyz) * CHUNK_SIZE0 + triCentre + n * 0.3;
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, TERRAIN_RAY_MASK,
+                          origin, 0.0, vec3(0.0, 1.0, 0.0), 150.0);
+    while (rayQueryProceedEXT(query)) {
+    }
+    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT) return;
+
+    uint first = atomicAdd(counters[pc.slot.x], count);
+    if (first >= pc.slot.z) return;
+    count = min(count, pc.slot.z - first);
+    uint dst = pc.slot.x * pc.slot.z + first;
+    for (uint k = 0u; k < count; ++k) {
+        uint hk = hashU(h + k * 0x9E3779B9u);
+        float r1 = unitHash(hk), r2 = unitHash(hashU(hk ^ 0x68E31DA4u));
+        if (r1 + r2 > 1.0) {
+            r1 = 1.0 - r1;
+            r2 = 1.0 - r2;
+        }
+        vec3 p = a + (b - a) * r1 + (c - a) * r2;
+        uint hb = hashU(hk ^ 0xB5297A4Du);
+        bool second = unitHash(hb) < bs.blend;
+        uint biome = second ? bs.secondary : bs.primary;
+        float height = GRASS_HEIGHT[biome] * (0.65 + 0.7 * unitHash(hashU(hb))) * mix(0.6, 1.2, meadow);
+        uint variant = grassVariant(biome, unitHash(hashU(hb ^ 0x1B873593u)));
+        if (variant < 4u && meadow < 0.3 && (hb & 3u) == 0u) variant = 2u; // dry spots in thin patches
+        // wildflowers: patches in lush meadows (grassland, temperate clearings, alpine), one of three colours per patch
+        float flowerPatch = gradientNoise(vec3(world.xz / 22.0, 6.7), seed + 121u);
+        if (variant < 4u && (biome == BIOME_GRASSLAND || biome == BIOME_TEMPERATE || biome == BIOME_ALPINE) &&
+            flowerPatch > 0.1 && unitHash(hashU(hb ^ 0x85EBCA6Bu)) < 0.35) {
+            variant = 8u + uint(floor((gradientNoise(vec3(world.xz / 60.0, 7.7), seed + 122u) * 0.5 + 0.5) * 2.99));
+        }
+        if (reedsOnly) {
+            variant = 6u;
+            height = max(height, 0.9);
+        }
+        uint yaw8 = hashU(hk ^ 0x27D4EB2Du) & 255u;
+        uint height8 = uint(clamp(height / 2.0, 0.0, 1.0) * 255.0);
+        uint tint4 = (hk >> 20) & 15u;
+        uint rank8 = hashU(hk ^ 0x165667B1u) >> 24;
+        tufts[dst + k] = Tuft(p - n * 0.02, yaw8 | (height8 << 8) | (variant << 16) | (tint4 << 20) | (rank8 << 24));
+    }
+}

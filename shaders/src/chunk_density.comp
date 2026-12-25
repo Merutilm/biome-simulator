@@ -1,0 +1,56 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+//
+// Created by Claude Opus 5.5 on 2026-12-22.
+//
+// mode 0: samples one chunk's density on a 35^3 lattice (cells -1 .. 33) into its batch scratch slot.
+// mode 1: samples the transition face (b.z) at half-voxel spacing, 65^2 points, after the lattice.
+//
+// Both modes reach terrainDensity through the single call below, so a point sampled by a coarse chunk's face and by
+// the finer neighbour's lattice gets bit-identical values (same position bits, same weight, same code).
+
+#include "terrain_common.glsl"
+#include "density.glsl"
+
+layout (local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout (push_constant) uniform Push { ChunkPassParams params; };
+
+layout (std430, set = 0, binding = 0) writeonly buffer Scratch { float densities[]; };
+
+// Points on or inside the finer level's region use that level's cave weight, which is what the finer chunks sample
+// there. Without it the shared boundary samples differ between levels (caves exist only at LOD 0).
+float caveWeightAt(vec3 p) {
+    float weight = caveWeightForVoxel(params.origin.w);
+    if (params.hole.w > 0.0) {
+        vec3 lo = params.hole.xyz;
+        vec3 hi = lo + float(HOLE_CHUNKS * CHUNK_CELLS) * params.origin.w;
+        if (all(greaterThanEqual(p, lo)) && all(lessThanEqual(p, hi))) {
+            weight = max(weight, caveWeightForVoxel(params.hole.w));
+        }
+    }
+    return weight;
+}
+
+void main() {
+    vec3 p;
+    uint dst;
+    if (params.a.w == 0u) {
+        ivec3 s = ivec3(gl_GlobalInvocationID);
+        if (any(greaterThanEqual(s, ivec3(CHUNK_SAMPLES)))) {
+            return;
+        }
+        p = params.origin.xyz + (vec3(s) - 1.0) * params.origin.w;
+        dst = params.a.y + chunkSampleIndex(s);
+    } else {
+        uint index = gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex;
+        if (index >= uint(FACE_SAMPLES * FACE_SAMPLES)) {
+            return;
+        }
+        ivec2 ij = ivec2(int(index % uint(FACE_SAMPLES)), int(index / uint(FACE_SAMPLES)));
+        // exact: half voxel and the integer lattice offsets are representable, origins are whole metres
+        p = params.origin.xyz + vec3(faceLatticeHalf(params.b.z & 7u, ij)) * (params.origin.w * 0.5);
+        dst = params.a.y + CHUNK_SAMPLE_COUNT + faceSampleIndex(ij);
+    }
+    densities[dst] = terrainDensity(p, params.a.x, caveWeightAt(p));
+}

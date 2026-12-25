@@ -1,0 +1,7 @@
+build/
+build-*/
+bin/
+bin-*/
+extern/
+shaders/out/
+*.png
