@@ -24,6 +24,7 @@ void main() {
     if ((flags & CAMERA_IN_WATER) != 0u) {
         color = waterGlow(dir, cameraWorld(scene).y, sky); // the water column ends nowhere: fully fogged
     }
+
     // alpha 0 marks the sky: present.frag measures the sun's visibility with it. Under water there is none
     outColor = vec4(color, (flags & CAMERA_IN_WATER) != 0u ? 1.0 : 0.0);
 }

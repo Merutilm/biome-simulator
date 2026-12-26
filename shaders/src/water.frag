@@ -145,6 +145,7 @@ void main() {
         vec3 leaving = refract(-v, below, 1.33);
         if (leaving != vec3(0.0)) {
             float through = smoothstep(0.0, 0.35, leaving.y); // grazing light stays in the water
+
             // the water scatters the sun's image away within some 20 m of depth, a wide faint glow is left
             float sharp = exp(-max(SEA_LEVEL - cameraWorld(scene).y, 0.0) / 6.0);
             vec3 seen = skyColorNoDiscAt(leaving, sky, 0.0);

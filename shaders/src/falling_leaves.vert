@@ -17,7 +17,9 @@ layout (push_constant) uniform Push { ScenePush scene; };
 layout (set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 
 #define SURFACE_BINDING 1
-const uint VEGETATION_INSTANCE_BIT = 1u << 23; // Constants::VEGETATION_INSTANCE_BIT
+
+// Constants::VEGETATION_INSTANCE_BIT
+const uint VEGETATION_INSTANCE_BIT = 1u << 23;
 #include "surface_cache.glsl"
 #include "climate.glsl"
 
@@ -79,7 +81,8 @@ void main() {
     if (size <= 0.0) return;
 
     // back along the straight way (without the sway, which would make it flicker) to the crown it fell from
-    const float FALL = 25.0; // m
+    // metres
+    const float FALL = 25.0;
     rayQueryEXT query;
     rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, rel - sway + scene.cameraFrac.xyz, 0.0, normalize(-velocity), FALL);
     while (rayQueryProceedEXT(query)) {

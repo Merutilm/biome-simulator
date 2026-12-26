@@ -422,7 +422,9 @@ namespace merutilm::biome {
         giStale = true;
         std::printf("[spawn] seed %u at (%.1f, %.1f, %.1f)\n", seed, spawn.eye.x, spawn.eye.y, spawn.eye.z);
         std::fflush(stdout);
-        if (frameCount == 0) { // capture hooks for the first world
+
+        // capture hooks for the first world
+        if (frameCount == 0) {
             if (std::getenv("BIOME_SIM_TREE_LINEUP")) showTreeLineup();
             if (const char *biome = std::getenv("BIOME_SIM_BIOME")) moveToBiome(biome);
         }
@@ -543,7 +545,9 @@ namespace merutilm::biome {
 
     float BiomeSimApp::dreamyLight() const {
         const float sun = sunDirection().y;
-        const float low = 1.0f - 0.65f * glm::smoothstep(0.12f, 0.5f, sun); // 0.35 at noon
+
+        // 0.35 at noon
+        const float low = 1.0f - 0.65f * glm::smoothstep(0.12f, 0.5f, sun);
         const float day = glm::mix(0.35f, low, glm::smoothstep(-0.2f, -0.05f, sun));
         const auto top = static_cast<float>(mistLevel - camera.position.y);
         const float mist = mistLevel > 0.0f ? 0.8f * glm::smoothstep(-40.0f, 10.0f, top) : 0.0f;
@@ -698,6 +702,7 @@ namespace merutilm::biome {
     }
 
     bool BiomeSimApp::loadWorld() {
+
         // then the progress is drawn; not the time of the window, which stands still within a frame
         const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(30);
         updateCameraMedium();
@@ -730,7 +735,9 @@ namespace merutilm::biome {
         }
         std::fflush(stdout);
         renderer->setLoading(loading);
-        if (loading && !resizePending) renderer->render(); // the old swapchain cannot be presented after a resize
+
+        // the old swapchain cannot be presented after a resize
+        if (loading && !resizePending) renderer->render();
         return !loading;
     }
 
@@ -754,7 +761,9 @@ namespace merutilm::biome {
             regenerateRequested = false;
             teleportFailed = false;
             respawn();
-            return; // to the loading screen
+
+            // to the loading screen
+            return;
         }
         if (teleportRequested != nullptr) {
             teleportFromMenu(teleportRequested);
@@ -973,6 +982,7 @@ namespace merutilm::biome {
     void BiomeSimApp::renderImGui() {
         if (loading) {
             const std::array<ui::LoadingStage, 4> stages = loadingStages();
+
             // more plants turn up while they are placed: never show less than before
             loadingProgress = std::max(loadingProgress, ui::loadingFraction(stages));
             ui::drawLoadingScreen(loadingProgress, stages, fonts, uiScale);

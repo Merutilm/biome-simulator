@@ -388,8 +388,12 @@ namespace merutilm::biome {
         glm::vec4 jitter;       // xy: current jitter (uv units)
         glm::vec4 camera;       // x: focus distance (0 = auto), y: aperture (0 = off), z: motion blur, w: dt
         glm::vec4 look;         // x: vignette, y: grain, z: grading, w: time
-        glm::vec4 dream;        // x: strength of the dreamy glow
-        glm::vec4 reserved[3];  // std430 array stride = sizeof: padded to the slot stride
+
+        // x: strength of the dreamy glow
+        glm::vec4 dream;
+
+        // std430 array stride = sizeof: padded to the slot stride
+        glm::vec4 reserved[3];
     };
     static constexpr uint32_t FRAME_DATA_STRIDE = 256;
     static_assert(sizeof(FrameData) == FRAME_DATA_STRIDE, "the shaders index frames[] with stride sizeof(FrameData)");

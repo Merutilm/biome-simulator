@@ -36,7 +36,9 @@ namespace merutilm::biome {
             bool waterReflections = true;     // RT reflections on the sea
         bool bloom = true;                // glare around bright light
         float bloomStrength = 1.0f;
-        float dreamStrength = 1.0f;       // Orton effect and halation, mostly at low sun and in mist (0 = off)
+
+        // Orton effect and halation, mostly at low sun and in mist (0 = off)
+        float dreamStrength = 1.0f;
         bool lensFlare = true;            // soft reddish ghosts / haze when the sun is in view
         float glareStrength = 1.0f;       // sun glare: corona, starburst, veiling glare
         bool autoExposure = true;         // eye adaptation ("pupil")

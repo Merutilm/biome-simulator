@@ -149,7 +149,9 @@ void main() {
     // and by day more saturated than its source: colours melt into their surroundings (the luminance stays). Not after
     // sunset, where the colours of the scene would drown the blue
     vec3 glow = texture(bloom, inUV).rgb;
-    vec3 soft = max(glow * (1.0 / 5.0), vec3(0.0)); // the sum of 5 levels: the picture itself, out of focus
+
+    // the sum of 5 levels: the picture itself, out of focus
+    vec3 soft = max(glow * (1.0 / 5.0), vec3(0.0));
     glow = max(mix(vec3(dot(glow, vec3(0.2126, 0.7152, 0.0722))), glow, mix(BLOOM_SATURATION, 1.0, dusk)), vec3(0.0));
     glow *= mix(BLOOM_DAY, BLOOM_NIGHT, dusk) * pc.params.x;
 
@@ -214,9 +216,11 @@ void main() {
     }
     hdr += glow * state.exposure; // after the scotopic shift, which would grey the blue out
     soft *= state.exposure;
+
     // halation: light that went through a film and comes back from behind it, a thin red rim on the dark side of bright edges
     float rim = max(dot(soft - hdr, LUMA) - 0.10, 0.0);
     hdr += vec3(1.0, 0.32, 0.08) * rim * 0.6 * fd.dream.x * (1.0 - dusk);
+
     // colour grading (in place of a LUT): white balance, split toning (cool shadows, warm highlights); contrast and
     // saturation are part of the tone curve
     if (fd.look.z > 0.0) {
@@ -226,8 +230,11 @@ void main() {
         float t = clamp(log2(max(lum, 1e-6) / 0.18) * 0.25 + 0.5, 0.0, 1.0);
         hdr *= mix(vec3(1.0), mix(vec3(0.97, 0.99, 1.04), vec3(1.03, 1.0, 0.96), t), g);
     }
-    const float TONE_EXPOSURE = 2.0; // the curve is darker than ACES in the mid tones
+
+    // the curve is darker than ACES in the mid tones
+    const float TONE_EXPOSURE = 2.0;
     vec3 ldr = agx(hdr * TONE_EXPOSURE, fd.look.z);
+
     // Orton effect: the unfocused picture screened over the sharp one. Light melts, outlines stay
     if (fd.dream.x > 0.0) {
         vec3 veil = agx(soft * TONE_EXPOSURE, fd.look.z);

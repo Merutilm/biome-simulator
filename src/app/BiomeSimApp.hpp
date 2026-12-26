@@ -43,11 +43,19 @@ namespace merutilm::biome {
         bool teleportFailed = false;             // shown in the menu
         bool renderScaleChanged = false;
         bool readyPrinted = false;
-        bool loading = true;         // the loading screen is shown, see updateLoading
+
+        // the loading screen is shown, see updateLoading
+        bool loading = true;
         bool pipelinesReady = false;
-        float loadingProgress = 0;   // 0 .. 1, never goes back while loading
-        std::atomic<uint32_t> spawnRows = 0;       // of findSpawn
-        std::future<SpawnPoint> spawnSearch = {};  // valid while it runs; destroyed (waited for) before spawnRows
+
+        // 0 .. 1, never goes back while loading
+        float loadingProgress = 0;
+
+        // of findSpawn
+        std::atomic<uint32_t> spawnRows = 0;
+
+        // valid while it runs; destroyed (waited for) before spawnRows
+        std::future<SpawnPoint> spawnSearch = {};
         bool resizePending = false;  // the window was resized before that
         bool giStale = false;        // the probes were filled before the terrain around the spawn was complete
         double lastTime = 0;

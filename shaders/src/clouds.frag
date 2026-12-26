@@ -35,7 +35,9 @@ float hg(float c, float g) {
 }
 
 void main() {
-    if ((cameraFlags(scene) & (RENDER_NO_CLOUDS | CAMERA_IN_ROCK | CAMERA_IN_WATER)) != 0u) { // the pass lies in front of the water surface
+
+    // the pass lies in front of the water surface
+    if ((cameraFlags(scene) & (RENDER_NO_CLOUDS | CAMERA_IN_ROCK | CAMERA_IN_WATER)) != 0u) {
         outCloud = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -44,7 +46,9 @@ void main() {
     vec2 texel = 1.0 / vec2(textureSize(sceneDepth, 0)) * 4.0;
     vec2 uv = inUV + (vec2(fract(frame * 0.618034), fract(frame * 0.754878)) - 0.5) * texel;
     float depth = textureLod(sceneDepth, uv, 0.0).r;
-    bool open = depth >= 0.999999; // no surface
+
+    // no surface
+    bool open = depth >= 0.999999;
     vec4 hp = inInvViewProj * vec4(uv * 2.0 - 1.0, open ? 0.5 : depth, 1.0);
     vec3 rel = hp.xyz / hp.w;
     float sceneDist = open ? 1e9 : length(rel);
@@ -132,6 +136,7 @@ void main() {
         // the air in front of the cloud: its own transmittance and in-scattering (covering the cloud's opacity)
         vec3 inscatter = applyFog(vec3(0.0), dir * firstHit, SKY_LIGHT, 1e9, cam.y);
         vec3 airT = applyFog(vec3(1.0), dir * firstHit, SKY_LIGHT, 1e9, cam.y) - inscatter;
+
         // applyFog knows the sun only: at night the glow of the sky fills the air instead
         inscatter += skyColorNoDiscAt(dir, sky, cam.y) * (1.0 - airT) * nightFactor(sky.sunDir);
         scatter = scatter * airT + inscatter * (1.0 - transmittance);

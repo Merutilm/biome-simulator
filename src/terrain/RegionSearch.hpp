@@ -75,7 +75,9 @@ namespace merutilm::biome {
                 });
             }
         }
-        const glm::vec2 bestTile = std::ranges::max_element(rows, {}, &Best::score)->tile; // the first one of equals
+
+        // the first one of equals
+        const glm::vec2 bestTile = std::ranges::max_element(rows, {}, &Best::score)->tile;
 
         // inside the tile: lowland point nearest to the tile centre, and the highest point to look at
         glm::vec2 stand = bestTile + TILE * 0.5f;

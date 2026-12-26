@@ -13,8 +13,12 @@ namespace merutilm::biome::ui {
     struct LoadingStage {
         const char *name;
         uint32_t finished;
-        uint32_t total; // 0: not known yet, nothing is done
-        float share;    // of the whole loading; the shares of all stages add up to 1
+
+        // 0: not known yet, nothing is done
+        uint32_t total;
+
+        // of the whole loading; the shares of all stages add up to 1
+        float share;
     };
 
     /** Share of the loading that is done, 0 .. 1. */
