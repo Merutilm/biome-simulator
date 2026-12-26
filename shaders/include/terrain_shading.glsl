@@ -10,7 +10,7 @@
 //   surface: altitude / slope / moisture classes; seabed: silt.
 //   underground: strata by depth (limestone -> granite -> basalt -> hot rock), emissive crystals, lava pools on cave
 //   floors and glowing cracks that grow toward the mantle.
-// Lighting: sun with ray-queried hard shadows (TLAS over all resident chunks), sky ambient fading with depth below the
+// Lighting: sun with ray-queried soft shadows (TLAS over all resident chunks), sky ambient fading with depth below the
 // surface, weak cave ambient + heat glow, attenuation under water. DDGI (M5) replaces the ambient.
 
 #ifndef TERRAIN_SHADING_GLSL
@@ -57,14 +57,31 @@ vec3 strataAlbedo(vec3 p) {
     return mix(a, hot, smoothstep(10600.0, 11400.0, y));
 }
 
-// 1 lit, 0 shadowed. TLAS space = relative to the camera's LOD-0 chunk origin (relPos + cameraFrac): small numbers.
+// Radius of the light source as seen from the ground (radians). The real sun has 0.0047; the leaves that cast the shadows
+// are bigger here than real ones, a bigger sun takes the hard edges of their gaps away in the same way.
+const float KEY_LIGHT_RADIUS = 0.014;
+
+/**
+ * Direction to a random point of the sun's (moon's) disc, another one in every pixel,
+ * evenly spread over the frames (R2 sequence): TAA averages the hard shadows
+ * to a penumbra as wide as the distance to what casts it demands.
+ */
+vec3 keyLightSample(vec3 lightDir) {
+    float frame = floor(scene.cameraFrac.w * 60.0);
+    float radius = KEY_LIGHT_RADIUS * sqrt(fract(interleavedGradientNoise(gl_FragCoord.xy + 31.0, 0.0) + mod(frame, 1024.0) * 0.7548777));
+    float angle = 6.2831853 * fract(interleavedGradientNoise(gl_FragCoord.yx + 71.0, 0.0) + mod(frame, 1024.0) * 0.5698403);
+    vec3 side = normalize(cross(lightDir, abs(lightDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    return normalize(lightDir + radius * (cos(angle) * side + sin(angle) * cross(lightDir, side)));
+}
+
+// 1 lit, 0 shadowed (see keyLightSample for the soft edges). TLAS space = relative to the camera's LOD-0 chunk origin (relPos + cameraFrac): small numbers.
 float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
     float dist = length(relPos);
     // float precision of km-scale positions plus the shading normal / facet mismatch on coarse LODs
     vec3 origin = relPos + scene.cameraFrac.xyz + n * (0.03 + dist * 2e-4) + sunDir * (0.02 + dist * 1e-4);
     rayQueryEXT query;
     rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0,
-                          sunDir, 40000.0);
+                          keyLightSample(sunDir), 40000.0);
     while (rayQueryProceedEXT(query)) {
     }
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
