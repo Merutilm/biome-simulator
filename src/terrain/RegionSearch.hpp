@@ -268,14 +268,14 @@ namespace merutilm::biome {
     }
 
     /**
-     * Nearest region of a biome (rings of 300 m samples out to 90 km, extreme: 5 km out to 1500 km, alpine and snow: 1 km
-     * out to 300 km): the biome must be primary with a small blend at
+     * Nearest place of a biome that follows the ground (rings of 300 m samples out to 90 km, extreme: 5 km out to 1500 km,
+     * alpine and snow: 1 km out to 300 km), or any biome within rings * 300 m: the biome must be primary with a small blend at
      * the sample and at four neighbours 150 m away (coast: next to the sea; alpine, snow, extreme: high,
      * rugged mountains, the sample alone). The eye
      * is placed eyeHeight above the true surface, looking toward the most open of 16 directions.
      */
-    inline std::optional<SpawnPoint> findBiomeSpot(const uint32_t seed, const glm::vec2 near, const Biome target,
-                                                   const float eyeHeight) {
+    inline std::optional<SpawnPoint> findBiomeSpotAround(const uint32_t seed, const glm::vec2 near, const Biome target,
+                                                         const float eyeHeight, const int rings = 300) {
         const bool summits = target == Biome::ALPINE || target == Biome::SNOW || target == Biome::EXTREME; // small, rugged
         const auto classify = [&](const glm::vec2 xz, float &height, float &mountain) {
             height = calc::base_height(xz, seed, &mountain);
@@ -294,7 +294,7 @@ namespace merutilm::biome {
             return s.primary == target && s.blend < 0.2f;
         };
         const float step = target == Biome::EXTREME ? 5000.0f : summits ? 1000.0f : 300.0f;
-        for (int ring = 0; ring <= 300; ++ring) {
+        for (int ring = 0; ring <= rings; ++ring) {
             for (int i = -ring; i <= ring; ++i) {
                 for (int side = 0; side < 4; ++side) {
                     if (ring > 0 && (side >= 2) && (i == -ring || i == ring)) continue; // corners once
@@ -389,6 +389,41 @@ namespace merutilm::biome {
             }
         }
         return std::nullopt;
+    }
+
+    /** The place of a biome nearest to near: the biomes of the zones are looked up zone by zone, out to 1000 km. */
+    inline std::optional<SpawnPoint> findBiomeSpot(const uint32_t seed, const glm::vec2 near, const Biome target,
+                                                   const float eyeHeight) {
+        constexpr int ZONE_RINGS = 41;
+
+        // a zone reaches about 12 km from its centre
+        constexpr int SPOT_RINGS = 36;
+        const bool ground = target == Biome::OCEAN || target == Biome::COAST || target == Biome::ALPINE || target == Biome::SNOW ||
+                            target == Biome::EXTREME;
+        if (ground) return findBiomeSpotAround(seed, near, target, eyeHeight);
+        const glm::vec2 first = calc::zone_place(near, seed) / calc::ZONE_CELL;
+        const int row = static_cast<int>(std::floor(first.y / calc::ZONE_ROW + 0.5f));
+        const int column = static_cast<int>(std::floor(first.x + 0.5f));
+        std::vector<glm::vec2> centres;
+        for (int z = -ZONE_RINGS; z <= ZONE_RINGS; ++z) {
+            for (int x = -ZONE_RINGS; x <= ZONE_RINGS; ++x) {
+                const glm::vec2 centre = calc::zone_unturn(calc::zone_centre({column + x, row + z}, seed));
+
+                // the borders are moved: so is the middle of the zone
+                centres.push_back(centre - calc::zone_unturn(calc::zone_place(centre, seed) - calc::zone_turn(centre)));
+            }
+        }
+        std::ranges::sort(centres, {}, [near](const glm::vec2 centre) { return glm::distance(centre, near); });
+        std::optional<SpawnPoint> spot;
+        for (size_t i = 0; i < centres.size() && !spot; ++i) {
+            const climate::ZoneBiome zone = climate::zone_at(centres[i], seed).first;
+            float mountain;
+            const bool wanted = target == Biome::SWAMP ? zone.swampy : zone.biome == target;
+            if (wanted && calc::base_height(centres[i], seed, &mountain) > -50.0f) {
+                spot = findBiomeSpotAround(seed, centres[i], target, eyeHeight, SPOT_RINGS);
+            }
+        }
+        return spot;
     }
 
     /**

@@ -134,6 +134,13 @@ float plateauHeight(vec2 xz, float core, float ocean, uint seed, out float flatn
     return HEIGHT * smoothstep(0.0, 1.0, high) * smoothstep(0.0, 1.0, inner);
 }
 
+// rises and falls of the plateaus: 1000 m, about 60 km apart, slopes of about 2 degrees. plateau: height of the plateau
+float plateauSwell(vec2 xz, float plateau, uint seed) {
+    if (plateau <= 0.0) return 0.0;
+    float n = fbm(vec3(xz / 32000.0, 17.5), 2, seed + 47u);
+    return 1000.0 * smoothstep(1500.0, 5000.0, plateau) * smoothstep(-0.45, 0.45, n);
+}
+
 Continent continent(vec2 xz, uint seed) {
     float core = continentCore(xz, seed);
     float ocean = oceanNoise(xz, seed);
@@ -144,31 +151,129 @@ Continent continent(vec2 xz, uint seed) {
     return result;
 }
 
+// m, features of the temperature and the humidity
+const float CLIMATE_SCALE = 120000.0;
+
+// m, distance of the centres of the biome zones; two zones blend over the second distance at their border
+const float ZONE_CELL = 29000.0;
+const float ZONE_BORDER = 600.0;
+
 // Temperature brought to sea level (callers subtract 6.5 deg C per km of height). Plateaus heat the air above them:
-// half of the lapse over their height is given back.
-float climateTemperatureSea(vec2 xz, uint seed) {
+// half of the lapse over their height is given back. level: the height of the land without mountains and hills.
+float climateTemperatureSea(vec2 xz, uint seed, out float level) {
     float core = continentCore(xz, seed);
     float flatness;
     float plateau = core > 0.08 ? plateauHeight(xz, core, oceanNoise(xz, seed), seed, flatness) : 0.0;
-    return 10.0 + 24.0 * clamp(fbm(vec3(xz / 7000.0, 11.5), 3, seed + 70u) * 1.7, -1.0, 1.0) + 0.00325 * plateau;
+    level = plateau + plateauSwell(xz, plateau, seed);
+    return 10.0 + 24.0 * clamp(fbm(vec3(xz / CLIMATE_SCALE, 11.5), 2, seed + 70u) * 2.0, -1.0, 1.0) + 0.00325 * plateau;
 }
 
 float climateHumidity(vec2 xz, uint seed) {
-    return clamp(0.5 + 0.6 * fbm(vec3(xz / 5200.0, 12.5), 3, seed + 71u) * 1.6, 0.0, 1.0);
+    return clamp(0.5 + 1.4 * fbm(vec3(xz / CLIMATE_SCALE, 12.5), 2, seed + 71u), 0.0, 1.0);
 }
 
-// swamps: very humid, not cold, low; flat hummocky relief with standing water at base + SWAMP_WATER_OFFSET
+// Kind of the ground, -1: old, worn and full of limestone .. 1: young and volcanic. 180 km features.
+float climateGeology(vec2 xz, uint seed) {
+    return clamp(fbm(vec3(xz / 180000.0, 13.5), 2, seed + 72u) * 2.0, -1.0, 1.0);
+}
+
+// The zones around one point, the nearest first (Density.hpp, WORLD_SCALE_DESIGN.md 4)
+struct ZoneWeights {
+    vec2 centres[3];
+    vec3 weights; // of the nearest: 1; more than 0 only near a border
+};
+
+// the biomes of the zones at one point (climate.glsl: zoneAt), as kept in the surface cache
+struct BiomeZone {
+    uint first;  // biome, + ZONE_SWAMPY: its low ground is a swamp
+    uint second;
+    float blend; // weight of the second (0 .. 0.5)
+    float level; // height of the land without mountains and hills (m)
+};
+const uint ZONE_SWAMPY = 128u;
+
+const float ZONE_ROW = 0.8660254;
+
+// centre of a zone (column, row) in the turned coordinates of zonePlace
+vec2 zoneCentre(ivec2 cell, uint seed) {
+    uint h = hashLattice(ivec3(cell.x, 13, cell.y), seed + 73u);
+    vec2 moved = 0.54 * vec2(float(h & 1023u), float((h >> 10) & 1023u)) / 1023.0 - 0.27;
+    return (vec2(float(cell.x) + 0.5 * float(cell.y & 1), float(cell.y) * ZONE_ROW) + moved) * ZONE_CELL;
+}
+
+// the world turned by 33 degrees, so that no row of zones runs along an axis; zoneUnturn goes back
+vec2 zoneTurn(vec2 v) { return vec2(0.8387 * v.x - 0.5446 * v.y, 0.5446 * v.x + 0.8387 * v.y); }
+
+vec2 zoneUnturn(vec2 v) { return vec2(0.8387 * v.x + 0.5446 * v.y, -0.5446 * v.x + 0.8387 * v.y); }
+
+// xz among the zone centres: turned, and moved by up to about 6 km so that the borders wind
+vec2 zonePlace(vec2 xz, uint seed) {
+    vec2 wide = vec2(gradientNoise(vec3(xz / 30000.0, 14.5), seed + 74u), gradientNoise(vec3(xz / 30000.0, 15.5), seed + 74u));
+    vec2 fine = vec2(fbm(vec3(xz / 9000.0, 16.5), 2, seed + 75u), fbm(vec3(xz / 9000.0, 17.5), 2, seed + 75u));
+    return zoneTurn(xz) + wide * 9000.0 + fine * 4500.0;
+}
+
+ZoneWeights zoneWeights(vec2 xz, uint seed) {
+    vec2 place = zonePlace(xz, seed);
+    int row = int(floor(place.y / (ZONE_CELL * ZONE_ROW) + 0.5));
+    ZoneWeights zones;
+    vec3 nearest = vec3(1e9);
+    [[dont_unroll]] for (int i = 0; i < 9; ++i) {
+        int r = row + i / 3 - 1;
+        int column = int(floor(place.x / ZONE_CELL - 0.5 * float(r & 1) + 0.5));
+        vec2 centre = zoneCentre(ivec2(column + i % 3 - 1, r), seed);
+        float d = distance(place, centre);
+        if (d < nearest.x) {
+            nearest = vec3(d, nearest.xy);
+            zones.centres[2] = zones.centres[1];
+            zones.centres[1] = zones.centres[0];
+            zones.centres[0] = centre;
+        } else if (d < nearest.y) {
+            nearest = vec3(nearest.x, d, nearest.y);
+            zones.centres[2] = zones.centres[1];
+            zones.centres[1] = centre;
+        } else if (d < nearest.z) {
+            nearest.z = d;
+            zones.centres[2] = centre;
+        }
+    }
+    zones.weights = 1.0 - smoothstep(vec3(0.0), vec3(ZONE_BORDER), nearest - nearest.x);
+    for (int i = 0; i < 3; ++i) zones.centres[i] = zoneUnturn(zones.centres[i]);
+    return zones;
+}
+
+// whether the low ground of a zone with this climate at its centre is a swamp: very humid, not cold
+bool swampZone(float temperatureSea, float humidity) { return humidity > 0.76 && temperatureSea > 9.0; }
+
+// share of swamp zones at xz, 0 .. 1
+float swampShare(vec2 xz, uint seed) {
+    ZoneWeights zones = zoneWeights(xz, seed);
+    float swamp = 0.0, total = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 3; ++i) {
+        if (zones.weights[i] > 0.0) {
+            total += zones.weights[i];
+            float unusedLevel;
+            if (swampZone(climateTemperatureSea(zones.centres[i], seed, unusedLevel), climateHumidity(zones.centres[i], seed))) {
+                swamp += zones.weights[i];
+            }
+        }
+    }
+    return swamp / total;
+}
+
+float swampShare(BiomeZone zone) {
+    return (zone.first >= ZONE_SWAMPY ? 1.0 - zone.blend : 0.0) + (zone.second >= ZONE_SWAMPY ? zone.blend : 0.0);
+}
+
+// swamps: the low ground of the swamp zones; flat hummocky relief with standing water at base + SWAMP_WATER_OFFSET
 const float SWAMP_WATER_OFFSET = 0.15;
-float swampWeight(float base, float temperatureSea, float humidity) {
-    if (base > 28.0 || base < -1.0) return 0.0;
-    float t = temperatureSea - 0.0065 * max(base, 0.0);
-    return smoothstep(0.80, 0.88, humidity) * smoothstep(7.0, 11.0, t) *
-           (1.0 - smoothstep(21.0, 28.0, base)) * smoothstep(-0.5, 1.0, base);
+float swampWeight(float base, float share) {
+    return share * (1.0 - smoothstep(21.0, 28.0, base)) * smoothstep(-0.5, 1.0, base);
 }
 
 float swampWeight(vec2 xz, float base, uint seed) {
-    if (base > 28.0 || base < -1.0) return 0.0; // most of the world: no climate to compute
-    return swampWeight(base, climateTemperatureSea(xz, seed), climateHumidity(xz, seed));
+    if (base > 28.0 || base < -0.5) return 0.0; // most of the world: no zone to look up
+    return swampWeight(base, swampShare(xz, seed));
 }
 
 // Ridged multifractal (Musgrave), each octave weighted by the previous one. ~0 .. 1. roundness 0: sharp crests; the
@@ -214,13 +319,6 @@ float softenCrest(float ridge) {
     float x = max((ridge - 0.2) / 0.6, 0.0);
     float x2 = x * x;
     return x / sqrt(sqrt(1.0 + x2 * x2));
-}
-
-// rises and falls of the plateaus: 1000 m, about 60 km apart, slopes of about 2 degrees. plateau: height of the plateau
-float plateauSwell(vec2 xz, float plateau, uint seed) {
-    if (plateau <= 0.0) return 0.0;
-    float n = fbm(vec3(xz / 32000.0, 17.5), 2, seed + 47u);
-    return 1000.0 * smoothstep(1500.0, 5000.0, plateau) * smoothstep(-0.45, 0.45, n);
 }
 
 // highest terrain (m); the plateaus and the ranges on them share it

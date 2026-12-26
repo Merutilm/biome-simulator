@@ -82,7 +82,7 @@ void main() {
     InlandWater water = column.water;
     float ground = column.height;
     if (ground < 0.8 || (water.kind != WATER_NONE && water.weight > 0.3 && ground < water.level + 0.6)) { cull(); return; }
-    BiomeSample bs = biomeSample(ground, 0.9, column.temperature, column.humidity);
+    BiomeSample bs = biomeSample(ground, 0.9, column.temperature, column.humidity, column.zone);
     float density = mix(TREE_DENSITY[bs.primary], TREE_DENSITY[bs.secondary], bs.blend);
     float trees = density * cell * cell;
     if (float((h >> 20) & 1023u) / 1023.0 >= min(trees, 1.0) || column.mountain > 0.75) { cull(); return; }

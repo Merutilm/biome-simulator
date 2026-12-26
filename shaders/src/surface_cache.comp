@@ -3,10 +3,12 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Fills a rectangle of one level of the surface cache (surface_cache.glsl) with the 2D fields of the world.
 
 #include "density.glsl"
+#include "climate.glsl"
 #include "surface_cache.glsl"
 
 layout (local_size_x = 8, local_size_y = 8) in;
@@ -36,6 +38,9 @@ void main() {
     ivec2 slot = texel & (SURFACE_SIZE - 1);
     imageStore(outHeights, ivec3(slot, 2 * level), vec4(height));
     imageStore(outHeights, ivec3(slot, 2 * level + 1), vec4(water.level));
-    imageStore(outClimate, ivec3(slot, level),
-               vec4(climateTemperatureSea(xz, seed), climateHumidity(xz, seed), mountain, water.weight));
+    float landLevel;
+    float temperatureSea = climateTemperatureSea(xz, seed, landLevel);
+    imageStore(outClimate, ivec3(slot, level), vec4(temperatureSea, climateHumidity(xz, seed), mountain, water.weight));
+    BiomeZone zone = zoneAt(xz, landLevel, seed);
+    imageStore(outClimate, ivec3(slot, SURFACE_LEVELS + level), vec4(float(zone.first), float(zone.second), zone.blend, zone.level));
 }

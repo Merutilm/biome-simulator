@@ -82,7 +82,7 @@ bool shadowed(vec3 origin, vec3 dir) {
 
 // texture-mean albedo of the terrain at p, depth below the surface, column: surfaceAt(p.xz) (biome ground, slope rock, snow; underground strata)
 vec3 terrainAlbedo(vec3 p, vec3 n, float depth, SurfaceSample column) {
-    BiomeSample bs = biomeSample(p.y, n.y, column.temperature, column.humidity);
+    BiomeSample bs = biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone);
     GroundNoise noise = groundNoise(p, 1000.0);
     vec3 a = mix(biomeGround(bs.primary, noise, 1000.0), biomeGround(bs.secondary, noise, 1000.0), bs.blend);
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
@@ -104,7 +104,7 @@ vec3 crownAlbedo(uint biome) {
 /** Colour of a crown hit at p, blended between the two biomes there. */
 vec3 foliageAlbedo(vec3 p) {
     SurfaceSample column = surfaceAt(p.xz);
-    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity);
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone);
     return mix(crownAlbedo(bs.primary), crownAlbedo(bs.secondary), bs.blend);
 }
 

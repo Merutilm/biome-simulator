@@ -147,7 +147,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     vec3 tint0 = vec3(0.0);
     vec3 tint1 = vec3(0.0);
     if (!deep) {
-        bs = biomeSample(p.y, n.y, column.temperature, column.humidity);
+        bs = biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone);
         GroundNoise noise = groundNoise(p, relDistance);
         tint0 = biomeGround(bs.primary, noise, relDistance);
         tint1 = biomeGround(bs.secondary, noise, relDistance);

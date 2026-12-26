@@ -104,6 +104,13 @@ namespace merutilm::biome::calc {
                glm::smoothstep(-0.1f, 0.2f, gradient_noise(glm::vec3(xz / 2500.0f, 11.5f), seed + 52u));
     }
 
+    // m, features of the temperature and the humidity
+    inline constexpr float CLIMATE_SCALE = 120000.0f;
+
+    // m, distance of the centres of the biome zones; two zones blend over the second distance at their border
+    inline constexpr float ZONE_CELL = 29000.0f;
+    inline constexpr float ZONE_BORDER = 600.0f;
+
     /** Continental scale at one point: oceans and plateaus about 1000 km wide. */
     struct Continent {
         float ocean = 0;    // -1 .. 1: < -0.1 ocean basins, > 0.3 far inland
@@ -140,6 +147,13 @@ namespace merutilm::biome::calc {
         return HEIGHT * glm::smoothstep(0.0f, 1.0f, high) * glm::smoothstep(0.0f, 1.0f, inner);
     }
 
+    /** Rises and falls of the plateaus: 1000 m, about 60 km apart, slopes of about 2 degrees. plateau: height of the plateau. */
+    inline float plateau_swell(const glm::vec2 xz, const float plateau, const uint32_t seed) {
+        if (plateau <= 0.0f) return 0.0f;
+        const float n = fbm(glm::vec3(xz / 32000.0f, 17.5f), 2, seed + 47u);
+        return 1000.0f * glm::smoothstep(1500.0f, 5000.0f, plateau) * glm::smoothstep(-0.45f, 0.45f, n);
+    }
+
     inline Continent continent(const glm::vec2 xz, const uint32_t seed) {
         const float core = continent_core(xz, seed);
         const float ocean = ocean_noise(xz, seed);
@@ -151,28 +165,114 @@ namespace merutilm::biome::calc {
     }
 
     /**
-     * Temperature brought to sea level (callers subtract 6.5 deg C per km of height): -14 .. 34 deg C, 7 km features.
-     * Plateaus heat the air above them: half of the lapse over their height is given back.
+     * Temperature brought to sea level (callers subtract 6.5 deg C per km of height): -14 .. 34 deg C, 120 km features.
+     * Plateaus heat the air above them: half of the lapse over their height is given back. level: the height of the
+     * land without mountains and hills (the plateau and its swells).
      */
-    inline float climate_temperature_sea(const glm::vec2 xz, const uint32_t seed) {
+    inline float climate_temperature_sea(const glm::vec2 xz, const uint32_t seed, float *level = nullptr) {
         const float core = continent_core(xz, seed);
         float flatness;
         const float plateau = core > 0.08f ? plateau_height(xz, core, ocean_noise(xz, seed), seed, &flatness) : 0.0f;
-        return 10.0f + 24.0f * std::clamp(fbm(glm::vec3(xz / 7000.0f, 11.5f), 3, seed + 70u) * 1.7f, -1.0f, 1.0f) +
+        if (level) *level = plateau + plateau_swell(xz, plateau, seed);
+        return 10.0f + 24.0f * std::clamp(fbm(glm::vec3(xz / CLIMATE_SCALE, 11.5f), 2, seed + 70u) * 2.0f, -1.0f, 1.0f) +
                0.00325f * plateau;
     }
 
     inline float climate_humidity(const glm::vec2 xz, const uint32_t seed) {
-        return std::clamp(0.5f + 0.6f * fbm(glm::vec3(xz / 5200.0f, 12.5f), 3, seed + 71u) * 1.6f, 0.0f, 1.0f);
+        return std::clamp(0.5f + 1.4f * fbm(glm::vec3(xz / CLIMATE_SCALE, 12.5f), 2, seed + 71u), 0.0f, 1.0f);
     }
 
-    /** Swamps: very humid, not cold, low and near the base level. Shared by the terrain (flat hummocky relief with
-     *  standing water at base + SWAMP_WATER_OFFSET) and the biome classification. */
+    /** Kind of the ground, -1: old, worn and full of limestone .. 1: young and volcanic. 180 km features. */
+    inline float climate_geology(const glm::vec2 xz, const uint32_t seed) {
+        return std::clamp(fbm(glm::vec3(xz / 180000.0f, 13.5f), 2, seed + 72u) * 2.0f, -1.0f, 1.0f);
+    }
+
+    /** The zones around one point, the nearest first (WORLD_SCALE_DESIGN.md, 4). */
+    struct ZoneWeights {
+        glm::vec2 centres[3];
+        float weights[3]; // of the nearest: 1; more than 0 only near a border
+    };
+
+    /** Rows of zone centres, every second one shifted by half a zone: hexagons, not squares. */
+    inline constexpr float ZONE_ROW = 0.8660254f;
+
+    /** Centre of a zone (column, row) in the turned coordinates of zone_place. */
+    inline glm::vec2 zone_centre(const glm::ivec2 cell, const uint32_t seed) {
+        const uint32_t h = hash_lattice({cell.x, 13, cell.y}, seed + 73u);
+        const glm::vec2 moved = 0.54f * glm::vec2(static_cast<float>(h & 1023u), static_cast<float>((h >> 10) & 1023u)) / 1023.0f - 0.27f;
+        return (glm::vec2(static_cast<float>(cell.x) + 0.5f * static_cast<float>(cell.y & 1), static_cast<float>(cell.y) * ZONE_ROW) + moved) * ZONE_CELL;
+    }
+
+    /** The world turned by 33 degrees, so that no row of zones runs along an axis; zone_unturn goes back. */
+    inline glm::vec2 zone_turn(const glm::vec2 v) { return {0.8387f * v.x - 0.5446f * v.y, 0.5446f * v.x + 0.8387f * v.y}; }
+
+    inline glm::vec2 zone_unturn(const glm::vec2 v) { return {0.8387f * v.x + 0.5446f * v.y, -0.5446f * v.x + 0.8387f * v.y}; }
+
+    /** xz among the zone centres: turned, and moved by up to about 6 km so that the borders wind. */
+    inline glm::vec2 zone_place(const glm::vec2 xz, const uint32_t seed) {
+        const glm::vec2 wide = {gradient_noise(glm::vec3(xz / 30000.0f, 14.5f), seed + 74u), gradient_noise(glm::vec3(xz / 30000.0f, 15.5f), seed + 74u)};
+        const glm::vec2 fine = {fbm(glm::vec3(xz / 9000.0f, 16.5f), 2, seed + 75u), fbm(glm::vec3(xz / 9000.0f, 17.5f), 2, seed + 75u)};
+        return zone_turn(xz) + wide * 9000.0f + fine * 4500.0f;
+    }
+
+    inline ZoneWeights zone_weights(const glm::vec2 xz, const uint32_t seed) {
+        const glm::vec2 place = zone_place(xz, seed);
+        const int row = static_cast<int>(std::floor(place.y / (ZONE_CELL * ZONE_ROW) + 0.5f));
+        ZoneWeights zones = {};
+        glm::vec3 nearest(1e9f);
+        for (int i = 0; i < 9; ++i) {
+            const int r = row + i / 3 - 1;
+            const int column = static_cast<int>(std::floor(place.x / ZONE_CELL - 0.5f * static_cast<float>(r & 1) + 0.5f));
+            const glm::vec2 centre = zone_centre({column + i % 3 - 1, r}, seed);
+            const float d = glm::distance(place, centre);
+            if (d < nearest.x) {
+                nearest = {d, nearest.x, nearest.y};
+                zones.centres[2] = zones.centres[1];
+                zones.centres[1] = zones.centres[0];
+                zones.centres[0] = centre;
+            } else if (d < nearest.y) {
+                nearest = {nearest.x, d, nearest.y};
+                zones.centres[2] = zones.centres[1];
+                zones.centres[1] = centre;
+            } else if (d < nearest.z) {
+                nearest.z = d;
+                zones.centres[2] = centre;
+            }
+        }
+        for (int i = 0; i < 3; ++i) {
+            zones.weights[i] = 1.0f - glm::smoothstep(0.0f, ZONE_BORDER, nearest[i] - nearest.x);
+            zones.centres[i] = zone_unturn(zones.centres[i]);
+        }
+        return zones;
+    }
+
+    /** Whether the low ground of a zone with this climate at its centre is a swamp: very humid, not cold. */
+    inline bool swamp_zone(const float temperatureSea, const float humidity) { return humidity > 0.76f && temperatureSea > 9.0f; }
+
+    /** Share of swamp zones at xz, 0 .. 1. */
+    inline float swamp_share(const glm::vec2 xz, const uint32_t seed) {
+        const ZoneWeights zones = zone_weights(xz, seed);
+        float swamp = 0.0f, total = 0.0f;
+        for (int i = 0; i < 3; ++i) {
+            if (zones.weights[i] > 0.0f) {
+                total += zones.weights[i];
+                if (swamp_zone(climate_temperature_sea(zones.centres[i], seed), climate_humidity(zones.centres[i], seed))) {
+                    swamp += zones.weights[i];
+                }
+            }
+        }
+        return swamp / total;
+    }
+
+    /** Swamps: the low ground of the swamp zones, near the base level. Shared by the terrain (flat hummocky relief with
+     *  standing water at base + SWAMP_WATER_OFFSET) and the biome classification. share: swamp_share */
+    inline float swamp_weight(const float base, const float share) {
+        return share * (1.0f - glm::smoothstep(21.0f, 28.0f, base)) * glm::smoothstep(-0.5f, 1.0f, base);
+    }
+
     inline float swamp_weight(const glm::vec2 xz, const float base, const uint32_t seed) {
-        if (base > 28.0f || base < -1.0f) return 0.0f;
-        const float t = climate_temperature_sea(xz, seed) - 0.0065f * std::max(base, 0.0f);
-        return glm::smoothstep(0.80f, 0.88f, climate_humidity(xz, seed)) * glm::smoothstep(7.0f, 11.0f, t) *
-               (1.0f - glm::smoothstep(21.0f, 28.0f, base)) * glm::smoothstep(-0.5f, 1.0f, base);
+        if (base > 28.0f || base < -0.5f) return 0.0f; // most of the world: no zone to look up
+        return swamp_weight(base, swamp_share(xz, seed));
     }
     inline constexpr float SWAMP_WATER_OFFSET = 0.15f;
 
@@ -225,13 +325,6 @@ namespace merutilm::biome::calc {
         const float x = std::max((ridge - 0.2f) / 0.6f, 0.0f);
         const float x2 = x * x;
         return x / std::sqrt(std::sqrt(1.0f + x2 * x2));
-    }
-
-    /** Rises and falls of the plateaus: 1000 m, about 60 km apart, slopes of about 2 degrees. plateau: height of the plateau. */
-    inline float plateau_swell(const glm::vec2 xz, const float plateau, const uint32_t seed) {
-        if (plateau <= 0.0f) return 0.0f;
-        const float n = fbm(glm::vec3(xz / 32000.0f, 17.5f), 2, seed + 47u);
-        return 1000.0f * glm::smoothstep(1500.0f, 5000.0f, plateau) * glm::smoothstep(-0.45f, 0.45f, n);
     }
 
     // highest terrain (m); the plateaus and the ranges on them share it

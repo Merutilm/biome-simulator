@@ -4,6 +4,7 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Petals of the cherry groves and leaves of the autumn forests on their way down: world-anchored points wrapped into a
 // box around the camera like the motes of particles.vert, but opaque. Each one tumbles, swings and drifts with the gusts.
@@ -58,7 +59,7 @@ void main() {
     vec3 cam = cameraWorld(scene);
     SurfaceSample column = surfaceAt(cam.xz);
     if (cam.y > column.height + 45.0) return;
-    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity);
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone);
     float petals = share(bs, BIOME_CHERRY), leaves = share(bs, BIOME_AUTUMN);
     vec3 h = hash3(id), g = hash3(id ^ 0x5bd1e995u);
     if (g.x > petals + leaves * 0.6) return;

@@ -26,7 +26,7 @@ const float RAIN_REACH = 200.0;
 
 #ifdef SURFACE_BINDING
 layout (set = 0, binding = SURFACE_BINDING) uniform sampler2DArray surfaceHeights; // layer 2 l: height, 2 l + 1: water level
-layout (set = 0, binding = SURFACE_BINDING + 1) uniform sampler2DArray surfaceClimate; // temperature, humidity, mountain, water weight
+layout (set = 0, binding = SURFACE_BINDING + 1) uniform sampler2DArray surfaceClimate; // layer l: temperature, humidity, mountain, water weight; SURFACE_LEVELS + l: BiomeZone
 layout (set = 0, binding = SURFACE_BINDING + 2) uniform sampler2DArray cloudShadowMap; // transmittance, in the plane of cloudShadowPlane
 
 struct SurfaceSample {
@@ -35,6 +35,7 @@ struct SurfaceSample {
     float temperature; // at sea level: climateTemperatureSea
     float humidity;
     InlandWater water; // kind: WATER_NONE or WATER_RIVER (rivers and lakes)
+    BiomeZone zone;
 };
 
 SurfaceSample surfaceAt(vec2 xz) {
@@ -50,6 +51,11 @@ SurfaceSample surfaceAt(vec2 xz) {
     s.water.weight = climate.w;
     s.water.kind = climate.w > 0.0 ? WATER_RIVER : WATER_NONE;
     s.water.level = climate.w > 0.0 ? textureLod(surfaceHeights, vec3(uv, float(2 * level + 1)), 0.0).r : -1e9;
+
+    // not filtered: the biomes are numbers
+    ivec2 texel = ivec2(floor(xz / float(1 << level) + 0.5)) & (SURFACE_SIZE - 1);
+    vec4 zone = texelFetch(surfaceClimate, ivec3(texel, SURFACE_LEVELS + level), 0);
+    s.zone = BiomeZone(uint(zone.x), uint(zone.y), zone.z, zone.w);
     return s;
 }
 
@@ -65,7 +71,7 @@ float surfaceDepth(vec3 p, vec3 n, float reach, SurfaceSample s, inout InlandWat
     float depth = s.height - p.y;
     if (depth < 4.0) return depth; // the surface for every user: no second lookup
     SurfaceSample front = surfaceAt(p.xz + n.xz * (reach / max(length(n.xz), 0.05)));
-    float noise = terrainNoise(p, s.mountain, s.water.weight, swampWeight(s.height, s.temperature, s.humidity), seed) / 0.12;
+    float noise = terrainNoise(p, s.mountain, s.water.weight, swampWeight(s.height, swampShare(s.zone)), seed) / 0.12;
     if (abs(front.height - p.y) < depth) water = front.water;
     return min(depth, front.height - p.y) + noise;
 }

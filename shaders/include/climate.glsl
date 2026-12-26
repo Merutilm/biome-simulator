@@ -35,37 +35,105 @@ struct BiomeSample {
     float humidity;
 };
 
-const vec3 CLIMATE_POINTS[13] = vec3[13](
-    vec3(float(BIOME_RAINFOREST), 27.0, 0.85),
-    vec3(float(BIOME_SAVANNA), 26.0, 0.42),
-    vec3(float(BIOME_DESERT), 28.0, 0.10),
-    vec3(float(BIOME_TEMPERATE), 13.0, 0.70),
-    vec3(float(BIOME_GRASSLAND), 14.0, 0.32),
-    vec3(float(BIOME_CONIFEROUS), 2.0, 0.62),
-    vec3(float(BIOME_TUNDRA), -6.0, 0.35),
-    vec3(float(BIOME_SNOW), -15.0, 0.5),
-    vec3(float(BIOME_AUTUMN), 7.0, 0.48),
-    vec3(float(BIOME_CHERRY), 17.0, 0.53),
-    vec3(float(BIOME_BADLANDS), 20.0, 0.12),
-    vec3(float(BIOME_BAMBOO), 21.0, 0.70),
-    vec3(float(BIOME_LAVENDER), 20.0, 0.32)
+// temperature (deg C), humidity, geology and biome (climate::CLIMATE_POINTS)
+const vec4 CLIMATE_POINTS[13] = vec4[13](
+    vec4(27.0, 0.85, 0.0, float(BIOME_RAINFOREST)),
+    vec4(26.0, 0.42, 0.0, float(BIOME_SAVANNA)),
+    vec4(28.0, 0.10, -0.2, float(BIOME_DESERT)),
+    vec4(13.0, 0.70, 0.0, float(BIOME_TEMPERATE)),
+    vec4(14.0, 0.32, 0.0, float(BIOME_GRASSLAND)),
+    vec4(2.0, 0.62, 0.0, float(BIOME_CONIFEROUS)),
+    vec4(-6.0, 0.35, 0.0, float(BIOME_TUNDRA)),
+    vec4(-15.0, 0.5, 0.0, float(BIOME_SNOW)),
+    vec4(7.0, 0.48, 0.3, float(BIOME_AUTUMN)),
+    vec4(17.0, 0.53, 0.2, float(BIOME_CHERRY)),
+    vec4(20.0, 0.12, 0.5, float(BIOME_BADLANDS)),
+    vec4(21.0, 0.70, 0.2, float(BIOME_BAMBOO)),
+    vec4(20.0, 0.32, -0.4, float(BIOME_LAVENDER))
 );
 
-BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum) {
-    float tEff = temperatureSea - 0.0065 * max(height, 0.0);
+// the two biomes nearest to a climate. blend: weight of the second (0 .. 0.5)
+struct BiomePair {
+    uint first;
+    uint second;
+    float blend;
+};
+
+BiomePair biomeOf(float temperature, float humidity, float geology) {
     float d0 = 1e9, d1 = 1e9;
-    uint b0 = BIOME_GRASSLAND, b1 = BIOME_GRASSLAND;
-    for (int i = 0; i < CLIMATE_POINTS.length(); ++i) {
-        uint b = uint(CLIMATE_POINTS[i].x);
-        float dt = (tEff - CLIMATE_POINTS[i].y) / 20.0, dh = (hum - CLIMATE_POINTS[i].z) / 0.35;
-        float d = sqrt(dt * dt + dh * dh);
+    BiomePair pair = BiomePair(BIOME_GRASSLAND, BIOME_GRASSLAND, 0.0);
+    [[dont_unroll]] for (int i = 0; i < CLIMATE_POINTS.length(); ++i) {
+        vec4 c = CLIMATE_POINTS[i];
+        float d = length((vec3(temperature, humidity, geology) - c.xyz) * vec3(1.0 / 20.0, 1.0 / 0.35, 0.4));
         if (d < d0) {
-            d1 = d0; b1 = b0; d0 = d; b0 = b;
+            d1 = d0; pair.second = pair.first; d0 = d; pair.first = uint(c.w);
         } else if (d < d1) {
-            d1 = d; b1 = b;
+            d1 = d; pair.second = uint(c.w);
         }
     }
-    BiomeSample s = BiomeSample(b0, b1, 0.5 * (1.0 - smoothstep(0.0, 0.22, d1 - d0)), tEff, hum);
+    pair.blend = 0.5 * (1.0 - smoothstep(0.0, 0.22, d1 - d0));
+    return pair;
+}
+
+// The biome of a whole zone, from the climate at its centre on the ground without mountains (+ ZONE_SWAMPY).
+uint zoneBiome(vec2 centre, uint seed) {
+    float level;
+    float t = climateTemperatureSea(centre, seed, level);
+    float h = climateHumidity(centre, seed);
+    return biomeOf(t - 0.0065 * level, h, climateGeology(centre, seed)).first + (swampZone(t, h) ? ZONE_SWAMPY : 0u);
+}
+
+/** The biomes of the zones at one point. level: as from climateTemperatureSea there. */
+BiomeZone zoneAt(vec2 xz, float level, uint seed) {
+    ZoneWeights zones = zoneWeights(xz, seed);
+    vec3 weights = zones.weights;
+    uvec3 biomes = uvec3(0u);
+    [[dont_unroll]] for (int i = 0; i < 3; ++i) {
+        if (weights[i] > 0.0) biomes[i] = zoneBiome(zones.centres[i], seed);
+        for (int k = 0; k < i; ++k) { // neighbours of one kind are one zone
+            if (weights[i] > 0.0 && weights[k] > 0.0 && biomes[i] == biomes[k]) {
+                weights[k] += weights[i];
+                weights[i] = 0.0;
+            }
+        }
+    }
+    int a = weights.y > weights.x ? 1 : 0;
+    if (weights.z > weights[a]) a = 2;
+    int b = a == 0 ? 1 : 0;
+    if (a != 2 && weights.z > weights[b]) b = 2;
+    if (weights[b] <= 0.0) return BiomeZone(biomes[a], biomes[a], 0.0, level);
+    return BiomeZone(biomes[a], biomes[b], weights[b] / (weights[a] + weights[b]), level);
+}
+
+/** Lays another biome with a weight (0 .. 1) over a sample; the stronger of the two shares stays visible. */
+void overlayBiome(inout BiomeSample s, uint biome, float weight) {
+    if (weight >= 0.5) {
+        s.secondary = s.primary;
+        s.primary = biome;
+        s.blend = 1.0 - weight;
+    } else if (weight > s.blend) {
+        s.secondary = biome;
+        s.blend = weight;
+    }
+}
+
+/**
+ * The biome of the zone; in the mountains, 400 - 900 m above the land around them, the biome of the climate at that
+ * height. The rules (ocean, coast, alpine, swamp, extreme) follow the ground: the strongest is laid over it.
+ */
+BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum, BiomeZone zone) {
+    float tEff = temperatureSea - 0.0065 * max(height, 0.0);
+    BiomeSample s = BiomeSample(zone.first % ZONE_SWAMPY, zone.second % ZONE_SWAMPY, zone.blend, tEff, hum);
+
+    float mountain = smoothstep(400.0, 900.0, height - zone.level);
+    if (mountain > 0.0) {
+        BiomePair belt = biomeOf(tEff, hum, 0.0);
+        overlayBiome(s, belt.first, mountain);
+        if (mountain >= 0.5 && belt.blend > s.blend) {
+            s.secondary = belt.second;
+            s.blend = belt.blend;
+        }
+    }
 
     uint rule = BIOME_OCEAN;
     float w = 0.0;
@@ -75,23 +143,18 @@ BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum
     if (c > w) { w = c; rule = BIOME_OCEAN; }
     c = smoothstep(0.62, 0.5, upY) * smoothstep(15.0, 30.0, height);
     if (c > w) { w = c; rule = BIOME_ALPINE; }
-    c = swampWeight(height, temperatureSea, hum);
+    c = swampWeight(height, swampShare(zone));
     if (c > w) { w = c; rule = BIOME_SWAMP; }
     c = smoothstep(7800.0, 8200.0, height);
     if (c > w) { w = c; rule = BIOME_EXTREME; }
-    if (w >= 0.5) {
-        s.secondary = s.primary;
-        s.primary = rule;
-        s.blend = 1.0 - w;
-    } else if (w > 0.0) {
-        s.secondary = rule;
-        s.blend = w;
-    }
+    overlayBiome(s, rule, w);
     return s;
 }
 
 BiomeSample biomeSample(vec2 xz, float height, float upY, uint seed) {
-    return biomeSample(height, upY, climateTemperatureSea(xz, seed), climateHumidity(xz, seed));
+    float level;
+    float temperatureSea = climateTemperatureSea(xz, seed, level);
+    return biomeSample(height, upY, temperatureSea, climateHumidity(xz, seed), zoneAt(xz, level, seed));
 }
 
 // ---------------- grass (per biome) ----------------

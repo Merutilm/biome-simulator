@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #include "PlantPlacement.hpp"
@@ -26,15 +27,15 @@ namespace merutilm::biome {
 
         float unit(const uint32_t h) { return static_cast<float>(h >> 8) * (1.0f / 16777216.0f); }
 
-        /** Species drawn by lot (random: 0 .. 1) with the climate fitness as weight; empty when nothing grows here. */
-        std::optional<size_t> chooseSpecies(const BiomeSample &climate, const float base, const float mountain,
+        /** Species drawn by lot (random: 0 .. 1) with the fitness for climate (temperature, humidity) as weight; empty when nothing grows here. */
+        std::optional<size_t> chooseSpecies(const glm::vec2 climate, const float base, const float mountain,
                                             const bool understory, const float random) {
             const auto &species = defaultSpecies();
             std::vector<float> weights(species.size());
             float total = 0;
             for (size_t s = 0; s < species.size(); ++s) {
                 weights[s] = species[s].understory == understory
-                                     ? speciesFitness(species[s], climate.temperature, climate.humidity)
+                                     ? speciesFitness(species[s], climate.x, climate.y)
                                      : 0.0f;
                 if (species[s].beachOnly && (base < 0.5f || base > 3.5f)) weights[s] = 0.0f;
                 if (species[s].mountainOnly && mountain < 0.3f) weights[s] = 0.0f;
@@ -50,9 +51,9 @@ namespace merutilm::biome {
             return weights[chosen] > 0 ? std::optional(chosen) : std::nullopt;
         }
 
-        /** The plant at (x, z), if one grows there. h: random bits of the spot, maxDensity: of all biomes (1 / m^2). */
+        /** The plant at (x, z), if one grows there. h: random bits of the spot, maxDensity: of all biomes (1 / m^2), local: climate of the cell. */
         std::optional<Plant> plantAt(const uint32_t seed, const double x, const double z, const uint32_t h,
-                                     const float maxDensity, const bool understory) {
+                                     const float maxDensity, const bool understory, const climate::ClimateColumn &local) {
             const glm::vec2 xz = {static_cast<float>(x), static_cast<float>(z)};
             const calc::TerrainColumn column = calc::terrain_column(xz, seed);
             const float base = column.height;
@@ -61,14 +62,14 @@ namespace merutilm::biome {
             const float bx = calc::base_height(xz + glm::vec2(2, 0), seed, &mountain) - base;
             const float bz = calc::base_height(xz + glm::vec2(0, 2), seed, &mountain) - base;
             const float upY = 2.0f / std::sqrt(4.0f + bx * bx + bz * bz);
-            const BiomeSample climate = climate::sample(xz, base, upY, seed);
+            const BiomeSample climate = climate::sample(local, base, upY);
             const BiomeVegetation v0 = BIOME_VEGETATION[static_cast<size_t>(climate.primary)];
             const BiomeVegetation v1 = BIOME_VEGETATION[static_cast<size_t>(climate.secondary)];
             const float density = glm::mix(understory ? v0.understory : v0.trees, understory ? v1.understory : v1.trees,
                                            climate.blend);
             if (unit(hash32(h ^ 0x1234567u)) * maxDensity >= density) return std::nullopt;
             const std::optional<size_t> chosen =
-                    chooseSpecies(climate, base, mountain, understory, unit(hash32(h ^ 0x77777u)));
+                    chooseSpecies(climate::species_climate(climate, unit(hash32(h ^ 0x3C3C3Cu))), base, mountain, understory, unit(hash32(h ^ 0x77777u)));
             if (!chosen) return std::nullopt;
             const TreeSpecies &species = defaultSpecies()[*chosen];
 
@@ -100,6 +101,7 @@ namespace merutilm::biome {
         const double spacing = 1.0 / std::sqrt(static_cast<double>(maxDensity));
         const int perAxis = static_cast<int>(std::ceil(PLANT_CELL / spacing));
         const double step = PLANT_CELL / perAxis;
+        const climate::ClimateColumn local = climate::climate_column((glm::vec2(cell) + 0.5f) * static_cast<float>(PLANT_CELL), seed);
         std::vector<Plant> out;
         for (int j = 0; j < perAxis; ++j) {
             for (int i = 0; i < perAxis; ++i) {
@@ -107,7 +109,7 @@ namespace merutilm::biome {
                                           hash32(static_cast<uint32_t>(cell.y * perAxis + j) ^ seed ^ (understory ? 0x5A5A5A5Au : 0u)));
                 const double x = (cell.x * perAxis + i + unit(h)) * step;
                 const double z = (cell.y * perAxis + j + unit(hash32(h))) * step;
-                if (const auto plant = plantAt(seed, x, z, h, maxDensity, understory)) out.push_back(*plant);
+                if (const auto plant = plantAt(seed, x, z, h, maxDensity, understory, local)) out.push_back(*plant);
             }
         }
         if (!understory && !out.empty()) { // no trees in the ruins

@@ -3,6 +3,7 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // The map of the world (WORLD_MAP_DESIGN.md): relief shading of the terrain height, tinted by the biome.
 
@@ -53,7 +54,7 @@ void main() {
         color = mix(color, vec3(0.16, 0.34, 0.36), exp(-depth / 12.0));
         relief = 0.35;
     } else {
-        BiomeSample biome = biomeSample(height, upY, climateTemperatureSea(xz, seed), climateHumidity(xz, seed));
+        BiomeSample biome = biomeSample(xz, height, upY, seed);
         const GroundNoise EVEN = GroundNoise(0.5, 0.3, 1.0);
         color = mix(biomeGround(biome.primary, EVEN, 1e6), biomeGround(biome.secondary, EVEN, 1e6), biome.blend);
         float cover = mix(TREE_COVER[biome.primary], TREE_COVER[biome.secondary], biome.blend);

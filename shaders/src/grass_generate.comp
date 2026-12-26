@@ -83,12 +83,15 @@ void main() {
         if (waterDepth > 0.35) return;
         reedsOnly = waterDepth > -0.25;
     }
-    if (!sea && swampWeight(world.xz, groundBase, seed) >= 0.5) {
+    float landLevel;
+    float temperatureSea = climateTemperatureSea(world.xz, seed, landLevel);
+    BiomeZone zone = zoneAt(world.xz, landLevel, seed);
+    if (!sea && swampWeight(groundBase, swampShare(zone)) >= 0.5) {
         float waterDepth = groundBase + SWAMP_WATER_OFFSET - world.y;
         if (waterDepth > 0.45) return;
         reedsOnly = waterDepth > -0.05;
     }
-    BiomeSample bs = biomeSample(world.xz, world.y, n.y, seed);
+    BiomeSample bs = biomeSample(world.y, n.y, temperatureSea, climateHumidity(world.xz, seed), zone);
     float meadow = fbm(vec3(world.xz / 40.0, 9.3), 2, seed + 120u) * 0.5 + 0.5;
     float density = mix(GRASS_DENSITY[bs.primary], GRASS_DENSITY[bs.secondary], bs.blend) *
                     smoothstep(0.62, 0.8, n.y) * mix(0.55, 1.15, meadow);
