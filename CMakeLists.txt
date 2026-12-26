@@ -35,6 +35,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/tests/placement_tests.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/DripstonePlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/PlantPlacement.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/RuinPlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/TreeGenerator.cpp)
 target_include_directories(BiomeSimTests PRIVATE
         ${CMAKE_SOURCE_DIR}/src

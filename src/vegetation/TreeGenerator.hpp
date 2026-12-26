@@ -31,7 +31,7 @@ namespace merutilm::biome {
         [[nodiscard]] uint32_t triangles() const { return static_cast<uint32_t>(indices.size() / 3); }
     };
 
-    enum class TreeArchetype { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE };
+    enum class TreeArchetype { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE };
     enum class DripstoneKind : uint8_t { STALACTITE, STALAGMITE, COLUMN };
     enum class CrownShape { ELLIPSOID, UMBRELLA, COLUMN, DOME };
 
@@ -79,6 +79,11 @@ namespace merutilm::biome {
         bool cave = false;                    // cave biomes only (never on the surface)
         float abundance = 1.0f;               // placement weight multiplier (on top of the climate fitness)
         bool rock = false;                    // boulders: rock material (triplanar rock texture), any climate
+        bool structure = false;               // part of a ruin, placed by placeRuins only
+        // HEWN_STONE archetype
+        glm::vec2 footprint = {1, 1};         // width (x) and depth (z), m
+        bool drums = false;                   // round column of drums with a square capital, else a box
+        bool broken = false;                  // no capital, a slanted fracture on top
         DripstoneKind dripstone = DripstoneKind::STALACTITE; // DRIPSTONE archetype only
     };
 

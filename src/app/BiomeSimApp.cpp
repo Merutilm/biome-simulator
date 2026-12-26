@@ -21,6 +21,7 @@
 #include <vulkan-helper/engine/window/PlatformWindow.hpp>
 #include "../terrain/RegionSearch.hpp"
 #include "../ui/LoadingScreen.hpp"
+#include "../vegetation/RuinPlacement.hpp"
 
 namespace merutilm::biome {
 
@@ -259,6 +260,12 @@ namespace merutilm::biome {
             // -frozen: one where the water is frozen, air below -5 degC
             const auto kind = place[0] == 'r' ? calc::InlandWater::RIVER : calc::InlandWater::LAKE;
             spot = findWaterSpot(seed, near, kind, eyeHeight, std::strstr(place, "frozen") ? -5.0f : 100.0f);
+        } else if (std::strcmp(place, "ruin") == 0) {
+            if (const auto site = findRuin(seed, near)) { // in front of it, a little off its axis
+                const glm::dvec2 at = site->centre + glm::dvec2(std::cos(site->yaw + 0.4), -std::sin(site->yaw + 0.4)) * (site->radius + 9.0);
+                const double y = calc::surface_height(static_cast<float>(at.x), static_cast<float>(at.y), seed);
+                spot = SpawnPoint{.eye = {at.x, y + eyeHeight, at.y}, .lookAt = {site->centre.x, site->top - 2.0, site->centre.y}};
+            }
         } else {
             const auto name = std::ranges::find_if(BIOME_NAMES, [&](const char *n) { return std::strcmp(n, place) == 0; });
             if (name == BIOME_NAMES.end()) {

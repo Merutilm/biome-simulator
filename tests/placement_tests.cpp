@@ -11,6 +11,8 @@
 #include "terrain/RegionSearch.hpp"
 #include "vegetation/DripstonePlacement.hpp"
 #include "vegetation/PlantPlacement.hpp"
+#include "vegetation/RuinPlacement.hpp"
+#include "vegetation/TreeGenerator.hpp"
 
 using namespace merutilm::biome;
 
@@ -110,6 +112,39 @@ namespace {
         }
         check(rooted, "dripstone roots lie in the rock");
     }
+
+    /** Every stone of the ruins stands in the ground, lies on it, or rests on the standing ones; no tree among them. */
+    void testRuins() {
+        int sites = 0;
+        size_t stones = 0;
+        bool grounded = true, clear = true;
+        for (int x = -12; x < 12; ++x) {
+            for (int z = -12; z < 12; ++z) {
+                const auto site = ruinSite(1337, {x, z});
+                if (!site) continue;
+                ++sites;
+                const glm::ivec2 from = glm::floor((site->centre - double(site->radius)) / PLANT_CELL);
+                const glm::ivec2 to = glm::floor((site->centre + double(site->radius)) / PLANT_CELL);
+                for (int cz = from.y; cz <= to.y; ++cz) {
+                    for (int cx = from.x; cx <= to.x; ++cx) {
+                        for (const Plant &p: placeRuins(1337, {cx, cz})) {
+                            const bool lintel = defaultSpecies()[p.species].name == "덮개돌";
+                            const float ground = calc::surface_height(float(p.position.x), float(p.position.z), 1337);
+                            grounded = grounded && (lintel ? p.position.y > ground + 2.5 : p.position.y < ground);
+                            ++stones;
+                        }
+                        for (const Plant &p: placePlants(1337, {cx, cz}, false)) {
+                            clear = clear && glm::distance(glm::dvec2(p.position.x, p.position.z), site->centre) >= site->radius;
+                        }
+                    }
+                }
+            }
+        }
+        std::printf("       %d sites in 576 grid cells, %zu stones\n", sites, stones);
+        check(sites > 0 && stones > 0, "there are ruins");
+        check(grounded, "the stones of the ruins touch the ground or lie on the others");
+        check(clear, "no trees in the ruins");
+    }
 } // namespace
 
 int main() {
@@ -117,6 +152,7 @@ int main() {
     testContinent();
     testHalls();
     testPlacement();
+    testRuins();
     std::printf("%d failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

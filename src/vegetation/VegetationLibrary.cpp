@@ -15,6 +15,7 @@
 #include "../terrain/Density.hpp"
 #include "DripstonePlacement.hpp"
 #include "PlantPlacement.hpp"
+#include "RuinPlacement.hpp"
 
 namespace merutilm::biome {
 
@@ -96,7 +97,12 @@ namespace merutilm::biome {
             }
             return out;
         }
-        for (const Plant &p: placePlants(seed, {key.x, key.z}, layer == Layer::SHRUBS)) {
+        std::vector<Plant> plants = placePlants(seed, {key.x, key.z}, layer == Layer::SHRUBS);
+        if (layer == Layer::TREES) {
+            const std::vector<Plant> ruins = placeRuins(seed, {key.x, key.z});
+            plants.insert(plants.end(), ruins.begin(), ruins.end());
+        }
+        for (const Plant &p: plants) {
             out.push_back({.position = p.position,
                            .yaw = p.yaw,
                            .scale = p.scale,

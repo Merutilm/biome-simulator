@@ -795,12 +795,8 @@ namespace merutilm::biome {
 
         // ---------------- rock ----------------
 
-        /**
-         * Boulder: subdivided icosahedron (LOD 0/1/2: 3/2/1 subdivisions = 1280/320/80 triangles) displaced by noise
-         * (lumpy, a few flat facets), squashed, flat-bottomed and sunk into the ground. Rock material (BARK + the
-         * instance's rock flag): the fragment shader applies the triplanar rock texture.
-         */
-        void buildRock(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
+        /** Unit sphere of triangles of about the same size: an icosahedron split several times. */
+        std::pair<std::vector<glm::vec3>, std::vector<glm::uvec3>> icosphere(const int subdivisions) {
             std::vector<glm::vec3> verts;
             std::vector<glm::uvec3> faces;
             const float t = (1.0f + std::sqrt(5.0f)) * 0.5f;
@@ -812,7 +808,6 @@ namespace merutilm::biome {
             faces = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4}, {11, 10, 2},
                      {10, 7, 6}, {7, 1, 8}, {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5},
                      {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
-            const int subdivisions = lod == 0 ? 3 : (lod == 1 ? 2 : 1);
             for (int sdv = 0; sdv < subdivisions; ++sdv) {
                 std::unordered_map<uint64_t, uint32_t> mid;
                 const auto midpoint = [&](const uint32_t a, const uint32_t b) {
@@ -831,6 +826,35 @@ namespace merutilm::biome {
                 }
                 faces = std::move(next);
             }
+            return {verts, faces};
+        }
+
+        /** Closed surface of rock material with smooth normals. shade(i): brightness of a vertex. */
+        template<typename F>
+            requires std::is_invocable_r_v<float, F, size_t>
+        void addRockMesh(MeshBuilder &mb, const std::vector<glm::vec3> &positions, const std::vector<glm::uvec3> &faces,
+                         const glm::vec3 color, F &&shade) {
+            std::vector<glm::vec3> normals(positions.size(), glm::vec3(0));
+            for (const glm::uvec3 f: faces) {
+                const glm::vec3 n = glm::cross(positions[f.y] - positions[f.x], positions[f.z] - positions[f.x]);
+                normals[f.x] += n;
+                normals[f.y] += n;
+                normals[f.z] += n;
+            }
+            const uint32_t base = static_cast<uint32_t>(mb.mesh.vertices.size());
+            for (size_t i = 0; i < positions.size(); ++i) {
+                mb.vertex(positions[i], normals[i], color * shade(i), VegetationMaterial::BARK);
+            }
+            for (const glm::uvec3 f: faces) mb.triangle(base + f.x, base + f.y, base + f.z);
+        }
+
+        /**
+         * Boulder: subdivided icosahedron (LOD 0/1/2: 3/2/1 subdivisions = 1280/320/80 triangles) displaced by noise
+         * (lumpy, a few flat facets), squashed, flat-bottomed and sunk into the ground. Rock material (BARK + the
+         * instance's rock flag): the fragment shader applies the triplanar rock texture.
+         */
+        void buildRock(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
+            const auto [verts, faces] = icosphere(lod == 0 ? 3 : (lod == 1 ? 2 : 1));
             const uint32_t noiseSeed = static_cast<uint32_t>(rng.uniform(0, 1e6f));
             const glm::vec3 squash = {rng.uniform(0.85f, 1.15f), rng.uniform(0.5f, 0.8f), rng.uniform(0.75f, 1.05f)};
             // flat facets: a few cut planes (fractured faces)
@@ -850,19 +874,49 @@ namespace merutilm::biome {
                 if (p.y < -0.25f) p.y = -0.25f + (p.y + 0.25f) * 0.25f; // flat bottom
                 positions[i] = p * (height * 0.5f) + glm::vec3(0, height * 0.12f, 0);
             }
-            std::vector<glm::vec3> normals(verts.size(), glm::vec3(0));
-            for (const glm::uvec3 f: faces) {
-                const glm::vec3 n = glm::cross(positions[f.y] - positions[f.x], positions[f.z] - positions[f.x]);
-                normals[f.x] += n;
-                normals[f.y] += n;
-                normals[f.z] += n;
+            addRockMesh(mb, positions, faces, s.barkColor, [&](const size_t i) {
+                return (0.85f + 0.25f * glm::smoothstep(-0.2f, 0.6f, verts[i].y)) * rng.uniform(0.94f, 1.06f);
+            });
+        }
+
+        // ---------------- hewn stones ----------------
+
+        /**
+         * Stone cut by people long ago: a box, or a column of drums (s.drums), with rounded edges, dents and chips.
+         * The foot is at y = 0; broken columns end in a slanted fracture.
+         */
+        void buildHewnStone(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
+            const auto [verts, faces] = icosphere(std::max((s.drums ? 3 : 4) - static_cast<int>(lod), 1));
+            const uint32_t noiseSeed = static_cast<uint32_t>(rng.uniform(0, 1e6f));
+            const int parts = s.drums ? std::max(static_cast<int>(std::lround(height / 1.15f)), 1) : 1;
+            const float partHeight = height / static_cast<float>(parts);
+            const glm::vec2 slant = {rng.uniform(-0.6f, 0.6f), rng.uniform(-0.6f, 0.6f)};
+            for (int part = 0; part < parts; ++part) {
+                const bool last = part + 1 == parts, capital = last && s.drums && !s.broken;
+                const float taper = 1.0f - 0.12f * static_cast<float>(part) / static_cast<float>(parts);
+                // the drums have shifted a little over time, the capital is a square slab
+                const glm::vec3 half = {s.footprint.x * 0.5f * (capital ? 1.25f : taper), partHeight * 0.5f,
+                                        s.footprint.y * 0.5f * (capital ? 1.25f : taper)};
+                const glm::vec3 centre = {s.drums ? rng.uniform(-0.03f, 0.03f) : 0.0f, partHeight * (static_cast<float>(part) + 0.5f),
+                                          s.drums ? rng.uniform(-0.03f, 0.03f) : 0.0f};
+                std::vector<glm::vec3> positions(verts.size());
+                for (size_t i = 0; i < verts.size(); ++i) {
+                    // direction -> surface of a box (or cylinder) with rounded edges: the unit ball of a high p-norm
+                    constexpr float POWER = 9.0f;
+                    const glm::vec3 d = glm::abs(verts[i]);
+                    const float around = s.drums && !capital ? std::pow(std::hypot(d.x, d.z), POWER)
+                                                             : std::pow(d.x, POWER) + std::pow(d.z, POWER);
+                    glm::vec3 p = verts[i] / std::pow(around + std::pow(d.y, POWER), 1.0f / POWER) * half;
+                    const glm::vec3 at = p + centre;
+                    const float worn = 0.10f * calc::gradient_noise(at * 0.9f, noiseSeed) +
+                                       0.05f * calc::gradient_noise(at * 2.7f, noiseSeed + 1u) -
+                                       0.14f * glm::smoothstep(0.25f, 0.55f, calc::gradient_noise(at * 1.6f, noiseSeed + 2u)); // chips
+                    p += verts[i] * worn * (s.drums ? 0.6f : 1.0f);
+                    if (last && s.broken && p.y > 0) p.y *= std::max(0.4f + glm::dot(slant, glm::vec2(p.x, p.z)), 0.05f);
+                    positions[i] = p + centre;
+                }
+                addRockMesh(mb, positions, faces, s.barkColor, [&](size_t) { return rng.uniform(0.94f, 1.06f); });
             }
-            const uint32_t base = static_cast<uint32_t>(mb.mesh.vertices.size());
-            for (size_t i = 0; i < verts.size(); ++i) {
-                const float shade = 0.85f + 0.25f * glm::smoothstep(-0.2f, 0.6f, verts[i].y);
-                mb.vertex(positions[i], normals[i], s.barkColor * shade * rng.uniform(0.94f, 1.06f), VegetationMaterial::BARK);
-            }
-            for (const glm::uvec3 f: faces) mb.triangle(base + f.x, base + f.y, base + f.z);
         }
 
         // ---------------- dripstones ----------------
@@ -1431,6 +1485,26 @@ namespace merutilm::biome {
                 drip.dripstone = kind;
                 v.push_back(drip);
             }
+            // hewn stones: placed by placeRuins, never by climate. The first three stand up to the same height
+            const auto hewn = [&v, &stone](const char *name, const glm::vec2 height, const glm::vec2 footprint, const bool drums,
+                                           const bool broken) {
+                TreeSpecies t = stone;
+                t.name = name;
+                t.archetype = TreeArchetype::HEWN_STONE;
+                t.height = height;
+                t.footprint = footprint;
+                t.drums = drums;
+                t.broken = broken;
+                t.barkColor = {0.46f, 0.44f, 0.39f};
+                t.understory = false;
+                t.structure = true;
+                v.push_back(t);
+            };
+            hewn("선돌", {8.2f, 8.2f}, {1.8f, 0.95f}, false, false);
+            hewn("돌기둥", {8.2f, 8.2f}, {1.05f, 1.05f}, true, false);
+            hewn("덮개돌", {0.75f, 0.75f}, {5.6f, 1.05f}, false, false);
+            hewn("부러진 돌기둥", {1.6f, 3.4f}, {1.05f, 1.05f}, true, true);
+            hewn("석재", {0.8f, 1.0f}, {1.9f, 1.0f}, false, false);
             // autumn forest and cherry grove: narrow climates with a high weight, they rule there and mix at the edges
             const auto coloured = [&v](const char *model, const char *name, const glm::vec3 leaf, const glm::vec3 temperature,
                                        const glm::vec3 humidity, const float abundance) {
@@ -1543,7 +1617,7 @@ namespace merutilm::biome {
             if (v <= r.x || v >= r.z) return 0.0f;
             return v < r.y ? (v - r.x) / std::max(r.y - r.x, 1e-3f) : (r.z - v) / std::max(r.z - r.y, 1e-3f);
         };
-        if (species.cave) return 0.0f;
+        if (species.cave || species.structure) return 0.0f;
         return ramp(temperature, species.temperature) * ramp(humidity, species.humidity) * species.abundance;
     }
 
@@ -1574,6 +1648,7 @@ namespace merutilm::biome {
                 break;
             case TreeArchetype::CACTUS: buildCactus(mb, species, rng, height, lod); break;
             case TreeArchetype::ROCK: buildRock(mb, species, rng, height, lod); break;
+            case TreeArchetype::HEWN_STONE: buildHewnStone(mb, species, rng, height, lod); break;
             case TreeArchetype::LOG: buildLog(mb, species, rng, height, lod); break;
             case TreeArchetype::DRIPSTONE: buildDripstone(mb, species, rng, lod); break;
         }

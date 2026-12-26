@@ -254,6 +254,7 @@ namespace merutilm::biome::ui {
         for (size_t b = 0; b < BIOME_NAMES.size(); ++b) place(BIOME_NAMES_KO[b], BIOME_NAMES[b]);
         place("강", "river");
         place("호수", "lake");
+        place("유적", "ruin");
         ImGui::Spacing();
         if (status.teleportFailed) {
             ImGui::TextColored(Palette::BAD, "%s", "이 시드에서는 가까운 곳에 없습니다.");

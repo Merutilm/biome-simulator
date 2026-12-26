@@ -3,6 +3,7 @@
 //
 
 #include "PlantPlacement.hpp"
+#include "RuinPlacement.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -107,6 +108,13 @@ namespace merutilm::biome {
                 const double x = (cell.x * perAxis + i + unit(h)) * step;
                 const double z = (cell.y * perAxis + j + unit(hash32(h))) * step;
                 if (const auto plant = plantAt(seed, x, z, h, maxDensity, understory)) out.push_back(*plant);
+            }
+        }
+        if (!understory && !out.empty()) { // no trees in the ruins
+            for (const RuinSite &site: ruinsNear(seed, (glm::dvec2(cell) + 0.5) * PLANT_CELL, PLANT_CELL * 0.7072)) {
+                std::erase_if(out, [&site](const Plant &p) {
+                    return glm::distance(glm::dvec2(p.position.x, p.position.z), site.centre) < site.radius + 2.0;
+                });
             }
         }
         return out;
