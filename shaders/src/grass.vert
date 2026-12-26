@@ -31,7 +31,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight;
 layout (location = 5) out vec2 outUv;
-layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass
+layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 5 fern
 layout (location = 7) out vec3 outRestPos; // before the wind (steady shadow rays)
 
 const uint VERTICES_PER_TUFT = 45u; // GRASS_TUFT_TRIANGLES * 3
@@ -78,8 +78,11 @@ void main() {
     dry = dry * dry * (0.5 + 0.5 * sin(worldXZ.x * 0.21 + 2.0 * sin(worldXZ.y * 0.17)));
     outAlbedo = albedo * sqrt(tint * mix(vec3(1.0), vec3(1.7, 1.05, 0.9), 0.6 * dry));
     outMaterial = v.packed >> 30;
-    outUv = vec2(0.0);
-    outKind = 3u | 8u;
+    uint card = (v.packed >> 26) & 15u; // generateGrassTuft: place of the vertex on its blade
+    bool blade = (v.packed >> 30) == 1u;
+    bool tip = (card & 4u) != 0u;
+    outUv = !blade ? vec2(0.0) : tip ? vec2(0.0, 1.0) : vec2((card & 1u) != 0u ? 1.0 : -1.0, (card & 2u) != 0u ? 0.55 : 0.0);
+    outKind = 3u | 8u | (blade && (card & 8u) != 0u ? 32u : 0u);
     outHeight = v.position.y * 12.0; // vegetation.frag canopy term: dark at the root, full at the tip
     gl_Position = scene.viewProj * vec4(rel, 1.0);
 }

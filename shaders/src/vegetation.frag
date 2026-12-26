@@ -78,6 +78,15 @@ void main() {
         roughness = surf.b;
         cavity = surf.a;
     }
+    if (leaf && grass && near > 0.0) { // blades are folded along a pale midrib, the leaflets of a fern have one each
+        bool fern = (inKind & 32u) != 0u;
+        float across = abs(inUv.x);
+        float leaflet = fract(inUv.y * 13.0 - across * 1.3 + (inUv.x < 0.0 ? 0.5 : 0.0)) - 0.5; // see grass_depth.frag
+        vec3 fold = fern ? vec3(0.0, -leaflet * 1.4, 1.0) : vec3(-0.55 * inUv.x, 0.0, 1.0);
+        n = normalize(mix(n, perturbNormal(n, inRelPos, inUv, fold), near));
+        float rib = 1.0 - smoothstep(0.05, 0.18, fern ? min(across, abs(leaflet)) : across);
+        albedo *= 1.0 + near * (0.35 * rib - 0.12);
+    }
     // procedural world-space variation (trees are static)
     if (inMaterial == MATERIAL_BARK && rock) {
         // boulders: triplanar rock layer tinted by the vertex colour

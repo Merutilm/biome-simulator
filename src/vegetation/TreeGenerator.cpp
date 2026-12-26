@@ -1445,10 +1445,10 @@ namespace merutilm::biome {
         };
         // 0-3 meadow (fresh, deep, dry, olive), 4 savanna, 5 tundra, 6 reed, 7 fern
         static constexpr Style STYLES[GRASS_VARIANTS] = {
-                {{0.035f, 0.05f}, {0.12f, 0.35f}, {0.7f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.36f, 0.56f, 0.14f}, {0.13f, 0.25f, 0.06f}},
-                {{0.035f, 0.05f}, {0.12f, 0.35f}, {0.7f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.22f, 0.42f, 0.10f}, {0.08f, 0.19f, 0.04f}},
-                {{0.035f, 0.05f}, {0.12f, 0.35f}, {0.7f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.55f, 0.54f, 0.22f}, {0.19f, 0.24f, 0.09f}},
-                {{0.035f, 0.05f}, {0.12f, 0.35f}, {0.7f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.34f, 0.44f, 0.16f}, {0.12f, 0.20f, 0.06f}},
+                {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.36f, 0.56f, 0.14f}, {0.13f, 0.25f, 0.06f}},
+                {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.22f, 0.42f, 0.10f}, {0.08f, 0.19f, 0.04f}},
+                {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.55f, 0.54f, 0.22f}, {0.19f, 0.24f, 0.09f}},
+                {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.34f, 0.44f, 0.16f}, {0.12f, 0.20f, 0.06f}},
                 {{0.022f, 0.032f}, {0.08f, 0.25f}, {0.8f, 1.0f}, 1.0f, 0.7f, 0.6f, 1.0f, {0.66f, 0.55f, 0.27f}, {0.30f, 0.26f, 0.12f}},
                 {{0.05f, 0.07f}, {0.30f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.8f, 0.55f, 1.0f, {0.44f, 0.41f, 0.22f}, {0.20f, 0.17f, 0.10f}},
                 {{0.018f, 0.028f}, {0.02f, 0.10f}, {0.8f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.42f, 0.50f, 0.20f}, {0.16f, 0.22f, 0.08f}},
@@ -1473,11 +1473,14 @@ namespace merutilm::biome {
             const glm::vec3 face = glm::normalize(glm::cross(side, top - root));
             const glm::vec3 n = glm::normalize(glm::vec3(0, 1, 0) * 0.7f + face * 0.5f); // mostly up: soft field lighting
             const glm::vec3 midColor = glm::mix(st.base, st.tip, 0.6f);
-            const uint32_t v0 = mb.vertex(root - side * width * st.baseWidth, n, st.base, VegetationMaterial::LEAF);
-            const uint32_t v1 = mb.vertex(root + side * width * st.baseWidth, n, st.base, VegetationMaterial::LEAF);
-            const uint32_t v2 = mb.vertex(mid + side * width * st.midWidth, n, midColor, VegetationMaterial::LEAF);
-            const uint32_t v3 = mb.vertex(mid - side * width * st.midWidth, n, midColor, VegetationMaterial::LEAF);
-            const uint32_t v4 = mb.vertex(top, n, st.tip, VegetationMaterial::LEAF);
+            // grass.vert turns the card data into the place on the blade: corner = root / middle, left / right,
+            // variant bit 0: the tip, bit 1: fern (grass_depth.frag cuts the leaflets out)
+            const uint32_t kind = !flowering && variant % 8 == 7 ? 2 : 0;
+            const uint32_t v0 = mb.leafVertex(root - side * width * st.baseWidth, n, st.base, 0, kind);
+            const uint32_t v1 = mb.leafVertex(root + side * width * st.baseWidth, n, st.base, 1, kind);
+            const uint32_t v2 = mb.leafVertex(mid + side * width * st.midWidth, n, midColor, 3, kind);
+            const uint32_t v3 = mb.leafVertex(mid - side * width * st.midWidth, n, midColor, 2, kind);
+            const uint32_t v4 = mb.leafVertex(top, n, st.tip, 0, kind | 1);
             mb.triangle(v0, v1, v2);
             mb.triangle(v0, v2, v3);
             mb.triangle(v3, v2, v4);
