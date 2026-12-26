@@ -3,7 +3,7 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Far tree impostors (beyond the real trees, TREE_RADIUS 720 m, out to 5.4 km): camera-facing quads placed on
 // world-anchored grids, no buffers. Band k covers [BAND_INNER * 2^k, BAND_INNER * 2^(k+1)) with cells of
@@ -30,9 +30,9 @@ const int SIDE = 272;             // GPCFarTrees::SIDE: cells per side of a band
 const float BAND_INNER = 680.0;
 const float CELL0 = 10.0;
 // trees per m^2 per biome (src/terrain/Climate.hpp BIOME_VEGETATION.trees)
-const float TREE_DENSITY[16] = float[16](0.0, 1.0 / 700.0, 1.0 / 55.0, 1.0 / 650.0, 1.0 / 1400.0, 1.0 / 85.0,
+const float TREE_DENSITY[18] = float[18](0.0, 1.0 / 700.0, 1.0 / 55.0, 1.0 / 650.0, 1.0 / 1400.0, 1.0 / 85.0,
                                          1.0 / 2200.0, 1.0 / 150.0, 1.0 / 70.0, 1.0 / 900.0, 1.0 / 1600.0, 0.0, 0.0,
-                                         1.0 / 80.0, 1.0 / 140.0, 1.0 / 1500.0);
+                                         1.0 / 80.0, 1.0 / 140.0, 1.0 / 1500.0, 1.0 / 26.0, 1.0 / 2000.0);
 
 uint hashU(uint x) {
     x ^= x >> 16;

@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Climate and biomes: GPU mirror of src/terrain/Climate.hpp (keep in sync), plus per-biome ground and grass data.
 // Requires density.glsl (fbm).
@@ -24,6 +24,8 @@ const uint BIOME_EXTREME = 12u;
 const uint BIOME_AUTUMN = 13u;
 const uint BIOME_CHERRY = 14u;
 const uint BIOME_BADLANDS = 15u;
+const uint BIOME_BAMBOO = 16u;
+const uint BIOME_LAVENDER = 17u;
 
 struct BiomeSample {
     uint primary;
@@ -33,7 +35,7 @@ struct BiomeSample {
     float humidity;
 };
 
-const vec3 CLIMATE_POINTS[11] = vec3[11](
+const vec3 CLIMATE_POINTS[13] = vec3[13](
     vec3(float(BIOME_RAINFOREST), 27.0, 0.85),
     vec3(float(BIOME_SAVANNA), 26.0, 0.42),
     vec3(float(BIOME_DESERT), 28.0, 0.10),
@@ -44,7 +46,9 @@ const vec3 CLIMATE_POINTS[11] = vec3[11](
     vec3(float(BIOME_SNOW), -15.0, 0.5),
     vec3(float(BIOME_AUTUMN), 7.0, 0.48),
     vec3(float(BIOME_CHERRY), 17.0, 0.53),
-    vec3(float(BIOME_BADLANDS), 20.0, 0.12)
+    vec3(float(BIOME_BADLANDS), 20.0, 0.12),
+    vec3(float(BIOME_BAMBOO), 21.0, 0.70),
+    vec3(float(BIOME_LAVENDER), 20.0, 0.32)
 );
 
 BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum) {
@@ -92,17 +96,18 @@ BiomeSample biomeSample(vec2 xz, float height, float upY, uint seed) {
 
 // ---------------- grass (per biome) ----------------
 // tufts per m^2 at full density (generation density; the cull pass thins with distance)
-const float GRASS_DENSITY[16] = float[16](0.0, 4.0, 30.0, 30.0, 0.6, 14.0, 40.0, 16.0, 9.0, 30.0, 7.0, 0.0, 0.0, 9.0, 26.0, 0.8);
+const float GRASS_DENSITY[18] = float[18](0.0, 4.0, 30.0, 30.0, 0.6, 14.0, 40.0, 16.0, 9.0, 30.0, 7.0, 0.0, 0.0, 9.0, 26.0, 0.8, 2.5, 34.0);
 // typical tuft height (m)
-const float GRASS_HEIGHT[16] = float[16](0.0, 0.32, 0.75, 0.7, 0.28, 0.38, 0.55, 0.8, 0.3, 0.24, 0.2, 0.0, 0.0, 0.36, 0.34, 0.26);
+const float GRASS_HEIGHT[18] = float[18](0.0, 0.32, 0.75, 0.7, 0.28, 0.38, 0.55, 0.8, 0.3, 0.24, 0.2, 0.0, 0.0, 0.36, 0.34, 0.26, 0.4, 0.62);
 // tree cover seen from afar (0 .. 1): the ground turns into canopy where tree placement ends
-const float TREE_COVER[16] = float[16](0.0, 0.08, 1.0, 0.12, 0.02, 0.9, 0.03, 0.55, 0.9, 0.06, 0.03, 0.0, 0.0, 0.85, 0.55, 0.01);
+const float TREE_COVER[18] = float[18](0.0, 0.08, 1.0, 0.12, 0.02, 0.9, 0.03, 0.55, 0.9, 0.06, 0.03, 0.0, 0.0, 0.85, 0.55, 0.01, 0.95, 0.03);
 
 const uint GRASS_SEA = 11u; // tuft variant, also in grass.vert
+const uint GRASS_LAVENDER = 12u;
 
 /**
  * Grass tuft variants (GrassField / generateGrassTuft): 0-3 meadow (fresh, deep, dry, olive), 4 savanna (tall,
- * golden), 5 tundra (short, brown-olive), 6 reed, 7 fern, 8-10 flowering, 11 seagrass. r: uniform random in [0, 1).
+ * golden), 5 tundra (short, brown-olive), 6 reed, 7 fern, 8-10 flowering, 11 seagrass, 12 lavender. r: uniform random in [0, 1).
  */
 uint grassVariant(uint biome, float r) {
     switch (biome) {
@@ -112,6 +117,8 @@ uint grassVariant(uint biome, float r) {
         case BIOME_BADLANDS: return 4u;
         case BIOME_AUTUMN: return r < 0.25 ? 7u : (r < 0.65 ? 2u : 3u);
         case BIOME_CHERRY: return r < 0.7 ? 0u : 1u;
+        case BIOME_BAMBOO: return r < 0.6 ? 7u : 1u;
+        case BIOME_LAVENDER: return r < 0.85 ? GRASS_LAVENDER : 2u;
         case BIOME_TEMPERATE: return r < 0.35 ? 7u : uint(r * 40.0) % 4u;
         case BIOME_SWAMP: return r < 0.65 ? 6u : (r < 0.85 ? 1u : 3u);
         case BIOME_CONIFEROUS: return r < 0.45 ? 7u : (r < 0.8 ? 1u : 3u);
@@ -128,6 +135,7 @@ vec3 canopyColor(uint biome) {
     if (biome == BIOME_RAINFOREST) return vec3(0.05, 0.11, 0.035);
     if (biome == BIOME_AUTUMN) return vec3(0.23, 0.095, 0.025);
     if (biome == BIOME_CHERRY) return vec3(0.46, 0.33, 0.35);
+    if (biome == BIOME_BAMBOO) return vec3(0.12, 0.17, 0.045);
     return vec3(0.07, 0.12, 0.04);
 }
 
@@ -175,6 +183,15 @@ vec3 biomeGround(uint biome, GroundNoise noise, float relDistance) {
         // petals
         case BIOME_CHERRY: a = mix(vec3(0.18, 0.28, 0.09), vec3(0.46, 0.29, 0.31), smoothstep(0.35, 0.75, clumps) * (1.0 - 0.6 * dry)); break;
         case BIOME_BADLANDS: a = mix(vec3(0.52, 0.24, 0.12), vec3(0.60, 0.34, 0.19), clumps * 0.5 + dry * 0.5); break;
+
+        // dry leaves of the bamboo
+        case BIOME_BAMBOO: a = mix(vec3(0.38, 0.32, 0.17), vec3(0.24, 0.21, 0.10), clumps * 0.6 + dry * 0.4); break;
+
+        // from afar the flowers, near the camera the soil between the tufts
+        case BIOME_LAVENDER:
+            a = mix(mix(vec3(0.25, 0.22, 0.14), vec3(0.21, 0.24, 0.11), clumps),
+                    mix(vec3(0.24, 0.17, 0.36), vec3(0.20, 0.21, 0.17), 0.35 * clumps + 0.4 * dry), smoothstep(60.0, 150.0, relDistance));
+            break;
         case BIOME_SNOW: a = vec3(0.90, 0.92, 0.96); break;
         default: a = vec3(0.35, 0.33, 0.30); break;
     }

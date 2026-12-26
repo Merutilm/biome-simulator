@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -31,7 +31,7 @@ namespace merutilm::biome {
         [[nodiscard]] uint32_t triangles() const { return static_cast<uint32_t>(indices.size() / 3); }
     };
 
-    enum class TreeArchetype { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE };
+    enum class TreeArchetype { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE, BAMBOO };
     enum class DripstoneKind : uint8_t { STALACTITE, STALAGMITE, COLUMN };
     enum class CrownShape { ELLIPSOID, UMBRELLA, COLUMN, DOME };
 
@@ -105,7 +105,7 @@ namespace merutilm::biome {
     VegetationMesh generateTree(const TreeSpecies &species, uint32_t worldSeed, uint32_t speciesIndex, uint32_t variant,
                                 uint32_t lod = 0);
 
-    static constexpr uint32_t GRASS_VARIANTS = 12; // 0-3 meadow, 4 savanna, 5 tundra, 6 reed, 7 fern, 8-10 flowering, 11 seagrass
+    static constexpr uint32_t GRASS_VARIANTS = 13; // 0-3 meadow, 4 savanna, 5 tundra, 6 reed, 7 fern, 8-10 flowering, 11 seagrass, 12 lavender
 
     /** Grass tuft: 5 blades x 3 triangles (bent quad + tip), unit height (scaled per instance). */
     VegetationMesh generateGrassTuft(uint32_t worldSeed, uint32_t variant);

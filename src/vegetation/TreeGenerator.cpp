@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Procedural trees. Branching: Space Colonization (Runions, Lane, Prusinkiewicz 2007) inside a crown envelope, or
 // rule-based models where it fits better (conifer whorls, palm, giant mushroom). Wood: pipe-model radii, tubes with
@@ -10,6 +10,7 @@
 #include "terrain/Density.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <random>
@@ -552,6 +553,90 @@ namespace merutilm::biome {
                         }
                     }
                     p = next;
+                }
+            }
+        }
+
+        // ---------------- bamboo ----------------
+
+        /**
+         * A clump of culms: hollow green stems with rings at the nodes, bending outward at the top under their leaves; thin side
+         * branches with narrow leaves in the upper two thirds. Every LOD draws the same numbers, lower ones skip rings and leaves.
+         */
+        void buildBamboo(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
+            constexpr int CULMS = 7;
+            constexpr int NODES = 26;
+            constexpr int LEAVES = 11;
+            static constexpr std::array<int, TREE_LODS> SIDES = {7, 4, 3, 3};
+
+            // nodes per ring of the stem, and leaves of which one is kept (wider, for the same cover)
+            static constexpr std::array<int, TREE_LODS> RING_STEP = {1, 5, 13, 26};
+            static constexpr std::array<int, TREE_LODS> LEAF_STEP = {1, 4, 14, 40};
+            const int sides = SIDES[lod];
+
+            // far away single leaves blur into a cover: a bit more of it closes the gaps
+            const float leafScale = std::sqrt(static_cast<float>(LEAF_STEP[lod])) * (lod < 2 ? 1.0f : 1.4f);
+            int leaf = 0;
+            for (int culm = 0; culm < CULMS; ++culm) {
+                const float angle = 2 * PI * (static_cast<float>(culm) + rng.uniform(-0.35f, 0.35f)) / CULMS;
+                const glm::vec3 out = {std::cos(angle), 0, std::sin(angle)};
+                const glm::vec3 root = out * rng.uniform(0.25f, 1.5f);
+                const float length = height * rng.uniform(0.7f, 1.0f);
+                const float reach = length * rng.uniform(0.10f, 0.24f);
+                const float radius = 0.0042f * length * rng.uniform(0.85f, 1.15f);
+                const glm::vec3 stemColor = glm::mix(s.barkColor, glm::vec3(0.50f, 0.47f, 0.18f), rng.uniform(0.0f, 0.7f));
+                const auto place = [&](const float t) {
+                    return root + glm::vec3(0, -0.2f + (length + 0.2f) * t - 0.35f * reach * std::pow(t, 5.0f), 0) + out * reach * t * t * t;
+                };
+                int previous = -1;
+                const auto ring = [&](const float t, const float r, const glm::vec3 color) {
+                    const glm::vec3 centre = place(t);
+                    const int first = static_cast<int>(mb.mesh.vertices.size());
+                    for (int j = 0; j < sides; ++j) {
+                        const float a = 2 * PI * static_cast<float>(j) / static_cast<float>(sides);
+                        const glm::vec3 n = {std::cos(a), 0, std::sin(a)};
+                        mb.vertex(centre + n * r, n, color, VegetationMaterial::FLESH);
+                    }
+                    for (int j = 0; previous >= 0 && j < sides; ++j) {
+                        const uint32_t a0 = previous + j, a1 = previous + (j + 1) % sides;
+                        const uint32_t b0 = first + j, b1 = first + (j + 1) % sides;
+                        mb.triangle(a0, b0, b1);
+                        mb.triangle(a0, b1, a1);
+                    }
+                    previous = first;
+                };
+                for (int node = 0; node <= NODES; node += RING_STEP[lod]) {
+                    const float t = static_cast<float>(node) / NODES;
+                    const float r = radius * (1.0f - 0.75f * t);
+                    ring(t, r, stemColor);
+                    if (lod == 0 && node < NODES) {
+                        // the node: a ridge with a pale band of wax above it
+                        ring(t + 0.0016f, r * 1.22f, stemColor * 0.55f);
+                        ring(t + 0.0034f, r, glm::mix(stemColor, glm::vec3(0.62f, 0.62f, 0.50f), 0.7f));
+                        ring(t + 0.0075f, r, stemColor);
+                    }
+                }
+                for (int node = 8; node <= NODES; ++node) {
+                    const float t = static_cast<float>(node) / NODES;
+                    const float a = angle + static_cast<float>(node) * 2.4f + rng.uniform(-0.5f, 0.5f);
+                    const glm::vec3 side = glm::normalize(glm::vec3(std::cos(a), rng.uniform(0.15f, 0.7f), std::sin(a)));
+                    const float branch = length * 0.13f * std::sin(PI * std::min(1.0f, 1.15f * t - 0.12f)) + 0.25f;
+                    const glm::vec3 base = place(t);
+                    if (lod == 0) addLeaf(mb, base, side, anyPerpendicular(side), branch * 0.42f, stemColor * 0.7f, 0.012f);
+                    for (int k = 0; k < LEAVES; ++k, ++leaf) {
+                        const float along = (static_cast<float>(k) + 1.0f) / LEAVES;
+                        const glm::vec3 at = base + side * branch * along - glm::vec3(0, 0.25f * branch * along * along, 0);
+                        const glm::vec3 dir = glm::normalize(side * 0.7f + rng.unitVector() * 0.8f + glm::vec3(0, -0.35f, 0));
+                        const float size = s.leafSize * rng.uniform(0.75f, 1.25f);
+
+                        // outer leaves are lit, those between the culms are not
+                        const glm::vec3 color = s.leafColor * rng.uniform(0.8f, 1.2f) * (0.62f + 0.38f * along);
+                        if (leaf % LEAF_STEP[lod] != 0) continue;
+                        const glm::vec3 across = glm::normalize(glm::cross(dir, side + glm::vec3(0.01f, 0.02f, 0)));
+                        const glm::vec3 face = glm::normalize(glm::cross(across, dir));
+                        const glm::vec3 normal = glm::normalize((face.y < 0 ? -face : face) + 0.6f * side + glm::vec3(0, 0.4f, 0));
+                        addLeaf(mb, at, dir, normal, size * leafScale, color, lod < 2 ? 0.19f : 0.28f);
+                    }
                 }
             }
         }
@@ -1529,6 +1614,19 @@ namespace merutilm::biome {
             v.back().crownBase = 0.25f;
             v.back().crownShape = CrownShape::DOME;
             v.back().barkColor = {0.26f, 0.19f, 0.17f};
+
+            // bamboo: red close to green, the flesh material glows where green exceeds red
+            TreeSpecies bamboo;
+            bamboo.name = "대나무";
+            bamboo.archetype = TreeArchetype::BAMBOO;
+            bamboo.height = {9, 15};
+            bamboo.barkColor = {0.31f, 0.36f, 0.11f};
+            bamboo.leafColor = {0.27f, 0.42f, 0.10f};
+            bamboo.leafSize = 0.22f;
+            bamboo.temperature = {16, 21, 26};
+            bamboo.humidity = {0.54f, 0.70f, 0.86f};
+            bamboo.abundance = 40;
+            v.push_back(bamboo);
             return v;
         }();
         return species;
@@ -1541,8 +1639,8 @@ namespace merutilm::biome {
             float baseWidth, midWidth, midHeight, topHeight;
             glm::vec3 tip, base;
         };
-        // 0-3 meadow (fresh, deep, dry, olive), 4 savanna, 5 tundra, 6 reed, 7 fern, 8 seagrass (variant 11)
-        static constexpr Style STYLES[9] = {
+        // 0-3 meadow (fresh, deep, dry, olive), 4 savanna, 5 tundra, 6 reed, 7 fern, 8 seagrass (variant 11), 9 lavender (variant 12)
+        static constexpr Style STYLES[10] = {
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.36f, 0.56f, 0.14f}, {0.13f, 0.25f, 0.06f}},
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.22f, 0.42f, 0.10f}, {0.08f, 0.19f, 0.04f}},
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.55f, 0.54f, 0.22f}, {0.19f, 0.24f, 0.09f}},
@@ -1552,12 +1650,14 @@ namespace merutilm::biome {
                 {{0.018f, 0.028f}, {0.02f, 0.10f}, {0.8f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.42f, 0.50f, 0.20f}, {0.16f, 0.22f, 0.08f}},
                 {{0.13f, 0.17f}, {0.75f, 1.00f}, {0.8f, 1.0f}, 0.3f, 1.0f, 0.55f, 0.32f, {0.22f, 0.42f, 0.10f}, {0.09f, 0.19f, 0.05f}},
                 {{0.013f, 0.020f}, {0.05f, 0.35f}, {0.5f, 1.0f}, 1.0f, 1.1f, 0.6f, 1.0f, {0.17f, 0.27f, 0.07f}, {0.05f, 0.09f, 0.03f}},
+                {{0.010f, 0.014f}, {0.10f, 0.45f}, {0.75f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.34f, 0.40f, 0.24f}, {0.15f, 0.20f, 0.10f}},
         };
         // 8-10: flowering meadow tuft: 3 blades, the two tallest carry a 3-petal head (yellow, white, violet)
         const bool flowering = variant >= 8 && variant <= 10;
-        const Style &st = STYLES[flowering ? 0 : variant == 11 ? 8 : variant];
+        const Style &st = STYLES[flowering ? 0 : variant >= 11 ? variant - 3 : variant];
         MeshBuilder mb;
-        const int BLADES = flowering ? 3 : 5;
+        const bool lavender = variant == 12;
+        const int BLADES = flowering || lavender ? 3 : 5;
         for (int b = 0; b < BLADES; ++b) {
             const float yaw = (static_cast<float>(b) + rng.uniform(-0.35f, 0.35f)) * 6.2831853f / BLADES;
             const glm::vec3 out = {std::cos(yaw), 0, std::sin(yaw)};
@@ -1583,6 +1683,18 @@ namespace merutilm::biome {
             mb.triangle(v0, v1, v2);
             mb.triangle(v0, v2, v3);
             mb.triangle(v3, v2, v4);
+            if (lavender) {
+                // the spike of flowers: two crossed triangles around the end of the stem
+                const glm::vec3 violet = glm::vec3(0.33f, 0.24f, 0.56f) * rng.uniform(0.8f, 1.2f);
+                const glm::vec3 axis = glm::normalize(top - mid);
+                const glm::vec3 low = top - axis * 0.24f, high = top + axis * 0.10f;
+                for (const glm::vec3 across: {side, glm::normalize(glm::cross(side, axis))}) {
+                    const glm::vec3 spikeNormal = glm::normalize(glm::vec3(0, 0.7f, 0) + out * 0.5f);
+                    mb.triangle(mb.vertex(low - across * 0.034f, spikeNormal, violet * 0.75f, VegetationMaterial::FLESH),
+                                mb.vertex(low + across * 0.034f, spikeNormal, violet * 0.75f, VegetationMaterial::FLESH),
+                                mb.vertex(high, spikeNormal, violet * 1.15f, VegetationMaterial::FLESH));
+                }
+            }
             if (flowering && b < 2) {
                 // petal colours keep g - r small (the flesh material glows where g exceeds r)
                 static constexpr glm::vec3 PETALS[3] = {{0.95f, 0.78f, 0.12f}, {0.93f, 0.92f, 0.86f}, {0.58f, 0.36f, 0.86f}};
@@ -1651,6 +1763,7 @@ namespace merutilm::biome {
             case TreeArchetype::HEWN_STONE: buildHewnStone(mb, species, rng, height, lod); break;
             case TreeArchetype::LOG: buildLog(mb, species, rng, height, lod); break;
             case TreeArchetype::DRIPSTONE: buildDripstone(mb, species, rng, lod); break;
+            case TreeArchetype::BAMBOO: buildBamboo(mb, species, rng, height, lod); break;
         }
         return std::move(mb.mesh);
     }

@@ -13,15 +13,15 @@ namespace merutilm::biome {
     /** Surface biomes (design §3.3.1). Mirrored in shaders/include/climate.glsl: keep the order. */
     enum class Biome : uint32_t {
         OCEAN, COAST, RAINFOREST, SAVANNA, DESERT, TEMPERATE_FOREST, GRASSLAND, SWAMP, CONIFEROUS, TUNDRA, ALPINE, SNOW,
-        EXTREME, AUTUMN, CHERRY, BADLANDS, COUNT
+        EXTREME, AUTUMN, CHERRY, BADLANDS, BAMBOO, LAVENDER, COUNT
     };
 
     inline constexpr std::array<const char *, static_cast<size_t>(Biome::COUNT)> BIOME_NAMES = {
             "ocean", "coast", "rainforest", "savanna", "desert", "temperate", "grassland", "swamp", "coniferous",
-            "tundra", "alpine", "snow", "extreme", "autumn", "cherry", "badlands"};
+            "tundra", "alpine", "snow", "extreme", "autumn", "cherry", "badlands", "bamboo", "lavender"};
     inline constexpr std::array<const char *, static_cast<size_t>(Biome::COUNT)> BIOME_NAMES_KO = {
             "바다", "해안", "열대우림", "사바나", "사막", "온대 활엽수림", "초원", "습지", "침엽수림",
-            "툰드라", "고산 암석", "설원", "극한 고도", "단풍숲", "벚꽃숲", "황무지"};
+            "툰드라", "고산 암석", "설원", "극한 고도", "단풍숲", "벚꽃숲", "황무지", "대나무숲", "라벤더 들판"};
 
     /** How a biome looks on the map, as a colour of the screen (0 .. 1); the ground itself varies, see climate.glsl. */
     inline constexpr std::array<glm::vec3, static_cast<size_t>(Biome::COUNT)> BIOME_COLORS = {{
@@ -36,6 +36,9 @@ namespace merutilm::biome {
 
             // extreme, autumn forest, cherry grove, badlands
             {0.76f, 0.82f, 0.92f}, {0.86f, 0.44f, 0.20f}, {0.94f, 0.70f, 0.76f}, {0.80f, 0.42f, 0.26f},
+
+            // bamboo grove, lavender field
+            {0.56f, 0.70f, 0.34f}, {0.64f, 0.54f, 0.84f},
     }};
 
     /** Per biome: trees and understory shrubs per m^2 (CPU placement; grass densities live in climate.glsl). */
@@ -60,6 +63,8 @@ namespace merutilm::biome {
             {1 / 80.0f, 1 / 45.0f},     // autumn forest
             {1 / 140.0f, 1 / 60.0f},    // cherry grove
             {1 / 1500.0f, 1 / 170.0f},  // badlands
+            {1 / 26.0f, 1 / 90.0f},     // bamboo grove (clumps of culms)
+            {1 / 2000.0f, 1 / 400.0f},  // lavender field
     }};
 
     struct BiomeSample {
@@ -81,7 +86,7 @@ namespace merutilm::biome {
             float t;
             float h;
         };
-        inline constexpr std::array<ClimatePoint, 11> CLIMATE_POINTS = {{
+        inline constexpr std::array<ClimatePoint, 13> CLIMATE_POINTS = {{
                 {Biome::RAINFOREST, 27, 0.85f},
                 {Biome::SAVANNA, 26, 0.42f},
                 {Biome::DESERT, 28, 0.10f},
@@ -93,6 +98,8 @@ namespace merutilm::biome {
                 {Biome::AUTUMN, 7, 0.48f},
                 {Biome::CHERRY, 17, 0.53f},
                 {Biome::BADLANDS, 20, 0.12f},
+                {Biome::BAMBOO, 21, 0.70f},
+                {Biome::LAVENDER, 20, 0.32f},
         }};
 
         /**

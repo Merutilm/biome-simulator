@@ -34,11 +34,13 @@ int biomeGroundLayer(uint biome) {
         case BIOME_DESERT: return MAT_SAND;
         case BIOME_RAINFOREST:
         case BIOME_CONIFEROUS:
-        case BIOME_AUTUMN: return MAT_LITTER;
+        case BIOME_AUTUMN:
+        case BIOME_BAMBOO: return MAT_LITTER;
         case BIOME_SAVANNA:
         case BIOME_TEMPERATE:
         case BIOME_GRASSLAND:
         case BIOME_CHERRY:
+        case BIOME_LAVENDER:
         case BIOME_TUNDRA: return MAT_GRASS_GROUND;
         case BIOME_SNOW: return MAT_SNOW;
         default: return MAT_SOIL;

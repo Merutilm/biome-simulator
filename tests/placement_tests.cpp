@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 // CPU tests of the terrain surface, the continents, the halls and the placement: fast paths against plain searches,
@@ -101,8 +102,8 @@ namespace {
     }
 
     void testPlacement() {
-        checkPlacement(placePlants(1337, {-318, -751}, false), 17, 6.411, "trees of a swamp cell");
-        checkPlacement(placePlants(1337, {178, -288}, true), 46, 15.397, "shrubs of the spawn cell");
+        checkPlacement(placePlants(1337, {-318, -751}, false), 12, 6.363, "trees of a swamp cell");
+        checkPlacement(placePlants(1337, {178, -288}, true), 15, 14.453, "shrubs of the spawn cell");
         const auto stones = placeDripstones(1337, {24, -6, -286});
         checkPlacement(stones, 418, -360.790, "dripstones of a limestone cell");
         bool rooted = true;
