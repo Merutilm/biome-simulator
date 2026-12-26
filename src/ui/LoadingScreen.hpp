@@ -24,6 +24,12 @@ namespace merutilm::biome::ui {
     /** Share of the loading that is done, 0 .. 1. */
     float loadingFraction(std::span<const LoadingStage> stages);
 
-    /** Covers the whole window: the percentage, a progress bar (both from fraction) and how far each stage is. */
-    void drawLoadingScreen(float fraction, std::span<const LoadingStage> stages, const UiFonts &fonts, float uiScale);
+    /** The first stage that is not done yet; the last one when all are. */
+    const LoadingStage &currentStage(std::span<const LoadingStage> stages);
+
+    /**
+     * Covers the whole window with a morning: the sun moves along the horizon and the sky brightens with the fraction. Below
+     * stand the percentage and the current stage. With opacity < 1 the landscape shows through.
+     */
+    void drawLoadingScreen(const UiContext &ui, float fraction, std::span<const LoadingStage> stages, float opacity);
 } // namespace merutilm::biome::ui

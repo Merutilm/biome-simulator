@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #include "BiomeSimApp.hpp"
@@ -27,6 +27,10 @@ namespace merutilm::biome {
 
     namespace {
         constexpr double DOUBLE_TAP_SECONDS = 0.35; // 7 game ticks, as in Minecraft
+
+        // seconds until the menu is there / the loading screen is gone
+        constexpr float MENU_FADE = 0.2f;
+        constexpr float LOADING_FADE = 0.6f;
     }
 
     BiomeSimApp::~BiomeSimApp() {
@@ -185,8 +189,7 @@ namespace merutilm::biome {
         createImGuiContext(renderer->imguiRenderContext);
         // the focused menu would swallow every key: Esc could not close it, released movement keys would stay pressed
         ImGui::GetIO().ConfigNavCaptureKeyboard = false;
-        uiScale = static_cast<float>(rootWindowContext->getSwapchain().getSwapchainExtent().height) / 1080.0f;
-        fonts = ui::setupUi(uiScale);
+        uiContext.fonts = ui::loadFonts();
 
         streamer = std::make_unique<ChunkStreamer>(*engine, *rootWindowContext);
         renderer->bindStreamer(*streamer);
@@ -741,6 +744,17 @@ namespace merutilm::biome {
         return !loading;
     }
 
+    void BiomeSimApp::updateUi(const float dt) {
+        const VkExtent2D window = rootWindowContext->getSwapchain().getSwapchainExtent();
+
+        // by the height, unless the window is so narrow that the menu would not fit
+        uiContext.scale = std::max(std::min(static_cast<float>(window.height) / 1080.0f, static_cast<float>(window.width) / 1280.0f), 0.25f);
+        uiContext.theme = ui::themeAt(sunDirection().y, settings.time.hour < 12.0f);
+        menuOpacity = std::clamp(menuOpacity + (menuOpen ? dt : -dt) / MENU_FADE, 0.0f, 1.0f);
+        loadingOpacity = loading ? 1.0f : std::max(loadingOpacity - dt / LOADING_FADE, 0.0f);
+        ui::applyStyle(uiContext);
+    }
+
     void BiomeSimApp::update() {
         vkh::PlatformWindow &window = *rootWindowContext->getWindow();
         const double now = window.getTime();
@@ -756,6 +770,7 @@ namespace merutilm::biome {
             glfwSetWindowShouldClose(window.getWindow(), GLFW_TRUE);
             return;
         }
+        updateUi(dt);
         if (!updateLoading()) return;
         if (regenerateRequested) {
             regenerateRequested = false;
@@ -840,6 +855,14 @@ namespace merutilm::biome {
             post.grain = settings.graphics.filmGrain;
             post.grading = settings.graphics.colorGrading ? 1.0f : 0.0f;
             post.dream = settings.graphics.dreamStrength * dreamyLight();
+            {
+                const float width = static_cast<float>(rootWindowContext->getSwapchain().getSwapchainExtent().width) / uiContext.scale;
+                const ImVec4 &shade = uiContext.theme.shade;
+                post.panel = {.shade = {shade.x, shade.y, shade.z},
+                              .opacity = menuOpacity,
+                              .width = ui::OptionsMenu::PANEL_WIDTH / width,
+                              .fade = ui::OptionsMenu::PANEL_FADE / width};
+            }
             // capture hook: BIOME_SIM_POST="dof=0.2,mb=0,taa=1,grain=0,vig=0.6,gi=1,ao=1,clouds=1"
             if (const char *spec = std::getenv("BIOME_SIM_POST")) {
                 std::string list(spec);
@@ -980,24 +1003,23 @@ namespace merutilm::biome {
     }
 
     void BiomeSimApp::renderImGui() {
-        if (loading) {
+        if (loadingOpacity > 0.0f) {
             const std::array<ui::LoadingStage, 4> stages = loadingStages();
 
             // more plants turn up while they are placed: never show less than before
             loadingProgress = std::max(loadingProgress, ui::loadingFraction(stages));
-            ui::drawLoadingScreen(loadingProgress, stages, fonts, uiScale);
-            return;
+            ui::drawLoadingScreen(uiContext, loading ? loadingProgress : 1.0f, stages, loadingOpacity);
+            if (loading) return;
         }
         if (mapOpen) {
             WorldMap &map = renderer->getWorldMap();
-            const ui::MapActions actions = ui::drawMapScreen(mapView,
+            const ui::MapActions actions = ui::drawMapScreen(uiContext, mapView,
                                                              {.picture = map.getTexture(),
                                                               .usedPart = map.getUsedPart(),
                                                               .position = {camera.position.x, camera.position.z},
                                                               .yaw = camera.yaw,
                                                               .seed = streamer->getSeed(),
-                                                              .clickTeleports = debugOverlay},
-                                                             fonts, uiScale);
+                                                              .clickTeleports = debugOverlay});
             mapView = actions.view;
             mapTeleport = actions.teleport;
         }
@@ -1010,7 +1032,8 @@ namespace merutilm::biome {
                 used += static_cast<double>(heap.usage);
                 budget += static_cast<double>(heap.budget);
             }
-            ui::drawDebugOverlay({.deviceName = props.deviceName,
+            ui::drawDebugOverlay(uiContext,
+                                 {.deviceName = props.deviceName,
                                   .levels = st.levels,
                                   .resident = st.resident,
                                   .meshed = st.meshed,
@@ -1037,26 +1060,24 @@ namespace merutilm::biome {
                                   .cameraX = static_cast<float>(camera.position.x),
                                   .cameraY = static_cast<float>(camera.position.y),
                                   .cameraZ = static_cast<float>(camera.position.z),
-                                  .hour = settings.time.hour},
-                                 fonts, uiScale);
+                                  .hour = settings.time.hour});
         }
-        if (menuOpen) {
+        if (menuOpacity > 0.0f) {
             const VkExtent2D output = rootWindowContext->getSwapchain().getSwapchainExtent();
             const VkExtent2D internal = rootWindowContext->getSharedImageContext()
                                                 .getImageContextMF(SharedImageIndices::MF_SCENE_COLOR)[0]
                                                 .extent;
-            const ui::MenuActions actions = optionsMenu.draw(settings, fonts,
+            const ui::MenuActions actions = optionsMenu.draw(settings, uiContext,
                                                              {.seed = streamer->getSeed(),
                                                               .positionX = camera.position.x,
                                                               .positionZ = camera.position.z,
-                                                              .triangles = streamer->getStats().triangles,
-                                                              .validationPassed = streamer->getStats().validation.passed(),
                                                               .teleportFailed = teleportFailed,
+                                                              .debug = debugOverlay,
                                                               .outputExtent = output,
                                                               .internalExtent = internal,
                                                               .dlssAvailable = dlss.available(),
                                                               .dlssStatus = dlss.status().c_str()},
-                                                             uiScale);
+                                                             menuOpacity, menuOpen);
             if (actions.resume) menuOpen = false;
             if (actions.quit) quitRequested = true;
             if (actions.regenerate) regenerateRequested = true;

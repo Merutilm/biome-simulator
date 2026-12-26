@@ -1,9 +1,11 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #include "ScenePipelines.hpp"
+
+#include <array>
 #include "PostComputePipelines.hpp"
 #include <vulkan-helper/engine/repo/GlobalSamplerRepo.hpp>
 #include <vulkan-helper/engine/img/StorageImage.hpp>
@@ -336,6 +338,23 @@ namespace merutilm::biome {
 
     // ---------------- present ----------------
 
+    namespace {
+        struct PresentInput {
+            uint32_t image;
+            VkFilter filter;
+        };
+
+        // index = binding; the buffers follow after them
+        constexpr std::array<PresentInput, 4> PRESENT_INPUTS = {{{SharedImageIndices::MF_TAA, VK_FILTER_LINEAR},
+                                                                 {SharedImageIndices::MF_BLOOM_UP_1, VK_FILTER_LINEAR},
+                                                                 {SharedImageIndices::MF_SCENE_DEPTH, VK_FILTER_NEAREST},
+
+                                                                 // 1/8 of the frame: behind the menu
+                                                                 {SharedImageIndices::MF_BLOOM_UP_1 + 2, VK_FILTER_LINEAR}}};
+        constexpr auto PRESENT_EXPOSURE = static_cast<uint32_t>(PRESENT_INPUTS.size());
+        constexpr uint32_t PRESENT_FRAMES = PRESENT_EXPOSURE + 1;
+    } // namespace
+
     void GPCPresent::configurePushConstant(vkh::PipelineLayoutManager &manager) {
         vkh::HostDataObjectManager host;
         host.reserve<PresentPush>(PUSH_PRESENT);
@@ -348,15 +367,13 @@ namespace merutilm::biome {
         vkh::Sampler &nearest = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_NEAREST));
         auto &shared = wc.getSharedImageContext();
         vkh::DescriptorManager manager;
-        const std::pair<uint32_t, bool> inputs[] = {{SharedImageIndices::MF_TAA, true},
-                                                    {SharedImageIndices::MF_BLOOM_UP_1, true},
-                                                    {SharedImageIndices::MF_SCENE_DEPTH, false}};
-        for (uint32_t i = 0; i < 3; ++i) {
-            auto sampler = std::make_unique<vkh::CombinedImageSampler>(wc.core, inputs[i].second ? linear : nearest, true);
-            sampler->setImageContextMF(shared.getImageContextMF(inputs[i].first));
+        for (uint32_t i = 0; i < PRESENT_INPUTS.size(); ++i) {
+            const auto &[image, filter] = PRESENT_INPUTS[i];
+            auto sampler = std::make_unique<vkh::CombinedImageSampler>(wc.core, filter == VK_FILTER_LINEAR ? linear : nearest, true);
+            sampler->setImageContextMF(shared.getImageContextMF(image));
             manager.appendCombinedImgSampler(i, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(sampler));
         }
-        for (const uint32_t binding: {3u, 4u}) {
+        for (const uint32_t binding: {PRESENT_EXPOSURE, PRESENT_FRAMES}) {
             manager.appendExternSSBO(binding, VK_SHADER_STAGE_FRAGMENT_BIT,
                                      std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
         }
@@ -374,11 +391,11 @@ namespace merutilm::biome {
         // shared images are recreated on resize: re-point the samplers and rewrite both frames
         vkh::Descriptor &descriptor = getDescriptor(SET_SCENE);
         auto &shared = wc.getSharedImageContext();
-        const uint32_t images[] = {SharedImageIndices::MF_TAA, SharedImageIndices::MF_BLOOM_UP_1,
-                                   SharedImageIndices::MF_SCENE_DEPTH};
-        for (uint32_t i = 0; i < 3; ++i) descriptor.get<vkh::CombinedImageSampler>(0, i).setImageContextMF(shared.getImageContextMF(images[i]));
-        if (exposure != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, 3).context = *exposure;
-        if (frames != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, 4).context = *frames;
+        for (uint32_t i = 0; i < PRESENT_INPUTS.size(); ++i) {
+            descriptor.get<vkh::CombinedImageSampler>(0, i).setImageContextMF(shared.getImageContextMF(PRESENT_INPUTS[i].image));
+        }
+        if (exposure != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, PRESENT_EXPOSURE).context = *exposure;
+        if (frames != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, PRESENT_FRAMES).context = *frames;
         writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             descriptor.queue(queue, frameIndex, {}, {});
         });

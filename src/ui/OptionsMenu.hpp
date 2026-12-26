@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -18,9 +18,12 @@ namespace merutilm::biome::ui {
         uint32_t seed = 0;
         double positionX = 0;
         double positionZ = 0;
-        uint64_t triangles = 0;
-        bool validationPassed = false;
-        bool teleportFailed = false; // the last teleport request found no such place
+
+        // the last teleport request found no such place
+        bool teleportFailed = false;
+
+        // the debug overlay is open: shows what is only for development
+        bool debug = false;
         VkExtent2D outputExtent = {};
         VkExtent2D internalExtent = {};
         bool dlssAvailable = false;
@@ -37,14 +40,22 @@ namespace merutilm::biome::ui {
         const char *teleport = nullptr; // place for BiomeSimApp::teleport (static string)
     };
 
-    /** Esc options menu: dims the frame, centred panel, tabs 시간 / 월드 / 이동 / 그래픽 / 조작. */
+    /**
+     * Esc options menu at the left side, tabs 시간 / 월드 / 이동 / 그래픽 / 조작. The blurred landscape behind it is drawn by
+     * present.frag (PanelSettings).
+     */
     class OptionsMenu {
         enum class Tab { TIME, WORLD, TELEPORT, GRAPHICS, CONTROLS };
         Tab tab = Tab::TIME;
         int renderScalePercent = 100;
 
     public:
-        MenuActions draw(SimSettings &settings, const UiFonts &fonts, const MenuStatus &status, float uiScale);
+        // of the blurred landscape at 1080 lines: right end and the soft edge before it
+        static constexpr float PANEL_WIDTH = 820.0f;
+        static constexpr float PANEL_FADE = 260.0f;
+
+        /** opacity < 1 while it opens or closes; open = false: takes no input any more. */
+        MenuActions draw(SimSettings &settings, const UiContext &ui, const MenuStatus &status, float opacity, bool open);
 
         /** "time" | "world" | "teleport" | "graphics" | "controls" (capture hook) */
         void selectTab(const char *name) {
@@ -57,20 +68,29 @@ namespace merutilm::biome::ui {
         }
 
     private:
-        void drawTime(SimSettings::Time &time, float uiScale) const;
+        static void drawTime(const UiContext &ui, SimSettings::Time &time);
 
-        void drawWorld(SimSettings::World &world, const MenuStatus &status, MenuActions &actions, float uiScale) const;
+        static void drawWorld(const UiContext &ui, SimSettings::World &world, const MenuStatus &status, MenuActions &actions);
 
-        /** One button per biome plus river and lake. */
-        static void drawTeleport(const MenuStatus &status, MenuActions &actions, float uiScale);
+        /** One line per biome plus river, lake and ruin, each with the colour of its ground. */
+        static void drawTeleport(const UiContext &ui, const MenuStatus &status, MenuActions &actions);
 
-        void drawGraphics(SimSettings::Graphics &graphics, const MenuStatus &status, MenuActions &actions,
-                          float uiScale);
+        void drawGraphics(const UiContext &ui, SimSettings::Graphics &graphics, const MenuStatus &status, MenuActions &actions);
 
-        static void drawControls(SimSettings::Controls &controls, float uiScale);
+        /** Exposure, colours and everything that glows. */
+        static void drawPicture(const UiContext &ui, SimSettings::Graphics &graphics);
+
+        static void drawLight(const UiContext &ui, SimSettings::Graphics &graphics);
+
+        static void drawLens(const UiContext &ui, SimSettings::Graphics &graphics);
+
+        /** Resolution, distances and what else costs time without changing the look. */
+        void drawPerformance(const UiContext &ui, SimSettings::Graphics &graphics, const MenuStatus &status, MenuActions &actions);
+
+        static void drawControls(const UiContext &ui, SimSettings::Controls &controls);
     };
 
-    /** F3 overlay: compact, translucent, top-left. */
+    /** F3 overlay: compact, translucent, top right. */
     struct DebugOverlayData {
         std::string deviceName;
         uint32_t levels = 0;
@@ -96,5 +116,5 @@ namespace merutilm::biome::ui {
         float hour = 0;
     };
 
-    void drawDebugOverlay(const DebugOverlayData &data, const UiFonts &fonts, float uiScale);
+    void drawDebugOverlay(const UiContext &ui, const DebugOverlayData &data);
 } // namespace merutilm::biome::ui

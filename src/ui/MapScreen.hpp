@@ -26,5 +26,5 @@ namespace merutilm::biome::ui {
     };
 
     /** The map over the whole window, with the camera, a scale and the place under the cursor. */
-    MapActions drawMapScreen(const MapView &view, const MapStatus &status, const UiFonts &fonts, float uiScale);
+    MapActions drawMapScreen(const UiContext &ui, const MapView &view, const MapStatus &status);
 } // namespace merutilm::biome::ui

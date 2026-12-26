@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -29,10 +29,12 @@ namespace merutilm::biome {
         float swingDt = 0.3f;
         FlyCamera camera = {};
         SimSettings settings = {};
-        ui::UiFonts fonts = {};
         ui::OptionsMenu optionsMenu = {};
-        float uiScale = 1.0f;
+        ui::UiContext uiContext = {};
         bool menuOpen = false;
+
+        // 0 closed .. 1 open, follows menuOpen
+        float menuOpacity = 0.0f;
         bool debugOverlay = false;
         bool mapOpen = false;
         MapView mapView = {};
@@ -47,6 +49,9 @@ namespace merutilm::biome {
         // the loading screen is shown, see updateLoading
         bool loading = true;
         bool pipelinesReady = false;
+
+        // 1 while loading, then the loading screen fades into the landscape
+        float loadingOpacity = 1.0f;
 
         // 0 .. 1, never goes back while loading
         float loadingProgress = 0;
@@ -106,6 +111,9 @@ namespace merutilm::biome {
 
     private:
         void update();
+
+        /** Size and colours of the user interface, and how far the menu and the loading screen are faded in. */
+        void updateUi(float dt);
 
         /**
          * Until the pipelines are created and the terrain and the plants around the spawn are there, draws the loading screen

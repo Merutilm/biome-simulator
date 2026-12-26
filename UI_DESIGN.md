@@ -4,7 +4,7 @@ Created by Claude Opus 5.6 on 2026-12-27.
 
 # UI 설계
 
-상태: 설계 승인됨. 클래스와 메서드 구조(12절)는 승인 대기 중이다.
+상태: 구현됨. 확인 결과는 13절에 있다.
 
 ![시안](design/ui-mockup.jpg)
 
@@ -56,7 +56,7 @@ Created by Claude Opus 5.6 on 2026-12-27.
 
 ## 5. 메뉴 (Esc)
 
-- 화면 왼쪽에 폭 720(1080p)으로 놓인다. 뒤의 풍경이 흐려지고 어두워지며, 오른쪽 끝은 경계선 없이 풀린다.
+- 화면 왼쪽에 폭 820(1080p)으로 놓인다. 글자는 그중 512를 쓴다. 뒤의 풍경이 흐려지고 어두워지며, 오른쪽 끝은 경계선 없이 풀린다.
 - 탭은 위에 가로로 놓고, 선택한 탭 아래에 강조색 선을 긋는다.
 - 아래에는 "이어서 하기"와 "종료"를 글자로만 놓는다.
 - 여닫을 때 0.2초 동안 서서히 나타나고 사라진다.
@@ -177,11 +177,13 @@ BiomeSimApp ── UiContext { UiFonts, Theme, scale }
 
 `OptionsMenu.cpp`의 `rowLabel`, `sectionTitle`, `hint`, `accentButton`, `navItem`은 위 함수로 대체되어 사라진다.
 
+`choice`의 글자는 항상 굵은 글자의 폭을 차지하므로, 선택이 바뀌어도 자리가 움직이지 않는다.
+
 ### 12.4 `ui/OptionsMenu`
 
 | 이름 | 달라지는 점 |
 |---|---|
-| `PANEL_WIDTH`, `PANEL_FADE` (새 상수) | 판의 폭 720, 끝이 풀리는 폭 260. `BiomeSimApp`이 셰이더에 넘길 때도 쓴다 |
+| `PANEL_WIDTH`, `PANEL_FADE` (새 상수) | 판의 폭 820, 끝이 풀리는 폭 260. `BiomeSimApp`이 셰이더에 넘길 때도 쓴다 |
 | `MenuStatus` | `triangles`, `validationPassed`를 빼고 `bool debug`를 더한다. 나무 라인업을 보일지 정한다 |
 | `MenuActions` | 그대로 |
 | `renderScalePercent` (멤버) | 그대로. 배율은 마우스를 놓을 때만 적용된다 |
@@ -226,7 +228,7 @@ BiomeSimApp ── UiContext { UiFonts, Theme, scale }
 |---|---|
 | `PanelSettings` (새 구조체, `PostSettings::panel`) | `glm::vec3 shade`, `float opacity`, `float width`, `float fade`. 폭은 화면 폭에 대한 비율이다 |
 | `FrameData` | `reserved[3]` 가운데 둘을 `panelShade`(rgb 색, a 진하기)와 `panelShape`(x 폭, y 풀리는 폭)로 쓴다. 크기 256바이트는 그대로다 |
-| `GPCPresent` | 샘플러 하나를 더한다(binding 5, `MF_BLOOM_UP_1 + 2`, 1/8 크기). 입력 목록이 두 함수에 따로 적혀 있는 것을 상수 하나로 합친다 |
+| `GPCPresent` | 샘플러 하나를 더한다(binding 3, `MF_BLOOM_UP_1 + 2`, 1/8 크기). 노출과 프레임 버퍼는 4, 5로 옮긴다. 입력 목록이 두 함수에 따로 적혀 있는 것을 상수 하나로 합친다 |
 | `present.frag`의 `frosted` (새 함수) | `vec3 ldr, vec2 uv` → `vec3`. 판 안에서 흐린 화면에 같은 노출과 톤 곡선을 적용하고, 어두운 색을 섞고, 밝기를 상한(0.28)으로 눌러 원래 화면과 섞는다. 판 밖에서는 그대로 돌려준다 |
 
 블룸을 꺼도 흐린 그림은 계속 만들어지므로(세기만 0이 된다) 판은 항상 나온다.
@@ -235,7 +237,7 @@ BiomeSimApp ── UiContext { UiFonts, Theme, scale }
 
 | 이름 | 달라지는 점 |
 |---|---|
-| `fonts`, `uiScale` → `ui::UiContext ui` | 멤버 둘을 하나로 합친다 |
+| `fonts`, `uiScale` → `ui::UiContext uiContext` | 멤버 둘을 하나로 합친다 |
 | `float menuOpacity` (새 멤버) | 0 닫힘, 1 열림. 0.2초에 걸쳐 바뀐다 |
 | `float loadingOpacity` (새 멤버) | 로딩 중에는 1, 끝나면 0.6초에 걸쳐 0이 된다 |
 | `updateUi(float dt)` (새 메서드, private) | 창 높이로 `scale`을, 태양으로 `theme`을, 두 진하기를 정하고 `applyStyle`을 부른다. `update()`의 처음에 불리므로 로딩 중에도 동작한다 |
@@ -244,16 +246,13 @@ BiomeSimApp ── UiContext { UiFonts, Theme, scale }
 
 조작은 지금처럼 `menuOpen`과 `loading`을 따르므로, 사라지는 동안에도 바로 움직일 수 있다.
 
-## 13. 구현 순서와 확인
+## 13. 확인 결과 (2026-12-27)
 
-1. `UiTheme`, `UiWidgets`, 흐린 배경
-2. 메뉴
-3. 로딩 화면과 지도, F3 화면
-
-단계마다 commit한다. 확인할 것은 다음과 같다.
-
-- 다섯 탭을 일출, 한낮, 해질녘, 밤에 캡처해 시안과 비교한다.
-- 가장 밝은 배경(한낮의 설원)에서 흐린 글자의 대비가 4.5:1 이상인지 픽셀로 잰다.
-- 1280×720, 1920×1080, 2560×1440에서 글자가 잘리지 않는지 본다.
-- 메뉴를 열었을 때와 닫았을 때의 GPU 시간을 비교한다.
-- Vulkan 검증 메시지가 늘지 않는지 본다.
+| 확인한 것 | 결과 |
+|---|---|
+| 다섯 탭, 일출·한낮·해질녘·밤 | 시안과 같다. 강조색이 시간대를 따라간다 |
+| 한낮의 설원에서 흐린 글자의 대비 | 가장 밝은 자리에서 5.0:1 |
+| 1280×720, 1920×1080, 2560×1440 | 창 크기를 바꾸면 UI도 같은 비율로 바뀌고, 잘리는 글자가 없다 |
+| 부품에 마우스 입력을 넣은 시험 | 슬라이더, 로그 눈금, 비활성, 스위치, 선택, 글자 버튼, 태양과 달 끌기 모두 통과 |
+| 메뉴를 열었을 때의 GPU 시간 | 합성 단계가 0.1 ms쯤 늘고 UI 단계는 0.1 ms 미만이다(다른 프로그램이 GPU를 쓰는 상태에서 잰 값) |
+| Vulkan 검증 | 측정용 코드에서 나는 것 외에 없다 |

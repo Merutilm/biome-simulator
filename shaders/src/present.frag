@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // TAA output (scene + clouds + forest air) -> camera motion blur -> depth of field -> bloom -> sun glare and lens flare
 // -> eye adaptation exposure -> scotopic shift at night -> halation -> colour grading -> AgX
@@ -15,13 +15,16 @@
 layout (set = 0, binding = 0) uniform sampler2D sceneColor;  // TAA output, a: 1 - sun visibility
 layout (set = 0, binding = 1) uniform sampler2D bloom;       // half resolution
 layout (set = 0, binding = 2) uniform sampler2D sceneDepth;
-layout (std430, set = 0, binding = 3) readonly buffer Exposure {
+layout (std430, set = 0, binding = 4) readonly buffer Exposure {
     float adapted;
     float exposure;
     float target;
     float pad;
 } state;
-layout (std430, set = 0, binding = 4) readonly buffer Frames { FrameData frames[]; };
+layout (std430, set = 0, binding = 5) readonly buffer Frames { FrameData frames[]; };
+
+// sum of the 3 widest levels of the bloom pyramid, 1/8 resolution
+layout (set = 0, binding = 3) uniform sampler2D panelBlur;
 
 layout (push_constant) uniform Push {
     mat4 viewProj;   // camera-relative, unjittered
@@ -77,6 +80,22 @@ float linearDistance(FrameData fd, vec2 uv) {
     if (depth >= 0.999999) return 1e6;
     vec4 hp = fd.invViewProj * vec4(uv * 2.0 - 1.0, depth, 1.0);
     return length(hp.xyz / hp.w);
+}
+
+// the curve is darker than ACES in the mid tones
+const float TONE_EXPOSURE = 2.0;
+
+/** The landscape behind the menu: out of focus, darkened toward the colour of the hour, never too bright for the text. */
+vec3 frosted(vec3 ldr, FrameData fd, vec2 uv) {
+    float opacity = fd.panelShade.a * (1.0 - smoothstep(fd.panelShape.x - fd.panelShape.y, fd.panelShape.x, uv.x));
+    if (opacity <= 0.0) return ldr;
+
+    // the dim text (0.72) keeps a contrast of 4.5 : 1 up to here
+    const float BRIGHTEST = 0.28;
+    vec3 blurred = agx(max(texture(panelBlur, uv).rgb / 3.0, vec3(0.0)) * state.exposure * TONE_EXPOSURE, fd.look.z);
+    vec3 panel = blurred * 0.42 + fd.panelShade.rgb * 0.30;
+    panel *= min(1.0, BRIGHTEST / max(dot(panel, LUMA), 1e-4));
+    return mix(ldr, panel, opacity);
 }
 
 void main() {
@@ -230,9 +249,6 @@ void main() {
         float t = clamp(log2(max(lum, 1e-6) / 0.18) * 0.25 + 0.5, 0.0, 1.0);
         hdr *= mix(vec3(1.0), mix(vec3(0.97, 0.99, 1.04), vec3(1.03, 1.0, 0.96), t), g);
     }
-
-    // the curve is darker than ACES in the mid tones
-    const float TONE_EXPOSURE = 2.0;
     vec3 ldr = agx(hdr * TONE_EXPOSURE, fd.look.z);
 
     // Orton effect: the unfocused picture screened over the sharp one. Light melts, outlines stay
@@ -240,6 +256,8 @@ void main() {
         vec3 veil = agx(soft * TONE_EXPOSURE, fd.look.z);
         ldr = 1.0 - (1.0 - ldr) * (1.0 - min(0.5 * fd.dream.x, 1.0) * veil * veil);
     }
+    ldr = frosted(ldr, fd, inUV);
+
     // vignette (natural cos^4-like falloff), film grain (stronger in the mid tones), dither
     if (fd.look.x > 0.0) {
         vec2 q = (inUV - 0.5) * vec2(aspect, 1.0);

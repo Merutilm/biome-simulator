@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -19,6 +19,19 @@
 #include "../render/DlssUpscaler.hpp"
 
 namespace merutilm::biome {
+
+    /** The left part of the frame, blurred and darkened for the text of the menu. */
+    struct PanelSettings {
+        // mixed into the blurred frame
+        glm::vec3 shade = {0, 0, 0};
+
+        // 0: no panel
+        float opacity = 0.0f;
+
+        // right end and the width of the soft edge before it, relative to the width of the frame
+        float width = 0.0f;
+        float fade = 0.0f;
+    };
 
     /** Post-processing / atmosphere options the app passes every frame. */
     struct PostSettings {
@@ -47,6 +60,9 @@ namespace merutilm::biome {
 
         // dreamy glow of this moment (0 = off), see BiomeSimApp::dreamyLight
         float dream = 0.0f;
+
+        // behind the menu
+        PanelSettings panel = {};
         bool debugGi = false;        // surfaces show indirect light only
     };
 

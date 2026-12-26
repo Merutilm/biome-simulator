@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -392,8 +392,14 @@ namespace merutilm::biome {
         // x: strength of the dreamy glow
         glm::vec4 dream;
 
+        // rgb: mixed into the blurred frame behind the menu, a: opacity
+        glm::vec4 panelShade;
+
+        // x: right end, y: width of the soft edge before it (uv units)
+        glm::vec4 panelShape;
+
         // std430 array stride = sizeof: padded to the slot stride
-        glm::vec4 reserved[3];
+        glm::vec4 reserved;
     };
     static constexpr uint32_t FRAME_DATA_STRIDE = 256;
     static_assert(sizeof(FrameData) == FRAME_DATA_STRIDE, "the shaders index frames[] with stride sizeof(FrameData)");

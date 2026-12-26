@@ -18,8 +18,14 @@ struct FrameData {
     // x: strength of the dreamy glow (Orton effect, halation), 0 = off
     vec4 dream;
 
+    // the blurred part of the frame behind the menu: rgb mixed into it, a: opacity (0 = no menu)
+    vec4 panelShade;
+
+    // x: right end, y: width of the soft edge before it (uv units)
+    vec4 panelShape;
+
     // pads the struct to the 256-byte slot stride of the buffer
-    vec4 reserved[3];
+    vec4 reserved;
 };
 
 #endif

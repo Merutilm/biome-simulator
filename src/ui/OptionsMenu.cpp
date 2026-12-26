@@ -1,13 +1,15 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #include "OptionsMenu.hpp"
 #include "../render/DlssUpscaler.hpp"
 #include "../terrain/Climate.hpp"
+#include "UiWidgets.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -15,247 +17,155 @@
 namespace merutilm::biome::ui {
 
     namespace {
-        constexpr float LABEL_COLUMN = 230.0f;
-
-        /** Left label + right-aligned full-width widget on the same row. */
-        void rowLabel(const char *label, const float uiScale) {
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(label);
-            ImGui::SameLine(LABEL_COLUMN * uiScale);
-            ImGui::SetNextItemWidth(-FLT_MIN);
-        }
-
-        void sectionTitle(const char *title, const UiFonts *fonts = nullptr) {
-            (void) fonts;
-            ImGui::PushStyleColor(ImGuiCol_Text, Palette::TEXT_DIM);
-            ImGui::PushFont(nullptr, FontSize::SECTION);
-            ImGui::TextUnformatted(title);
-            ImGui::PopFont();
-            ImGui::PopStyleColor();
-        }
-
-        void hint(const char *text) {
-            ImGui::PushStyleColor(ImGuiCol_Text, Palette::TEXT_DIM);
-            ImGui::PushFont(nullptr, FontSize::SMALL);
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextUnformatted(text);
-            ImGui::PopTextWrapPos();
-            ImGui::PopFont();
-            ImGui::PopStyleColor();
-        }
-
-        bool accentButton(const char *label, const ImVec2 size) {
-            ImGui::PushStyleColor(ImGuiCol_Button, Palette::ACCENT);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.46f, 0.66f, 1.0f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.30f, 0.50f, 0.92f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
-            const bool clicked = ImGui::Button(label, size);
-            ImGui::PopStyleColor(4);
-            return clicked;
-        }
-
-        bool navItem(const char *label, const bool selected, const float uiScale) {
-            ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
-            if (selected) ImGui::PushStyleColor(ImGuiCol_Text, Palette::ACCENT);
-            const bool clicked = ImGui::Selectable(label, selected, 0, ImVec2(0, 44.0f * uiScale));
-            if (selected) ImGui::PopStyleColor();
-            ImGui::PopStyleVar();
-            return clicked;
-        }
+        // width of the text and distance from the left end of the window, at 1080 lines
+        constexpr float CONTENT_WIDTH = 512.0f;
+        constexpr float MARGIN = 88.0f;
 
         void formatClock(const float hour, char *buffer, const size_t size) {
             const int totalMinutes = static_cast<int>(std::floor(hour * 60.0f + 0.5f)) % (24 * 60);
             std::snprintf(buffer, size, "%02d:%02d", totalMinutes / 60, totalMinutes % 60);
         }
+
+        const char *dayPeriod(const float hour) {
+            struct Period {
+                float end;
+                const char *name;
+            };
+            constexpr std::array<Period, 7> PERIODS = {{{5.0f, "깊은 밤"},
+                                                        {7.0f, "해뜰녘"},
+                                                        {11.0f, "아침"},
+                                                        {15.0f, "한낮"},
+                                                        {17.0f, "늦은 오후"},
+                                                        {19.0f, "해질녘"},
+                                                        {24.0f, "밤"}}};
+            const auto it = std::ranges::find_if(PERIODS, [hour](const Period &p) { return hour < p.end; });
+            return it == PERIODS.end() ? PERIODS.back().name : it->name;
+        }
+
+        /** Between two groups of settings. */
+        void gap(const UiContext &ui) { ImGui::Dummy({0, 10.0f * ui.scale}); }
     } // namespace
 
-    MenuActions OptionsMenu::draw(SimSettings &settings, const UiFonts &fonts, const MenuStatus &status,
-                                  const float uiScale) {
+    MenuActions OptionsMenu::draw(SimSettings &settings, const UiContext &ui, const MenuStatus &status, const float opacity,
+                                  const bool open) {
         MenuActions actions;
         const ImGuiViewport *viewport = ImGui::GetMainViewport();
-        ImGui::GetBackgroundDrawList()->AddRectFilled(viewport->Pos,
-                                                      ImVec2(viewport->Pos.x + viewport->Size.x,
-                                                             viewport->Pos.y + viewport->Size.y),
-                                                      IM_COL32(4, 6, 10, 150));
-
-        const ImVec2 size = {1000.0f * uiScale, 660.0f * uiScale};
-        ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+        const float margin = MARGIN * ui.scale;
+        const float width = CONTENT_WIDTH * ui.scale;
+        ImGui::SetNextWindowPos(viewport->Pos, ImGuiCond_Always);
+        ImGui::SetNextWindowSize({width + 2 * margin, viewport->Size.y}, ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(margin, 72.0f * ui.scale));
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, opacity);
         ImGui::Begin("##options", nullptr,
-                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                             ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
-                             ImGuiWindowFlags_NoSavedSettings);
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                             (open ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoInputs));
 
-        // header
-        ImGui::PushFont(fonts.semiBold, FontSize::TITLE);
-        ImGui::TextUnformatted("설정");
-        ImGui::PopFont();
-        ImGui::SameLine();
-        {
-            const char *close = "Esc 로 닫기";
-            ImGui::PushFont(nullptr, FontSize::SMALL);
-            const float w = ImGui::CalcTextSize(close).x;
-            ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - w);
-            ImGui::PushStyleColor(ImGuiCol_Text, Palette::TEXT_DIM);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(close);
-            ImGui::PopStyleColor();
-            ImGui::PopFont();
-        }
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
+        constexpr std::array<const char *, 5> TABS = {"시간", "월드", "이동", "그래픽", "조작"};
+        int selected = static_cast<int>(tab);
+        if (choice(ui, nullptr, TABS, selected)) tab = static_cast<Tab>(selected);
+        ImGui::Dummy({0, 20.0f * ui.scale});
 
-        const float footerHeight = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 3;
-        const float bodyHeight = ImGui::GetContentRegionAvail().y - footerHeight;
-
-        // navigation
-        ImGui::BeginChild("##nav", ImVec2(200.0f * uiScale, bodyHeight));
-        ImGui::PushFont(fonts.semiBold, 0.0f);
-        if (navItem("시간", tab == Tab::TIME, uiScale)) tab = Tab::TIME;
-        if (navItem("월드", tab == Tab::WORLD, uiScale)) tab = Tab::WORLD;
-        if (navItem("이동", tab == Tab::TELEPORT, uiScale)) tab = Tab::TELEPORT;
-        if (navItem("그래픽", tab == Tab::GRAPHICS, uiScale)) tab = Tab::GRAPHICS;
-        if (navItem("조작", tab == Tab::CONTROLS, uiScale)) tab = Tab::CONTROLS;
-        ImGui::PopFont();
-        ImGui::EndChild();
-
-        ImGui::SameLine(0, 28.0f * uiScale);
-        ImGui::BeginChild("##content", ImVec2(0, bodyHeight));
+        // the scroll bar stands beside the content, which keeps its width
+        const float footer = 64.0f * ui.scale;
+        ImGui::SetNextWindowContentSize({width, 0});
+        ImGui::BeginChild("##content", {width + 40.0f * ui.scale, ImGui::GetContentRegionAvail().y - footer});
         switch (tab) {
-            case Tab::TIME: drawTime(settings.time, uiScale); break;
-            case Tab::WORLD: drawWorld(settings.world, status, actions, uiScale); break;
-            case Tab::TELEPORT: drawTeleport(status, actions, uiScale); break;
-            case Tab::GRAPHICS: drawGraphics(settings.graphics, status, actions, uiScale); break;
-            case Tab::CONTROLS: drawControls(settings.controls, uiScale); break;
+            case Tab::TIME: drawTime(ui, settings.time); break;
+            case Tab::WORLD: drawWorld(ui, settings.world, status, actions); break;
+            case Tab::TELEPORT: drawTeleport(ui, status, actions); break;
+            case Tab::GRAPHICS: drawGraphics(ui, settings.graphics, status, actions); break;
+            case Tab::CONTROLS: drawControls(ui, settings.controls); break;
         }
         ImGui::EndChild();
 
-        // footer
-        ImGui::Separator();
-        ImGui::Spacing();
-        const ImVec2 buttonSize = {150.0f * uiScale, 0};
-        ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - buttonSize.x * 2 - ImGui::GetStyle().ItemSpacing.x);
-        if (ImGui::Button("종료", buttonSize)) actions.quit = true;
-        ImGui::SameLine();
-        if (accentButton("재개", buttonSize)) actions.resume = true;
-
+        ImGui::SetCursorPosY(ImGui::GetWindowHeight() - 72.0f * ui.scale - 32.0f * ui.scale);
+        if (textButton(ui, "이어서 하기", true)) actions.resume = true;
+        ImGui::SameLine(0, 40.0f * ui.scale);
+        if (textButton(ui, "종료")) actions.quit = true;
         ImGui::End();
+        ImGui::PopStyleVar(2);
         return actions;
     }
 
-    void OptionsMenu::drawTime(SimSettings::Time &time, const float uiScale) const {
+    void OptionsMenu::drawTime(const UiContext &ui, SimSettings::Time &time) {
         char clock[16];
         formatClock(time.hour, clock, sizeof(clock));
-        rowLabel("시각", uiScale);
-        ImGui::SliderFloat("##hour", &time.hour, 0.0f, 24.0f, clock, ImGuiSliderFlags_AlwaysClamp);
-        if (time.hour >= 24.0f) time.hour = 0.0f;
+        ImGui::PushFont(nullptr, FontSize::CLOCK);
+        ImGui::TextUnformatted(clock);
+        ImGui::PopFont();
+        ImGui::PushFont(nullptr, FontSize::ITEM);
+        ImGui::TextColored(Palette::TEXT_DIM, "%s", dayPeriod(time.hour));
+        ImGui::PopFont();
 
-        rowLabel("시간 흐름", uiScale);
+        sunCurve(ui, time.hour);
+        gap(ui);
         bool running = !time.paused;
-        if (ImGui::Checkbox("##running", &running)) time.paused = !running;
-
-        rowLabel("배속", uiScale);
+        if (toggle(ui, "시간 흐름", running)) time.paused = !running;
         ImGui::BeginDisabled(time.paused);
-        ImGui::SliderFloat("##speed", &time.speed, 1.0f, 3600.0f, "x %.0f",
-                           ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        slider(ui, "배속", time.speed, 1.0f, 3600.0f, "× %.0f", {.logarithmic = true});
         ImGui::EndDisabled();
-
-        ImGui::Spacing();
-        rowLabel("빠른 설정", uiScale);
-        const float w = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3) / 4.0f;
-        struct Preset { const char *label; float hour; };
-        constexpr Preset PRESETS[] = {{"일출", 6.0f}, {"정오", 12.0f}, {"일몰", 18.4f}, {"밤", 23.0f}};
-        for (int i = 0; i < 4; ++i) {
-            if (i > 0) ImGui::SameLine();
-            if (ImGui::Button(PRESETS[i].label, ImVec2(w, 0))) time.hour = PRESETS[i].hour;
-        }
-        ImGui::Spacing();
-        rowLabel("달의 위상", uiScale);
-        ImGui::SliderFloat("##moonAge", &time.moonAge, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        rowLabel("", uiScale);
-        struct Phase { const char *label; float age; };
-        constexpr Phase PHASES[] = {{"삭", 0.0f}, {"상현", 0.25f}, {"보름", 0.5f}, {"하현", 0.75f}};
-        for (int i = 0; i < 4; ++i) {
-            if (i > 0) ImGui::SameLine();
-            if (ImGui::Button(PHASES[i].label, ImVec2(w, 0))) time.moonAge = PHASES[i].age;
-        }
-        ImGui::Spacing();
+        moonPicker(ui, time.moonAge);
+        gap(ui);
+        hint("배속은 현실 1초당 흐르는 시뮬레이션 시간입니다. × 3600이면 1초에 1시간이 지납니다.");
         hint("삭에는 달이 보이지 않고 달빛도 없습니다. 상현달은 자정 무렵에 지고 하현달은 자정 무렵에 뜹니다.");
-        hint("배속은 현실 1초당 흐르는 시뮬레이션 시간입니다. x 3600이면 1초에 1시간이 지납니다.");
     }
 
-    void OptionsMenu::drawWorld(SimSettings::World &world, const MenuStatus &status, MenuActions &actions,
-                                const float uiScale) const {
-        rowLabel("날씨", uiScale);
-        {
-            using Weather = SimSettings::World::Weather;
-            int w = static_cast<int>(world.weather);
-            ImGui::RadioButton("자연 (기후 따라)", &w, static_cast<int>(Weather::NATURAL));
-            ImGui::SameLine();
-            ImGui::RadioButton("폭풍 (비·눈)", &w, static_cast<int>(Weather::STORM));
-            ImGui::SameLine();
-            ImGui::RadioButton("계곡 안개", &w, static_cast<int>(Weather::FOG));
-            world.weather = static_cast<Weather>(w);
-        }
-        rowLabel("시드", uiScale);
-        const float randomWidth = 120.0f * uiScale;
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - randomWidth - ImGui::GetStyle().ItemSpacing.x);
-        if (ImGui::InputInt("##seed", &world.seed, 1, 100)) {
-            world.seed = std::clamp(world.seed, 0, SimSettings::MAX_SEED);
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("무작위", ImVec2(randomWidth, 0))) {
+    void OptionsMenu::drawWorld(const UiContext &ui, SimSettings::World &world, const MenuStatus &status, MenuActions &actions) {
+        using Weather = SimSettings::World::Weather;
+
+        // in the order of Weather
+        constexpr std::array<const char *, 3> WEATHERS = {"기후에 따라", "폭풍 (비·눈)", "계곡 안개"};
+        int weather = static_cast<int>(world.weather);
+        if (choice(ui, "날씨", WEATHERS, weather)) world.weather = static_cast<Weather>(weather);
+        gap(ui);
+
+        char text[96];
+        std::snprintf(text, sizeof text, "지금 %u", status.seed);
+        valueRow(ui, "시드", text);
+        ImGui::SetNextItemWidth(320.0f * ui.scale);
+        if (ImGui::InputInt("##seed", &world.seed, 1, 100)) world.seed = std::clamp(world.seed, 0, SimSettings::MAX_SEED);
+        ImGui::SameLine(0, 28.0f * ui.scale);
+        if (textButton(ui, "무작위")) {
             static std::mt19937 rng{std::random_device{}()};
             world.seed = static_cast<int>(rng() % (SimSettings::MAX_SEED + 1u));
         }
+        if (textButton(ui, "이 시드로 새 월드 만들기", true)) actions.regenerate = true;
+        hint("해안과 산이 보이는 곳에서 다시 시작합니다. 만드는 동안 로딩 화면이 나옵니다.");
+        gap(ui);
 
-        rowLabel("현재 위치", uiScale);
-        ImGui::PushStyleColor(ImGuiCol_Text, Palette::TEXT_DIM);
-        ImGui::Text("시드 %u  ·  x %.2f km, z %.2f km", status.seed, status.positionX / 1000.0, status.positionZ / 1000.0);
-        ImGui::PopStyleColor();
-
-        rowLabel("지형", uiScale);
-        ImGui::PushStyleColor(ImGuiCol_Text, Palette::TEXT_DIM);
-        ImGui::Text("삼각형 %llu개  ·  CPU/GPU 검증 ", static_cast<unsigned long long>(status.triangles));
-        ImGui::PopStyleColor();
-        ImGui::SameLine(0, 0);
-        ImGui::TextColored(status.validationPassed ? Palette::OK : Palette::BAD, "%s",
-                           status.validationPassed ? "통과" : "실패");
-
-        ImGui::Spacing();
-        ImGui::SetCursorPosX(LABEL_COLUMN * uiScale);
-        if (accentButton("재생성", ImVec2(180.0f * uiScale, 0))) actions.regenerate = true;
-        ImGui::Spacing();
-        hint("새 시드로 세계를 다시 만들고, 해안과 산이 보이는 지면 위치로 이동합니다. 주변 청크가 다시 생성되는 동안 "
-             "잠시 끊길 수 있습니다.");
-
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
-        rowLabel("수종 미리보기", uiScale);
-        if (ImGui::Button("나무 라인업", ImVec2(180.0f * uiScale, 0))) actions.treeLineup = true;
-        ImGui::SetCursorPosX(LABEL_COLUMN * uiScale);
-        ImGui::BeginGroup();
-        hint("근처 평지에 수종 6종 × 변형 4개를 한 줄씩 세우고 카메라를 앞으로 옮깁니다. 바이옴에 따른 배치는 다음 단계입니다.");
-        ImGui::EndGroup();
+        std::snprintf(text, sizeof text, "x %.2f km, z %.2f km", status.positionX / 1000.0, status.positionZ / 1000.0);
+        valueRow(ui, "현재 위치", text);
+        if (status.debug) {
+            gap(ui);
+            heading(ui, "개발");
+            if (textButton(ui, "나무 라인업")) actions.treeLineup = true;
+            hint("근처 평지에 수종 6종 × 변형 4개를 한 줄씩 세우고 카메라를 앞으로 옮깁니다.");
+        }
     }
 
-    void OptionsMenu::drawTeleport(const MenuStatus &status, MenuActions &actions, const float uiScale) {
-        constexpr int COLUMNS = 4;
-        sectionTitle("바이옴");
-        const float spacing = ImGui::GetStyle().ItemSpacing.x;
-        const ImVec2 size = {(ImGui::GetContentRegionAvail().x - spacing * (COLUMNS - 1)) / COLUMNS, 52.0f * uiScale};
+    void OptionsMenu::drawTeleport(const UiContext &ui, const MenuStatus &status, MenuActions &actions) {
+        constexpr int COLUMNS = 2;
+        constexpr glm::vec3 WATER = {0.36f, 0.60f, 0.70f}, STONE = {0.66f, 0.63f, 0.57f};
+        const float column = ImGui::GetContentRegionAvail().x / COLUMNS;
+        const ImVec2 start = ImGui::GetCursorPos();
+        const float line = 46.0f * ui.scale;
         int count = 0;
-        const auto place = [&](const char *label, const char *name) {
-            if (count++ % COLUMNS != 0) ImGui::SameLine();
-            if (ImGui::Button(label, size)) actions.teleport = name;
+        const auto place = [&](const char *label, const char *name, const glm::vec3 &color) {
+            const ImVec2 at = {start.x + column * static_cast<float>(count % COLUMNS), start.y + line * static_cast<float>(count / COLUMNS)};
+            ++count;
+            ImGui::SetCursorPos(at);
+            const ImVec2 screen = ImGui::GetCursorScreenPos();
+            const float radius = 6.0f * ui.scale;
+            ImGui::GetWindowDrawList()->AddCircleFilled({screen.x + radius, screen.y + 16.0f * ui.scale}, radius,
+                                                        ImGui::GetColorU32(ImVec4(color.r, color.g, color.b, 1.0f)));
+            ImGui::SetCursorPos({at.x + 28.0f * ui.scale, at.y});
+            if (textButton(ui, label)) actions.teleport = name;
         };
-        for (size_t b = 0; b < BIOME_NAMES.size(); ++b) place(BIOME_NAMES_KO[b], BIOME_NAMES[b]);
-        place("강", "river");
-        place("호수", "lake");
-        place("유적", "ruin");
-        ImGui::Spacing();
+        for (size_t b = 0; b < BIOME_NAMES.size(); ++b) place(BIOME_NAMES_KO[b], BIOME_NAMES[b], BIOME_COLORS[b]);
+        place("강", "river", WATER);
+        place("호수", "lake", WATER);
+        place("유적", "ruin", STONE);
+        gap(ui);
         if (status.teleportFailed) {
             ImGui::TextColored(Palette::BAD, "%s", "이 시드에서는 가까운 곳에 없습니다.");
         } else {
@@ -263,183 +173,132 @@ namespace merutilm::biome::ui {
         }
     }
 
-    void OptionsMenu::drawGraphics(SimSettings::Graphics &graphics, const MenuStatus &status, MenuActions &actions,
-                                   const float uiScale) {
-        using Upscaler = SimSettings::Graphics::Upscaler;
-        rowLabel("업스케일러", uiScale);
-        ImGui::BeginGroup();
-        int upscaler = static_cast<int>(graphics.upscaler);
-        ImGui::RadioButton("TAAU (내장)", &upscaler, static_cast<int>(Upscaler::TAAU));
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!status.dlssAvailable);
-        ImGui::RadioButton("DLSS", &upscaler, static_cast<int>(Upscaler::DLSS));
+    void OptionsMenu::drawGraphics(const UiContext &ui, SimSettings::Graphics &graphics, const MenuStatus &status, MenuActions &actions) {
+        heading(ui, "화면");
+        drawPicture(ui, graphics);
+        gap(ui);
+        heading(ui, "빛");
+        drawLight(ui, graphics);
+        gap(ui);
+        heading(ui, "카메라");
+        drawLens(ui, graphics);
+        gap(ui);
+        heading(ui, "성능");
+        drawPerformance(ui, graphics, status, actions);
+    }
+
+    void OptionsMenu::drawPicture(const UiContext &ui, SimSettings::Graphics &graphics) {
+        toggle(ui, "자동 노출", graphics.autoExposure);
+        hint("눈의 동공처럼 밝은 곳에는 빠르게, 어두운 곳에는 천천히 적응합니다.");
+        slider(ui, "노출 보정", graphics.exposureCompensation, -3.0f, 3.0f, "%+.1f EV");
+        toggle(ui, "시네마틱 색 보정", graphics.colorGrading);
+        toggle(ui, "블룸 (번짐)", graphics.bloom);
+        ImGui::BeginDisabled(!graphics.bloom);
+        slider(ui, "블룸 세기", graphics.bloomStrength, 0.25f, 3.0f, "%.2f");
         ImGui::EndDisabled();
-        if (!status.dlssAvailable) hint(status.dlssStatus);
-        ImGui::EndGroup();
-        if (upscaler != static_cast<int>(graphics.upscaler)) {
+        slider(ui, "몽환적인 빛", graphics.dreamStrength, 0.0f, 2.0f, "%.2f", {.zeroText = "끔"});
+        hint("해가 낮을 때와 안개 속에서 강해지고 한낮에는 약해집니다.");
+        slider(ui, "태양 눈부심", graphics.glareStrength, 0.0f, 2.0f, "%.2f", {.zeroText = "끔"});
+        toggle(ui, "렌즈 플레어", graphics.lensFlare);
+    }
+
+    void OptionsMenu::drawLight(const UiContext &ui, SimSettings::Graphics &graphics) {
+        // in the order of IndirectLighting
+        constexpr std::array<const char *, 2> INDIRECT = {"프로브 GI (레이 트레이싱)", "하늘빛만"};
+        toggle(ui, "머리등 (L)", graphics.headlamp);
+        toggle(ui, "태양 그림자 (레이 트레이싱)", graphics.shadows);
+        int indirect = static_cast<int>(graphics.indirect);
+        if (choice(ui, "간접광", INDIRECT, indirect)) graphics.indirect = static_cast<IndirectLighting>(indirect);
+        toggle(ui, "접촉 그림자 (AO)", graphics.rtAo);
+        toggle(ui, "수면 반사 (레이 트레이싱)", graphics.waterReflections);
+        toggle(ui, "빛줄기", graphics.lightShafts);
+        ImGui::BeginDisabled(!graphics.lightShafts);
+        slider(ui, "빛줄기 세기", graphics.lightShaftStrength, 0.25f, 4.0f, "%.2f");
+        ImGui::EndDisabled();
+        toggle(ui, "구름과 구름 그림자", graphics.clouds);
+    }
+
+    void OptionsMenu::drawLens(const UiContext &ui, SimSettings::Graphics &graphics) {
+        slider(ui, "피사계 심도", graphics.depthOfField, 0.0f, 2.0f, "조리개 %.2f", {.zeroText = "끔"});
+        slider(ui, "모션 블러", graphics.motionBlur, 0.0f, 1.0f, "셔터 %.2f", {.zeroText = "끔"});
+        slider(ui, "비네팅", graphics.vignette, 0.0f, 1.0f, "%.2f", {.zeroText = "끔"});
+        slider(ui, "필름 그레인", graphics.filmGrain, 0.0f, 1.0f, "%.2f", {.zeroText = "끔"});
+    }
+
+    void OptionsMenu::drawPerformance(const UiContext &ui, SimSettings::Graphics &graphics, const MenuStatus &status,
+                                      MenuActions &actions) {
+        using Upscaler = SimSettings::Graphics::Upscaler;
+
+        // in the order of Upscaler and DlssUpscaler::Quality
+        constexpr std::array<const char *, 2> UPSCALERS = {"TAAU (내장)", "DLSS"};
+        constexpr std::array<const char *, 3> MODES = {"품질", "균형", "성능"};
+        const auto applyDlssScale = [&graphics] {
+            graphics.renderScale = DlssUpscaler::renderScaleOf(static_cast<DlssUpscaler::Quality>(graphics.dlssQuality));
+        };
+        int upscaler = static_cast<int>(graphics.upscaler);
+        const std::span<const char *const> available(UPSCALERS.data(), status.dlssAvailable ? 2 : 1);
+        if (choice(ui, "업스케일러", available, upscaler)) {
             graphics.upscaler = static_cast<Upscaler>(upscaler);
-            if (graphics.upscaler == Upscaler::DLSS) {
-                graphics.renderScale = DlssUpscaler::renderScaleOf(static_cast<DlssUpscaler::Quality>(graphics.dlssQuality));
-            }
+            if (graphics.upscaler == Upscaler::DLSS) applyDlssScale();
             actions.renderScaleChanged = true;
         }
+        if (!status.dlssAvailable) hint(status.dlssStatus);
         if (graphics.upscaler == Upscaler::DLSS) {
-            rowLabel("DLSS 모드", uiScale);
-            const char *modes[] = {"품질", "균형", "성능"};
-            int q = graphics.dlssQuality;
-            ImGui::SetNextItemWidth(220.0f * uiScale);
-            ImGui::Combo("##dlssq", &q, modes, 3);
-            if (q != graphics.dlssQuality) {
-                graphics.dlssQuality = q;
-                graphics.renderScale = DlssUpscaler::renderScaleOf(static_cast<DlssUpscaler::Quality>(q));
+            if (choice(ui, "DLSS 모드", MODES, graphics.dlssQuality)) {
+                applyDlssScale();
                 actions.renderScaleChanged = true;
             }
         } else {
-            renderScalePercent = static_cast<int>(std::lround(graphics.renderScale * 100.0f));
-            rowLabel("해상도 배율", uiScale);
-            ImGui::SliderInt("##scale", &renderScalePercent, 50, 100, "%d %%", ImGuiSliderFlags_AlwaysClamp);
-            graphics.renderScale = static_cast<float>(renderScalePercent) / 100.0f;
-            if (ImGui::IsItemDeactivatedAfterEdit()) actions.renderScaleChanged = true; // recreate only on release
+            float percent = std::round(graphics.renderScale * 100.0f);
+            if (slider(ui, "해상도 배율", percent, 50.0f, 100.0f, "%.0f %%")) graphics.renderScale = std::round(percent) / 100.0f;
+
+            // the images are created anew only on release
+            if (ImGui::IsItemDeactivatedAfterEdit()) actions.renderScaleChanged = true;
         }
-
-        rowLabel("내부 해상도", uiScale);
-        ImGui::PushStyleColor(ImGuiCol_Text, Palette::TEXT_DIM);
-        ImGui::Text("%u × %u  →  %u × %u", status.internalExtent.width, status.internalExtent.height,
-                    status.outputExtent.width, status.outputExtent.height);
-        ImGui::PopStyleColor();
-
-        rowLabel("시야 거리", uiScale);
-        ImGui::SliderFloat("##view", &graphics.viewDistance, 500.0f, 15000.0f, "%.0f m",
-                           ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-
-        ImGui::Spacing();
-        rowLabel("머리등", uiScale);
-        ImGui::Checkbox("켜기 (L)##headlamp", &graphics.headlamp);
-        rowLabel("그림자", uiScale);
-        ImGui::Checkbox("레이 트레이싱 태양 그림자##shadows", &graphics.shadows);
-        rowLabel("빛줄기", uiScale);
-        ImGui::Checkbox("##shafts", &graphics.lightShafts);
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!graphics.lightShafts);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        ImGui::SliderFloat("##shaftStrength", &graphics.lightShaftStrength, 0.25f, 4.0f, "세기 %.2f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        ImGui::EndDisabled();
-        rowLabel("수면 반사", uiScale);
-        ImGui::Checkbox("레이 트레이싱 반사 (끄면 하늘만)##reflections", &graphics.waterReflections);
-        rowLabel("블룸 (번짐)", uiScale);
-        ImGui::Checkbox("##bloom", &graphics.bloom);
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!graphics.bloom);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        ImGui::SliderFloat("##bloomStrength", &graphics.bloomStrength, 0.25f, 3.0f, "세기 %.2f", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::EndDisabled();
-        rowLabel("몽환적인 빛", uiScale);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        ImGui::SliderFloat("##dream", &graphics.dreamStrength, 0.0f, 2.0f, graphics.dreamStrength <= 0.0f ? "끔" : "세기 %.2f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        hint("해가 낮을 때와 안개 속에서 강해지고 한낮에는 약해집니다.");
-        rowLabel("태양 눈부심", uiScale);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        ImGui::SliderFloat("##glare", &graphics.glareStrength, 0.0f, 2.0f, graphics.glareStrength <= 0.0f ? "끔" : "세기 %.2f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        rowLabel("렌즈 플레어", uiScale);
-        ImGui::Checkbox("태양이 보일 때 렌즈 반사광##flare", &graphics.lensFlare);
-        rowLabel("자동 노출", uiScale);
-        ImGui::Checkbox("##autoExposure", &graphics.autoExposure);
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        ImGui::SliderFloat("##ev", &graphics.exposureCompensation, -3.0f, 3.0f, "노출 보정 %+.1f EV", ImGuiSliderFlags_AlwaysClamp);
-        hint("자동 노출은 눈의 동공처럼 밝은 곳으로 나가면 빠르게, 어두운 곳에 들어가면 천천히 적응합니다.");
-        rowLabel("떠다니는 입자", uiScale);
-        ImGui::Checkbox("먼지·꽃가루·낙엽##particles", &graphics.particles);
-
-        rowLabel("구름", uiScale);
-        ImGui::Checkbox("볼류메트릭 구름 · 구름 그림자##clouds", &graphics.clouds);
-
-        ImGui::Spacing();
-        rowLabel("간접광", uiScale);
-        ImGui::BeginGroup();
-        int indirect = static_cast<int>(graphics.indirect);
-        ImGui::RadioButton("프로브 GI (레이 트레이싱)", &indirect, static_cast<int>(IndirectLighting::PROBE_GI));
-        ImGui::RadioButton("하늘 ambient", &indirect, static_cast<int>(IndirectLighting::SKY_AMBIENT_RTAO));
-        graphics.indirect = static_cast<IndirectLighting>(indirect);
-        ImGui::EndGroup();
-        rowLabel("접촉 그림자 (AO)", uiScale);
-        ImGui::Checkbox("레이 트레이싱 AO##rtao", &graphics.rtAo);
-        rowLabel("안티앨리어싱", uiScale);
-        ImGui::Checkbox("TAA (시간축 누적)##taa", &graphics.taa);
-        ImGui::Checkbox("원거리 나무 (임포스터, 5.4 km)##fartrees", &graphics.farTrees);
-
-        ImGui::Spacing();
-        rowLabel("피사계 심도", uiScale);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        ImGui::SliderFloat("##dof", &graphics.depthOfField, 0.0f, 2.0f, graphics.depthOfField <= 0.0f ? "끔" : "조리개 %.2f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        rowLabel("모션 블러", uiScale);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        ImGui::SliderFloat("##motionBlur", &graphics.motionBlur, 0.0f, 1.0f, graphics.motionBlur <= 0.0f ? "끔" : "셔터 %.2f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        rowLabel("비네팅", uiScale);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        ImGui::SliderFloat("##vignette", &graphics.vignette, 0.0f, 1.0f, graphics.vignette <= 0.0f ? "끔" : "%.2f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        rowLabel("필름 그레인", uiScale);
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-        ImGui::SliderFloat("##grain", &graphics.filmGrain, 0.0f, 1.0f, graphics.filmGrain <= 0.0f ? "끔" : "%.2f",
-                           ImGuiSliderFlags_AlwaysClamp);
-        rowLabel("색 보정", uiScale);
-        ImGui::Checkbox("시네마틱 그레이딩##grading", &graphics.colorGrading);
-        ImGui::SetCursorPosX(LABEL_COLUMN * uiScale);
-        ImGui::BeginGroup();
-        hint("내부 해상도에서 렌더링한 뒤 TAAU(또는 DLSS)가 출력 해상도로 복원합니다. 67 %가 1440p 기준 권장값입니다.");
-        ImGui::EndGroup();
+        char text[64];
+        std::snprintf(text, sizeof text, "%u × %u  →  %u × %u", status.internalExtent.width, status.internalExtent.height,
+                      status.outputExtent.width, status.outputExtent.height);
+        valueRow(ui, "내부 해상도", text);
+        toggle(ui, "안티앨리어싱 (TAA)", graphics.taa);
+        slider(ui, "시야 거리", graphics.viewDistance, 500.0f, 15000.0f, "%.0f m", {.logarithmic = true});
+        toggle(ui, "먼 나무 (5.4 km까지)", graphics.farTrees);
+        toggle(ui, "떠다니는 먼지, 꽃가루, 낙엽", graphics.particles);
     }
 
-    void OptionsMenu::drawControls(SimSettings::Controls &controls, const float uiScale) {
-        rowLabel("마우스 감도", uiScale);
-        ImGui::SliderFloat("##sens", &controls.mouseSensitivity, 0.2f, 3.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        rowLabel("지면 걷기", uiScale);
-        ImGui::Checkbox("##walk", &controls.walk);
-        rowLabel("이동 속도", uiScale);
-        ImGui::SliderFloat("##move", &controls.moveSpeed, 5.0f, 2000.0f, "%.0f m/s",
-                           ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-
-        ImGui::Spacing();
-        sectionTitle("키 안내");
-        struct Binding { const char *keys; const char *action; };
-        constexpr Binding BINDINGS[] = {{"W  A  S  D", "이동"},
-                                        {"마우스", "시점 회전"},
-                                        {"Space", "점프 / 상승 (비행)"},
-                                        {"Space 두 번", "비행 전환 (F도 가능)"},
-                                        {"Ctrl", "웅크리기 / 하강 (비행)"},
-                                        {"Shift  /  W 두 번", "달리기 (4배)"},
-                                        {"방향키", "시점 회전"},
-                                        {"L", "머리등 켜기 / 끄기"},
-                                        {"M", "지도 열기 / 닫기"},
-                                        {"Esc", "설정 열기 / 닫기"},
-                                        {"F3", "디버그 정보"}};
-        if (ImGui::BeginTable("##keys", 2, ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("key", ImGuiTableColumnFlags_WidthFixed, LABEL_COLUMN * uiScale - 8.0f);
-            ImGui::TableSetupColumn("action", ImGuiTableColumnFlags_WidthStretch);
-            for (const auto &[keys, action]: BINDINGS) {
-                ImGui::TableNextRow();
-                ImGui::TableSetColumnIndex(0);
-                ImGui::TextColored(Palette::ACCENT, "%s", keys);
-                ImGui::TableSetColumnIndex(1);
-                ImGui::TextUnformatted(action);
-            }
-            ImGui::EndTable();
-        }
+    void OptionsMenu::drawControls(const UiContext &ui, SimSettings::Controls &controls) {
+        slider(ui, "마우스 감도", controls.mouseSensitivity, 0.2f, 3.0f, "%.2f");
+        slider(ui, "이동 속도", controls.moveSpeed, 5.0f, 2000.0f, "%.0f m/s", {.logarithmic = true});
+        toggle(ui, "지면 걷기", controls.walk);
+        gap(ui);
+        heading(ui, "키 안내");
+        struct Binding {
+            const char *action;
+            const char *keys;
+        };
+        constexpr std::array<Binding, 11> BINDINGS = {{{"이동", "W  A  S  D"},
+                                                       {"시점 회전", "마우스, 방향키"},
+                                                       {"점프, 상승 (비행)", "Space"},
+                                                       {"비행 전환", "Space 두 번, F"},
+                                                       {"웅크리기, 하강 (비행)", "Ctrl"},
+                                                       {"달리기 (4배)", "Shift, W 두 번"},
+                                                       {"머리등", "L"},
+                                                       {"지도", "M"},
+                                                       {"설정", "Esc"},
+                                                       {"디버그 정보", "F3"},
+                                                       {"슬라이더에 숫자 입력", "Ctrl + 클릭"}}};
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 2.0f * ui.scale));
+        for (const auto &[action, keys]: BINDINGS) valueRow(ui, action, keys);
+        ImGui::PopStyleVar();
     }
 
-    void drawDebugOverlay(const DebugOverlayData &d, const UiFonts &fonts, const float uiScale) {
-        (void) fonts;
-        ImGui::SetNextWindowPos(ImVec2(20.0f * uiScale, 20.0f * uiScale), ImGuiCond_Always);
-        ImGui::SetNextWindowBgAlpha(0.55f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * uiScale, 12.0f * uiScale));
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * uiScale, 3.0f * uiScale));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f * uiScale);
+    void drawDebugOverlay(const UiContext &ui, const DebugOverlayData &d) {
+        const float margin = 20.0f * ui.scale;
+        const ImVec4 &shade = ui.theme.shade;
+        ImGui::SetNextWindowPos({ImGui::GetIO().DisplaySize.x - margin, margin}, ImGuiCond_Always, {1, 0});
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(shade.x * 0.5f, shade.y * 0.5f, shade.z * 0.5f, 0.65f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * ui.scale, 12.0f * ui.scale));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * ui.scale, 3.0f * ui.scale));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 3.0f * ui.scale);
         ImGui::Begin("##debug", nullptr,
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                              ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
@@ -469,5 +328,6 @@ namespace merutilm::biome::ui {
         ImGui::PopFont();
         ImGui::End();
         ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor();
     }
 } // namespace merutilm::biome::ui
