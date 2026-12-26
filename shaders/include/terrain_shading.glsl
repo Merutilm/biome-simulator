@@ -32,10 +32,12 @@ int biomeGroundLayer(uint biome) {
         case BIOME_COAST:
         case BIOME_DESERT: return MAT_SAND;
         case BIOME_RAINFOREST:
-        case BIOME_CONIFEROUS: return MAT_LITTER;
+        case BIOME_CONIFEROUS:
+        case BIOME_AUTUMN: return MAT_LITTER;
         case BIOME_SAVANNA:
         case BIOME_TEMPERATE:
         case BIOME_GRASSLAND:
+        case BIOME_CHERRY:
         case BIOME_TUNDRA: return MAT_GRASS_GROUND;
         case BIOME_SNOW: return MAT_SNOW;
         default: return MAT_SOIL;
@@ -148,6 +150,14 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         float outcrop = gradientNoise(p * 0.04, 109u) * 0.5 + 0.5;
         rockTint = mix(vec3(0.30, 0.29, 0.28), vec3(0.47, 0.43, 0.38), detail * 0.6 + bands * 0.4);
         rockTint *= mix(vec3(1.06, 0.98, 0.90), vec3(0.94, 0.98, 1.04), outcrop);
+        float badlands = badlandsWeight(bs);
+        if (badlands > 0.0) { // flat beds of red, orange and pale rock
+            float bed = p.y * 0.22 + 0.6 * gradientNoise(p / 60.0, 156u);
+            float hue = gradientNoise(vec3(0.5, bed, 0.5), 157u) * 0.5 + 0.5;
+            vec3 red = mix(vec3(0.40, 0.14, 0.07), vec3(0.62, 0.30, 0.15), smoothstep(0.3, 0.6, hue));
+            red = mix(red, vec3(0.72, 0.56, 0.42), smoothstep(0.66, 0.72, hue));
+            rockTint = mix(rockTint, red * (0.85 + 0.3 * detail), badlands);
+        }
         if (strataW > 0.0) rockTint = mix(rockTint, strataAlbedo(p), strataW);
     }
     // snow: cold places, on anything but cliffs

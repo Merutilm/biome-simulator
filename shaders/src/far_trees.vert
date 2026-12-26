@@ -30,8 +30,9 @@ const int SIDE = 272;             // GPCFarTrees::SIDE: cells per side of a band
 const float BAND_INNER = 680.0;
 const float CELL0 = 10.0;
 // trees per m^2 per biome (src/terrain/Climate.hpp BIOME_VEGETATION.trees)
-const float TREE_DENSITY[13] = float[13](0.0, 1.0 / 700.0, 1.0 / 55.0, 1.0 / 650.0, 1.0 / 1400.0, 1.0 / 85.0,
-                                         1.0 / 2200.0, 1.0 / 150.0, 1.0 / 70.0, 1.0 / 900.0, 1.0 / 1600.0, 0.0, 0.0);
+const float TREE_DENSITY[16] = float[16](0.0, 1.0 / 700.0, 1.0 / 55.0, 1.0 / 650.0, 1.0 / 1400.0, 1.0 / 85.0,
+                                         1.0 / 2200.0, 1.0 / 150.0, 1.0 / 70.0, 1.0 / 900.0, 1.0 / 1600.0, 0.0, 0.0,
+                                         1.0 / 80.0, 1.0 / 140.0, 1.0 / 1500.0);
 
 uint hashU(uint x) {
     x ^= x >> 16;

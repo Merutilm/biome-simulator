@@ -1431,6 +1431,30 @@ namespace merutilm::biome {
                 drip.dripstone = kind;
                 v.push_back(drip);
             }
+            // autumn forest and cherry grove: narrow climates with a high weight, they rule there and mix at the edges
+            const auto coloured = [&v](const char *model, const char *name, const glm::vec3 leaf, const glm::vec3 temperature,
+                                       const glm::vec3 humidity, const float abundance) {
+                TreeSpecies t = *std::ranges::find(v, std::string(model), &TreeSpecies::name);
+                t.name = name;
+                t.leafColor = leaf;
+                t.temperature = temperature;
+                t.humidity = humidity;
+                t.abundance = abundance;
+                v.push_back(t);
+            };
+            constexpr glm::vec3 AUTUMN_T = {2.5f, 7, 11}, AUTUMN_H = {0.36f, 0.48f, 0.62f};
+            coloured("단풍나무", "붉은 단풍나무", {0.55f, 0.09f, 0.03f}, AUTUMN_T, AUTUMN_H, 6);
+            coloured("참나무", "주황 참나무", {0.62f, 0.24f, 0.05f}, AUTUMN_T, AUTUMN_H, 5);
+            coloured("자작나무", "노란 자작나무", {0.60f, 0.50f, 0.07f}, AUTUMN_T, AUTUMN_H, 5);
+            // red : green tells pink from yellow and orange, see leafBlue
+            coloured("단풍나무", "벚나무", {0.88f, 0.51f, 0.56f}, {13, 17, 21.5f}, {0.42f, 0.53f, 0.66f}, 12);
+            v.back().leafSize = 0.29f; // the cards with small leaves
+            v.back().leavesPerTip = 14;
+            v.back().height = {8, 13};
+            v.back().crownRadius = 0.6f;
+            v.back().crownBase = 0.25f;
+            v.back().crownShape = CrownShape::DOME;
+            v.back().barkColor = {0.26f, 0.19f, 0.17f};
             return v;
         }();
         return species;

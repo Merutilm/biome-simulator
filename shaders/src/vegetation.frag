@@ -69,12 +69,16 @@ void main() {
 
     // leaf cards: cluster textures (their shapes are cut out in leaf_depth.frag)
     vec4 leafTex = vec4(1.0);
+    float blossom = 0.0;
     if (leaf && card < 3u) {
         int layer = MAT_LEAF_BROAD + int(card);
         leafTex = texture(matAlbedo, vec3(inUv, float(layer)));
         vec4 surf = texture(matSurface, vec3(inUv, float(layer)));
         n = perturbNormal(n, inRelPos, inUv, vec3(surf.xy * 2.0 - 1.0, 1.0) * vec3(0.8, 0.8, 1.0));
-        albedo *= leafTex.rgb / max(materialMean(layer), vec3(0.02));
+        vec3 detail = leafTex.rgb / max(materialMean(layer), vec3(0.02));
+        // blossom (leafBlue in vegetation_common.glsl): the petals have none of the green of the texture
+        blossom = smoothstep(0.75, 1.0, inAlbedo.b / max(inAlbedo.g, 0.02));
+        albedo *= mix(detail, vec3(dot(detail, vec3(0.2126, 0.7152, 0.0722))), blossom);
         roughness = surf.b;
         cavity = surf.a;
     }
@@ -145,7 +149,7 @@ void main() {
     } else if (leaf) {
         // foliage: clump-scale hue / brightness variation (sun-bleached vs deep), fine speckle on untextured leaves
         float clump = gradientNoise(pw * 0.33, 204u) * 0.5 + 0.5;
-        albedo *= mix(vec3(0.78, 0.86, 0.80), vec3(1.18, 1.10, 0.85), clump);
+        albedo *= mix(vec3(0.78, 0.86, 0.80), mix(vec3(1.18, 1.10, 0.85), vec3(1.12), blossom), clump);
         if (card == 3u) albedo *= 0.88 + 0.24 * (gradientNoise(pw * 5.0, 205u) * 0.5 + 0.5);
     }
     vec3 emission = inMaterial == MATERIAL_GLOW ? vec3(0.35, 0.95, 0.85) * 2.5 : vec3(0.0);
@@ -179,7 +183,7 @@ void main() {
     if (grass && p.y < SEA_LEVEL) visibility *= caustics(p, SEA_LEVEL, sunDir, scene.cameraFrac.w, distance);
     vec3 sun = KEY_COLOR * visibility * absorbed;
     // translucency: thin leaves / blades pass warm-green light through
-    vec3 direct = sun * (max(ndl, 0.0) + back * (grass ? 0.3 : 0.45) * vec3(0.9, 1.1, 0.6) * (grass ? 1.0 : leafTex.a));
+    vec3 direct = sun * (max(ndl, 0.0) + back * (grass ? 0.3 : 0.45) * mix(vec3(0.9, 1.1, 0.6), vec3(1.1, 0.8, 0.9), blossom) * (grass ? 1.0 : leafTex.a));
     vec3 v = -inRelPos / max(distance, 1e-3);
     vec3 spec = sun * ggxSpecular(n, v, sunDir, roughness, vec3(leaf ? 0.05 : 0.04)) * (grass ? 0.35 : 1.0);
 

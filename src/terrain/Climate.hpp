@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -12,15 +13,15 @@ namespace merutilm::biome {
     /** Surface biomes (design §3.3.1). Mirrored in shaders/include/climate.glsl: keep the order. */
     enum class Biome : uint32_t {
         OCEAN, COAST, RAINFOREST, SAVANNA, DESERT, TEMPERATE_FOREST, GRASSLAND, SWAMP, CONIFEROUS, TUNDRA, ALPINE, SNOW,
-        EXTREME, COUNT
+        EXTREME, AUTUMN, CHERRY, BADLANDS, COUNT
     };
 
     inline constexpr std::array<const char *, static_cast<size_t>(Biome::COUNT)> BIOME_NAMES = {
             "ocean", "coast", "rainforest", "savanna", "desert", "temperate", "grassland", "swamp", "coniferous",
-            "tundra", "alpine", "snow", "extreme"};
+            "tundra", "alpine", "snow", "extreme", "autumn", "cherry", "badlands"};
     inline constexpr std::array<const char *, static_cast<size_t>(Biome::COUNT)> BIOME_NAMES_KO = {
             "바다", "해안", "열대우림", "사바나", "사막", "온대 활엽수림", "초원", "습지", "침엽수림",
-            "툰드라", "고산 암석", "설원", "극한 고도"};
+            "툰드라", "고산 암석", "설원", "극한 고도", "단풍숲", "벚꽃숲", "황무지"};
 
     /** Per biome: trees and understory shrubs per m^2 (CPU placement; grass densities live in climate.glsl). */
     struct BiomeVegetation {
@@ -41,6 +42,9 @@ namespace merutilm::biome {
             {1 / 1600.0f, 1 / 70.0f},   // alpine
             {0, 0},                     // snow
             {0, 0},                     // extreme
+            {1 / 80.0f, 1 / 45.0f},     // autumn forest
+            {1 / 140.0f, 1 / 60.0f},    // cherry grove
+            {1 / 1500.0f, 1 / 170.0f},  // badlands
     }};
 
     struct BiomeSample {
@@ -62,7 +66,7 @@ namespace merutilm::biome {
             float t;
             float h;
         };
-        inline constexpr std::array<ClimatePoint, 8> CLIMATE_POINTS = {{
+        inline constexpr std::array<ClimatePoint, 11> CLIMATE_POINTS = {{
                 {Biome::RAINFOREST, 27, 0.85f},
                 {Biome::SAVANNA, 26, 0.42f},
                 {Biome::DESERT, 28, 0.10f},
@@ -71,6 +75,9 @@ namespace merutilm::biome {
                 {Biome::CONIFEROUS, 2, 0.62f},
                 {Biome::TUNDRA, -6, 0.35f},
                 {Biome::SNOW, -15, 0.5f},
+                {Biome::AUTUMN, 7, 0.48f},
+                {Biome::CHERRY, 17, 0.53f},
+                {Biome::BADLANDS, 20, 0.12f},
         }};
 
         /**

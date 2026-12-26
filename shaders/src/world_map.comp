@@ -58,7 +58,7 @@ void main() {
         color = mix(biomeGround(biome.primary, EVEN, 1e6), biomeGround(biome.secondary, EVEN, 1e6), biome.blend);
         float cover = mix(TREE_COVER[biome.primary], TREE_COVER[biome.secondary], biome.blend);
         color = mix(color, mix(canopyColor(biome.primary), canopyColor(biome.secondary), biome.blend), 0.5 * cover);
-        color = mix(color, vec3(0.32, 0.30, 0.28), smoothstep(0.8, 0.55, upY));
+        color = mix(color, mix(vec3(0.32, 0.30, 0.28), vec3(0.46, 0.19, 0.10), badlandsWeight(biome)), smoothstep(0.8, 0.55, upY));
         color = mix(color, vec3(0.86, 0.89, 0.94), smoothstep(-6.0, -11.0, biome.temperature) * smoothstep(0.45, 0.7, upY));
     }
 

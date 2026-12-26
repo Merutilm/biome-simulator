@@ -59,7 +59,7 @@ void main() {
         outKind = bits >> 2;
         uint corner = bits & 3u;
         outUv = vec2(corner == 1u || corner == 2u ? 1.0 : 0.0, corner >= 2u ? 1.0 : 0.0);
-        albedo.b = albedo.g * 0.62; // sqrt space: (0.38 g^2)^0.5
+        albedo.b = leafBlue(albedo);
     }
     if (inst.params.z > 0.5) outKind |= 4u;
     if (inst.params.z > 1.5) outKind |= 16u;

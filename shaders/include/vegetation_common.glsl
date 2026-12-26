@@ -27,6 +27,13 @@ vec3 unpackVegetationAlbedo(uint packed) {
     return vec3(float(albedo & 31u) / 31.0, float((albedo >> 5) & 31u) / 31.0, float((albedo >> 10) & 15u) / 15.0);
 }
 
+/** Blue of a leaf (sqrt-stored like red and green), whose own bits hold the card data: it follows green, pink blossom has more. */
+float leafBlue(vec3 albedo) {
+    float ratio = albedo.r / max(albedo.g, 0.02);
+    float pink = smoothstep(1.15, 1.20, ratio) * (1.0 - smoothstep(1.45, 1.53, ratio));
+    return albedo.g * mix(0.62, 1.12, pink); // 0.62: 0.38 x the green
+}
+
 mat3 yawRotation(float yaw) {
     float c = cos(yaw), s = sin(yaw);
     return mat3(vec3(c, 0, -s), vec3(0, 1, 0), vec3(s, 0, c)); // x' = c x + s z, z' = -s x + c z

@@ -100,7 +100,7 @@ namespace {
 
     void testPlacement() {
         checkPlacement(placePlants(1337, {-318, -751}, false), 17, 6.411, "trees of a swamp cell");
-        checkPlacement(placePlants(1337, {178, -288}, true), 25, 15.380, "shrubs of the spawn cell");
+        checkPlacement(placePlants(1337, {178, -288}, true), 46, 15.397, "shrubs of the spawn cell");
         const auto stones = placeDripstones(1337, {24, -6, -286});
         checkPlacement(stones, 418, -360.790, "dripstones of a limestone cell");
         bool rooted = true;
