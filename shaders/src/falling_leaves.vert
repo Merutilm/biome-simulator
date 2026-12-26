@@ -7,6 +7,7 @@
 //
 // Petals of the cherry groves and leaves of the autumn forests on their way down: world-anchored points wrapped into a
 // box around the camera like the motes of particles.vert, but opaque. Each one tumbles, swings and drifts with the gusts.
+// One is there only if the way it has come leads back to a tree: none above the crowns or in the open.
 
 #include "scene_common.glsl"
 #include "density.glsl"
@@ -16,6 +17,7 @@ layout (push_constant) uniform Push { ScenePush scene; };
 layout (set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 
 #define SURFACE_BINDING 1
+const uint VEGETATION_INSTANCE_BIT = 1u << 23; // Constants::VEGETATION_INSTANCE_BIT
 #include "surface_cache.glsl"
 #include "climate.glsl"
 
@@ -64,16 +66,26 @@ void main() {
     float gust = windGust(cam.xz, t);
     float speed = petal ? mix(0.5, 0.9, g.y) : mix(0.8, 1.5, g.y); // m/s downwards
     float swing = t * mix(1.1, 2.1, g.z) + h.x * 40.0;
+    vec3 velocity = vec3(WIND_DIRECTION.x * 0.9, -speed, WIND_DIRECTION.y * 0.9);
     // the gust only leans on the path: multiplied with the time it would throw everything about when it changes
-    vec3 path = vec3(WIND_DIRECTION.x * 0.9, -speed, WIND_DIRECTION.y * 0.9) * t +
-                vec3(WIND_DIRECTION.x, 0.0, WIND_DIRECTION.y) * gust * 1.2 +
+    vec3 sway = vec3(WIND_DIRECTION.x, 0.0, WIND_DIRECTION.y) * gust * 1.2 +
                 vec3(sin(swing), 0.25 * cos(2.0 * swing), cos(swing * 0.83)) * (petal ? 0.25 : 0.45);
+    vec3 path = velocity * t + sway;
     vec3 camChunkMod = mod(vec3(scene.cameraChunk.xyz) * 64.0, BOX);
     vec3 rel = mod(h * BOX + path - camChunkMod - scene.cameraFrac.xyz + BOX * 0.5, BOX) - BOX * 0.5;
     float d = length(rel);
     // opaque: they shrink instead of fading at the rim of the box and in front of the eye
     float size = (petal ? mix(0.008, 0.013, g.z) : mix(0.022, 0.04, g.z)) * smoothstep(BOX * 0.5, BOX * 0.4, d) * smoothstep(0.3, 0.8, d);
     if (size <= 0.0) return;
+
+    // back along the straight way (without the sway, which would make it flicker) to the crown it fell from
+    const float FALL = 25.0; // m
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, rel - sway + scene.cameraFrac.xyz, 0.0, normalize(-velocity), FALL);
+    while (rayQueryProceedEXT(query)) {
+    }
+    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT ||
+        uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)) < VEGETATION_INSTANCE_BIT) return;
 
     float turn = t * mix(1.5, 4.0, h.y) + g.y * 40.0, heading = swing * 0.7 + g.z * 20.0;
     vec3 side = vec3(cos(heading), 0.0, sin(heading));
@@ -85,7 +97,6 @@ void main() {
     size = max(size, 1.2 / 1440.0 * centre.w / abs(scene.viewProj[1][1]) * 2.0 * smoothstep(BOX * 0.5, BOX * 0.4, d));
 
     vec3 keyDir = KEY_DIR;
-    rayQueryEXT query;
     rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF,
                           rel + scene.cameraFrac.xyz, 0.0, keyDir, 40000.0);
     while (rayQueryProceedEXT(query)) {
