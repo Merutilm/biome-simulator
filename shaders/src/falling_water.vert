@@ -1,0 +1,154 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_EXT_ray_query : require
+//
+// Created by Claude Opus 5.6 on 2026-12-27.
+//
+// One instance per place of FallingWater. Waterfall: a sheet of water that bends over the lip and falls on a parabola,
+// then puffs of mist from the pool. Surf: puffs only, thrown up when a wave reaches the cliff.
+
+#include "terrain_common.glsl"
+#include "scene_common.glsl"
+#include "density.glsl"
+#include "water_waves.glsl"
+
+layout (push_constant) uniform Push { ScenePush scene; };
+#define FALLING_BINDING 0
+#include "falling_water.glsl"
+layout (set = 0, binding = 1) uniform accelerationStructureEXT tlas;
+#define SURFACE_BINDING 2
+#include "clouds.glsl"
+
+layout (location = 0) out vec3 outRelPos;
+layout (location = 1) out vec4 outSheet;       // x: across (m), y: s since the lip, z: 0 lip .. 1 foot, w: how solid
+layout (location = 2) out vec3 outLight;
+layout (location = 3) flat out float outKind;  // 0 sheet, 1 puff
+layout (location = 4) out vec2 outCorner;
+
+// GPCFallingWater
+const int ACROSS = 48;
+const int DOWN = 28;
+const int PUFFS = 72;
+
+float hash1(uint x) {
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return float(x >> 8) / 16777216.0;
+}
+
+/** Light on white water at rel: the sun or the moon unless something stands before it, and the sky. */
+vec3 waterLight(vec3 rel) {
+    vec3 keyDir = KEY_DIR;
+    float lit = 0.0;
+    if (KEY_ON) {
+        rayQueryEXT query;
+        rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF,
+                              rel + scene.cameraFrac.xyz, 0.1, keyDir, 3000.0);
+        while (rayQueryProceedEXT(query)) {
+        }
+        bool open = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+        lit = open ? cloudShadow(rel + cameraWorld(scene), keyDir) : 0.0;
+    }
+
+    // white water mixes the light of the sky and of the ground
+    vec3 ambient = SKY_AMBIENT;
+    ambient = 1.25 * mix(ambient, vec3(dot(ambient, vec3(0.2126, 0.7152, 0.0722))), 0.5);
+    return KEY_COLOR * 0.45 * lit + ambient;
+}
+
+void puff(int id, FallingPlace place, vec2 corner) {
+    float t = scene.cameraFrac.w;
+    uint h = uint(id) * 0x9E3779B9u ^ floatBitsToUint(place.lip.x);
+    vec2 into = place.direction.xy, side = vec2(-into.y, into.x);
+    float a = hash1(h), b = hash1(h ^ 0x68E31DA4u), c = hash1(h ^ 0xB5297A4Du);
+    float across = (2.0 * a - 1.0) * place.lip.w;
+    vec3 world;
+    float radius, alpha;
+    if (place.direction.w > 0.5) {
+        // surf: the wave hits, the water flies up and falls back
+        vec2 xz = place.lip.xz + side * across;
+        float since = shorePhase(xz, max(-place.direction.z, 0.0), t) * SHORE_PERIOD - 0.35 * b;
+        float speed = (4.5 + 8.0 * c * c) * shoreSwell(xz, t);
+        float flight = 2.0 * speed / 9.81;
+        float life = since / flight;
+        if (life < 0.0 || life > 1.0) return;
+        world = vec3(xz.x, speed * since - 4.905 * since * since, xz.y);
+        world.xz -= into * (0.8 + (0.6 + 1.5 * b) * since);
+        radius = mix(0.7, 2.8, life);
+        alpha = 0.55 * (1.0 - life) * smoothstep(0.0, 0.08, life);
+    } else {
+        // mist: rises from the pool and drifts away
+        float drop = place.lip.y - place.direction.z;
+        float duration = 5.0 + 4.0 * b;
+        float life = fract(t / duration + c);
+        vec2 xz = place.lip.xz + side * across - into * (fallingReach(drop) + (0.3 + 0.7 * a) * (2.0 + 0.45 * drop) * life);
+        world = vec3(xz.x, place.direction.z + 0.6 + (0.15 + 0.35 * b) * drop * life, xz.y);
+        radius = mix(2.0, 4.0 + 0.24 * drop, life);
+        alpha = 0.34 * sin(3.14159 * life) * (1.0 - 0.5 * life);
+    }
+    vec3 rel = world - cameraWorld(scene);
+    float distance = length(rel);
+
+    // no wall of fog right in front of the camera
+    alpha *= smoothstep(1.0, 9.0, distance);
+    if (alpha <= 0.002) return;
+    vec3 right = normalize(vec3(scene.viewProj[0][0], scene.viewProj[1][0], scene.viewProj[2][0]));
+    vec3 up = normalize(vec3(scene.viewProj[0][1], scene.viewProj[1][1], scene.viewProj[2][1]));
+    outLight = sceneFog(waterLight(rel + vec3(0.0, 0.5, 0.0)) * 0.9, rel, scene);
+    rel += (right * corner.x + up * corner.y) * radius;
+    outRelPos = rel;
+    outKind = 1.0;
+    outCorner = corner;
+    outSheet = vec4(a * 40.0, b * 40.0, 0.0, alpha);
+    gl_Position = scene.viewProj * vec4(rel, 1.0);
+}
+
+void main() {
+    const vec2 CORNERS[6] = vec2[](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(0, 0), vec2(1, 1), vec2(0, 1));
+    outRelPos = vec3(0.0);
+    outSheet = vec4(0.0);
+    outLight = vec3(0.0);
+    outKind = 0.0;
+    outCorner = vec2(0.0);
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // culled unless drawn
+    if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) return;
+    FallingPlace place = fallingPlaces[gl_InstanceIndex];
+    vec2 corner = CORNERS[gl_VertexIndex % 6];
+    int quad = gl_VertexIndex / 6;
+    if (quad >= ACROSS * DOWN) {
+        puff(quad - ACROSS * DOWN, place, corner * 2.0 - 1.0);
+        return;
+    }
+    if (place.direction.w > 0.5) return;
+    vec2 grid = (vec2(quad % ACROSS, quad / ACROSS) + corner) / vec2(ACROSS, DOWN);
+    float drop = place.lip.y - place.direction.z;
+    float reach = fallingReach(drop);
+    float across = (2.0 * grid.x - 1.0) * (place.lip.w + 1.5);
+
+    // the first rows lie on the river above the lip
+    const float APRON = 0.2, APRON_LENGTH = 16.0;
+    float w = max(grid.y - APRON, 0.0) / (1.0 - APRON);
+    float along = grid.y < APRON ? APRON_LENGTH * (1.0 - grid.y / APRON) : -reach * w;
+    float t = scene.cameraFrac.w;
+    along += 1.1 * w * gradientNoise(vec3(across * 0.35, w * 2.0 - t * 0.5, 0.5), 93u);
+    vec2 into = place.direction.xy;
+
+    // the lip lies where lipShift moved it in the terrain
+    vec2 across2 = vec2(-into.y, into.x) * across;
+    vec2 lip = place.lip.xz + across2;
+    for (int i = 0; i < 2; ++i) lip = place.lip.xz + across2 - into * lipShift(lip, uint(scene.cameraChunk.w));
+    vec2 xz = lip + into * along;
+    vec3 rel = vec3(xz.x, place.lip.y + 0.04 - (drop + 0.4) * w * w, xz.y) - cameraWorld(scene);
+    outRelPos = rel;
+    // how much of the river passes here: strong streams, thin veils, and rock that stays dry
+    float flow = 0.75 + 1.5 * gradientNoise(vec3((place.lip.xz + across2) / 9.0, 0.5), 100u) + 0.8 * gradientNoise(vec3((place.lip.xz + across2) / 2.7, 1.5), 101u);
+    flow *= smoothstep(0.0, 4.0, place.lip.w + 1.5 - abs(across));
+    outCorner = vec2(clamp(flow, 0.0, 1.0), 0.0);
+    outSheet = vec4(across, w * sqrt(2.0 * drop / 9.81), w, 1.0 - smoothstep(9.0, APRON_LENGTH, along));
+    outLight = waterLight(rel - vec3(into.x, 0.0, into.y) * 1.5);
+    gl_Position = scene.viewProj * vec4(rel, 1.0);
+}

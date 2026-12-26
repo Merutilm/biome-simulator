@@ -245,6 +245,9 @@ namespace merutilm::biome {
                                                         seed, &mountain, water, cliff);
                 lo = std::min(lo, h);
                 hi = std::max(hi, h);
+
+                // so may the channel of a river below its falls
+                if (water.reach > 0.0f) lo = std::min(lo, h - calc::LARGEST_CUT);
                 if (cliff.rise <= 0.0f) continue;
 
                 // the wall may stand between the samples
@@ -252,7 +255,7 @@ namespace merutilm::biome {
                     lo = std::min(lo, cliff.low);
                     hi = std::max(hi, cliff.low + cliff.rise);
                 }
-                const bool entrance = cliff.line.distance > -spacing && cliff.line.distance < calc::MOUTH_LENGTH + 40.0f + spacing;
+                const bool entrance = !cliff.fall && cliff.line.distance > -spacing && cliff.line.distance < calc::MOUTH_LENGTH + 40.0f + spacing;
                 if (entrance) mouthBottom = std::min(mouthBottom, cliff.low - calc::MOUTH_DROP - 10.0f);
             }
         }

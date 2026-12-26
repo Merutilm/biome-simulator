@@ -50,6 +50,7 @@ SurfaceSample surfaceAt(vec2 xz) {
     s.mountain = climate.z;
     s.water.weight = climate.w;
     s.water.kind = climate.w > 0.0 ? WATER_RIVER : WATER_NONE;
+    s.water.reach = 0.0;
     s.water.level = climate.w > 0.0 ? textureLod(surfaceHeights, vec3(uv, float(2 * level + 1)), 0.0).r : -1e9;
 
     // not filtered: the biomes are numbers

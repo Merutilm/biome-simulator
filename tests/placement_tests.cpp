@@ -91,6 +91,43 @@ namespace {
         check(shallow == 0, "halls stay closed near the surface");
     }
 
+    /** The rivers fall over their steps and are level everywhere else. */
+    void testWaterfalls() {
+        bool found = true, same = true, wet = true, smooth = true;
+        int falls = 0;
+        for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
+            const auto nearest = nearestWaterfall(seed, {0.0f, 0.0f}, 80000.0f);
+            found = found && nearest && findWaterfall(seed, {0.0f, 0.0f}, 1.7f);
+            if (!nearest) continue;
+            const std::vector<Waterfall> around = waterfallsNear(seed, nearest->lip, 4000.0f);
+            falls += static_cast<int>(around.size());
+            for (const Waterfall &fall: around) {
+                // the search from elsewhere finds the same ones
+                const std::vector<Waterfall> again = waterfallsNear(seed, fall.lip + glm::vec2(310.0f, -170.0f), 1000.0f);
+                same = same && std::ranges::any_of(again, [&](const Waterfall &other) { return glm::distance(other.lip, fall.lip) < 0.1f; });
+                const calc::TerrainColumn above = calc::terrain_column(fall.lip + fall.upstream * 12.0f, seed);
+                const calc::TerrainColumn below = calc::terrain_column(fall.lip - fall.upstream * (calc::fall_reach(fall.drop()) + 10.0f), seed);
+                wet = wet && above.height < fall.upper && below.height < fall.lower && std::abs(above.water.level - below.water.level) > 0.9f * fall.drop();
+
+                // no other step within the next 60 m upstream
+                calc::RiverPoint at = {fall.lip, fall.upstream};
+                float before = fall.upper;
+                for (float along = 14.0f; along < 60.0f; along += 2.0f) {
+                    const glm::vec2 next = fall.lip + fall.upstream * along;
+                    at = calc::river_centre(next, calc::river_offset(next, seed), seed);
+                    const float level = calc::terrain_column(at.xz, seed).water.level;
+                    smooth = smooth && std::abs(level - before) < 0.5f;
+                    before = level;
+                }
+            }
+        }
+        std::printf("       %d waterfalls around the nearest ones\n", falls);
+        check(found, "every seed has a waterfall and a place to look at it");
+        check(same, "a waterfall does not depend on where the search starts");
+        check(wet, "water above and below the falls");
+        check(smooth, "no step in a river outside of its falls");
+    }
+
     /** The entrances of the teleport menu: a way of 150 m into the rock, below a wall that leans out in many places. */
     void testCliffs() {
         bool found = true, open = true;
@@ -193,6 +230,7 @@ int main() {
     testContinent();
     testHalls();
     testCliffs();
+    testWaterfalls();
     testPlacement();
     testRuins();
     std::printf("%d failed\n", failures);

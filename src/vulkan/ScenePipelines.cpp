@@ -9,6 +9,7 @@
 #include "PostComputePipelines.hpp"
 #include <vulkan-helper/engine/repo/GlobalSamplerRepo.hpp>
 #include <vulkan-helper/engine/img/StorageImage.hpp>
+#include "render/FallingWater.hpp"
 #include "render/GiVolume.hpp"
 #include "render/MaterialTextures.hpp"
 #include "render/SurfaceCache.hpp"
@@ -141,6 +142,8 @@ namespace merutilm::biome {
                                             std::make_unique<vkh::ExternAccelerationStructure>());
         appendSurfaceInputs(manager, 4);
         SurfaceCache::get().appendInputs(manager, 7, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+        manager.appendExternSSBO(10, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(FallingWater::get().getBuffer()));
         appendUniqueDescriptor(SET_WATER, descriptors, std::move(manager));
     }
 
@@ -159,9 +162,11 @@ namespace merutilm::biome {
     void GPCWater::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
         pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
         cmdPushAll(cbh);
-        // instance 0: sea; instance 1: swamp water (only when swamps are near the camera)
-        vkCmdDraw(cbh, GRID_QUADS * GRID_QUADS * 6, 1, 0, 0);
-        if (swampVisible) vkCmdDraw(cbh, GRID_QUADS * GRID_QUADS * 6, 1, 0, 1);
+
+        // even instance: sea; odd: inland water (only when some is near the camera); half of it: the list of FallingWater
+        const uint32_t instance = 2 * FallingWater::get().getList();
+        vkCmdDraw(cbh, GRID_QUADS * GRID_QUADS * 6, 1, 0, instance);
+        if (swampVisible) vkCmdDraw(cbh, GRID_QUADS * GRID_QUADS * 6, 1, 0, instance + 1);
     }
 
     // ---------------- far tree impostors ----------------
@@ -519,6 +524,32 @@ namespace merutilm::biome {
     }
 
     // ---------------- particles ----------------
+
+    void GPCFallingWater::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        manager.appendExternSSBO(0, VK_SHADER_STAGE_VERTEX_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(FallingWater::get().getBuffer()));
+        manager.appendAccelerationStructure(1, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternAccelerationStructure>());
+        SurfaceCache::get().appendInputs(manager, 2, VK_SHADER_STAGE_VERTEX_BIT);
+        appendUniqueDescriptor(SET_FALLING, descriptors, std::move(manager));
+    }
+
+    void GPCFallingWater::bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas) {
+        vkh::Descriptor &descriptor = getDescriptor(SET_FALLING);
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 1).handles = tlas;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCFallingWater::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        const FallingWater &places = FallingWater::get();
+        if (places.getFalls() + places.getSurf() == 0) return;
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        if (places.getFalls() > 0) vkCmdDraw(cbh, SHEET_VERTICES + PUFF_VERTICES, places.getFalls(), 0, places.getFirst());
+        if (places.getSurf() > 0) vkCmdDraw(cbh, PUFF_VERTICES, places.getSurf(), SHEET_VERTICES, places.getFirst() + places.getFalls());
+    }
 
     void GPCParticles::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
         vkh::DescriptorManager manager;

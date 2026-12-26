@@ -48,6 +48,7 @@ namespace merutilm::biome {
         materials = std::make_unique<MaterialTextures>(engine, wc, 512);
         giVolume = std::make_unique<GiVolume>(engine, wc);
         surfaceCache = std::make_unique<SurfaceCache>(engine);
+        fallingWater = std::make_unique<FallingWater>(engine);
         worldMap = std::make_unique<WorldMap>(engine);
         // RendererImGui's constructor already attached the ImGui render context; these are the scene contexts.
         sceneContext = vkh::RenderContextUtils::attachRenderContext<RenderGraphScene>(
@@ -218,6 +219,7 @@ namespace merutilm::biome {
                                 streamer->getAccel().tlasHandles());
         volumetricGraph->volumetric->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->particles->bindTlas(streamer->getAccel().tlasHandles());
+        sceneGraph->fallingWater->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->fallingLeaves->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->farTrees->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->water->bindBuffers(streamer->getVertexBuffer(), streamer->getIndexBuffer(), streamer->getTableBuffer(),
@@ -405,6 +407,7 @@ namespace merutilm::biome {
                 sceneGraph->setGrassCommandOffset(static_cast<VkDeviceSize>(frameIndex) * GrassSystem::COMMAND_STRIDE);
             }
         }
+        fallingWater->update(static_cast<uint32_t>(scene.cameraChunk.w), {cameraPosition.x, cameraPosition.z});
         surfaceCache->cmdUpdate(cbh, frameIndex, scene, *surfaceFill, *cloudShadow);
         timestamps->cmdWrite(cbh, frameIndex, TS_PRE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         if (streamer != nullptr && giPass->isBound() && (static_cast<uint32_t>(scene.params.z) & RENDER_NO_GI) == 0) {

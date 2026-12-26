@@ -1,0 +1,89 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-27.
+//
+
+#include "FallingWater.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
+#include "terrain/Density.hpp"
+#include "terrain/Waterfalls.hpp"
+
+namespace merutilm::biome {
+
+    FallingWater *FallingWater::current = nullptr;
+
+    FallingWater::FallingWater(vkh::Engine &engine) : core(engine.getCore()) {
+        buffer = vkh::BufferContext::createContext(
+                core, {.size = sizeof(Place) * STRIDE * LISTS,
+                       .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                       .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
+        vkh::BufferContext::mapMemory(core, buffer);
+        std::memset(buffer.mappedMemory, 0, sizeof(Place) * STRIDE * LISTS);
+        current = this;
+    }
+
+    FallingWater::~FallingWater() {
+        vkh::BufferContext::destroyContext(core, buffer);
+        if (current == this) current = nullptr;
+    }
+
+    FallingWater &FallingWater::get() {
+        if (current == nullptr) throw std::runtime_error("FallingWater not created");
+        return *current;
+    }
+
+    void FallingWater::update(const uint32_t seed, const glm::vec2 camera) {
+        constexpr float STEP = 60.0f, FALL_DISTANCE = 2000.0f;
+        if (searched && searchedSeed == seed && glm::distance(camera, searchedAt) < STEP) return;
+        searched = true;
+        searchedSeed = seed;
+        searchedAt = camera;
+        std::vector<Place> places;
+        for (const Waterfall &fall: waterfallsNear(seed, camera, FALL_DISTANCE)) {
+            places.push_back({.lip = {fall.lip.x, fall.upper, fall.lip.y, fall.halfWidth},
+                              .direction = {fall.upstream.x, fall.upstream.y, fall.lower, 0.0f}});
+        }
+        std::vector<Place> breakers = findSurf(seed, camera);
+
+        // the nearest of each kind, drawn from the farthest on: they are blended
+        const auto keep = [camera](std::vector<Place> &list, const size_t most) {
+            std::ranges::sort(list, {}, [camera](const Place &place) { return glm::distance(glm::vec2(place.lip.x, place.lip.z), camera); });
+            if (list.size() > most) list.resize(most);
+            std::ranges::reverse(list);
+        };
+        keep(places, MAX_PLACES / 3);
+        falls = static_cast<uint32_t>(places.size());
+        keep(breakers, MAX_PLACES - falls);
+        surf = static_cast<uint32_t>(breakers.size());
+        places.insert(places.end(), breakers.begin(), breakers.end());
+        list = (list + 1) % LISTS;
+        const Place header = {.lip = {static_cast<float>(falls), static_cast<float>(surf), 0.0f, 0.0f}, .direction = {}};
+        auto *target = static_cast<Place *>(static_cast<void *>(buffer.mappedMemory)) + STRIDE * list;
+        target[0] = header;
+        std::ranges::copy(places, target + 1);
+    }
+
+    std::vector<FallingWater::Place> FallingWater::findSurf(const uint32_t seed, const glm::vec2 camera) {
+        std::vector<Place> places;
+        constexpr int RINGS = 5;
+        constexpr float SPACING = 45.0f, WALL = 16.0f;
+        const glm::vec2 middle = glm::floor(camera / SPACING);
+        for (int k = 0; k < (2 * RINGS + 1) * (2 * RINGS + 1); ++k) {
+            const glm::vec2 xz = (middle + glm::vec2(k % (2 * RINGS + 1) - RINGS, k / (2 * RINGS + 1) - RINGS)) * SPACING;
+            const calc::Cliff cliff = calc::terrain_column(xz, seed).cliff;
+            const bool inSea = !cliff.fall && cliff.rise > 15.0f && cliff.low < -2.0f && std::abs(cliff.line.distance) < SPACING;
+            if (!inSea) continue;
+            const glm::vec2 inward = cliff.line.inward, line = xz - inward * cliff.line.distance;
+
+            // the wall leans in and out: its face at the water
+            float face = -WALL;
+            while (face < WALL && calc::rock_density(calc::terrain_column(line + inward * face, seed), 0.5f, seed) <= 0.0f) face += 0.5f;
+            const glm::vec2 at = line + inward * face;
+            const bool known = std::ranges::any_of(places, [&](const Place &other) { return glm::distance(glm::vec2(other.lip.x, other.lip.z), at) < 25.0f; });
+            if (face < WALL && !known) places.push_back({.lip = {at.x, 0.0f, at.y, 16.0f}, .direction = {inward.x, inward.y, cliff.low, 1.0f}});
+        }
+        return places;
+    }
+} // namespace merutilm::biome

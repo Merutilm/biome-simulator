@@ -164,6 +164,7 @@ namespace merutilm::biome::ui {
         for (size_t b = 0; b < BIOME_NAMES.size(); ++b) place(BIOME_NAMES_KO[b], BIOME_NAMES[b], BIOME_COLORS[b]);
         place("강", "river", WATER);
         place("호수", "lake", WATER);
+        place("폭포", "waterfall", WATER);
         place("유적", "ruin", STONE);
         place("동굴 입구", "cave", STONE);
         place("최고봉", "peak", STONE);

@@ -445,18 +445,126 @@ struct InlandWater {
     float level;  // water surface height
     float weight; // > 0: draw the water surface here (the carved ground hides it where it is above the level)
     uint kind;
+    float reach; // 0 .. 1, at and near a river: the cliffs keep away from it
 };
 
-// distance (m, roughly) to the centre line of the nearest river: every ~18 km one, winding in bends of 2 km
-float riverDistance(vec2 xz, uint seed) {
+// distance (m, roughly; its sign tells the side) to the centre line of the nearest river: every ~18 km one, winding in bends of 2 km
+float riverOffset(vec2 xz, uint seed) {
     vec2 warp = vec2(gradientNoise(vec3(xz / 8500.0, 22.5), seed + 91u), gradientNoise(vec3(xz / 8500.0, 23.5), seed + 92u));
     float n = gradientNoise(vec3((xz + warp * 4500.0) / 18000.0, 21.5), seed + 90u);
     float bends = gradientNoise(vec3(xz / 2200.0, 24.5), seed + 93u);
-    return abs(n * 11000.0 + bends * 260.0);
+    return n * 11000.0 + bends * 260.0;
+}
+
+/** m to the centre line of the nearest river. */
+float riverDistance(vec2 xz, uint seed) { return abs(riverOffset(xz, seed)); }
+
+// cliffs: metres around their line where the wall can stand
+const float CLIFF_REACH = 24.0;
+
+/** Line of the cliffs at a point. */
+struct CliffLine {
+    // m to the line, > 0 on the raised side; exact near the line only
+    float distance;
+
+    // the noise whose zero is the line, grows into the raised land
+    float noise;
+
+    // horizontal, away from the line into the raised land
+    vec2 inward;
+};
+
+/** A step of the land with a wall that may lean out (terrainNoise only moves the surface by a few metres). */
+struct Cliff {
+    // m, ground at the foot, as if there were no cliff
+    float low;
+
+    // m the land is raised behind the line
+    float rise;
+    bool canyon;
+
+    // the step of a river: a waterfall, the line is its lip and the raised side lies upstream
+    bool fall;
+    CliffLine line;
+};
+
+const Cliff NO_CLIFF = Cliff(0.0, 0.0, false, false, CliffLine(-1e9, 0.0, vec2(1.0, 0.0)));
+
+/** Height of the step of the river beds between terrace step - 1 and step: about every 32 m a layer of hard rock. */
+float riverStep(int step, uint seed) {
+    float shift = step < 1 ? 0.0 : float(hashLattice(ivec3(step, 19, 0), seed + 170u) & 255u) / 255.0 - 0.5;
+    return 12.0 + 32.0 * float(step) + 18.0 * shift;
+}
+
+/** Level of the river on the terrace that starts at height start: almost flat until the next step. */
+float terraceLevel(float start, float level) { return start + 0.12 * (level - start); }
+
+/** m from the lip to the foot of the falling water. */
+float fallReach(float drop) { return sqrt(max(drop, 0.0)); }
+
+/** A point of the centre line of a river. */
+struct RiverPoint {
+    vec2 xz;
+
+    // direction along the river, unit length
+    vec2 along;
+};
+
+/** Nearest point of the centre line, offset: riverOffset(xz). */
+RiverPoint riverCentre(vec2 xz, float offset, uint seed) {
+    const float E = 4.0;
+    const vec2 STEPS[4] = vec2[](vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1));
+    vec2 g = vec2(0.0);
+    [[dont_unroll]] for (int i = 0; i < 4; ++i) g += STEPS[i] * riverOffset(xz + STEPS[i] * E, seed);
+    g /= 2.0 * E;
+    float square = max(dot(g, g), 1e-4);
+    return RiverPoint(xz - g / square * offset, vec2(-g.y, g.x) / sqrt(square));
+}
+
+/** Level of a river without its steps, on the centre line. */
+float riverLevel(vec2 centre, Continent at, uint seed) {
+    return max(0.15, continentLevel(centre, at, seed) * 0.85 - 0.7) + plateauSwell(centre, at.plateau, seed);
+}
+
+/** Channel and valley of a river at a point. */
+struct RiverProfile {
+    float land;
+    float halfWidth;
+
+    // m to the centre line
+    float t;
+
+    // m to the rim of the valley at the level without steps
+    float valley;
+    float depth;
+};
+
+// m, more than any river lies below the level without steps
+const float LARGEST_CUT = 45.0;
+
+/** m to the rim of the valley: a river that cut deeper has a wider one. */
+float riverValley(RiverProfile river, float cut) { return river.valley + 0.9 * max(cut, 0.0); }
+
+/** m by which the lip of a waterfall lies farther downstream here: no straight edge. */
+float lipShift(vec2 xz, uint seed) {
+    return 7.0 * gradientNoise(vec3(xz / 17.0, 26.5), seed + 171u) + 2.5 * gradientNoise(vec3(xz / 5.0, 27.5), seed + 172u);
+}
+
+/** Bed and banks of a river of this level. cut: how far the level lies below the one without steps. */
+float riverBed(RiverProfile river, float level, float cut) {
+    float x = river.t / river.halfWidth;
+    float h = river.t < river.halfWidth
+                        ? min(river.land, level + 0.4 - (river.depth + 0.4) * (1.0 - x * x))
+                        : level + 0.4 + (river.land - level - 0.4) * smoothstep(river.halfWidth, riverValley(river, cut), river.t);
+
+    // toward the source and the dry land the bed rises out of the water and the valley closes
+    return mix(river.land, h, smoothstep(1.5, 12.0, river.halfWidth));
 }
 
 // None on the slopes of the plateaus: the water would lie tilted.
-float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out InlandWater water) {
+float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out InlandWater water, out Cliff fall) {
+    fall = NO_CLIFF;
+    water.reach = 0.0;
     water.level = -1e9;
     water.weight = 0.0;
     water.kind = WATER_NONE;
@@ -468,32 +576,49 @@ float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out 
     float halfW = mix(6.0, 36.0, 1.0 - smoothstep(4.0, 180.0, Wp)) * smoothstep(0.12, 0.32, hum) *
                   (1.0 - smoothstep(RIVER_MAX_RELIEF * 0.55, RIVER_MAX_RELIEF, relief)) * smoothstep(-4.0, 1.0, land) * at.flatness;
     if (halfW > 1.5) {
-        float t = riverDistance(xz, seed);
-        float valley = halfW * 1.6 + 4.0 * max(relief, 0.0) + 6.0;
-        if (t < valley) {
-            // the surface is flat across the channel: the level is taken at the nearest centre-line point
-            const float E = 4.0;
-            const vec2 STEPS[4] = vec2[](vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1));
-            vec2 g = vec2(0.0);
-            [[dont_unroll]] for (int i = 0; i < 4; ++i) { // one call, see the lakes below
-                g += STEPS[i] * riverDistance(xz + STEPS[i] * E, seed);
-            }
-            g /= 2.0 * E;
-            vec2 centre = xz - g / max(dot(g, g), 1e-4) * t; // t / |g| along -g / |g|
-            float W = max(0.15, continentLevel(centre, at, seed) * 0.85 - 0.7) + plateauSwell(centre, at.plateau, seed);
-            float depth = 0.8 + halfW * 0.08;
-            // bed: parabola under the level; banks: graded from W + 0.4 at the edge back to the land at the valley
-            // rim (lowers hills, lifts low ground into a levee: the water stays inside)
-            if (t < halfW) {
-                h = min(h, W + 0.4 - (depth + 0.4) * (1.0 - (t / halfW) * (t / halfW)));
+        float offset = riverOffset(xz, seed);
+        float t = abs(offset);
+        RiverProfile river = RiverProfile(land, halfW, t, halfW * 1.6 + 4.0 * max(relief, 0.0) + 6.0, 0.8 + halfW * 0.08);
+        float open = smoothstep(1.5, 12.0, halfW);
+
+        // no other cliffs along the river: they would cut its valley
+        float rim = riverValley(river, LARGEST_CUT);
+        water.reach = open * (1.0 - smoothstep(rim, rim + 150.0, t));
+        if (t < rim) {
+            RiverPoint centre = riverCentre(xz, offset, seed);
+            float W = riverLevel(centre.xz, at, seed);
+
+            // the terrace of this level, and the nearest step
+            int k = int(floor((W - riverStep(0, seed)) / 32.0));
+            if (W < riverStep(k, seed)) --k;
+            else if (W >= riverStep(k + 1, seed)) ++k;
+            float steps = k < 0 ? 0.0 : smoothstep(9.0, 14.0, halfW);
+            float surface = mix(W, terraceLevel(riverStep(k, seed), W), steps);
+            bool above = k > 0 && W - riverStep(k, seed) < riverStep(k + 1, seed) - W;
+            int next = above ? k : k + 1;
+            float away = W - riverStep(next, seed);
+            if (steps > 0.0 && abs(away) < 3.0) {
+                // the slope of the level along the river places the lip
+                const float E = 8.0;
+                float slope = (riverLevel(centre.xz + centre.along * E, at, seed) - W) / E;
+                float upper = mix(W, terraceLevel(riverStep(next, seed), max(W, riverStep(next, seed))), steps);
+                float lower = mix(W, terraceLevel(riverStep(next - 1, seed), W), steps);
+                fall.fall = true;
+                fall.line.distance = away / max(abs(slope), 0.002) + lipShift(xz, seed);
+                fall.line.inward = slope < 0.0 ? -centre.along : centre.along;
+
+                // the pool the water digs
+                float pool = (fall.line.distance + 9.0) / 8.0;
+                float dug = t < halfW ? (0.12 * (upper - lower) * exp(-pool * pool)) * (1.0 - t / halfW) : 0.0;
+                h = riverBed(river, lower, W - lower) - dug;
+                fall.rise = max(riverBed(river, upper, W - upper) - h, 0.0);
+                float fallen = clamp(-fall.line.distance / fallReach(upper - lower), 0.0, 1.0);
+                surface = mix(upper, lower, fallen * fallen);
             } else {
-                h = W + 0.4 + (land - W - 0.4) * smoothstep(halfW, valley, t);
+                h = riverBed(river, surface, W - surface);
             }
-            // toward the source and the dry land the bed rises out of the water and the valley closes
-            float open = smoothstep(1.5, 12.0, halfW);
-            h = mix(land, h, open);
-            water.level = W;
-            water.weight = open * (1.0 - smoothstep(halfW, valley, t)) * smoothstep(0.0, 1.5, land);
+            water.level = surface;
+            water.weight = open * (1.0 - smoothstep(halfW, riverValley(river, W - surface), t)) * smoothstep(0.0, 1.5, land);
             water.kind = WATER_RIVER;
         }
     }
@@ -621,48 +746,23 @@ float oceanFloor(vec2 xz, float inner, uint seed) {
     return seamount(xz, seed) * (1.0 - groove) * inner - depth;
 }
 
-float baseHeightSmooth(vec2 xz, uint seed, out float mountain, out InlandWater water) {
+float baseHeightSmooth(vec2 xz, uint seed, out float mountain, out InlandWater water, out Cliff fall) {
     Continent at = continent(xz, seed);
     float level;
     float h = rawLand(xz, at, seed, mountain, level);
-    h = carveWater(xz, h, level, at, seed, water) + at.plateau;
+    h = carveWater(xz, h, level, at, seed, water, fall) + at.plateau;
     water.level += at.plateau;
 
     // shelf: shallow sea around the continents, then the slope down to the deep sea floor
     float shelf = smoothstep(-0.1, 0.2, -at.ocean);
     if (shelf <= 0.0) return h;
+    fall.rise = 0.0;
     mountain *= 1.0 - shelf;
     water.weight *= 1.0 - smoothstep(0.0, 0.05, shelf);
     float sea = mix(h, -220.0, shelf);
     float deep = shelf * at.deep;
     return deep > 0.0 ? mix(sea, oceanFloor(xz, smoothstep(0.6, 1.0, deep), seed), deep) : sea;
 }
-
-// cliffs: metres around their line where the wall can stand
-const float CLIFF_REACH = 24.0;
-
-/** Line of the cliffs at a point. */
-struct CliffLine {
-    // m to the line, > 0 on the raised side; exact near the line only
-    float distance;
-
-    // the noise whose zero is the line, grows into the raised land
-    float noise;
-
-    // horizontal, away from the line into the raised land
-    vec2 inward;
-};
-
-/** A step of the land with a wall that may lean out (terrainNoise only moves the surface by a few metres). */
-struct Cliff {
-    // m, ground at the foot, as if there were no cliff
-    float low;
-
-    // m the land is raised behind the line
-    float rise;
-    bool canyon;
-    CliffLine line;
-};
 
 /** canyon: two walls that face each other, 120 .. 240 m apart; else a single line. */
 CliffLine cliffLine(vec2 xz, bool canyon, uint seed) {
@@ -684,7 +784,8 @@ CliffLine cliffLine(vec2 xz, bool canyon, uint seed) {
 
 /** Cliffs along coasts, canyons in dry parts of the inland, walls in the mountains. low: height without them. */
 Cliff cliffAt(vec2 xz, float low, float mountain, float waterWeight, uint seed) {
-    Cliff cliff = Cliff(low, 0.0, false, CliffLine(-1e9, 0.0, vec2(1.0, 0.0)));
+    Cliff cliff = NO_CLIFF;
+    cliff.low = low;
 
     // no cliff between the two bands: they use different lines
     float coast = smoothstep(-30.0, -12.0, low) * (1.0 - smoothstep(45.0, 90.0, low));
@@ -705,8 +806,10 @@ Cliff cliffAt(vec2 xz, float low, float mountain, float waterWeight, uint seed) 
 
 /** Height of the terrain without its 3D noise. cliff: for the wall, which the height only has as a steep ramp. */
 float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater water, out Cliff cliff) {
-    float low = baseHeightSmooth(xz, seed, mountain, water);
-    cliff = cliffAt(xz, low, mountain, water.kind == WATER_NONE ? 0.0 : water.weight, seed);
+    Cliff fall;
+    float low = baseHeightSmooth(xz, seed, mountain, water, fall);
+    fall.low = low;
+    cliff = fall.rise > 0.0 ? fall : cliffAt(xz, low, mountain, max(water.reach, water.kind == WATER_NONE ? 0.0 : water.weight), seed);
     return low + cliff.rise * smoothstep(-4.0, 4.0, cliff.line.distance);
 }
 
@@ -719,7 +822,10 @@ float cliffBulge(Cliff cliff, vec3 p, uint seed) {
     float bed = fract(p.y / 17.0 + 0.9 * gradientNoise(p / 90.0, seed + 165u));
     float ledges = 5.0 * (smoothstep(0.1, 0.35, bed) - smoothstep(0.75, 1.0, bed) - 0.55);
     float foot = (p.y - cliff.low - 4.0) / 6.0;
-    return (lumps + ledges - 6.0 * exp(-foot * foot)) * smoothstep(8.0, 45.0, cliff.rise);
+    float bulge = (lumps + ledges - 6.0 * exp(-foot * foot)) * smoothstep(8.0, 45.0, cliff.rise);
+
+    // behind the falling water
+    return cliff.fall ? clamp(bulge, -6.0, -1.0) : bulge;
 }
 
 const float MOUTH_CELL = 1100.0;
@@ -759,7 +865,7 @@ bool mouthInCell(ivec2 cell, bool canyon, uint seed, out vec2 entrance, out vec2
 
 CaveMouth caveMouth(vec2 xz, Cliff cliff, uint seed) {
     CaveMouth mouth = CaveMouth(-1e9, 0.0, 0.0);
-    if (cliff.rise < 12.0 || cliff.low < 1.0 || cliff.line.distance < -40.0 || cliff.line.distance > 280.0) return mouth;
+    if (cliff.fall || cliff.rise < 12.0 || cliff.low < 1.0 || cliff.line.distance < -40.0 || cliff.line.distance > 280.0) return mouth;
     ivec2 cell = ivec2(floor(xz / MOUTH_CELL));
     float nearest = 300.0;
     for (int k = 0; k < 9; ++k) {

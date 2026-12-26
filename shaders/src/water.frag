@@ -25,6 +25,9 @@ layout (set = 0, binding = 3) uniform accelerationStructureEXT tlas;
 #define SURFACE_BINDING 7
 
 #include "terrain_shading.glsl"
+#include "water_waves.glsl"
+#define FALLING_BINDING 10
+#include "falling_water.glsl"
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec3 inWorldPos;
@@ -32,6 +35,7 @@ layout (location = 2) in vec3 inNormal;
 layout (location = 3) in float inWaveFade;
 layout (location = 4) in float inSwamp;
 layout (location = 5) in float inRiver;
+layout (location = 6) flat in int inFalls;
 layout (location = 0) out vec4 outColor;
 
 const float REFLECTION_DISTANCE = 6000.0;
@@ -99,9 +103,27 @@ void main() {
     if (river && inRiver < 0.5) discard; // coarse far grid cells: water ends halfway to a dry vertex
     vec3 p = inWorldPos;
     float t = scene.cameraFrac.w;
+
+    SurfaceSample column = surfaceAt(p.xz);
+
+    // at a waterfall: no surface where the water falls (falling_water.vert draws it), foam around its foot
+    float white = 0.0;
+    int falls = river ? int(fallingPlaces[inFalls].lip.x) : 0;
+    [[dont_unroll]] for (int k = 1; k <= falls; ++k) {
+        FallingPlace fall = fallingPlaces[inFalls + k];
+        vec2 into = fall.direction.xy, from = p.xz - fall.lip.xz;
+        float along = dot(from, into), across = abs(dot(from, vec2(-into.y, into.x)));
+        float reach = fallingReach(fall.lip.y - fall.direction.z);
+        if (abs(along) > 120.0 || across > fall.lip.w + 120.0) continue;
+        if (p.y > fall.direction.z + 0.5 && abs(p.y - column.water.level) > 0.5) discard;
+        float below = -along - reach;
+        float wide = 5.0 + 0.55 * (fall.lip.y - fall.direction.z);
+        float churn = gradientNoise(vec3(p.xz * 0.5 + into * t * 1.3, t * 0.6), 98u) + 0.6 * gradientNoise(vec3(p.xz * 1.7 + into * t * 1.8, t), 99u);
+        float strength = below > -reach - 1.0 ? exp(-max(below, 0.0) / wide) : 0.0;
+        white = max(white, smoothstep(0.2, 1.0, 1.2 * strength + 0.6 * churn) * smoothstep(0.03, 0.4, strength));
+    }
     SkyLight sky = SKY_LIGHT;
     vec3 sunDir = sky.sunDir;
-    SurfaceSample column = surfaceAt(p.xz);
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
         outColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
@@ -132,6 +154,17 @@ void main() {
     float fz = gradientNoise(qf + vec3(0, e, 0), 78u) - gradientNoise(qf - vec3(0, e, 0), 78u);
     float farFade = (1.0 - inWaveFade) * (1.0 - smoothstep(1500.0, 5000.0, length(inRelPos)));
     vec3 n = normalize(normalize(inNormal) + vec3(-hx, 0.0, -hz) * 0.12 * rippleFade + vec3(-fx, 0.0, -fz) * 0.18 * farFade);
+
+    // the waves of the shore: normal from their slope, along the slope of the ground and across it
+    ShoreWave shore = ShoreWave(0.0, 0.0);
+    float still = SEA_LEVEL - column.height;
+    if (!inland && still < SHORE_DEPTH && still > -3.0) {
+        const float E = 0.35;
+        float depthX = SEA_LEVEL - surfaceAt(p.xz + vec2(E, 0.0)).height, depthZ = SEA_LEVEL - surfaceAt(p.xz + vec2(0.0, E)).height;
+        shore = shoreWave(p.xz, still, t);
+        vec2 slope = vec2(shoreWave(p.xz + vec2(E, 0.0), depthX, t).height, shoreWave(p.xz + vec2(0.0, E), depthZ, t).height) - shore.height;
+        n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
+    }
 
     if (length(inRelPos) < 40.0 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
         float rain = rainAt(p.xz).y * (1.0 - smoothstep(25.0, 40.0, length(inRelPos)));
@@ -182,14 +215,34 @@ void main() {
     color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02));
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
-    if (!inland) {
-        // foam: bands running up the beach with the swash, broken by noise; a thin line right at the waterline
-        float swash = sin(waterDepth * 5.0 - t * 1.3 + gradientNoise(vec3(p.xz * 0.15, t * 0.1), 80u) * 4.0);
-        float breakup = gradientNoise(vec3(p.xz * 0.9, t * 0.3), 81u) * 0.5 + 0.5;
-        float foam = (1.0 - smoothstep(0.0, 1.4, waterDepth)) * smoothstep(0.2, 0.9, swash) * smoothstep(0.35, 0.75, breakup);
-        foam = max(foam, (1.0 - smoothstep(0.0, 0.18, waterDepth)) * smoothstep(0.25, 0.6, breakup));
-        float sunVis = keyDir == sunDir ? keyVis : cloudShadow(p, sunDir);
-        vec3 foamLight = SUN_COLOR * scene.sunDir.w * max(sunDir.y, 0.0) * sunVis + SKY_AMBIENT;
+
+    // at a cliff the water boils when a wave arrives
+    float wall = 0.0;
+    if (!inland && still > 1.0 && length(inRelPos) < 700.0) {
+        float raised = 0.0;
+        [[dont_unroll]] for (int k = 0; k < 6; ++k) {
+            float a = 1.0472 * float(k) + 0.4;
+            raised += smoothstep(0.5, 10.0, surfaceAt(p.xz + 4.5 * vec2(cos(a), sin(a))).height);
+        }
+        if (raised > 0.0) wall = min(0.6 * raised, 1.0) * (0.35 + 0.65 * exp(-2.5 * shorePhase(p.xz, still, t)));
+    }
+    if (white > 0.0 || shore.foam > 0.0 || wall > 0.0) {
+        // the white of the breaking waves and of the backwash, torn into laces
+        float broad = gradientNoise(vec3(p.xz * 0.45, t * 0.10), 80u);
+        vec2 bent = p.xz + 0.9 * broad;
+        float web = 1.0 - 2.6 * min(abs(gradientNoise(vec3(bent * 0.75, t * 0.16), 81u)), abs(gradientNoise(vec3(bent * 1.9, 9.0 + t * 0.22), 82u)) + 0.06);
+        float lace = 0.55 * web + 0.6 * broad;
+
+        // dense at the front, then ever thinner threads
+        float foam = smoothstep(0.0, 0.45, 1.35 * shore.foam - 0.72 + 0.75 * lace * (1.0 - 0.6 * shore.foam)) * smoothstep(0.03, 0.2, shore.foam);
+        float keyLit = KEY_ON ? 0.8 * max(keyDir.y, 0.0) * keyVis : 0.0;
+        if (foam > 0.02 && keyLit > 0.0) keyLit *= sunVisibility(inRelPos, vec3(0.0, 1.0, 0.0), keyDir);
+        vec3 foamLight = KEY_COLOR * keyLit + SKY_AMBIENT;
+
+        // the edge of the water on the beach
+        if (!inland && wall == 0.0) foam = max(foam, 0.9 * (1.0 - smoothstep(0.02, 0.14, waterDepth)) * smoothstep(0.0, 0.5, lace));
+        if (wall > 0.0) foam = max(foam, 0.9 * smoothstep(0.0, 0.5, wall - 0.62 + 0.8 * lace));
+        foam = max(foam, white);
         color = mix(color, vec3(0.85, 0.88, 0.9) * foamLight, foam * 0.9);
         alpha = mix(alpha, 1.0, foam);
     }

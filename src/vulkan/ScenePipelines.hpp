@@ -148,17 +148,16 @@ namespace merutilm::biome {
      * vertex / index pools through the chunk table), misses show the sky.
      */
     class GPCWater final : public GPCSceneBase {
-    bool swampVisible = false;
+        bool swampVisible = false;
 
     public:
-        void setSwampVisible(const bool visible) { swampVisible = visible; }
-
-
         static constexpr uint32_t SET_WATER = 0;
         static constexpr uint32_t GRID_QUADS = 192; // per side, must match water.vert
 
         explicit GPCWater(vkh::Engine &engine, vkh::WindowContext &wc) :
             GPCSceneBase(engine, wc, "water.vert", "water.frag") {}
+
+        void setSwampVisible(const bool visible) { swampVisible = visible; }
 
         void bindBuffers(const vkh::BufferContext &vertexPool, const vkh::BufferContext &indexPool,
                          const vkh::BufferContext &chunkTable, const std::vector<VkAccelerationStructureKHR> &tlas);
@@ -569,6 +568,33 @@ namespace merutilm::biome {
 
         GPCParticles(vkh::Engine &engine, vkh::WindowContext &wc, const std::string &vertName, const std::string &fragName) :
             GPCSceneBase(engine, wc, vertName, fragName) {}
+    };
+
+    /** The sheets and the mist of the waterfalls and the spray of the surf (FallingWater), over the water. */
+    class GPCFallingWater final : public GPCSceneBase {
+    public:
+        static constexpr uint32_t SET_FALLING = 0;
+
+        // falling_water.vert: the sheet as a grid, behind it the puffs
+        static constexpr uint32_t SHEET_VERTICES = 48 * 28 * 6;
+        static constexpr uint32_t PUFF_VERTICES = 72 * 6;
+
+        explicit GPCFallingWater(vkh::Engine &engine, vkh::WindowContext &wc) :
+            GPCSceneBase(engine, wc, "falling_water.vert", "falling_water.frag") {}
+
+        void bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas);
+
+        void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
+
+    protected:
+        void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+
+        [[nodiscard]] RasterOptions getRasterOptions() const override {
+            RasterOptions options;
+            options.depthWrite = false;
+            options.blend = true;
+            return options;
+        }
     };
 
     /** Petals and leaves falling in the cherry groves and the autumn forests (falling_leaves.vert): opaque. */

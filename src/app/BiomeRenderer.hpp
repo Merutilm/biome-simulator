@@ -14,6 +14,7 @@
 #include "../vulkan/SurfaceComputePipelines.hpp"
 #include "../render/GiVolume.hpp"
 #include "../render/MaterialTextures.hpp"
+#include "../render/FallingWater.hpp"
 #include "../render/SurfaceCache.hpp"
 #include "../render/WorldMap.hpp"
 #include "../render/DlssUpscaler.hpp"
@@ -109,6 +110,7 @@ namespace merutilm::biome {
         std::unique_ptr<MaterialTextures> materials = nullptr; // before the pipelines (their descriptors sample it)
         std::unique_ptr<GiVolume> giVolume = nullptr;
         std::unique_ptr<SurfaceCache> surfaceCache = nullptr;
+        std::unique_ptr<FallingWater> fallingWater = nullptr;
         CPCSurfaceFill *surfaceFill = nullptr;
         CPCCloudShadow *cloudShadow = nullptr;
         std::unique_ptr<WorldMap> worldMap = nullptr;

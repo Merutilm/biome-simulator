@@ -13,6 +13,7 @@
 #include "Density.hpp"
 #include "Climate.hpp"
 #include "TerrainLayout.hpp"
+#include "Waterfalls.hpp"
 
 namespace merutilm::biome {
 
@@ -216,6 +217,27 @@ namespace merutilm::biome {
             }
         }
         return spacing < WIDE ? findWaterSpot(seed, near, kind, eyeHeight, maxTemperature, WIDE) : std::nullopt;
+    }
+
+    /** The bank below the nearest waterfall within 80 km, looking at the falling water. */
+    inline std::optional<SpawnPoint> findWaterfall(const uint32_t seed, const glm::vec2 near, const float eyeHeight) {
+        const std::optional<Waterfall> fall = nearestWaterfall(seed, near, 80000.0f);
+        if (!fall) return std::nullopt;
+        const glm::vec2 across = {-fall->upstream.y, fall->upstream.x};
+        const float back = 22.0f + 1.1f * fall->drop();
+        const glm::dvec3 target = {fall->lip.x, fall->lower + 0.45f * fall->drop(), fall->lip.y};
+
+        // from the water's edge on up the banks: the lowest dry place on either side
+        std::optional<SpawnPoint> best;
+        for (int k = 0; k < 160; ++k) {
+            const float side = (k % 2 == 0 ? 1.0f : -1.0f) * (0.5f * fall->halfWidth + 1.5f * static_cast<float>(k / 2));
+            const glm::vec2 stand = fall->lip - fall->upstream * back + across * side;
+            const calc::TerrainColumn column = calc::terrain_column(stand, seed);
+            const float ground = calc::surface_height(column, seed);
+            const bool dry = ground > 0.5f && (column.water.kind == calc::InlandWater::NONE || ground > column.water.level + 0.4f);
+            if (dry && (!best || ground + eyeHeight < best->eye.y)) best = SpawnPoint{.eye = {stand.x, ground + eyeHeight, stand.y}, .lookAt = target};
+        }
+        return best;
     }
 
     /**

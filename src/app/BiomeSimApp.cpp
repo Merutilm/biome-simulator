@@ -271,6 +271,8 @@ namespace merutilm::biome {
             spot = findHighestPeak(seed, near, eyeHeight);
         } else if (std::strcmp(place, "cave") == 0) {
             spot = findCaveMouth(seed, near, eyeHeight);
+        } else if (std::strcmp(place, "waterfall") == 0) {
+            spot = findWaterfall(seed, near, eyeHeight);
         } else {
             const auto name = std::ranges::find_if(BIOME_NAMES, [&](const char *n) { return std::strcmp(n, place) == 0; });
             if (name == BIOME_NAMES.end()) {

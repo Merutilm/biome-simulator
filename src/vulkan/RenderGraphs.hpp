@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -22,6 +23,7 @@ namespace merutilm::biome {
         GPCTerrain *terrain = nullptr;
         GPCSky *sky = nullptr;
         GPCWater *water = nullptr;
+        GPCFallingWater *fallingWater = nullptr;
         GPCLava *lava = nullptr;
         GPCVegetation *vegetation = nullptr;
         GPCFarTrees *farTrees = nullptr;
