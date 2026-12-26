@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -129,6 +129,16 @@ namespace merutilm::biome {
             vkh::AccelerationStructureContext blas = {}; // compacted, shadows / ray queries
         };
 
+        /** Heights a chunk column has to cover (m). */
+        struct ColumnRange {
+            // of the ground
+            float lowest = 0;
+            float highest = 0;
+
+            // of the deepest cenote pit; the default changes nothing
+            float pitBottom = 1e9f;
+        };
+
         struct VisibleDraw {
             float distance2 = 0; // squared distance camera - chunk box (m^2)
             VkDrawIndexedIndirectCommand command = {};
@@ -156,7 +166,7 @@ namespace merutilm::biome {
         std::unordered_set<ChunkKey, ChunkKeyHasher> desired = {};
         std::vector<ChunkKey> queue = {};      // sorted, highest priority at the back
         std::vector<ChunkKey> deferred = {};   // found no space in the pools: tried again once chunks were released
-        std::unordered_map<uint64_t, glm::vec2> columnRanges = {}; // (level, cx, cz) -> min/max base height
+        std::unordered_map<uint64_t, ColumnRange> columnRanges = {}; // (level, cx, cz)
 
         uint32_t seed = Constants::WORLD_SEED;
         int levels = 5;
@@ -266,6 +276,6 @@ namespace merutilm::biome {
 
     private:
 
-        [[nodiscard]] glm::vec2 columnRange(int level, int cx, int cz);
+        [[nodiscard]] ColumnRange columnRange(int level, int cx, int cz);
     };
 } // namespace merutilm::biome

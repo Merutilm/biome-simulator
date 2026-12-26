@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Terrain density d(p): positive = solid. Mirrors src/terrain/Density.hpp line by line (CPU reference).
 // Any change here must be applied there too, or the CPU/GPU validation fails.
@@ -68,7 +68,7 @@ float fbm(vec3 p, int octaves, uint seed) {
 
 const float MAX_OCEAN_DEPTH = 14600.0; // trench floors; the mantle cavern stays >= 250 m below the seabed
 
-// ---- karst: limestone lowlands get dolines (closed depressions, every LOD); some open into cenote pits (LOD 0) ----
+// ---- karst: limestone lowlands get dolines (closed depressions, every LOD); some open into cenote pits (LOD 0 .. 2) ----
 const float KARST_CELL = 300.0;
 
 struct Doline {
@@ -425,11 +425,15 @@ float baseHeight(vec2 xz, uint seed, out float mountain) {
     return baseHeightWater(xz, seed, mountain, water);
 }
 
-// caveWeight: 1 = full caves, 0 = none. Only LOD 0 (2 m voxels, within ~256 m of the camera) keeps caves:
-// coarser voxels alias the 26-38 m caves into noise blobs and spend most of the triangle budget on them.
+// Only LOD 0 (2 m voxels, within ~256 m of the camera) keeps the caves: coarser voxels alias the 26-38 m caves into noise
+// blobs and spend most of the triangle budget on them.
 float caveWeightForVoxel(float voxel) {
     return 1.0 - smoothstep(2.0, 4.0, voxel);
 }
+
+// The cenote pits are wide enough (17 m and more) for LOD 2. That reaches 768 m, farther than the deepest pit (500 m):
+// from its bottom the sky is always seen.
+bool pitsForVoxel(float voxel) { return voxel < 16.0; }
 
 // World floor (design: 15 km down, mirrored by Constants in TerrainLayout.hpp). A cavern spans the last few hundred
 // metres: its ceiling hangs from MANTLE_CEILING, the lava sea (rendered as a plane) covers its floor.
@@ -559,7 +563,8 @@ float caveWetness(vec3 p, uint seed) {
     return smoothstep(-0.25, 0.35, gradientNoise(p / 60.0, seed + 128u));
 }
 
-float terrainDensity(vec3 p, uint seed, float caveWeight) {
+/** voxel: size of the voxels of the finest level that uses the point, decides which hollows exist there. */
+float terrainDensity(vec3 p, uint seed, float voxel) {
     float mountain;
     InlandWater water;
     float h = baseHeightWater(p.xz, seed, mountain, water);
@@ -569,10 +574,14 @@ float terrainDensity(vec3 p, uint seed, float caveWeight) {
     // mantle cavern at every LOD (unlike the caves): open between the floor and the ceiling
     d = min(d, max(p.y - min(mantleCeiling(p.xz, seed), h - 250.0), MANTLE_FLOOR - p.y) * 0.12);
 
+    // cenote pits are collapses: they open to the surface (karst only exists on land, so no sea seal either)
+    if (pitsForVoxel(voxel)) d = min(d, pitDensity(p, h, seed));
+
+    float caveWeight = caveWeightForVoxel(voxel);
     if (caveWeight <= 0.0) {
         return d;
     }
-    // noise caves + cenote pits + fault fissures + lava tubes, all local pure functions
+    // noise caves + fault fissures + lava tubes, all local pure functions
     // cave regions: about 60% of the rock has no noise caves (keeps the LOD-0 triangle budget underground)
     float region = smoothstep(-0.1, 0.2, gradientNoise(p / 420.0, seed + 13u));
     // the penalty grows without bound toward the region's edge: skipping the caves beyond it leaves no step
@@ -580,12 +589,10 @@ float terrainDensity(vec3 p, uint seed, float caveWeight) {
     float cave = min(shape, min(fissureDensity(p, seed), lavaTubeDensity(p, seed)));
     // under the sea the first ~100 m stay sealed (smoothstep needs edge0 < edge1, else undefined)
     cave += (1.0 - smoothstep(-2.0, 6.0, h)) * 8.0 * (1.0 - smoothstep(60.0, 120.0, depth));
-    // seal the first meters below the surface; only strong cave values (cenotes, big caverns) break through
+    // seal the first meters below the surface; only strong cave values (big caverns) break through
     cave += max(0.0, 9.0 - depth) * 0.45;
     // nothing hollow under the lava sea (the chunks below the mantle floor are never generated)
     cave += max(0.0, MANTLE_LAVA_LEVEL - p.y) * 0.5;
-    // cenote pits are collapses: they open to the surface (karst only exists on land, so no sea seal either)
-    cave = min(cave, pitDensity(p, h, seed));
     return min(d, mix(d + 1.0, cave, caveWeight));
 }
 

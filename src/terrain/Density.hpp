@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // CPU reference of shaders/include/density.glsl. Keep the two in lockstep (same operation order).
 
@@ -72,6 +72,9 @@ namespace merutilm::biome::calc {
         return sum / norm;
     }
 
+    // one doline at most per square of this size (m)
+    inline constexpr float KARST_CELL = 300.0f;
+
     struct Doline {
         glm::vec2 centre;
         float radius;
@@ -80,12 +83,11 @@ namespace merutilm::biome::calc {
     };
 
     inline bool doline_at(const glm::vec2 xz, const uint32_t seed, Doline &dl) {
-        constexpr float CELL = 300.0f;
-        const glm::ivec2 cell = glm::ivec2(glm::floor(xz / CELL));
+        const glm::ivec2 cell = glm::ivec2(glm::floor(xz / KARST_CELL));
         const uint32_t h = hash_lattice({cell.x, 7, cell.y}, seed + 50u);
         dl.centre = (glm::vec2(cell) + 0.25f +
                      0.5f * glm::vec2(static_cast<float>((h >> 8) & 255u), static_cast<float>((h >> 16) & 255u)) /
-                             255.0f) * CELL;
+                             255.0f) * KARST_CELL;
         dl.radius = 25.0f + 40.0f * static_cast<float>((h >> 24) & 15u) / 15.0f;
         dl.depth = 8.0f + 22.0f * static_cast<float>((h >> 4) & 15u) / 15.0f;
         dl.pitDepth = (h >> 28) < 6u ? 60.0f + 440.0f * static_cast<float>((h >> 20) & 15u) / 15.0f : 0.0f;
@@ -434,6 +436,9 @@ namespace merutilm::biome::calc {
 
     inline float cave_weight_for_voxel(const float voxel) { return 1.0f - glm::smoothstep(2.0f, 4.0f, voxel); }
 
+    /** Mirrors pitsForVoxel in density.glsl: LOD 2 reaches farther than the deepest pit. */
+    inline bool pits_for_voxel(const float voxel) { return voxel < 16.0f; }
+
     inline float mantle_ceiling(const glm::vec2 xz, const uint32_t seed) {
         const float broad = fbm(glm::vec3(xz / 1800.0f, 3.5f), 3, seed + 30u) * 110.0f;
         float ridge = 1.0f - std::abs(gradient_noise(glm::vec3(xz / 140.0f, 4.5f), seed + 31u));
@@ -602,48 +607,46 @@ namespace merutilm::biome::calc {
         cave += (1.0f - glm::smoothstep(-2.0f, 6.0f, h)) * 8.0f * (1.0f - glm::smoothstep(60.0f, 120.0f, depth));
         cave += std::max(0.0f, 9.0f - depth) * 0.45f;
         cave += std::max(0.0f, Constants::MANTLE_LAVA_LEVEL - y) * 0.5f;
-        cave = std::min(cave, pit_density(p, h, seed));
         return std::min(d, glm::mix(d + 1.0f, cave, caveWeight));
     }
 
-    /** terrain_density on a precomputed column. */
+    /** terrain_density on a precomputed column. voxel: of the finest level that uses the point, decides which hollows exist. */
     inline float terrain_density(const TerrainColumn &column, const float y, const uint32_t seed,
-                                 const float caveWeight = 1.0f) {
-        const float d = rock_density(column, y, seed);
+                                 const float voxel = Constants::BASE_VOXEL) {
+        float d = rock_density(column, y, seed);
+        if (pits_for_voxel(voxel)) d = std::min(d, pit_density({column.xz.x, y, column.xz.y}, column.height, seed));
+        const float caveWeight = cave_weight_for_voxel(voxel);
         return caveWeight <= 0.0f ? d : carve_caves(column, y, d, seed, caveWeight);
     }
 
-    inline float terrain_density(const glm::vec3 p, const uint32_t seed, const float caveWeight = 1.0f) {
-        return terrain_density(terrain_column({p.x, p.z}, seed), p.y, seed, caveWeight);
+    inline float terrain_density(const glm::vec3 p, const uint32_t seed, const float voxel = Constants::BASE_VOXEL) {
+        return terrain_density(terrain_column({p.x, p.z}, seed), p.y, seed, voxel);
     }
 
     /** terrain_density > 0 with full caves; open air needs no cave evaluation, as caves only remove rock. */
     inline bool is_solid(const TerrainColumn &column, const float y, const uint32_t seed) {
         const float d = rock_density(column, y, seed);
-        return d > 0.0f && carve_caves(column, y, d, seed) > 0.0f;
+        return d > 0.0f && pit_density({column.xz.x, y, column.xz.y}, column.height, seed) > 0.0f && carve_caves(column, y, d, seed) > 0.0f;
     }
 
     /**
-     * Mirrors caveWeightAt in chunk_density.comp: points on or inside the next finer level's region (hole, given by
-     * its world min and that level's voxel, 0 = none) use the finer level's weight.
+     * Mirrors finestVoxelAt in chunk_density.comp: points on or inside the next finer level's region (hole, given by
+     * its world min and that level's voxel, 0 = none) use the finer level's voxel size.
      */
-    inline float cave_weight_at(const glm::vec3 p, const float voxel, const glm::vec4 hole) {
-        float weight = cave_weight_for_voxel(voxel);
+    inline float finest_voxel_at(const glm::vec3 p, const float voxel, const glm::vec4 hole) {
         if (hole.w > 0.0f) {
             const glm::vec3 lo = glm::vec3(hole);
             const glm::vec3 hi = lo + static_cast<float>(merutilm::biome::Constants::HOLE_CHUNKS * merutilm::biome::Constants::CHUNK_CELLS) * voxel;
-            if (glm::all(glm::greaterThanEqual(p, lo)) && glm::all(glm::lessThanEqual(p, hi))) {
-                weight = std::max(weight, cave_weight_for_voxel(hole.w));
-            }
+            if (glm::all(glm::greaterThanEqual(p, lo)) && glm::all(glm::lessThanEqual(p, hi))) return hole.w;
         }
-        return weight;
+        return voxel;
     }
 
     /** Value written by chunk_density.comp at padded sample s (cell coordinate s - 1). */
     inline float chunk_sample(const glm::ivec3 s, const glm::vec3 origin, const float voxel, const uint32_t seed,
                               const glm::vec4 hole = glm::vec4(0.0f)) {
         const glm::vec3 p = origin + (glm::vec3(s) - 1.0f) * voxel;
-        return terrain_density(p, seed, cave_weight_at(p, voxel, hole));
+        return terrain_density(p, seed, finest_voxel_at(p, voxel, hole));
     }
 
     /**

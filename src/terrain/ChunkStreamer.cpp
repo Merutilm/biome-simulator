@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #include "ChunkStreamer.hpp"
@@ -222,7 +222,7 @@ namespace merutilm::biome {
         }
     }
 
-    glm::vec2 ChunkStreamer::columnRange(const int level, const int cx, const int cz) {
+    ChunkStreamer::ColumnRange ChunkStreamer::columnRange(const int level, const int cx, const int cz) {
         const uint64_t key = columnKey(level, cx, cz);
         if (const auto it = columnRanges.find(key); it != columnRanges.end()) {
             return it->second;
@@ -242,7 +242,21 @@ namespace merutilm::biome {
             }
         }
         // ridges between samples can rise above the sampled maximum
-        const glm::vec2 range = {lo - spacing * 0.25f, hi + spacing * 0.25f + 8.0f};
+        ColumnRange range = {.lowest = lo - spacing * 0.25f, .highest = hi + spacing * 0.25f + 8.0f};
+
+        // the levels with pits, and the next one: it closes them around the region of its finer level
+        if (calc::pits_for_voxel(voxelSize(level) * 0.5f)) {
+            const auto cell = [](const double x) { return floorDiv(x, calc::KARST_CELL); };
+            for (int z = cell(cz * size); z <= cell((cz + 1) * size); ++z) {
+                for (int x = cell(cx * size); x <= cell((cx + 1) * size); ++x) {
+                    calc::Doline dl;
+                    if (!calc::doline_at((glm::vec2(x, z) + 0.5f) * calc::KARST_CELL, seed, dl) || dl.pitDepth <= 0.0f) continue;
+                    float mountain;
+                    const float h = calc::base_height(dl.centre, seed, &mountain);
+                    if (calc::karst_mask(dl.centre, h + dl.depth, seed) > 0.0f) range.pitBottom = std::min(range.pitBottom, h - dl.pitDepth);
+                }
+            }
+        }
         columnRanges.emplace(key, range);
         return range;
     }
@@ -264,7 +278,7 @@ namespace merutilm::biome {
             const bool cavesInHole = level > 0 && calc::cave_weight_for_voxel(voxelSize(level - 1)) > 0.0f;
             for (int z = centre.z - Constants::RING_HALF; z < centre.z + Constants::RING_HALF; ++z) {
                 for (int x = centre.x - Constants::RING_HALF; x < centre.x + Constants::RING_HALF; ++x) {
-                    const glm::vec2 range = columnRange(level, x, z);
+                    const ColumnRange range = columnRange(level, x, z);
                     for (int y = centre.y - Constants::RING_HALF; y < centre.y + Constants::RING_HALF; ++y) {
                         const bool inHole = level > 0 && x >= unit.x - 2 && x < unit.x + 2 && y >= unit.y - 2 &&
                                             y < unit.y + 2 && z >= unit.z - 2 && z < unit.z + 2;
@@ -283,8 +297,8 @@ namespace merutilm::biome {
                         const bool caves = cavesHere || (cavesInHole && relation != ChunkKey::NO_HOLE);
                         const double y0 = y * size;
                         const double y1 = y0 + size;
-                        const double surfaceTop = range.y + Constants::SURFACE_NOISE_MARGIN;
-                        const bool surface = y1 >= range.x - Constants::SURFACE_NOISE_MARGIN && y0 <= surfaceTop;
+                        const double surfaceTop = range.highest + Constants::SURFACE_NOISE_MARGIN;
+                        const bool surface = y1 >= std::min(range.lowest, range.pitBottom) - Constants::SURFACE_NOISE_MARGIN && y0 <= surfaceTop;
                         const bool underground = caves && y0 <= surfaceTop && y1 >= Constants::MANTLE_FLOOR;
                         const bool mantle = y1 >= Constants::MANTLE_BAND_MIN && y0 <= Constants::MANTLE_BAND_MAX;
                         if (!surface && !underground && !mantle) {
@@ -623,7 +637,7 @@ namespace merutilm::biome {
                 h[au] = i;
                 h[av] = j;
                 const glm::vec3 p = glm::vec3(params.origin) + glm::vec3(h) * (voxel * 0.5f);
-                const float cpu = calc::terrain_density(p, seed, calc::cave_weight_at(p, voxel, params.hole));
+                const float cpu = calc::terrain_density(p, seed, calc::finest_voxel_at(p, voxel, params.hole));
                 const float g = gpu[static_cast<size_t>(i + F * j)];
                 const float diff = std::abs(g - cpu);
                 ++v.samples;
