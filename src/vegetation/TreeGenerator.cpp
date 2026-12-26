@@ -1443,8 +1443,8 @@ namespace merutilm::biome {
             float baseWidth, midWidth, midHeight, topHeight;
             glm::vec3 tip, base;
         };
-        // 0-3 meadow (fresh, deep, dry, olive), 4 savanna, 5 tundra, 6 reed, 7 fern
-        static constexpr Style STYLES[GRASS_VARIANTS] = {
+        // 0-3 meadow (fresh, deep, dry, olive), 4 savanna, 5 tundra, 6 reed, 7 fern, 8 seagrass (variant 11)
+        static constexpr Style STYLES[9] = {
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.36f, 0.56f, 0.14f}, {0.13f, 0.25f, 0.06f}},
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.22f, 0.42f, 0.10f}, {0.08f, 0.19f, 0.04f}},
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.55f, 0.54f, 0.22f}, {0.19f, 0.24f, 0.09f}},
@@ -1453,10 +1453,11 @@ namespace merutilm::biome {
                 {{0.05f, 0.07f}, {0.30f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.8f, 0.55f, 1.0f, {0.44f, 0.41f, 0.22f}, {0.20f, 0.17f, 0.10f}},
                 {{0.018f, 0.028f}, {0.02f, 0.10f}, {0.8f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.42f, 0.50f, 0.20f}, {0.16f, 0.22f, 0.08f}},
                 {{0.13f, 0.17f}, {0.75f, 1.00f}, {0.8f, 1.0f}, 0.3f, 1.0f, 0.55f, 0.32f, {0.22f, 0.42f, 0.10f}, {0.09f, 0.19f, 0.05f}},
+                {{0.013f, 0.020f}, {0.05f, 0.35f}, {0.5f, 1.0f}, 1.0f, 1.1f, 0.6f, 1.0f, {0.17f, 0.27f, 0.07f}, {0.05f, 0.09f, 0.03f}},
         };
         // 8-10: flowering meadow tuft: 3 blades, the two tallest carry a 3-petal head (yellow, white, violet)
-        const bool flowering = variant >= 8;
-        const Style &st = STYLES[flowering ? 0 : variant % 8];
+        const bool flowering = variant >= 8 && variant <= 10;
+        const Style &st = STYLES[flowering ? 0 : variant == 11 ? 8 : variant];
         MeshBuilder mb;
         const int BLADES = flowering ? 3 : 5;
         for (int b = 0; b < BLADES; ++b) {
@@ -1475,7 +1476,7 @@ namespace merutilm::biome {
             const glm::vec3 midColor = glm::mix(st.base, st.tip, 0.6f);
             // grass.vert turns the card data into the place on the blade: corner = root / middle, left / right,
             // variant bit 0: the tip, bit 1: fern (grass_depth.frag cuts the leaflets out)
-            const uint32_t kind = !flowering && variant % 8 == 7 ? 2 : 0;
+            const uint32_t kind = variant == 7 ? 2 : 0;
             const uint32_t v0 = mb.leafVertex(root - side * width * st.baseWidth, n, st.base, 0, kind);
             const uint32_t v1 = mb.leafVertex(root + side * width * st.baseWidth, n, st.base, 1, kind);
             const uint32_t v2 = mb.leafVertex(mid + side * width * st.midWidth, n, midColor, 3, kind);

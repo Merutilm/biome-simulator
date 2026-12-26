@@ -139,9 +139,15 @@ void main() {
     vec3 deep = (swamp ? vec3(0.018, 0.022, 0.010) : river ? vec3(0.018, 0.055, 0.060) : vec3(0.02, 0.09, 0.13)) * skyLevel(sky);
     vec3 color;
     if (!inland && (cameraFlags(scene) & CAMERA_IN_WATER) != 0u) {
-        // seen from below: bright transmitted sky near the vertical, total internal reflection beyond ~49 degrees
-        float up = abs(normalize(inRelPos).y);
-        color = mix(waterColor(SEA_LEVEL, sky), skyColor(vec3(0, 1, 0), sky) * 0.6, smoothstep(0.62, 0.8, up));
+        // seen from below: the sky through the waves, total internal reflection beyond ~49 degrees
+        vec3 below = -normalize(n + vec3(-hx, 0.0, -hz) * 0.18 * rippleFade);
+        color = waterGlow(reflect(-v, below), SEA_LEVEL, sky);
+        vec3 leaving = refract(-v, below, 1.33);
+        if (leaving != vec3(0.0)) {
+            float through = smoothstep(0.0, 0.35, leaving.y); // grazing light stays in the water
+            vec3 seen = skyColor(leaving, sky) + SUN_COLOR * scene.sunDir.w * 12.0 * pow(max(dot(leaving, sunDir), 0.0), 600.0);
+            color = mix(color, seen * 0.9, through);
+        }
         outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
         return;
     }

@@ -325,6 +325,11 @@ vec3 waterColor(float y, SkyLight l) {
     return vec3(0.010, 0.055, 0.080) * skyLevel(l) * exp(min(y - SEA_LEVEL, 0.0) / 150.0);
 }
 
+// the water around the camera seen along dir, without an end: brighter toward the surface
+vec3 waterGlow(vec3 dir, float y, SkyLight l) {
+    return waterColor(y, l) * mix(0.55, 1.75, smoothstep(-1.0, 1.0, dir.y));
+}
+
 // Optical depth of a fog layer between the camera and a point: density (1/m) up to the height base, thinning out above
 // it with a scale height of 30 m.
 float fogLayerDepth(vec3 relPos, float camHeight, float base, float density) {
@@ -342,7 +347,7 @@ vec3 sceneFog(vec3 color, vec3 relPos, ScenePush s) {
     vec3 sunDir = l.sunDir;
     float dist = length(relPos);
     if ((cameraFlags(s) & CAMERA_IN_WATER) != 0u) {
-        return mix(color, waterColor(cam.y, l), 1.0 - exp(-dist / 35.0));
+        return color * exp(-dist / vec3(9.0, 32.0, 45.0)) + waterGlow(relPos / max(dist, 1e-3), cam.y, l) * (1.0 - exp(-dist / 35.0));
     }
     vec3 air = applyFog(color, relPos, l, viewDistance(s), cam.y);
     // valley fog over the valleys around the viewer, in calm mornings after sunrise, or forced (RENDER_WEATHER_FOG),

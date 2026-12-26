@@ -92,9 +92,11 @@ const float GRASS_HEIGHT[13] = float[13](0.0, 0.32, 0.75, 0.7, 0.28, 0.38, 0.55,
 // tree cover seen from afar (0 .. 1): the ground turns into canopy where tree placement ends
 const float TREE_COVER[13] = float[13](0.0, 0.08, 1.0, 0.12, 0.02, 0.9, 0.03, 0.55, 0.9, 0.06, 0.03, 0.0, 0.0);
 
+const uint GRASS_SEA = 11u; // tuft variant, also in grass.vert
+
 /**
  * Grass tuft variants (GrassField / generateGrassTuft): 0-3 meadow (fresh, deep, dry, olive), 4 savanna (tall,
- * golden), 5 tundra (short, brown-olive), 6 reed, 7 fern. r: uniform random in [0, 1).
+ * golden), 5 tundra (short, brown-olive), 6 reed, 7 fern, 8-10 flowering, 11 seagrass. r: uniform random in [0, 1).
  */
 uint grassVariant(uint biome, float r) {
     switch (biome) {

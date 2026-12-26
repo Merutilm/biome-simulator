@@ -100,7 +100,7 @@ namespace merutilm::biome {
     VegetationMesh generateTree(const TreeSpecies &species, uint32_t worldSeed, uint32_t speciesIndex, uint32_t variant,
                                 uint32_t lod = 0);
 
-    static constexpr uint32_t GRASS_VARIANTS = 11; // 0-3 meadow, 4 savanna, 5 tundra, 6 reed, 7 fern, 8-10 flowering
+    static constexpr uint32_t GRASS_VARIANTS = 12; // 0-3 meadow, 4 savanna, 5 tundra, 6 reed, 7 fern, 8-10 flowering, 11 seagrass
 
     /** Grass tuft: 5 blades x 3 triangles (bent quad + tip), unit height (scaled per instance). */
     VegetationMesh generateGrassTuft(uint32_t worldSeed, uint32_t variant);

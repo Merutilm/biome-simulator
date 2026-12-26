@@ -38,6 +38,7 @@ const uint VERTICES_PER_TUFT = 45u; // GRASS_TUFT_TRIANGLES * 3
 const uint TUFTS_PER_SLOT = 174592u; // GrassSystem::SLOT_CAPACITY
 const float GRASS_RADIUS = 150.0;   // GrassSystem::RADIUS
 const float FULL_DENSITY_DISTANCE = 18.0;
+const uint GRASS_SEA = 11u;         // climate.glsl
 
 invariant gl_Position; // the depth pass and the shading pass must agree exactly
 
@@ -64,6 +65,10 @@ void main() {
     float gust = windGust(worldXZ, time);
     float flutter = sin(time * 4.7 + dot(worldXZ, vec2(1.3, 0.7))) * 0.25;
     float bend = v.position.y * v.position.y * height * 0.35 * (gust + flutter);
+    if (variant == GRASS_SEA) { // the swell moves it slowly to and fro
+        bend = v.position.y * v.position.y * height * (0.25 + 0.45 * sin(time * 0.9 + dot(worldXZ, vec2(0.23, 0.31))) +
+                                                       0.10 * sin(time * 2.1 + dot(worldXZ, vec2(1.9, 1.3))));
+    }
     local.xz += WIND_DIRECTION * bend;
     local.y -= bend * bend * 0.5 / max(height, 0.05);
 

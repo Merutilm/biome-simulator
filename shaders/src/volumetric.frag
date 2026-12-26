@@ -18,6 +18,7 @@
 #include "scene_common.glsl"
 #include "density.glsl"
 #include "climate.glsl"
+#include "underwater.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
 #define SURFACE_BINDING 2
@@ -52,6 +53,28 @@ float phaseHG(float cosTheta, float g) {
     return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * cosTheta, 1.5));
 }
 
+/** Shafts of sunlight under the waves: the same net of light as on the seabed, seen along the way to the surface or the ground. */
+vec3 waterShafts(vec3 dir, float len, vec3 cam, vec3 sunDir, float jitter) {
+    const int STEPS = 14;
+    const float REACH = 45.0;
+    if (dir.y > 0.0) len = min(len, max(SEA_LEVEL - cam.y, 0.0) / dir.y);
+    len = min(len, REACH);
+    float dt = len / float(STEPS);
+    vec2 along = sunDir.xz / 1.33;
+    along /= sqrt(max(1.0 - dot(along, along), 0.2));
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < STEPS; ++i) {
+        float t = (float(i) + jitter) * dt;
+        vec3 x = cam + dir * t;
+        float depth = max(SEA_LEVEL - x.y, 0.0);
+        // wider bundles than on the ground: the thin lines blur on the way down
+        float rays = waterRays((x.xz + along * depth) * 0.45, scene.cameraFrac.w * 0.6);
+        sum += max(rays - 0.45, 0.0) * exp(-depth / 18.0) * waterAbsorption(depth) * exp(-t / vec3(9.0, 32.0, 45.0)) * dt;
+    }
+    float phase = 0.35 + 0.65 * phaseHG(dot(dir, normalize(vec3(sunDir.x / 1.33, sunDir.y, sunDir.z / 1.33))), 0.6) * 4.0;
+    return SUN_COLOR * scene.sunDir.w * smoothstep(0.0, 0.25, sunDir.y) * sum * phase * 0.0045;
+}
+
 bool sunVisible(vec3 tlasPos, vec3 sunDir) {
     rayQueryEXT query;
     rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, tlasPos, 0.0,
@@ -65,7 +88,7 @@ void main() {
     vec3 sunDir = normalize(scene.sunDir.xyz);
     float strength = scene.params.w;
     bool debugVisibility = strength < 0.0;
-    if ((cameraFlags(scene) & (CAMERA_IN_ROCK | CAMERA_IN_WATER)) != 0u) {
+    if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
         outScatter = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -75,6 +98,11 @@ void main() {
     float dist = length(rel);
     vec3 dir = rel / max(dist, 1e-4);
     float len = min(dist, MAX_DISTANCE);
+    if ((cameraFlags(scene) & CAMERA_IN_WATER) != 0u) {
+        float jitter = interleavedGradientNoise(gl_FragCoord.xy + 5.588238 * mod(floor(scene.cameraFrac.w * 60.0), 64.0));
+        outScatter = vec4(waterShafts(dir, dist, cameraWorld(scene), sunDir, jitter) * max(strength, 0.0), 1.0);
+        return;
+    }
     // the halo matters toward the sun only, in front of surfaces (the sky keeps its own), and not in cave air
     float haloWeight = depth < 0.999999 ? smoothstep(0.5, 0.8, dot(dir, sunDir)) * smoothstep(-0.18, 0.0, sunDir.y) *
                                           (1.0 - smoothstep(4.0, 20.0, scene.params.y)) : 0.0;

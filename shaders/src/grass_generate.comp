@@ -70,7 +70,8 @@ void main() {
 
     vec3 triCentre = (a + b + c) / 3.0;
     vec3 world = vec3(pc.chunk.xyz) * CHUNK_SIZE0 + triCentre;
-    if (world.y < 0.6) return; // sea / wet beach
+    bool sea = world.y < -1.5;
+    if (world.y < (sea ? -25.0 : 0.6)) return; // too dark for seagrass / wet beach
 
     // swamp water: none in deeper water, only reeds in the shallow margin
     float baseMountain;
@@ -78,12 +79,12 @@ void main() {
     float groundBase = baseHeightWater(world.xz, seed, baseMountain, inland);
     bool reedsOnly = false;
     // rivers and lakes: none under water, reeds along the waterline
-    if (inland.kind != WATER_NONE) {
+    if (!sea && inland.kind != WATER_NONE) {
         float waterDepth = inland.level - world.y;
         if (waterDepth > 0.35) return;
         reedsOnly = waterDepth > -0.25;
     }
-    if (swampWeight(world.xz, groundBase, seed) >= 0.5) {
+    if (!sea && swampWeight(world.xz, groundBase, seed) >= 0.5) {
         float waterDepth = groundBase + SWAMP_WATER_OFFSET - world.y;
         if (waterDepth > 0.45) return;
         reedsOnly = waterDepth > -0.05;
@@ -92,6 +93,10 @@ void main() {
     float meadow = fbm(vec3(world.xz / 40.0, 9.3), 2, seed + 120u) * 0.5 + 0.5;
     float density = mix(GRASS_DENSITY[bs.primary], GRASS_DENSITY[bs.secondary], bs.blend) *
                     smoothstep(0.62, 0.8, n.y) * mix(0.55, 1.15, meadow);
+    if (sea) { // meadows with bare sand between them, thinner in the dim depths
+        density = 8.0 * smoothstep(0.50, 0.62, meadow) * smoothstep(0.8, 0.92, n.y) * smoothstep(-25.0, -12.0, world.y) *
+                  smoothstep(-1.5, -2.5, world.y);
+    }
     uint h = hashU(tri * 0x9E3779B1u ^ hashU(uint(pc.chunk.x) * 73856093u ^ uint(pc.chunk.y) * 19349663u ^
                                              uint(pc.chunk.z) * 83492791u ^ seed));
     uint count = min(uint(floor(area * density + unitHash(h))), MAX_TUFTS_PER_TRIANGLE);
@@ -133,6 +138,10 @@ void main() {
         if (reedsOnly) {
             variant = 6u;
             height = max(height, 0.9);
+        }
+        if (sea) {
+            variant = GRASS_SEA;
+            height = mix(0.5, 1.5, unitHash(hashU(hb))) * min(1.0, -world.y / 3.0);
         }
         uint yaw8 = hashU(hk ^ 0x27D4EB2Du) & 255u;
         uint height8 = uint(clamp(height / 2.0, 0.0, 1.0) * 255.0);

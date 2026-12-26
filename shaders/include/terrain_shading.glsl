@@ -24,6 +24,7 @@
 #include "lighting.glsl"
 #include "cave.glsl"
 #include "headlamp.glsl"
+#include "underwater.glsl"
 
 int biomeGroundLayer(uint biome) {
     switch (biome) {
@@ -237,7 +238,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (visibility * ndl > 0.0) visibility *= cloudShadow(p, sunDir);
     // absorbed by the water column above the seabed; caves are sealed from the sea
     // water absorbs red first: e-folding depths 8 / 30 / 55 m (r / g / b)
-    vec3 waterAbsorb = mix(exp(min(p.y - SEA_LEVEL, 0.0) / vec3(8.0, 30.0, 55.0)), vec3(1.0), underground);
+    vec3 waterAbsorb = mix(waterAbsorption(SEA_LEVEL - p.y), vec3(1.0), underground);
+    if (textured && visibility * ndl > 0.0 && underground <= 0.0) {
+        float level = inland.kind != WATER_NONE ? max(inland.level, SEA_LEVEL) : SEA_LEVEL;
+        if (p.y < level) visibility *= caustics(p, level, sunDir, t, relDistance);
+    }
     vec3 surfaceAmbient = ambientIrradiance(inRelPos, n, geomN, underground) * waterAbsorb;
     // the mantle lava sea lights the cavern ceiling from below
     vec3 lavaBounce = vec3(1.0, 0.30, 0.08) * 0.6 * smoothstep(14300.0, 14900.0, -p.y) * (0.5 - 0.5 * n.y);

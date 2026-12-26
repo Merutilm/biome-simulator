@@ -22,7 +22,7 @@ void main() {
     SkyLight sky = SKY_LIGHT;
     vec3 color = skyColorAt(dir, sky, cameraWorld(scene).y) + nightSky(dir, sky, cameraWorld(scene).y, scene.cameraFrac.w);
     if ((flags & CAMERA_IN_WATER) != 0u) {
-        color = waterColor(cameraWorld(scene).y, sky); // the water column ends nowhere: fully fogged
+        color = waterGlow(dir, cameraWorld(scene).y, sky); // the water column ends nowhere: fully fogged
     }
     outColor = vec4(color, 0.0); // alpha 0 marks the sky: present.frag measures the sun's visibility with it
 }

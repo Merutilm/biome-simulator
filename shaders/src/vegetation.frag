@@ -175,7 +175,9 @@ void main() {
         visibility = 1.0 - underground;
     }
     if (visibility > 0.0) visibility *= cloudShadow(p, sunDir);
-    vec3 sun = KEY_COLOR * visibility;
+    vec3 absorbed = grass ? waterAbsorption(SEA_LEVEL - p.y) : vec3(1.0); // seagrass
+    if (grass && p.y < SEA_LEVEL) visibility *= caustics(p, SEA_LEVEL, sunDir, scene.cameraFrac.w, distance);
+    vec3 sun = KEY_COLOR * visibility * absorbed;
     // translucency: thin leaves / blades pass warm-green light through
     vec3 direct = sun * (max(ndl, 0.0) + back * (grass ? 0.3 : 0.45) * vec3(0.9, 1.1, 0.6) * (grass ? 1.0 : leafTex.a));
     vec3 v = -inRelPos / max(distance, 1e-3);
@@ -187,8 +189,11 @@ void main() {
     // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
     if (leaf && !grass) sky *= 1.0 + 0.35 * leafTex.a;
     if (!leaf && !grass) sky *= rtAmbientOcclusion(inRestPos, geomN, distance);
+    sky *= absorbed;
     vec3 ambient = sky;
-    if (leaf && distance < 120.0) { // the waxy side of the leaves mirrors the sky, as far as it is open here
+    if (grass && p.y < SEA_LEVEL) {
+        spec = vec3(0.0); // water on both sides of the wax: hardly any reflection
+    } else if (leaf && distance < 120.0) { // the waxy side of the leaves mirrors the sky, as far as it is open here
         const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
         float open = min(dot(sky, LUMA) / max(dot(SKY_AMBIENT, LUMA), 1e-5), 1.0);
         spec += reflectedAmbient(inRelPos, reflect(-v, n), 0.0) * envBrdfApprox(vec3(0.04), roughness, max(abs(dot(n, v)), 1e-3)) *
@@ -201,5 +206,6 @@ void main() {
     }
     color += headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04));
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) color = vec3(0.5) * ambient;
+    if (grass) color = submergedView(color, inRelPos, p, scene);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
 }
