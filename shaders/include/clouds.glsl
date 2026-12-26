@@ -16,7 +16,6 @@ const float CLOUD_BOTTOM = 2000.0;
 const float CLOUD_TOP = 4800.0;
 const float CLOUD_EXTINCTION = 0.04; // 1/m at density 1
 const uint RENDER_NO_CLOUDS = 16u;
-const uint RENDER_WEATHER_STORM = 256u; // forced: overcast deck + rain / snow (options, BIOME_SIM_WEATHER=storm)
 const uint RENDER_WEATHER_FOG = 512u;   // forced: valley fog (options, BIOME_SIM_WEATHER=fog)
 
 vec2 cloudWind(float t) {
@@ -29,12 +28,18 @@ float shower(vec2 xz, float humidity, float t, uint seed) {
            smoothstep(0.02, 0.15, humidity); // the humidity changes within a km: more of it would tear the patches
 }
 
-float cloudCoverage(vec2 xz, float humidity, float t, uint seed) {
+/** Without the bad weather of WeatherCycle. */
+float fairCoverage(vec2 xz, float humidity, float t, uint seed) {
     float weather = fbm(vec3((xz + cloudWind(t) * 0.6) / 22000.0, 0.3), 3, seed + 301u);
     float coverage = clamp(-0.3 + 0.35 * humidity + 0.55 * weather, 0.0, 0.55); // broken cumulus, no full deck...
-    coverage = mix(coverage, 0.6, shower(xz, humidity, t, seed)); // ...but dark clouds where it rains
-    if ((cameraFlags(scene) & RENDER_WEATHER_STORM) != 0u) coverage = max(coverage, 0.78); // full deck
-    return coverage;
+    return mix(coverage, 0.6, shower(xz, humidity, t, seed)); // ...but dark clouds where it rains
+}
+
+float cloudCoverage(vec2 xz, float humidity, float t, uint seed) {
+    float coverage = fairCoverage(xz, humidity, t, seed);
+
+    // bad weather closes the deck
+    return max(coverage, mix(coverage, 0.9, smoothstep(0.0, 0.5, stormLevel(scene))));
 }
 
 float cloudCoverage(vec2 xz, float t, uint seed) {
@@ -43,8 +48,8 @@ float cloudCoverage(vec2 xz, float t, uint seed) {
 
 // rain / snow: under the densest cloud fields (or forced); 0 .. 1
 float precipitation(vec2 xz, float humidity, float t, uint seed) {
-    if ((cameraFlags(scene) & RENDER_WEATHER_STORM) != 0u) return 1.0;
-    return smoothstep(0.47, 0.55, cloudCoverage(xz, humidity, t, seed));
+    float coverage = clamp(fairCoverage(xz, humidity, t, seed), 0.0, 1.0);
+    return max(smoothstep(0.47, 0.55, coverage), smoothstep(0.3, 0.6, stormLevel(scene)));
 }
 
 /**
@@ -54,7 +59,7 @@ float precipitation(vec2 xz, float humidity, float t, uint seed) {
 float rainWetness(vec2 xz, float humidity, float t, uint seed) {
     const int SAMPLES = 7;
     const float DRYING = 900.0;
-    float wetness = 0.0;
+    float wetness = stormWetness(scene);
     for (int i = 0; i < SAMPLES; ++i) {
         float age = float(i) / float(SAMPLES);
         wetness = max(wetness, precipitation(xz, humidity, t - age * DRYING, seed) * (1.0 - age * age));

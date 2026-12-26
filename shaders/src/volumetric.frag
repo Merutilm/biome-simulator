@@ -103,7 +103,7 @@ bool sunVisible(vec3 tlasPos, vec3 sunDir) {
 
 void main() {
     vec3 sunDir = normalize(scene.sunDir.xyz);
-    float strength = scene.params.w;
+    float strength = shaftStrength(scene);
     bool debugVisibility = strength < 0.0;
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
         outScatter = vec4(0.0, 0.0, 0.0, 1.0);

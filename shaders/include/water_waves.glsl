@@ -2,42 +2,75 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 //
-// Gerstner wave sum shared by water.vert (displacement, normal). Wind-driven sea states come with the weather (M7).
+// Gerstner wave sum shared by water.vert (displacement, normal). In a storm the long waves of STORM_WAVES come on top.
 
 #ifndef WATER_WAVES_GLSL
 #define WATER_WAVES_GLSL
 
 const int WAVE_COUNT = 5;
-// xy: direction (normalised in code), z: wavelength (m), w: amplitude (m)
+// xy: direction (normalised in code), z: wavelength (m), w: amplitude (m); SWELL in SeaWaves.hpp
 const vec4 WAVES[WAVE_COUNT] = vec4[](vec4(1.0, 0.35, 23.0, 0.26), vec4(0.7, -0.6, 13.0, 0.15),
                                       vec4(-0.25, 1.0, 8.5, 0.09), vec4(0.9, 0.9, 5.3, 0.05),
                                       vec4(-0.8, 0.4, 3.1, 0.025));
 const float WAVE_STEEPNESS = 0.55; // Q in [0, 1]: crest sharpness (shared by all waves, divided by their count)
 
-// xz: horizontal sea-level position, t: time (s), amplitudeScale: distance fade.
-// Returns the displacement; normal receives the surface normal.
-vec3 gerstner(vec2 xz, float t, float amplitudeScale, out vec3 normal) {
-    vec3 offset = vec3(0.0);
-    vec3 n = vec3(0.0, 1.0, 0.0);
-    for (int i = 0; i < WAVE_COUNT; ++i) {
-        vec2 d = normalize(WAVES[i].xy);
-        float k = 6.2831853 / WAVES[i].z;
-        float a = WAVES[i].w * amplitudeScale;
-        float omega = sqrt(9.81 * k); // deep water dispersion
-        // steepness from the unfaded amplitude: the horizontal motion fades together with the height
-        float q = WAVE_STEEPNESS / (k * WAVES[i].w * float(WAVE_COUNT));
-        float theta = k * dot(d, xz) - omega * t + float(i) * 1.7;
-        float c = cos(theta), s = sin(theta);
-        offset += vec3(q * a * d.x * c, a * s, q * a * d.y * c);
-        n -= vec3(d.x * k * a * c, q * k * a * s, d.y * k * a * c);
+// STORM_SEA in SeaWaves.hpp: up to 15 m from trough to crest
+const int STORM_WAVE_COUNT = 6;
+const vec4 STORM_WAVES[STORM_WAVE_COUNT] = vec4[](vec4(0.80, 0.60, 270.0, 4.0), vec4(0.95, 0.30, 165.0, 2.5),
+                                                  vec4(0.50, 0.87, 101.0, 1.5), vec4(0.99, -0.10, 63.0, 0.85),
+                                                  vec4(0.20, 0.98, 39.0, 0.50), vec4(0.72, 0.69, 24.0, 0.30));
+const float STORM_STEEPNESS = 0.85;
+
+/** Displacement of the water and the slope of its surface, summed over the waves (addWave). */
+struct WaveSum {
+    vec3 offset;
+    vec3 normal;
+};
+
+/** Adds one Gerstner wave. scale: share of its amplitude; steepness: Q over the number of waves; phase: at the origin. */
+void addWave(inout WaveSum sum, vec4 wave, float scale, float steepness, float phase, vec2 xz, float t) {
+    vec2 d = normalize(wave.xy);
+    float k = 6.2831853 / wave.z;
+    float a = wave.w * scale;
+
+    // deep water dispersion
+    float omega = sqrt(9.81 * k);
+
+    // steepness from the full amplitude: the horizontal motion fades together with the height
+    float q = steepness / (k * wave.w);
+    float theta = k * dot(d, xz) - omega * t + phase;
+    float c = cos(theta), s = sin(theta);
+    sum.offset += vec3(q * a * d.x * c, a * s, q * a * d.y * c);
+    sum.normal -= vec3(d.x * k * a * c, q * k * a * s, d.y * k * a * c);
+}
+
+/** Share of the storm waves that shallow water leaves: they break when higher than 0.8 of the depth; storm_share. */
+float stormShare(float depth, float sea) {
+    return sea * min(1.0, 0.055 * max(depth - 1.0, 0.0) / max(sea, 0.05));
+}
+
+/**
+ * Waves of the open sea. xz: horizontal sea-level position, t: time (s), swell: share of the everyday waves,
+ * storm: stormShare, distance: from the camera (m), each wave of the storm ends where the grid gets too coarse for it.
+ */
+WaveSum seaWaves(vec2 xz, float t, float swell, float storm, float distance) {
+    WaveSum sum = WaveSum(vec3(0.0), vec3(0.0, 1.0, 0.0));
+    [[dont_unroll]] for (int i = 0; i < WAVE_COUNT; ++i) {
+        addWave(sum, WAVES[i], swell, WAVE_STEEPNESS / float(WAVE_COUNT), float(i) * 1.7, xz, t);
     }
-    normal = normalize(n);
-    return offset;
+    if (storm > 0.0) {
+        [[dont_unroll]] for (int i = 0; i < STORM_WAVE_COUNT; ++i) {
+            float share = storm * (1.0 - smoothstep(4.0, 11.0, distance / STORM_WAVES[i].z));
+            addWave(sum, STORM_WAVES[i], share, STORM_STEEPNESS / float(STORM_WAVE_COUNT), float(i) * 1.7, xz, t);
+        }
+    }
+    sum.normal = normalize(sum.normal);
+    return sum;
 }
 
 #ifdef DENSITY_GLSL
 const float SHORE_PERIOD = 7.5; // s between two breakers
-const float SHORE_DEPTH = 11.0; // m, deeper water has the waves of the open sea only
+const float SHORE_DEPTH = 11.0; // m, deeper water has the waves of the open sea only (shoreDepth in a storm)
 
 /** Wave at the shore: surface above the still water (m), how much of it is white. */
 struct ShoreWave {
@@ -53,21 +86,27 @@ float shorePhase(vec2 xz, float depth, float t) {
     return fract((t + arrival) / SHORE_PERIOD + ragged);
 }
 
+/** SHORE_DEPTH for a sea of the state 0 .. 1 (WeatherCycle). */
+float shoreDepth(float sea) { return SHORE_DEPTH + 9.0 * sea; }
+
 /** m from trough to crest before the wave breaks: sets of higher and lower ones. */
-float shoreSwell(vec2 xz, float t) {
-    return 0.85 + 0.75 * gradientNoise(vec3(xz / 160.0, t / 23.0), 92u);
+float shoreSwell(vec2 xz, float t, float sea) {
+    return (0.85 + 0.75 * gradientNoise(vec3(xz / 160.0, t / 23.0), 92u)) * (1.0 + 5.0 * sea);
 }
 
 /**
  * Waves that rise on the shallow ground, break where they are higher than 0.8 of the depth and run up the beach. A
  * height field: steep fronts, no curling lip.
  */
-ShoreWave shoreWave(vec2 xz, float depth, float t) {
+ShoreWave shoreWave(vec2 xz, float depth, float t, float sea) {
     float psi = shorePhase(xz, depth, t);
-    float swell = shoreSwell(xz, t) * (1.0 - smoothstep(2.5, SHORE_DEPTH, depth));
-    float highest = depth > 0.0 ? 0.8 * depth + 0.4 : 0.4 * max(1.0 + depth / 0.55, 0.0);
+    float swell = shoreSwell(xz, t, sea) * (1.0 - smoothstep(2.5 + 6.0 * sea, shoreDepth(sea), depth));
+
+    // m above the still water that the waves reach on the beach
+    float runUp = 0.4 + 1.4 * sea;
+    float highest = depth > 0.0 ? 0.8 * depth + runUp : runUp * max(1.0 + depth / (1.4 * runUp), 0.0);
     float breaking = smoothstep(0.6, 1.0, swell / max(highest, 0.05));
-    float front = mix(0.40, 0.11, breaking);
+    float front = mix(0.40, 0.11 + 0.10 * sea, breaking);
     float profile = max(smoothstep(1.0 - front, 1.0, psi), exp(-4.5 * psi));
     ShoreWave wave;
     wave.height = min(swell, highest) * (profile - 0.25);

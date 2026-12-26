@@ -5,7 +5,7 @@
 // Created by Claude Opus 5.6 on 2026-12-27.
 //
 // Falling sheet: strands that keep their shape while they fall, clear at the lip, white and torn at the foot.
-// Puffs: soft spots of white water, already lit and in the fog.
+// Puffs: soft spots of mist and clouds of white drops, already lit and in the fog.
 
 #include "terrain_common.glsl"
 #include "scene_common.glsl"
@@ -25,6 +25,13 @@ void main() {
     if (inKind > 0.5) {
         float r2 = dot(inCorner, inCorner);
         if (r2 > 1.0) discard;
+        if (inKind > 1.5) {
+            // single drops: spots of a noise, denser in the middle
+            vec2 at = inCorner * 6.5 + inSheet.xy;
+            float spots = gradientNoise(vec3(at, t * 1.5), 111u) + 0.9 * gradientNoise(vec3(at * 2.6, t * 2.0), 112u);
+            outColor = vec4(inLight, inSheet.w * smoothstep(0.0, 0.45, spots + 0.45 - 0.9 * r2) * (1.0 - r2));
+            return;
+        }
         float ragged = 0.75 + 0.6 * gradientNoise(vec3(inCorner * 1.7 + inSheet.xy, t * 0.35), 94u);
         outColor = vec4(inLight, inSheet.w * (1.0 - r2) * (1.0 - r2) * ragged);
         return;

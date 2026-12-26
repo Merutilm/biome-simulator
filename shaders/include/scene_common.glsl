@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #ifndef SCENE_COMMON_GLSL
@@ -14,7 +14,7 @@ struct ScenePush {
     vec4 cameraFrac;   // xyz: camera position inside that chunk (m), w: time (s)
     vec4 sunDir;       // xyz towards the sun, w: sun intensity
     vec4 params;       // x: view distance and plateau mist (viewDistance, mistLevel), y: camera depth below the local terrain surface (m, < 0 above),
-                       // z: flags (bits 0-10: CAMERA_*, RENDER_*; bits 11-22: moon age / 4096), w: light shaft strength (0 = off)
+                       // z: flags (bits 0-10: CAMERA_*, RENDER_*; bits 11-22: moon age / 4096), w: light shafts, storm, wetness (packWeather)
 };
 
 // must equal Constants in src/terrain/TerrainLayout.hpp
@@ -27,6 +27,18 @@ const uint RENDER_NO_SHADOWS = 4u;     // graphics options (same flag word)
 const uint RENDER_NO_REFLECTIONS = 8u;
 const uint RENDER_HEADLAMP = 1024u;
 const uint MOON_AGE_SHIFT = 11u;       // 12 bits: 0 new, 1024 first quarter, 2048 full, 3072 last quarter
+
+/** Strength of the light shafts, below 0: their debug view (packWeather). */
+float shaftStrength(ScenePush s) {
+    uint strength = uint(s.params.w) >> 17;
+    return strength == 127u ? -1.0 : float(strength) / 32.0;
+}
+
+/** Weather of the moment (WeatherCycle), 0 .. 1: 0 as the climate wants it, 0.5 rain, 1 storm. */
+float stormLevel(ScenePush s) { return float((uint(s.params.w) >> 7) & 1023u) / 1023.0; }
+
+/** How wet its rain left the ground, 0 .. 1. */
+float stormWetness(ScenePush s) { return float(uint(s.params.w) & 127u) / 127.0; }
 
 uint cameraFlags(ScenePush s) {
     return uint(s.params.z);
@@ -129,6 +141,9 @@ struct SkyLight {
     vec3 sunDir;
     vec3 moonDir;
     float moonLight; // 0 new moon .. 1 full moon
+
+    // 0 clear .. 1 closed grey deck of a storm
+    float overcast;
 };
 
 vec3 moonDirection(vec3 sunDir, float moonAge) {
@@ -151,6 +166,7 @@ SkyLight skyLight(ScenePush s) {
     l.sunDir = normalize(s.sunDir.xyz);
     l.moonDir = moonDirection(l.sunDir, float((cameraFlags(s) >> MOON_AGE_SHIFT) & 4095u) / 4096.0);
     l.moonLight = moonPhaseLight(l.sunDir, l.moonDir);
+    l.overcast = smoothstep(0.2, 0.9, stormLevel(s));
     return l;
 }
 
@@ -170,7 +186,7 @@ vec3 moonColorAt(SkyLight l, float h) {
 
 /** Brightness of the sky and of lit water: 1 by day, down to starlight. */
 float skyLevel(SkyLight l) {
-    return max(daylight(l.sunDir), 0.05 * l.moonLight * smoothstep(-0.02, 0.2, l.moonDir.y) + 0.002);
+    return max(daylight(l.sunDir), 0.05 * l.moonLight * smoothstep(-0.02, 0.2, l.moonDir.y) + 0.002) * (1.0 - 0.7 * l.overcast);
 }
 
 vec3 starHash3(vec3 p) {
@@ -234,6 +250,12 @@ vec3 nightSky(vec3 dir, SkyLight l, float h, float time) {
     return result;
 }
 
+/** Light of the sky at height h (m) below the closed deck of a storm: grey, share: how much of it is left. */
+vec3 underDeck(vec3 light, SkyLight l, float h, float share) {
+    float grey = 0.92 * l.overcast * (1.0 - smoothstep(2000.0, 4800.0, h));
+    return mix(light, vec3(0.88, 0.96, 1.04) * dot(light, vec3(0.2126, 0.7152, 0.0722)) * share, grey);
+}
+
 vec3 skyColorNoDiscAt(vec3 dir, SkyLight l, float h) {
     vec3 d = normalize(vec3(dir.x, max(dir.y, 0.0) + 0.002, dir.z)); // below the horizon: horizon haze
     vec3 t;
@@ -242,7 +264,8 @@ vec3 skyColorNoDiscAt(vec3 dir, SkyLight l, float h) {
     if (night > 0.0) { // moonlit sky: the same scattering lit by the moon
         sky += atmosphereInscatter(d, l.moonDir, h, 1e9, t) * MOON_SKY * night * smoothstep(-0.05, 0.1, l.moonDir.y);
     }
-    return sky;
+
+    return underDeck(sky, l, h, mix(0.32, 0.55, clamp(dir.y, 0.0, 1.0)));
 }
 
 vec3 skyColorAt(vec3 dir, SkyLight l, float h) {
@@ -252,7 +275,7 @@ vec3 skyColorAt(vec3 dir, SkyLight l, float h) {
     if (c > SUN_COS_RADIUS && dir.y > -0.01) {
         float r = sqrt(clamp((1.0 - c) / (1.0 - SUN_COS_RADIUS), 0.0, 1.0));
         float limb = 1.0 - 0.6 * (1.0 - sqrt(1.0 - r * r)); // limb darkening
-        sky += SUN_DISC_RADIANCE * sunTransmittance(sunDir, h) * limb * smoothstep(-0.02, 0.01, sunDir.y);
+        sky += (1.0 - l.overcast) * SUN_DISC_RADIANCE * sunTransmittance(sunDir, h) * limb * smoothstep(-0.02, 0.01, sunDir.y);
     }
     return sky;
 }
@@ -289,7 +312,7 @@ vec3 applyFog(vec3 color, vec3 relPos, SkyLight l, float viewDistance, float cam
     vec3 dir = relPos / max(dist, 1e-3);
     vec3 t;
     vec3 inscatter = atmosphereInscatter(dir, l.sunDir, camHeight + relPos.y * 0.5, dist * AERIAL_PATH_SCALE, t);
-    vec3 c = color * t + inscatter;
+    vec3 c = color * t + underDeck(inscatter, l, camHeight, 0.4);
     float edge = smoothstep(viewDistance * 0.75, viewDistance * 1.05, dist);
     return mix(c, skyColorNoDiscAt(dir, l, camHeight), edge);
 }
@@ -363,6 +386,9 @@ vec3 sceneFog(vec3 color, vec3 relPos, ScenePush s) {
     if (mistLevel(s) > 0.0) {
         layers += fogLayerDepth(relPos, cam.y, mistLevel(s), 0.003);
     }
+
+    // rain hides what is farther than some km
+    if (l.overcast > 0.0) layers += 0.0007 * l.overcast * dist * (1.0 - smoothstep(1500.0, 2500.0, cam.y));
     if (layers > 0.0) {
         vec3 fogColor = skyColorNoDiscAt(normalize(vec3(relPos.x, 0.02, relPos.z) + vec3(1e-4)), l, cam.y) * 0.9;
         air = mix(air, fogColor, 1.0 - exp(-layers));

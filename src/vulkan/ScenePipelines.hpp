@@ -33,6 +33,14 @@ namespace merutilm::biome {
         return static_cast<float>(view << 16 | mist);
     }
 
+    /** ScenePush::params.w: strength of the light shafts (0 .. 3.9, below 0: their debug view), storm and wetness (0 .. 1). */
+    inline float packWeather(const float shafts, const float storm, const float wetness) {
+        const uint32_t strength = shafts < 0.0f ? 127u : static_cast<uint32_t>(std::clamp(shafts * 32.0f + 0.5f, 0.0f, 126.0f));
+        const auto level = static_cast<uint32_t>(std::clamp(storm, 0.0f, 1.0f) * 1023.0f + 0.5f);
+        const auto wet = static_cast<uint32_t>(std::clamp(wetness, 0.0f, 1.0f) * 127.0f + 0.5f);
+        return static_cast<float>(strength << 17 | level << 7 | wet);
+    }
+
     // ScenePush::params.z flags, mirrored in scene_common.glsl
     inline constexpr uint32_t CAMERA_IN_ROCK = 1;
     inline constexpr uint32_t CAMERA_IN_WATER = 2;
@@ -42,7 +50,6 @@ namespace merutilm::biome {
     inline constexpr uint32_t RENDER_NO_GI = 32;
     inline constexpr uint32_t RENDER_NO_AO = 64;
     inline constexpr uint32_t RENDER_DEBUG_GI = 128;
-    inline constexpr uint32_t RENDER_WEATHER_STORM = 256; // clouds.glsl
     inline constexpr uint32_t RENDER_WEATHER_FOG = 512;
     inline constexpr uint32_t RENDER_HEADLAMP = 1024;     // headlamp.glsl
     inline constexpr uint32_t MOON_AGE_SHIFT = 11;        // bits 11-22: moon age (a float holds 24 bits exactly)
@@ -577,7 +584,7 @@ namespace merutilm::biome {
 
         // falling_water.vert: the sheet as a grid, behind it the puffs
         static constexpr uint32_t SHEET_VERTICES = 48 * 28 * 6;
-        static constexpr uint32_t PUFF_VERTICES = 72 * 6;
+        static constexpr uint32_t PUFF_VERTICES = 480 * 6;
 
         explicit GPCFallingWater(vkh::Engine &engine, vkh::WindowContext &wc) :
             GPCSceneBase(engine, wc, "falling_water.vert", "falling_water.frag") {}

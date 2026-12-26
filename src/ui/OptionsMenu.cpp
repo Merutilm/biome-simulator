@@ -114,12 +114,15 @@ namespace merutilm::biome::ui {
         using Weather = SimSettings::World::Weather;
 
         // in the order of Weather
-        constexpr std::array<const char *, 3> WEATHERS = {"기후에 따라", "폭풍 (비·눈)", "계곡 안개"};
+        constexpr std::array<const char *, 4> WEATHERS = {"계속 변함", "기후에 따라", "폭풍", "계곡 안개"};
         int weather = static_cast<int>(world.weather);
         if (choice(ui, "날씨", WEATHERS, weather)) world.weather = static_cast<Weather>(weather);
+        char text[96];
+        std::snprintf(text, sizeof text, "%s, 파고 %.0f m", status.weather, status.waveHeight);
+        valueRow(ui, "지금", text);
+        hint("계속 변함: 10분마다 흐림, 비, 폭풍 가운데 하나가 찾아왔다가 갭니다. 추운 곳에서는 눈이 옵니다.");
         gap(ui);
 
-        char text[96];
         std::snprintf(text, sizeof text, "지금 %u", status.seed);
         valueRow(ui, "시드", text);
         ImGui::SetNextItemWidth(320.0f * ui.scale);

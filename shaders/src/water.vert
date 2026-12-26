@@ -26,6 +26,9 @@ layout (location = 2) out vec3 outNormal;
 layout (location = 3) out float outWaveFade;
 layout (location = 4) out float outSwamp; // < 0: sea; >= 0: inland grid, swamp weight (swamp water from 0.5)
 layout (location = 6) flat out int outFalls;  // header of the list of falling water
+
+// sea: height of the storm waves; inland: of the waves of a pool
+layout (location = 7) out float outLift;
 layout (location = 5) out float outRiver; // inland grid: river / lake weight (drawn above 0.5)
 
 // inland water grid (instance 1): swamps (base height + SWAMP_WATER_OFFSET), rivers and lakes (their own level);
@@ -47,6 +50,7 @@ void main() {
     ivec2 cell = ivec2(quad % GRID_QUADS, quad / GRID_QUADS) + CORNERS[gl_VertexIndex % 6];
     bool swamp = (gl_InstanceIndex & 1) == 1;
     outFalls = fallingHeader(gl_InstanceIndex >> 1);
+    outLift = 0.0;
     float radius = swamp ? SWAMP_RADIUS : viewDistance(scene) * 1.5;
 
     vec3 cam = cameraWorld(scene);
@@ -75,21 +79,45 @@ void main() {
             FallingPlace fall = fallingPlaces[outFalls + k];
             vec2 into = fall.direction.xy, from = xz - fall.lip.xz;
             float along = dot(from, into);
-            bool foot = along < 1.5 * size && along > -40.0 && abs(dot(from, vec2(-into.y, into.x))) < fall.lip.w + 60.0;
-            if (foot && level < fall.lip.y + 1.0) level = min(level, fall.direction.z);
+            bool foot = along < 1.5 * size && along > -160.0 && abs(dot(from, vec2(-into.y, into.x))) < fall.lip.w + 60.0;
+            if (foot && level < fall.lip.y + 1.0) {
+                level = min(level, fall.direction.z);
+
+                // farther away the grid is too coarse for them, their normals stay (water.frag)
+                float strength = poolStrength(xz, fall) * (1.0 - smoothstep(60.0, 140.0, dist));
+                if (strength > 0.01) outLift = poolWave(xz, fall, strength, scene.cameraFrac.w).height;
+            }
         }
-        world = vec3(xz.x, level, xz.y);
+        world = vec3(xz.x, level + outLift, xz.y);
         normal = vec3(0.0, 1.0, 0.0);
         outSwamp = swampW;
         outRiver = river ? water.weight : 0.0;
         fade = 0.0;
     } else {
         // on the shallow ground the waves of the shore take over (water.frag computes their normals)
-        float near = 1.0 - smoothstep(35.0, 100.0, dist);
-        float depth = dist < 600.0 ? SEA_LEVEL - surfaceAt(xz).height : SHORE_DEPTH;
-        vec3 offset = gerstner(xz, scene.cameraFrac.w, fade * smoothstep(0.5, SHORE_DEPTH, depth), normal);
-        if (near > 0.0 && depth < SHORE_DEPTH && depth > -3.0) offset.y += near * shoreWave(xz, depth, scene.cameraFrac.w).height;
-        world = vec3(xz.x, SEA_LEVEL, xz.y) + offset;
+        float sea = seaState(gl_InstanceIndex >> 1);
+        float near = 1.0 - smoothstep(mix(35.0, 100.0, sea), mix(100.0, 400.0, sea), dist);
+        float depth = dist < 600.0 + 2400.0 * step(0.001, sea) ? SEA_LEVEL - surfaceAt(xz).height : 100.0;
+
+        // at a cliff the water keeps its waves up to the wall and into it
+        if (depth < shoreDepth(sea) && dist < 500.0) {
+            float ground = depth, lowest = depth;
+            [[dont_unroll]] for (int i = 0; i < 6; ++i) {
+                float a = 1.0472 * float(i);
+                float beside = SEA_LEVEL - surfaceAt(xz + 7.0 * vec2(cos(a), sin(a))).height;
+                lowest = min(lowest, beside);
+                if (beside > max(ground, 0.0) + 5.0) depth = max(depth, beside);
+            }
+
+            // no breakers at the foot of a wall
+            if (depth > 0.0) near *= smoothstep(-9.0, -4.0, lowest);
+        }
+        float storm = stormShare(depth, sea);
+        WaveSum waves = seaWaves(xz, scene.cameraFrac.w, fade * smoothstep(0.5, SHORE_DEPTH, depth), storm, dist);
+        normal = waves.normal;
+        outLift = storm > 0.0 ? waves.offset.y : 0.0;
+        if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWave(xz, depth, scene.cameraFrac.w, sea).height;
+        world = vec3(xz.x, SEA_LEVEL, xz.y) + waves.offset;
         outSwamp = -1.0;
         outRiver = 0.0;
     }

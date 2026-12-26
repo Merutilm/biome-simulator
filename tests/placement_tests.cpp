@@ -9,7 +9,9 @@
 #include <cstdio>
 #include <random>
 #include "terrain/Density.hpp"
+#include "app/WeatherCycle.hpp"
 #include "terrain/RegionSearch.hpp"
+#include "terrain/SeaWaves.hpp"
 #include "vegetation/DripstonePlacement.hpp"
 #include "vegetation/PlantPlacement.hpp"
 #include "vegetation/RuinPlacement.hpp"
@@ -89,6 +91,49 @@ namespace {
         }
         check(deep > 0, "halls exist at depth");
         check(shallow == 0, "halls stay closed near the surface");
+    }
+
+    /** One storm in three periods, no jumps, and waves of about 15 m that shallow water breaks. */
+    void testWeather() {
+        using Weather = SimSettings::World::Weather;
+        constexpr float STEP = 0.25f;
+        bool storms = true, steady = true, calm = true;
+        for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
+            for (int block = 0; block < 6; ++block) {
+                int count = 0;
+                for (int k = 0; k < 3; ++k) count += WeatherCycle::target((3 * block + k + 0.7) * WeatherCycle::PERIOD, seed) > 0.95f;
+                storms = storms && count == 1;
+                calm = calm && WeatherCycle::target((3 * block + 0.2) * WeatherCycle::PERIOD, seed) == 0.0f;
+            }
+            WeatherCycle weather;
+            weather.update(0.0f, 0.0, seed, Weather::CYCLE);
+            float level = weather.getLevel(), sea = weather.getSea(), highest = 0;
+            for (int i = 1; i < static_cast<int>(3.0 * WeatherCycle::PERIOD / STEP); ++i) {
+                weather.update(STEP, i * STEP, seed, Weather::CYCLE);
+                steady = steady && std::abs(weather.getLevel() - level) < 0.01f && std::abs(weather.getSea() - sea) < 0.01f;
+                level = weather.getLevel();
+                sea = weather.getSea();
+                highest = std::max(highest, sea);
+            }
+            storms = storms && highest > 0.99f;
+        }
+
+        // m between the highest and the lowest water at a place
+        const auto range = [](const float depth, const float sea) {
+            float low = 0, high = 0;
+            for (int i = 0; i < 2400; ++i) {
+                const float y = calc::sea_height({300.0f, -80.0f}, 0.25f * static_cast<float>(i), depth, sea);
+                low = std::min(low, y);
+                high = std::max(high, y);
+            }
+            return high - low;
+        };
+        check(storms, "one storm in three periods");
+        check(calm, "fair weather between them");
+        check(steady, "the weather and the sea change without jumps");
+        check(range(200.0f, 1.0f) > 13.0f && range(200.0f, 1.0f) < 19.0f, "waves of about 15 m in a storm");
+        check(range(200.0f, 0.0f) < 1.5f, "low waves in fair weather");
+        check(range(6.0f, 1.0f) < 6.0f, "shallow water lowers the waves");
     }
 
     /** The rivers fall over their steps and are level everywhere else. */
@@ -231,6 +276,7 @@ int main() {
     testHalls();
     testCliffs();
     testWaterfalls();
+    testWeather();
     testPlacement();
     testRuins();
     std::printf("%d failed\n", failures);

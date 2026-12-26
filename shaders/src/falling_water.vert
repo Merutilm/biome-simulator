@@ -23,13 +23,16 @@ layout (set = 0, binding = 1) uniform accelerationStructureEXT tlas;
 layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec4 outSheet;       // x: across (m), y: s since the lip, z: 0 lip .. 1 foot, w: how solid
 layout (location = 2) out vec3 outLight;
-layout (location = 3) flat out float outKind;  // 0 sheet, 1 puff
+layout (location = 3) flat out float outKind;  // 0 sheet, 1 mist, 2 drops
 layout (location = 4) out vec2 outCorner;
 
 // GPCFallingWater
 const int ACROSS = 48;
 const int DOWN = 28;
-const int PUFFS = 72;
+const int MIST = 72;
+
+// the ones from MIST on are clouds of drops
+const int PUFFS = 480;
 
 float hash1(uint x) {
     x ^= x >> 16;
@@ -56,38 +59,54 @@ vec3 waterLight(vec3 rel) {
 
     // white water mixes the light of the sky and of the ground
     vec3 ambient = SKY_AMBIENT;
-    ambient = 1.25 * mix(ambient, vec3(dot(ambient, vec3(0.2126, 0.7152, 0.0722))), 0.5);
+    ambient = (2.0 + 1.5 * SKY_LIGHT.overcast) * mix(ambient, vec3(dot(ambient, vec3(0.2126, 0.7152, 0.0722))), 0.8);
     return KEY_COLOR * 0.45 * lit + ambient;
 }
 
 void puff(int id, FallingPlace place, vec2 corner) {
     float t = scene.cameraFrac.w;
+    float sea = seaState(gl_InstanceIndex / (MAX_FALLING_PLACES + 1));
     uint h = uint(id) * 0x9E3779B9u ^ floatBitsToUint(place.lip.x);
     vec2 into = place.direction.xy, side = vec2(-into.y, into.x);
-    float a = hash1(h), b = hash1(h ^ 0x68E31DA4u), c = hash1(h ^ 0xB5297A4Du);
+    float a = hash1(h), b = hash1(h ^ 0x68E31DA4u), c = hash1(h ^ 0xB5297A4Du), e = hash1(h ^ 0x1B56C4E9u);
     float across = (2.0 * a - 1.0) * place.lip.w;
     vec3 world;
     float radius, alpha;
+    bool drops = id >= MIST;
     if (place.direction.w > 0.5) {
-        // surf: the wave hits, the water flies up and falls back
+        // surf: the wave hits, the water flies up in fans and falls back
         vec2 xz = place.lip.xz + side * across;
-        float since = shorePhase(xz, max(-place.direction.z, 0.0), t) * SHORE_PERIOD - 0.35 * b;
-        float speed = (4.5 + 8.0 * c * c) * shoreSwell(xz, t);
+        float depth = max(-place.direction.z, 0.0);
+        float since = shorePhase(xz, depth, t) * SHORE_PERIOD - 0.55 * b;
+        float fan = 0.6 + 0.65 * smoothstep(-0.25, 0.35, gradientNoise(vec3(xz / 9.0, floor((t - since) / SHORE_PERIOD + 0.5)), 110u));
+        float speed = (4.0 + 9.0 * c) * fan * sqrt(shoreSwell(xz, t, 0.0)) * (1.0 + 1.1 * sea);
         float flight = 2.0 * speed / 9.81;
         float life = since / flight;
         if (life < 0.0 || life > 1.0) return;
-        world = vec3(xz.x, speed * since - 4.905 * since * since, xz.y);
-        world.xz -= into * (0.8 + (0.6 + 1.5 * b) * since);
-        radius = mix(0.7, 2.8, life);
-        alpha = 0.55 * (1.0 - life) * smoothstep(0.0, 0.08, life);
+        float base = 0.12 * min(0.8 * depth, 1.0 + 6.0 * sea);
+        world = vec3(xz.x, base + speed * since - 4.905 * since * since, xz.y);
+        world.xz -= into * (0.8 + (0.8 + 3.5 * e * e) * since) - side * (e - 0.5) * 7.0 * since;
+        radius = (drops ? mix(0.5, 1.6, life) : mix(1.2, 4.2, life)) * (1.0 + 0.8 * sea);
+        alpha = (drops ? 0.95 : 0.5) * (1.0 - life * life) * smoothstep(0.0, 0.05, life);
+    } else if (drops) {
+        // the falling water throws up drops from the pool
+        float drop = place.lip.y - place.direction.z;
+        float speed = sqrt(drop) * (0.7 + 1.1 * c);
+        float flight = 2.0 * speed / 9.81;
+        float life = fract(t / flight + b);
+        float since = life * flight;
+        vec2 xz = place.lip.xz + side * across - into * (fallingReach(drop) + (e * 1.1 - 0.15) * 0.35 * sqrt(drop) * (1.0 + 2.0 * since));
+        world = vec3(xz.x, place.direction.z + speed * since - 4.905 * since * since, xz.y);
+        radius = mix(0.5, 1.5, life) * (0.6 + 0.012 * drop);
+        alpha = 0.9 * (1.0 - life * life);
     } else {
         // mist: rises from the pool and drifts away
         float drop = place.lip.y - place.direction.z;
         float duration = 5.0 + 4.0 * b;
         float life = fract(t / duration + c);
-        vec2 xz = place.lip.xz + side * across - into * (fallingReach(drop) + (0.3 + 0.7 * a) * (2.0 + 0.45 * drop) * life);
-        world = vec3(xz.x, place.direction.z + 0.6 + (0.15 + 0.35 * b) * drop * life, xz.y);
-        radius = mix(2.0, 4.0 + 0.24 * drop, life);
+        vec2 xz = place.lip.xz + side * across - into * (fallingReach(drop) + (0.3 + 0.7 * a) * (2.0 + 0.6 * drop) * life);
+        world = vec3(xz.x, place.direction.z + 0.6 + (0.15 + 0.4 * b) * drop * life, xz.y);
+        radius = mix(2.0, 4.0 + 0.26 * drop, life);
         alpha = 0.34 * sin(3.14159 * life) * (1.0 - 0.5 * life);
     }
     vec3 rel = world - cameraWorld(scene);
@@ -101,7 +120,7 @@ void puff(int id, FallingPlace place, vec2 corner) {
     outLight = sceneFog(waterLight(rel + vec3(0.0, 0.5, 0.0)) * 0.9, rel, scene);
     rel += (right * corner.x + up * corner.y) * radius;
     outRelPos = rel;
-    outKind = 1.0;
+    outKind = drops ? 2.0 : 1.0;
     outCorner = corner;
     outSheet = vec4(a * 40.0, b * 40.0, 0.0, alpha);
     gl_Position = scene.viewProj * vec4(rel, 1.0);

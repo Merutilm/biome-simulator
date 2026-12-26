@@ -3,6 +3,7 @@
 //
 
 #pragma once
+#include <future>
 #include <glm/glm.hpp>
 #include <vector>
 #include <vulkan-helper/engine/Engine.hpp>
@@ -14,12 +15,13 @@ namespace merutilm::biome {
 
     /**
      * The waterfalls around the camera and the places where the sea breaks on a cliff, in a buffer for the shaders that
-     * draw them (falling_water.glsl). Searched anew after the camera moved on.
+     * draw them (falling_water.glsl). Searched anew, in the background, after the camera moved on.
      * Created before the scene pipelines (their descriptors read it).
      */
     class FallingWater {
     public:
-        static constexpr uint32_t MAX_PLACES = 24;
+        static constexpr uint32_t MAX_PLACES = 40;
+        static constexpr uint32_t MAX_FALLS = 8;
 
         // the frames in flight still read the lists before the newest one
         static constexpr uint32_t LISTS = 4;
@@ -34,13 +36,21 @@ namespace merutilm::biome {
         };
 
     private:
+        /** Result of a search: the falls, then the surf. */
+        struct Found {
+            std::vector<Place> places = {};
+            uint32_t falls = 0;
+        };
+
         /** One list: the first element is the header. */
         static constexpr uint32_t STRIDE = MAX_PLACES + 1;
         vkh::Core &core;
         vkh::BufferContext buffer{};
         uint32_t list = 0;
-        uint32_t falls = 0;
-        uint32_t surf = 0;
+        Found found = {};
+
+        // up to 20 ms near cliffs: not on the thread of the frames
+        std::future<Found> pending = {};
         bool searched = false;
         uint32_t searchedSeed = 0;
         glm::vec2 searchedAt = {};
@@ -62,19 +72,22 @@ namespace merutilm::biome {
         [[nodiscard]] uint32_t getFirst() const { return list * STRIDE + 1; }
 
         /** The waterfalls come first, the places with surf behind them. */
-        [[nodiscard]] uint32_t getFalls() const { return falls; }
+        [[nodiscard]] uint32_t getFalls() const { return found.falls; }
 
-        [[nodiscard]] uint32_t getSurf() const { return surf; }
+        [[nodiscard]] uint32_t getSurf() const { return static_cast<uint32_t>(found.places.size()) - found.falls; }
 
         /** The newest list, for the shaders that get it with their instance. */
         [[nodiscard]] uint32_t getList() const { return list; }
 
-        /** Before the draws of a frame are recorded. */
-        void update(uint32_t seed, glm::vec2 camera);
+        /** Writes the list of this frame, before its draws are recorded. sea: WeatherCycle::getSea */
+        void update(uint32_t seed, glm::vec2 camera, float sea);
 
         static FallingWater &get();
 
     private:
+        /** The nearest waterfalls and places with surf, from the farthest on. */
+        static Found search(uint32_t seed, glm::vec2 camera);
+
         /** Points on the walls of the cliffs that stand in the sea, near the camera. */
         static std::vector<Place> findSurf(uint32_t seed, glm::vec2 camera);
     };

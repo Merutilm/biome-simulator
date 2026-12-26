@@ -218,10 +218,11 @@ namespace merutilm::biome {
             settings.graphics.renderScale = std::clamp(static_cast<float>(std::atof(scale)), 0.5f, 1.0f);
             renderScaleChanged = true;
         }
-        if (const char *weather = std::getenv("BIOME_SIM_WEATHER")) { // storm | fog
+        if (const char *weather = std::getenv("BIOME_SIM_WEATHER")) { // cycle | storm | fog
             using Weather = SimSettings::World::Weather;
             settings.world.weather = std::strcmp(weather, "storm") == 0 ? Weather::STORM
                                    : std::strcmp(weather, "fog") == 0   ? Weather::FOG
+                                   : std::strcmp(weather, "cycle") == 0 ? Weather::CYCLE
                                                                         : Weather::NATURAL;
         }
         if (const char *view = std::getenv("BIOME_SIM_VIEW")) {
@@ -503,9 +504,16 @@ namespace merutilm::biome {
                                                                 (settings.graphics.headlamp ? RENDER_HEADLAMP : 0u) |
                                                                 (settings.graphics.shadows ? 0u : RENDER_NO_SHADOWS) |
                                                                 (settings.graphics.waterReflections ? 0u : RENDER_NO_REFLECTIONS) |
-                                                                (settings.world.weather == SimSettings::World::Weather::STORM ? RENDER_WEATHER_STORM : 0u) |
                                                                 (settings.world.weather == SimSettings::World::Weather::FOG ? RENDER_WEATHER_FOG : 0u)),
-                                             settings.graphics.lightShafts ? settings.graphics.lightShaftStrength : 0.0f)};
+                                             packWeather(settings.graphics.lightShafts ? settings.graphics.lightShaftStrength : 0.0f,
+                                                         weather.getLevel(), weather.getWetness()))};
+    }
+
+    double BiomeSimApp::seaLevel() const {
+        const float depth = Constants::SEA_LEVEL - surfaceHeight;
+        if (depth <= 0.0f) return Constants::SEA_LEVEL;
+        const glm::vec2 xz = {camera.position.x, camera.position.z};
+        return Constants::SEA_LEVEL + calc::sea_height(xz, static_cast<float>(sceneTime), depth, weather.getSea());
     }
 
     void BiomeSimApp::updateCameraMedium() {
@@ -527,7 +535,7 @@ namespace merutilm::biome {
         cameraFlags = 0;
         if (calc::terrain_density(p, seed) > 0.0f) {
             cameraFlags |= CAMERA_IN_ROCK; // LOD-0 density: what is drawn around the camera
-        } else if (camera.position.y < Constants::SEA_LEVEL && cameraDepth < 0.0) {
+        } else if (camera.position.y < seaLevel() && cameraDepth < 0.0) {
             cameraFlags |= CAMERA_IN_WATER;
         }
     }
@@ -716,7 +724,7 @@ namespace merutilm::biome {
                                      static_cast<float>(camera.position.y - settings.controls.eyeHeight + 1.0),
                                      static_cast<float>(camera.position.z), streamer->getSeed(), 300.0f);
         }
-        return std::max(static_cast<double>(surfaceHeight), static_cast<double>(Constants::SEA_LEVEL));
+        return std::max(static_cast<double>(surfaceHeight), seaLevel());
     }
 
     void BiomeSimApp::moveVertically(const float dt) {
@@ -867,6 +875,7 @@ namespace merutilm::biome {
         if (!menuOpen && !mapOpen) {
             moveCamera(dt);
         }
+        weather.update(dt, sceneTime, streamer->getSeed(), settings.world.weather);
         updateCameraMedium();
         updateMist(dt);
 
@@ -894,6 +903,7 @@ namespace merutilm::biome {
         grass->update(*streamer, camera.position);
 
         renderer->setScene(buildScene(), camera.position);
+        renderer->setSea(weather.getSea());
         renderer->setMapOpen(mapOpen);
         if (mapOpen) {
             const VkExtent2D extent = rootWindowContext->getSwapchain().getSwapchainExtent();
@@ -1137,6 +1147,8 @@ namespace merutilm::biome {
                                                               .positionX = camera.position.x,
                                                               .positionZ = camera.position.z,
                                                               .teleportFailed = teleportFailed,
+                                                              .weather = weather.name(),
+                                                              .waveHeight = 1.0f + 14.0f * weather.getSea(),
                                                               .debug = debugOverlay,
                                                               .outputExtent = output,
                                                               .internalExtent = internal,

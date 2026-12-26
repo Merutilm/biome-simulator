@@ -5,6 +5,7 @@
 #include "FallingWater.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <stdexcept>
 #include "terrain/Density.hpp"
@@ -34,12 +35,24 @@ namespace merutilm::biome {
         return *current;
     }
 
-    void FallingWater::update(const uint32_t seed, const glm::vec2 camera) {
-        constexpr float STEP = 60.0f, FALL_DISTANCE = 2000.0f;
-        if (searched && searchedSeed == seed && glm::distance(camera, searchedAt) < STEP) return;
-        searched = true;
-        searchedSeed = seed;
-        searchedAt = camera;
+    void FallingWater::update(const uint32_t seed, const glm::vec2 camera, const float sea) {
+        constexpr float STEP = 60.0f;
+        if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) found = pending.get();
+        if (!pending.valid() && (!searched || searchedSeed != seed || glm::distance(camera, searchedAt) >= STEP)) {
+            searched = true;
+            searchedSeed = seed;
+            searchedAt = camera;
+            pending = std::async(std::launch::async, search, seed, camera);
+        }
+        list = (list + 1) % LISTS;
+        const Place header = {.lip = {static_cast<float>(getFalls()), static_cast<float>(getSurf()), sea, 0.0f}, .direction = {}};
+        auto *target = static_cast<Place *>(static_cast<void *>(buffer.mappedMemory)) + STRIDE * list;
+        target[0] = header;
+        std::ranges::copy(found.places, target + 1);
+    }
+
+    FallingWater::Found FallingWater::search(const uint32_t seed, const glm::vec2 camera) {
+        constexpr float FALL_DISTANCE = 2000.0f;
         std::vector<Place> places;
         for (const Waterfall &fall: waterfallsNear(seed, camera, FALL_DISTANCE)) {
             places.push_back({.lip = {fall.lip.x, fall.upper, fall.lip.y, fall.halfWidth},
@@ -48,27 +61,22 @@ namespace merutilm::biome {
         std::vector<Place> breakers = findSurf(seed, camera);
 
         // the nearest of each kind, drawn from the farthest on: they are blended
-        const auto keep = [camera](std::vector<Place> &list, const size_t most) {
-            std::ranges::sort(list, {}, [camera](const Place &place) { return glm::distance(glm::vec2(place.lip.x, place.lip.z), camera); });
-            if (list.size() > most) list.resize(most);
-            std::ranges::reverse(list);
+        const auto keep = [camera](std::vector<Place> &some, const size_t most) {
+            std::ranges::sort(some, {}, [camera](const Place &place) { return glm::distance(glm::vec2(place.lip.x, place.lip.z), camera); });
+            if (some.size() > most) some.resize(most);
+            std::ranges::reverse(some);
         };
-        keep(places, MAX_PLACES / 3);
-        falls = static_cast<uint32_t>(places.size());
+        keep(places, MAX_FALLS);
+        const auto falls = static_cast<uint32_t>(places.size());
         keep(breakers, MAX_PLACES - falls);
-        surf = static_cast<uint32_t>(breakers.size());
         places.insert(places.end(), breakers.begin(), breakers.end());
-        list = (list + 1) % LISTS;
-        const Place header = {.lip = {static_cast<float>(falls), static_cast<float>(surf), 0.0f, 0.0f}, .direction = {}};
-        auto *target = static_cast<Place *>(static_cast<void *>(buffer.mappedMemory)) + STRIDE * list;
-        target[0] = header;
-        std::ranges::copy(places, target + 1);
+        return {.places = std::move(places), .falls = falls};
     }
 
     std::vector<FallingWater::Place> FallingWater::findSurf(const uint32_t seed, const glm::vec2 camera) {
         std::vector<Place> places;
-        constexpr int RINGS = 5;
-        constexpr float SPACING = 45.0f, WALL = 16.0f;
+        constexpr int RINGS = 10;
+        constexpr float SPACING = 30.0f, WALL = 16.0f;
         const glm::vec2 middle = glm::floor(camera / SPACING);
         for (int k = 0; k < (2 * RINGS + 1) * (2 * RINGS + 1); ++k) {
             const glm::vec2 xz = (middle + glm::vec2(k % (2 * RINGS + 1) - RINGS, k / (2 * RINGS + 1) - RINGS)) * SPACING;

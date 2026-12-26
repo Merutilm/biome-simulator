@@ -38,7 +38,7 @@ void main() {
         float hgt = max(v.position.y * inst.params.x, 0.0);
         vec2 worldXZ = rel.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * 64.0;
         float time = scene.cameraFrac.w;
-        float gust = windGust(worldXZ, time);
+        float gust = windGust(worldXZ, time) * (1.0 + 1.6 * stormLevel(scene));
         float k = hgt * hgt * 0.0011 * gust * (1.0 + 0.25 * sin(time * 1.7 + dot(worldXZ, vec2(0.11, 0.07))));
         rel.xz += WIND_DIRECTION * k;
         rel.y -= k * k * 0.5 / max(hgt, 0.5);

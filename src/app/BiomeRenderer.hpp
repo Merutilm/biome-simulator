@@ -111,6 +111,7 @@ namespace merutilm::biome {
         std::unique_ptr<GiVolume> giVolume = nullptr;
         std::unique_ptr<SurfaceCache> surfaceCache = nullptr;
         std::unique_ptr<FallingWater> fallingWater = nullptr;
+        float sea = 0;
         CPCSurfaceFill *surfaceFill = nullptr;
         CPCCloudShadow *cloudShadow = nullptr;
         std::unique_ptr<WorldMap> worldMap = nullptr;
@@ -154,6 +155,9 @@ namespace merutilm::biome {
         void bindGrass(GrassSystem &system);
 
         void setSwampVisible(bool visible);
+
+        /** State of the sea: WeatherCycle::getSea */
+        void setSea(const float state) { sea = state; }
 
         /** Full GI probe updates for a few frames (after a teleport). */
         void resetGi() const { if (giVolume) giVolume->requestWarmup(8); }

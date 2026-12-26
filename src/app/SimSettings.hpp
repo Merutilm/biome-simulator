@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -21,7 +21,9 @@ namespace merutilm::biome {
 
         struct World {
             int seed = 1337;          // < 2^24: passed to shaders as an exact float
-            enum class Weather { NATURAL, STORM, FOG } weather = Weather::NATURAL; // NATURAL: from the climate fields
+            
+            // CYCLE: calm, rain and storms in turn (WeatherCycle); NATURAL: showers only, where the climate brings them
+            enum class Weather { CYCLE, NATURAL, STORM, FOG } weather = Weather::CYCLE;
         } world;
 
         struct Graphics {

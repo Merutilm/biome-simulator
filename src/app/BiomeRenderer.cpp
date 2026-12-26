@@ -407,7 +407,7 @@ namespace merutilm::biome {
                 sceneGraph->setGrassCommandOffset(static_cast<VkDeviceSize>(frameIndex) * GrassSystem::COMMAND_STRIDE);
             }
         }
-        fallingWater->update(static_cast<uint32_t>(scene.cameraChunk.w), {cameraPosition.x, cameraPosition.z});
+        fallingWater->update(static_cast<uint32_t>(scene.cameraChunk.w), {cameraPosition.x, cameraPosition.z}, sea);
         surfaceCache->cmdUpdate(cbh, frameIndex, scene, *surfaceFill, *cloudShadow);
         timestamps->cmdWrite(cbh, frameIndex, TS_PRE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         if (streamer != nullptr && giPass->isBound() && (static_cast<uint32_t>(scene.params.z) & RENDER_NO_GI) == 0) {

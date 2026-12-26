@@ -22,6 +22,10 @@ namespace merutilm::biome::ui {
         // the last teleport request found no such place
         bool teleportFailed = false;
 
+        // of the moment, and the height of the waves on the open sea (m)
+        const char *weather = "";
+        float waveHeight = 0;
+
         // the debug overlay is open: shows what is only for development
         bool debug = false;
         VkExtent2D outputExtent = {};

@@ -115,11 +115,11 @@ namespace merutilm::biome {
 
     void SurfaceCache::cmdUpdateClouds(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene,
                                        CPCCloudShadow &clouds) {
-        const uint32_t flags = static_cast<uint32_t>(scene.params.z) & (RENDER_WEATHER_STORM | RENDER_NO_CLOUDS);
+        const uint32_t flags = static_cast<uint32_t>(scene.params.z) & RENDER_NO_CLOUDS;
         const glm::vec3 sun = glm::normalize(glm::vec3(scene.sunDir));
         const glm::vec3 camera = glm::vec3(glm::ivec3(scene.cameraChunk)) * 64.0f + glm::vec3(scene.cameraFrac);
         const float time = scene.cameraFrac.w;
-        // a teleport, another hour, another weather: the whole map at once. -0.145: the moon takes over (nightFactor)
+        // a teleport, another hour: the whole map at once. -0.145: the moon takes over (nightFactor)
         const bool all = !cloudFilled || flags != cloudFlags || glm::distance(camera, cloudCamera) > 200.0f ||
                          glm::distance(sun, cloudSun) > 0.002f || (sun.y < -0.145f) != (cloudSun.y < -0.145f) ||
                          std::abs(time - cloudTime) > 1.0f;

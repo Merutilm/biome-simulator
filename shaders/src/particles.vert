@@ -81,6 +81,13 @@ void precipitationParticle(uint id, vec2 corner) {
     float speed = snow ? 1.1 : 8.5;
     vec3 streak = vec3(0.0);
     vec3 wind = vec3(2.2, 0.0, 1.0); // along the cloud drift
+
+    // in a storm ever more drops are swept along, each with a gust of its own
+    float swept = smoothstep(0.65, 1.0, stormLevel(scene));
+    if (fract(h.x * 57.0) < swept) {
+        wind = vec3(12.0, 0.0, 8.0) * (0.7 + 0.7 * fract(h.y * 31.0));
+        speed *= snow ? 2.5 : 1.15;
+    }
     vec3 vel = vec3(wind.x, -speed, wind.z);
     vec3 drivenSway = vec3(0.0);
     vec3 g = hash3(id ^ 0x1B873593u); // variety of the driven flakes

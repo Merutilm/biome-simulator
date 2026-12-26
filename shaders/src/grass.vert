@@ -62,7 +62,7 @@ void main() {
 
     float time = scene.cameraFrac.w;
     vec2 worldXZ = root.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0;
-    float gust = windGust(worldXZ, time);
+    float gust = windGust(worldXZ, time) * (1.0 + 1.3 * stormLevel(scene));
     float flutter = sin(time * 4.7 + dot(worldXZ, vec2(1.3, 0.7))) * 0.25;
     float bend = v.position.y * v.position.y * height * 0.35 * (gust + flutter);
     if (variant == GRASS_SEA) { // the swell moves it slowly to and fro

@@ -11,7 +11,9 @@
 #include "BiomeRenderer.hpp"
 #include "FlyCamera.hpp"
 #include "SimSettings.hpp"
+#include "WeatherCycle.hpp"
 #include "../terrain/RegionSearch.hpp"
+#include "../terrain/SeaWaves.hpp"
 #include "../ui/LoadingScreen.hpp"
 #include "../ui/MapScreen.hpp"
 #include "../ui/OptionsMenu.hpp"
@@ -80,6 +82,7 @@ namespace merutilm::biome {
         double cameraDepth = 0;      // surfaceHeight - camera y: > 0 underground, < 0 above / in water
         uint32_t cameraFlags = 0;    // CAMERA_IN_ROCK | CAMERA_IN_WATER (ScenePipelines.hpp)
         float mistLevel = 0;         // height of the mist in the valleys of a plateau (m), 0: none
+        WeatherCycle weather = {};
         float mistTarget = 0;        // what mistLevel moves toward
 
     public:
@@ -189,6 +192,9 @@ namespace merutilm::biome {
         void applyStartupOverrides();
 
         [[nodiscard]] ScenePush buildScene() const;
+
+        /** Height of the sea over the camera, with its waves. */
+        [[nodiscard]] double seaLevel() const;
 
         [[nodiscard]] glm::vec3 sunDirection() const;
     };
