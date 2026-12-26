@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -10,8 +11,10 @@
 #include "../vegetation/GrassSystem.hpp"
 #include "../vulkan/RenderGraphs.hpp"
 #include "../vulkan/PostComputePipelines.hpp"
+#include "../vulkan/SurfaceComputePipelines.hpp"
 #include "../render/GiVolume.hpp"
 #include "../render/MaterialTextures.hpp"
+#include "../render/SurfaceCache.hpp"
 #include "../render/DlssUpscaler.hpp"
 
 namespace merutilm::biome {
@@ -85,6 +88,9 @@ namespace merutilm::biome {
         CPCGiUpdate *giPass = nullptr;
         std::unique_ptr<MaterialTextures> materials = nullptr; // before the pipelines (their descriptors sample it)
         std::unique_ptr<GiVolume> giVolume = nullptr;
+        std::unique_ptr<SurfaceCache> surfaceCache = nullptr;
+        CPCSurfaceFill *surfaceFill = nullptr;
+        CPCCloudShadow *cloudShadow = nullptr;
         vkh::BufferContext exposureBuffer = {};
         PostSettings post = {};
         VkExtent2D lastBloomExtent = {};

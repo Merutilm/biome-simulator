@@ -16,6 +16,8 @@
 #include "climate.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
+#define SURFACE_BINDING 1
+#include "surface_cache.glsl"
 
 layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec2 outUV;       // x: -1 .. 1 across, y: 0 (ground) .. 1 (top)
@@ -75,17 +77,17 @@ void main() {
     vec4 hi = scene.viewProj * vec4(d2.x, 4500.0 - cam.y, d2.y, 1.0);
     if (outsideX(lo, hi)) { cull(); return; }
 
-    float mountain;
-    InlandWater water;
-    float ground = baseHeightWater(xz, seed, mountain, water);
+    SurfaceSample column = surfaceAt(xz);
+    InlandWater water = column.water;
+    float ground = column.height;
     if (ground < 0.8 || (water.kind != WATER_NONE && water.weight > 0.3 && ground < water.level + 0.6)) { cull(); return; }
-    BiomeSample bs = biomeSample(xz, ground, 0.9, seed);
+    BiomeSample bs = biomeSample(ground, 0.9, column.temperature, column.humidity);
     float density = mix(TREE_DENSITY[bs.primary], TREE_DENSITY[bs.secondary], bs.blend);
     float trees = density * cell * cell;
-    if (float((h >> 20) & 1023u) / 1023.0 >= min(trees, 1.0) || mountain > 0.75) { cull(); return; }
+    if (float((h >> 20) & 1023u) / 1023.0 >= min(trees, 1.0) || column.mountain > 0.75) { cull(); return; }
 
     uint biome = bs.blend > 0.5 ? bs.secondary : bs.primary;
-    float temperature = climateTemperatureSea(xz, seed) - 0.0065 * max(ground, 0.0);
+    float temperature = column.temperature - 0.0065 * max(ground, 0.0);
     if (temperature < -12.0) { cull(); return; } // above the tree line, like the species near the camera
     uint hs = hashU(h ^ 0x5bd1e995u);
     uint form = (biome == BIOME_CONIFEROUS || biome == BIOME_TUNDRA || biome == BIOME_ALPINE ||

@@ -41,9 +41,8 @@ const vec3 CLIMATE_POINTS[8] = vec3[8](
     vec3(float(BIOME_SNOW), -15.0, 0.5)
 );
 
-BiomeSample biomeSample(vec2 xz, float height, float upY, uint seed) {
-    float tEff = climateTemperatureSea(xz, seed) - 0.0065 * max(height, 0.0);
-    float hum = climateHumidity(xz, seed);
+BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum) {
+    float tEff = temperatureSea - 0.0065 * max(height, 0.0);
     float d0 = 1e9, d1 = 1e9;
     uint b0 = BIOME_GRASSLAND, b1 = BIOME_GRASSLAND;
     for (int i = 0; i < 8; ++i) {
@@ -66,7 +65,7 @@ BiomeSample biomeSample(vec2 xz, float height, float upY, uint seed) {
     if (c > w) { w = c; rule = BIOME_OCEAN; }
     c = smoothstep(0.62, 0.5, upY) * smoothstep(15.0, 30.0, height);
     if (c > w) { w = c; rule = BIOME_ALPINE; }
-    c = swampWeight(xz, height, seed);
+    c = swampWeight(height, temperatureSea, hum);
     if (c > w) { w = c; rule = BIOME_SWAMP; }
     c = smoothstep(7800.0, 8200.0, height);
     if (c > w) { w = c; rule = BIOME_EXTREME; }
@@ -79,6 +78,10 @@ BiomeSample biomeSample(vec2 xz, float height, float upY, uint seed) {
         s.blend = w;
     }
     return s;
+}
+
+BiomeSample biomeSample(vec2 xz, float height, float upY, uint seed) {
+    return biomeSample(height, upY, climateTemperatureSea(xz, seed), climateHumidity(xz, seed));
 }
 
 // ---------------- grass (per biome) ----------------

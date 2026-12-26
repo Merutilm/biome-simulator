@@ -20,6 +20,7 @@
 layout (push_constant) uniform Push { ScenePush scene; };
 layout (set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 
+#define SURFACE_BINDING 1
 #include "clouds.glsl"
 #include "climate.glsl"
 
@@ -53,17 +54,16 @@ void precipitationParticle(uint id, vec2 corner) {
     vec3 cam = cameraWorld(scene);
     uint seed = uint(scene.cameraChunk.w);
     float t = scene.cameraFrac.w;
-    float temperature = climateTemperatureSea(cam.xz, seed) - 0.0065 * max(cam.y, 0.0);
+    SurfaceSample column = surfaceAt(cam.xz);
+    float temperature = column.temperature - 0.0065 * max(cam.y, 0.0);
     float sunY = normalize(scene.sunDir.xyz).y;
     float storm = blizzard(cam.y + scene.params.y, 0.0, temperature, cam.y, sunY);
     if (storm > 0.0) { // cold night in the mountains: are there trees?
-        float mountain;
-        float base = baseHeight(cam.xz, seed, mountain);
-        BiomeSample bs = biomeSample(cam.xz, base, 1.0, seed);
-        storm = blizzard(base, mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend), bs.temperature, cam.y, sunY);
+        BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity);
+        storm = blizzard(column.height, mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend), bs.temperature, cam.y, sunY);
     }
     bool driven = storm > 0.3; // flakes racing by instead of falling
-    float amount = max(precipitation(cam.xz, t, seed), storm);
+    float amount = max(precipitation(cam.xz, column.humidity, t, seed), storm);
     vec3 h = hash3(id ^ 0x2545F491u);
     if (h.z > amount) return;
     bool snow = temperature < 0.5;
@@ -157,10 +157,8 @@ void main() {
     if (fade <= 0.0) return;
 
     vec3 cam = cameraWorld(scene);
-    uint seed = uint(scene.cameraChunk.w);
-    float mountain;
-    float base = baseHeight(cam.xz, seed, mountain);
-    BiomeSample bs = biomeSample(cam.xz, base, 1.0, seed);
+    SurfaceSample column = surfaceAt(cam.xz);
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity);
     float abundance = 0.15 + 0.85 * mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend) * (0.5 + bs.humidity);
     if (hash3(id ^ 0x5bd1e995u).x > abundance) return;
 

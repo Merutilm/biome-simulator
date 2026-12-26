@@ -1,0 +1,71 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-26.
+//
+// The 2D fields of the world (base height, water, climate) and the shadow of the clouds from textures that follow the
+// camera (SurfaceCache, surface_cache.comp, cloud_shadow.comp), instead of evaluating their noise per pixel.
+// Includers declare `scene`, include scene_common.glsl and density.glsl, and define SURFACE_BINDING (set 0: heights,
+// + 1: climate, + 2: cloud shadow) before including. The chunk meshes keep the exact functions.
+
+#ifndef SURFACE_CACHE_GLSL
+#define SURFACE_CACHE_GLSL
+
+const int SURFACE_SIZE = 512;   // SurfaceCache::SIZE: texels per side
+const int SURFACE_LEVELS = 9;   // SurfaceCache::LEVELS: texels of 1, 2, 4 .. 256 m
+const float SURFACE_REACH = 240.0; // texels around the camera that are always filled
+const int CLOUD_SHADOW_LEVELS = 2;
+const float CLOUD_SHADOW_TEXEL[2] = float[](16.0, 128.0); // m, SurfaceCache::CLOUD_TEXEL
+const float CLOUD_SHADOW_REACH = 200.0;
+
+#ifdef SURFACE_BINDING
+layout (set = 0, binding = SURFACE_BINDING) uniform sampler2DArray surfaceHeights; // layer 2 l: height, 2 l + 1: water level
+layout (set = 0, binding = SURFACE_BINDING + 1) uniform sampler2DArray surfaceClimate; // temperature, humidity, mountain, water weight
+layout (set = 0, binding = SURFACE_BINDING + 2) uniform sampler2DArray cloudShadowMap; // transmittance, in the plane of cloudShadowPlane
+
+struct SurfaceSample {
+    float height;      // baseHeight
+    float mountain;
+    float temperature; // at sea level: climateTemperatureSea
+    float humidity;
+    InlandWater water; // kind: WATER_NONE or WATER_RIVER (rivers and lakes)
+};
+
+SurfaceSample surfaceAt(vec2 xz) {
+    vec2 d = abs(xz - cameraWorld(scene).xz);
+    int level = clamp(int(ceil(log2(max(d.x, d.y) / SURFACE_REACH))), 0, SURFACE_LEVELS - 1);
+    vec2 uv = fract((xz / float(1 << level) + 0.5) / float(SURFACE_SIZE)); // toroidal, texel i at i * texel size
+    vec4 climate = textureLod(surfaceClimate, vec3(uv, float(level)), 0.0);
+    SurfaceSample s;
+    s.height = textureLod(surfaceHeights, vec3(uv, float(2 * level)), 0.0).r;
+    s.temperature = climate.x;
+    s.humidity = climate.y;
+    s.mountain = climate.z;
+    s.water.weight = climate.w;
+    s.water.kind = climate.w > 0.0 ? WATER_RIVER : WATER_NONE;
+    s.water.level = climate.w > 0.0 ? textureLod(surfaceHeights, vec3(uv, float(2 * level + 1)), 0.0).r : -1e9;
+    return s;
+}
+
+/**
+ * Depth (m) of the surface point p with normal n below the terrain without caves: about 0 on the surface, the rock
+ * cover on cave walls. s: surfaceAt(p.xz).
+ * s.height - p.y alone is wrong on cliffs, where the base height rises by tens of metres within the mesh error, and in the
+ * mountains, where the noise moves the surface. The base height is therefore also taken reach metres in front of the
+ * surface: lower in front of a cliff, unchanged in a cave. water becomes the one in front of a cliff, too (not the
+ * river on top of it).
+ */
+float surfaceDepth(vec3 p, vec3 n, float reach, SurfaceSample s, inout InlandWater water, uint seed) {
+    float depth = s.height - p.y;
+    if (depth < 4.0) return depth; // the surface for every user: no second lookup
+    SurfaceSample front = surfaceAt(p.xz + n.xz * (reach / max(length(n.xz), 0.05)));
+    float noise = terrainNoise(p, s.mountain, s.water.weight, swampWeight(s.height, s.temperature, s.humidity), seed) / 0.12;
+    if (abs(front.height - p.y) < depth) water = front.water;
+    return min(depth, front.height - p.y) + noise;
+}
+
+/** Reach for surfaceDepth: one and a half voxels of the LOD at this distance from the camera (2 m within 256 m). */
+float surfaceReach(float distance) {
+    return max(3.0, distance / 64.0);
+}
+#endif // SURFACE_BINDING
+
+#endif

@@ -80,10 +80,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     vec3 p = relPos + cameraWorld(scene);
     uint seed = uint(scene.cameraChunk.w);
     float t = scene.cameraFrac.w;
-    float mountain;
-    InlandWater inland;
-    float base = baseHeightWater(p.xz, seed, mountain, inland);
-    float depth = surfaceDepth(p, n, surfaceReach(length(relPos)), base, mountain, inland, seed);
+    SurfaceSample column = surfaceAt(p.xz);
+    InlandWater inland = column.water;
+    float depth = surfaceDepth(p, n, surfaceReach(length(relPos)), column, inland, seed);
     float underground = smoothstep(6.0, 18.0, depth);
     vec3 e = emission(p, n, depth, t);
 
@@ -97,7 +96,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     vec3 tint0 = vec3(0.0);
     vec3 tint1 = vec3(0.0);
     if (!deep) {
-        bs = biomeSample(p.xz, p.y, n.y, seed);
+        bs = biomeSample(p.y, n.y, column.temperature, column.humidity);
         GroundNoise noise = groundNoise(p, relDistance);
         tint0 = biomeGround(bs.primary, noise, relDistance);
         tint1 = biomeGround(bs.secondary, noise, relDistance);

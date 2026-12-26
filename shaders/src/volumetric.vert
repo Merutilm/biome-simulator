@@ -12,6 +12,7 @@
 #include "climate.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
+#define SURFACE_BINDING 2
 #include "clouds.glsl"
 layout (location = 0) out vec2 outUV;
 layout (location = 1) flat out mat4 outInvViewProj;
@@ -25,11 +26,9 @@ void main() {
     outInvViewProj = inverse(scene.viewProj);
     // forests are kilometres wide: the biomes at the camera stand for the air around it
     vec3 cam = cameraWorld(scene);
-    uint seed = uint(scene.cameraChunk.w);
-    float camMountain;
-    float camBase = baseHeight(cam.xz, seed, camMountain);
-    BiomeSample bs = biomeSample(cam.xz, camBase, 1.0, seed);
+    SurfaceSample column = surfaceAt(cam.xz);
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity);
     float treeCover = mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend);
     outForest = treeCover * (0.6 + 0.6 * bs.humidity);
-    outBlizzard = blizzard(camBase, treeCover, bs.temperature, cam.y, normalize(scene.sunDir.xyz).y);
+    outBlizzard = blizzard(column.height, treeCover, bs.temperature, cam.y, normalize(scene.sunDir.xyz).y);
 }

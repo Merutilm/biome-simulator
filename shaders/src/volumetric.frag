@@ -20,6 +20,7 @@
 #include "climate.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
+#define SURFACE_BINDING 2
 #include "clouds.glsl"
 layout (set = 0, binding = 0) uniform sampler2D sceneDepth;
 layout (set = 0, binding = 1) uniform accelerationStructureEXT tlas;
@@ -83,7 +84,6 @@ void main() {
     }
 
     vec3 cam = cameraWorld(scene);
-    uint seed = uint(scene.cameraChunk.w);
     float jitter = interleavedGradientNoise(gl_FragCoord.xy + 5.588238 * mod(floor(scene.cameraFrac.w * 60.0), 64.0));
     float phase = mix(1.0 / (4.0 * PI), phaseHG(dot(dir, sunDir), G), 0.8);
     vec3 ambient = SKY_AMBIENT;
@@ -114,9 +114,7 @@ void main() {
         }
         vec3 x = dir * t;
         float y = cam.y + x.y;
-        float mountain;
-        float ground = baseHeight(cam.xz + x.xz, seed, mountain);
-        float below = ground - y;
+        float below = surfaceAt(cam.xz + x.xz).height - y;
         float sigmaAir = mix(FOG_DENSITY * exp(-max(y - SEA_LEVEL, 0.0) / FOG_HEIGHT), CAVE_DENSITY, smoothstep(2.0, 8.0, below));
         float sigmaForest = FOREST_DENSITY * inForest * exp(-max(-below, 0.0) / FOREST_HEIGHT) *
                             (1.0 - smoothstep(150.0, 320.0, t)) * (1.0 - smoothstep(2.0, 8.0, below));

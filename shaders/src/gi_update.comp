@@ -32,6 +32,7 @@ layout (std430, set = 0, binding = 3) readonly buffer Indices { uint16_t indices
 layout (std430, set = 0, binding = 4) readonly buffer Chunks { ChunkEntry chunks[]; };
 
 #define GI_BINDING 0
+#define SURFACE_BINDING 5
 #define GI_BUFFER_QUALIFIER // read-write here
 #define LIGHTING_NO_AO
 #include "clouds.glsl"
@@ -79,9 +80,9 @@ bool shadowed(vec3 origin, vec3 dir) {
     return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
 
-// texture-mean albedo of the terrain at p, depth below the surface (biome ground, slope rock, snow; underground strata)
-vec3 terrainAlbedo(vec3 p, vec3 n, float depth, uint seed) {
-    BiomeSample bs = biomeSample(p.xz, p.y, n.y, seed);
+// texture-mean albedo of the terrain at p, depth below the surface, column: surfaceAt(p.xz) (biome ground, slope rock, snow; underground strata)
+vec3 terrainAlbedo(vec3 p, vec3 n, float depth, SurfaceSample column) {
+    BiomeSample bs = biomeSample(p.y, n.y, column.temperature, column.humidity);
     GroundNoise noise = groundNoise(p, 1000.0);
     vec3 a = mix(biomeGround(bs.primary, noise, 1000.0), biomeGround(bs.secondary, noise, 1000.0), bs.blend);
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
@@ -111,8 +112,7 @@ void main() {
     vec3 sunDir = normalize(scene.sunDir.xyz);
     vec3 sun = SUN_COLOR * scene.sunDir.w;
     // below the ground a miss must mean that the ray reached the sky, not that the cave is large
-    float probeMountain;
-    float probeDepth = baseHeight(probeWorld.xz, seed, probeMountain) - probeWorld.y;
+    float probeDepth = surfaceAt(probeWorld.xz).height - probeWorld.y;
     if (cascade == 1 && probeDepth > 96.0) return; // the coarse cascade only lights the surface
     bool probeBelow = probeDepth > 2.0;
     float maxDistance = probeBelow ? 40000.0 : cascade == 0 ? 160.0 : 1500.0;
@@ -159,11 +159,10 @@ void main() {
                     ++backHits;
                     radiance = vec3(0.0);
                 } else {
-                    float mountain;
-                    InlandWater water;
-                    float base = baseHeightWater(hitWorld.xz, seed, mountain, water);
-                    float depth = surfaceDepth(hitWorld, n, surfaceReach(length(hitRel)), base, mountain, water, seed);
-                    vec3 albedo = terrainAlbedo(hitWorld, n, depth, seed);
+                    SurfaceSample column = surfaceAt(hitWorld.xz);
+                    InlandWater water = column.water;
+                    float depth = surfaceDepth(hitWorld, n, surfaceReach(length(hitRel)), column, water, seed);
+                    vec3 albedo = terrainAlbedo(hitWorld, n, depth, column);
                     float ndl = max(dot(n, sunDir), 0.0);
                     vec3 direct = vec3(0.0);
                     if (ndl > 0.0 && scene.sunDir.w > 0.0 && !shadowed(hitLocal + n * 0.1, sunDir)) {

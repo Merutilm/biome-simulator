@@ -14,6 +14,8 @@
 #include "density.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
+#define SURFACE_BINDING 7
+#include "surface_cache.glsl"
 
 layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec3 outWorldPos;
@@ -51,11 +53,10 @@ void main() {
     vec3 normal;
     vec3 world;
     if (swamp) {
-        uint seed = uint(scene.cameraChunk.w);
-        float mountain;
-        InlandWater water;
-        float base = baseHeightWater(xz, seed, mountain, water);
-        float swampW = swampWeight(xz, base, seed);
+        SurfaceSample column = surfaceAt(xz);
+        InlandWater water = column.water;
+        float base = column.height;
+        float swampW = swampWeight(base, column.temperature, column.humidity);
         bool river = swampW < 0.5 && water.kind != WATER_NONE;
         // outside any water the vertex sinks below the ground, so triangles that straddle a bank slope under it
         // instead of lifting a sheet of water over the land

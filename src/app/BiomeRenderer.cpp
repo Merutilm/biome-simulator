@@ -47,6 +47,7 @@ namespace merutilm::biome {
     void BiomeRenderer::init() {
         materials = std::make_unique<MaterialTextures>(engine, wc, 512);
         giVolume = std::make_unique<GiVolume>(engine, wc);
+        surfaceCache = std::make_unique<SurfaceCache>(engine);
         // RendererImGui's constructor already attached the ImGui render context; these are the scene contexts.
         sceneContext = vkh::RenderContextUtils::attachRenderContext<RenderGraphScene>(
                 &sceneGraph, configurators, engine, wc,
@@ -104,6 +105,10 @@ namespace merutilm::biome {
         exposurePass->bindState(exposureBuffer);
         exposurePass->setGroupCount({1, 1, 1});
         presentGraph->present->bindExposure(exposureBuffer);
+        surfaceFill = vkh::ComputePipelineConfigurator::createComputePipeline<CPCSurfaceFill>(computeConfigurators, engine, wc);
+        surfaceFill->bindImages();
+        cloudShadow = vkh::ComputePipelineConfigurator::createComputePipeline<CPCCloudShadow>(computeConfigurators, engine, wc);
+        cloudShadow->bindImages();
         giPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCGiUpdate>(computeConfigurators, engine, wc);
         framesBuffer = vkh::BufferContext::createContext(
                 wc.core, {.size = FRAME_DATA_STRIDE * vkh::Constants::MAX_FRAMES_IN_FLIGHT,
@@ -121,6 +126,7 @@ namespace merutilm::biome {
         computeConfigurators.clear();
         vkh::BufferContext::destroyContext(wc.core, exposureBuffer);
         vkh::BufferContext::destroyContext(wc.core, framesBuffer);
+        surfaceCache.reset();
         giVolume.reset();
         materials.reset();
     }
@@ -360,6 +366,7 @@ namespace merutilm::biome {
                 sceneGraph->setGrassCommandOffset(static_cast<VkDeviceSize>(frameIndex) * GrassSystem::COMMAND_STRIDE);
             }
         }
+        surfaceCache->cmdUpdate(cbh, frameIndex, scene, *surfaceFill, *cloudShadow);
         timestamps->cmdWrite(cbh, frameIndex, TS_PRE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         if (streamer != nullptr && giPass->isBound() && (static_cast<uint32_t>(scene.params.z) & RENDER_NO_GI) == 0) {
             const uint32_t probes = giVolume->cmdBeginFrame(cbh, glm::ivec3(scene.cameraChunk), glm::vec3(scene.cameraFrac),

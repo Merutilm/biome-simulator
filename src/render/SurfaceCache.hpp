@@ -1,0 +1,80 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-26.
+//
+
+#pragma once
+#include <array>
+#include <glm/glm.hpp>
+#include <vulkan-helper/engine/Engine.hpp>
+#include <vulkan-helper/engine/context/ImageContext.hpp>
+#include <vulkan-helper/engine/manage/DescriptorManager.hpp>
+
+namespace vkh = merutilm::vkh;
+
+namespace merutilm::biome {
+
+    class CPCSurfaceFill;
+    class CPCCloudShadow;
+    struct ScenePush;
+
+    /**
+     * The 2D fields of the world (base height, water, climate) and the shadow of the clouds in textures around the
+     * camera (surface_cache.glsl), SURFACE_CACHE_DESIGN.md. World-anchored, toroidally addressed: when the camera moves,
+     * only the texels that come into reach are computed. The shadow of the clouds drifts: a band of rows per frame.
+     * Created before the scene pipelines (their descriptors sample it).
+     */
+    class SurfaceCache {
+    public:
+        static constexpr int SIZE = 512;  // SURFACE_SIZE
+        static constexpr int LEVELS = 9;  // SURFACE_LEVELS: texels of 1, 2, 4 .. 256 m
+        static constexpr int CLOUD_LEVELS = 2;
+        static constexpr int CLOUD_ROWS = 32; // rows of the cloud shadow per frame
+
+    private:
+        vkh::Engine &engine;
+        vkh::ImageContext heights{};
+        vkh::ImageContext climate{};
+        vkh::ImageContext cloudShadow{};
+        std::array<glm::ivec2, LEVELS> origins = {}; // world texel of the corner of each level
+        bool filled = false;
+        uint32_t seed = 0;
+        int cloudRow = 0;
+        bool cloudFilled = false;
+        glm::vec3 cloudSun = {0, 1, 0}; // state of the last cloud update
+        glm::vec3 cloudCamera = {0, 0, 0};
+        uint32_t cloudFlags = 0;
+        float cloudTime = 0;
+        static SurfaceCache *current;
+
+    public:
+        explicit SurfaceCache(vkh::Engine &engine);
+
+        ~SurfaceCache();
+
+        SurfaceCache(const SurfaceCache &) = delete;
+        SurfaceCache &operator=(const SurfaceCache &) = delete;
+        SurfaceCache(SurfaceCache &&) = delete;
+        SurfaceCache &operator=(SurfaceCache &&) = delete;
+
+        [[nodiscard]] const vkh::ImageContext &getHeights() const { return heights; }
+        [[nodiscard]] const vkh::ImageContext &getClimate() const { return climate; }
+        [[nodiscard]] const vkh::ImageContext &getCloudShadow() const { return cloudShadow; }
+
+        /** Records what the camera of this frame needs, with the barriers around it. */
+        void cmdUpdate(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, CPCSurfaceFill &fill,
+                       CPCCloudShadow &clouds);
+
+        /** Bindings base .. base + 2: heights, climate, cloud shadow (SURFACE_BINDING in the shaders). */
+        void appendInputs(vkh::DescriptorManager &manager, uint32_t base, VkShaderStageFlags stages) const;
+
+        static SurfaceCache &get();
+
+    private:
+        void cmdFillLevels(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, CPCSurfaceFill &fill);
+
+        void cmdUpdateClouds(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, CPCCloudShadow &clouds);
+
+        static void cmdTransition(VkCommandBuffer cbh, const vkh::ImageContext &image, uint32_t layers, bool writable,
+                                  bool initialized);
+    };
+} // namespace merutilm::biome

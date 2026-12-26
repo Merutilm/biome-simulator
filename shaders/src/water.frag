@@ -22,6 +22,7 @@ layout (std430, set = 0, binding = 2) readonly buffer Chunks { ChunkEntry chunks
 layout (set = 0, binding = 3) uniform accelerationStructureEXT tlas;
 #define MAT_BINDING 4
 #define GI_BINDING 6
+#define SURFACE_BINDING 7
 
 #include "terrain_shading.glsl"
 
@@ -100,13 +101,13 @@ void main() {
     float t = scene.cameraFrac.w;
     SkyLight sky = SKY_LIGHT;
     vec3 sunDir = sky.sunDir;
+    SurfaceSample column = surfaceAt(p.xz);
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
         outColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
     {
-        uint seedIce = uint(scene.cameraChunk.w);
-        float airT = climateTemperatureSea(p.xz, seedIce) - 0.0065 * max(p.y, 0.0);
+        float airT = column.temperature - 0.0065 * max(p.y, 0.0);
         float floes = inland ? 1.0 : smoothstep(0.05, 0.25, gradientNoise(vec3(p.xz * 0.004, 6.1), 86u) +
                                                              0.35 * gradientNoise(vec3(p.xz * 0.03, 7.1), 87u) +
                                                              0.12 * (-7.0 - airT));
@@ -154,10 +155,7 @@ void main() {
     vec3 h = normalize(v + keyDir); // the moon's glitter path at night
     float glint = pow(max(dot(n, h), 0.0), 900.0) * 60.0;
     // shallows: water depth over the (base) terrain -> sediment turbidity, clearer water, shore foam
-    uint seed = uint(scene.cameraChunk.w);
-    float mountain;
-    float ground = baseHeight(p.xz, seed, mountain); // carved bed for rivers and lakes
-    float waterDepth = max(p.y - ground, 0.0);
+    float waterDepth = max(p.y - column.height, 0.0); // the bed of rivers and lakes is carved into the height
     float shallow = 1.0 - smoothstep(0.0, 7.0, waterDepth);
     vec3 sediment = (swamp ? vec3(0.035, 0.032, 0.018) : river ? vec3(0.06, 0.07, 0.05) : vec3(0.075, 0.085, 0.060)) * skyLevel(sky);
     float stir = 0.6 + 0.4 * gradientNoise(vec3(p.xz * 0.05, t * 0.05), 79u);

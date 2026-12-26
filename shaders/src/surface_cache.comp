@@ -1,0 +1,41 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2026-12-26.
+//
+// Fills a rectangle of one level of the surface cache (surface_cache.glsl) with the 2D fields of the world.
+
+#include "density.glsl"
+#include "surface_cache.glsl"
+
+layout (local_size_x = 8, local_size_y = 8) in;
+
+layout (set = 0, binding = 0, r32f) uniform writeonly image2DArray outHeights;
+layout (set = 0, binding = 1, rgba16f) uniform writeonly image2DArray outClimate;
+
+// SurfaceFillPush
+layout (push_constant) uniform Push {
+    ivec2 first; // world texel of the corner of the rectangle
+    ivec2 size;  // texels
+    int level;
+    uint seed;
+};
+
+void main() {
+    if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), size))) return;
+    ivec2 texel = first + ivec2(gl_GlobalInvocationID.xy);
+    vec2 xz = vec2(texel * (1 << level));
+    float mountain;
+    InlandWater water;
+    float height = baseHeightWater(xz, seed, mountain, water);
+    if (water.kind == WATER_NONE || water.weight <= 0.0) { // below the ground: the filter mixes it in along the banks
+        water.level = height - 3.0;
+        water.weight = 0.0;
+    }
+    ivec2 slot = texel & (SURFACE_SIZE - 1);
+    imageStore(outHeights, ivec3(slot, 2 * level), vec4(height));
+    imageStore(outHeights, ivec3(slot, 2 * level + 1), vec4(water.level));
+    imageStore(outClimate, ivec3(slot, level),
+               vec4(climateTemperatureSea(xz, seed), climateHumidity(xz, seed), mountain, water.weight));
+}

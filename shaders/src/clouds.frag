@@ -18,6 +18,7 @@
 layout (push_constant) uniform Push { ScenePush scene; };
 layout (set = 0, binding = 0) uniform sampler2D sceneDepth;
 
+#define SURFACE_BINDING 1
 #include "clouds.glsl"
 
 layout (location = 0) in vec2 inUV;

@@ -1,0 +1,35 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2026-12-26.
+//
+// Transmittance of the cloud layer toward the sun (at night the moon) for the points of the plane cloudShadowPlane
+// around the camera: what lies on one ray of the sun shares a texel. Both levels, a band of rows per call.
+
+#include "scene_common.glsl"
+#include "density.glsl"
+
+// viewProj[0].x: the first row (CPCCloudShadow::setRows), the matrix itself is not used
+layout (push_constant) uniform Push { ScenePush scene; };
+#define SURFACE_BINDING 0
+#include "clouds.glsl"
+
+layout (local_size_x = 8, local_size_y = 8) in;
+
+layout (set = 0, binding = 3, r32f) uniform writeonly image2DArray outShadow;
+
+void main() {
+    ivec2 slot = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, int(scene.viewProj[0].x));
+    vec3 sunDir = KEY_DIR;
+    int level = int(gl_GlobalInvocationID.z);
+    float texel = CLOUD_SHADOW_TEXEL[level];
+    // the world texel around the camera that belongs to this slot
+    ivec2 origin = ivec2(floor(cloudShadowPlane(cameraWorld(scene), sunDir) / texel)) - SURFACE_SIZE / 2;
+    ivec2 world = origin + ((slot - origin) & (SURFACE_SIZE - 1));
+    vec2 xz = vec2(world) * texel;
+    // from the plane down to the bottom of the clouds
+    vec3 p = vec3(xz.x, CLOUD_SHADOW_HEIGHT, xz.y);
+    p += sunDir * ((CLOUD_BOTTOM - p.y) / max(sunDir.y, CLOUD_SHADOW_MIN_SUN));
+    imageStore(outShadow, ivec3(slot, level), vec4(cloudTransmittance(p, sunDir)));
+}

@@ -5,10 +5,12 @@
 // Cumulus layer (2.0 - 4.8 km above sea level), shared by the cloud raymarch (clouds.frag) and the cloud shadows in
 // the surface shaders. Coverage: humidity climate field + a drifting 22 km weather noise; shape: 2.6 km base fbm with
 // a cumulus height profile (flat bases, rounded tops), eroded by 480 m detail noise. Wind drifts everything.
-// Includers: density.glsl (noise, climate) and scene_common.glsl first.
+// Includers: density.glsl (noise, climate) and scene_common.glsl first, SURFACE_BINDING defined (surface_cache.glsl).
 
 #ifndef CLOUDS_GLSL
 #define CLOUDS_GLSL
+
+#include "surface_cache.glsl"
 
 const float CLOUD_BOTTOM = 2000.0;
 const float CLOUD_TOP = 4800.0;
@@ -21,7 +23,6 @@ vec2 cloudWind(float t) {
     return vec2(11.0, 4.0) * t; // m
 }
 
-// humidity: climateHumidity at xz
 float cloudCoverage(vec2 xz, float humidity, float t, uint seed) {
     float weather = fbm(vec3((xz + cloudWind(t) * 0.6) / 22000.0, 0.3), 3, seed + 301u);
     float coverage = clamp(-0.3 + 0.35 * humidity + 0.55 * weather, 0.0, 0.55); // broken cumulus, no full deck...
@@ -30,17 +31,13 @@ float cloudCoverage(vec2 xz, float humidity, float t, uint seed) {
 }
 
 float cloudCoverage(vec2 xz, float t, uint seed) {
-    return cloudCoverage(xz, climateHumidity(xz, seed), t, seed);
+    return cloudCoverage(xz, surfaceAt(xz).humidity, t, seed);
 }
 
 // rain / snow: under the densest cloud fields (or forced); 0 .. 1
 float precipitation(vec2 xz, float humidity, float t, uint seed) {
     if ((cameraFlags(scene) & RENDER_WEATHER_STORM) != 0u) return 1.0;
     return smoothstep(0.47, 0.55, cloudCoverage(xz, humidity, t, seed));
-}
-
-float precipitation(vec2 xz, float t, uint seed) {
-    return precipitation(xz, climateHumidity(xz, seed), t, seed);
 }
 
 const vec3 BLIZZARD_WIND = vec3(28.0, -2.5, 12.0); // m/s
@@ -78,24 +75,45 @@ float cloudDensity(vec3 p, float t, uint seed, float coverage, int detail) {
     return d * sqrt(d); // thin edges stay thin
 }
 
-/** Direct-sun transmittance through the cloud layer above p (world position). */
-float cloudShadow(vec3 p, vec3 sunDir) {
-    if ((cameraFlags(scene) & RENDER_NO_CLOUDS) != 0u || sunDir.y < 0.03 || p.y > CLOUD_TOP) return 1.0;
-    float t0 = max((CLOUD_BOTTOM - p.y) / sunDir.y, 0.0);
-    float t1 = (CLOUD_TOP - p.y) / sunDir.y;
+// The shadow map: a point is looked up where its ray of the sun crosses the middle of the clouds (xz there).
+const float CLOUD_SHADOW_HEIGHT = 0.5 * (CLOUD_BOTTOM + CLOUD_TOP);
+const float CLOUD_SHADOW_MIN_SUN = 0.03; // sine of the elevation below which the clouds cast no shadow
+
+vec2 cloudShadowPlane(vec3 p, vec3 sunDir) {
+    return p.xz + sunDir.xz * ((CLOUD_SHADOW_HEIGHT - p.y) / max(sunDir.y, CLOUD_SHADOW_MIN_SUN));
+}
+
+/** Transmittance through the whole layer from p (at its bottom) toward the sun. */
+float cloudTransmittance(vec3 p, vec3 sunDir) {
+    float t1 = (CLOUD_TOP - CLOUD_BOTTOM) / max(sunDir.y, CLOUD_SHADOW_MIN_SUN);
     uint seed = uint(scene.cameraChunk.w);
     float time = scene.cameraFrac.w;
-    vec3 mid = p + sunDir * (0.5 * (t0 + t1));
-    float coverage = cloudCoverage(mid.xz, time, seed);
+    float coverage = cloudCoverage(p.xz + sunDir.xz * (0.5 * t1), time, seed);
     if (coverage <= 0.01) return 1.0;
     const int STEPS = 4;
-    float seg = (t1 - t0) / float(STEPS);
+    float seg = t1 / float(STEPS);
     float tau = 0.0;
     for (int i = 0; i < STEPS; ++i) {
-        tau += cloudDensity(p + sunDir * (t0 + seg * (float(i) + 0.5)), time, seed, coverage, 1) * seg * CLOUD_EXTINCTION;
+        tau += cloudDensity(p + sunDir * (seg * (float(i) + 0.5)), time, seed, coverage, 1) * seg * CLOUD_EXTINCTION;
     }
+    return exp(-tau);
+}
+
+/** Direct-sun transmittance through the cloud layer above p (world position), from the shadow map. sunDir: KEY_DIR */
+float cloudShadow(vec3 p, vec3 sunDir) {
+    if ((cameraFlags(scene) & RENDER_NO_CLOUDS) != 0u || sunDir.y < CLOUD_SHADOW_MIN_SUN || p.y > CLOUD_TOP) return 1.0;
+    vec2 q = cloudShadowPlane(p, sunDir);
+    vec2 d = abs(q - cloudShadowPlane(cameraWorld(scene), sunDir));
+    float distance = max(d.x, d.y);
+    int level = distance < CLOUD_SHADOW_REACH * CLOUD_SHADOW_TEXEL[0] ? 0 : 1;
+    float transmittance = textureLod(cloudShadowMap, vec3(fract((q / CLOUD_SHADOW_TEXEL[level] + 0.5) / float(SURFACE_SIZE)),
+                                                          float(level)), 0.0).r;
+    // no map beyond its last level (25 km)
+    transmittance = mix(transmittance, 1.0, smoothstep(0.8, 1.0, distance / (CLOUD_SHADOW_REACH * CLOUD_SHADOW_TEXEL[1])));
+    // inside of the layer only the part above
+    if (p.y > CLOUD_BOTTOM) transmittance = pow(max(transmittance, 1e-6), (CLOUD_TOP - p.y) / (CLOUD_TOP - CLOUD_BOTTOM));
     // forward scattering keeps a little direct light under thin clouds
-    return max(exp(-tau), 0.03);
+    return max(transmittance, 0.03);
 }
 
 #endif

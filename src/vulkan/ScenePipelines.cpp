@@ -9,6 +9,7 @@
 #include <vulkan-helper/engine/img/StorageImage.hpp>
 #include "render/GiVolume.hpp"
 #include "render/MaterialTextures.hpp"
+#include "render/SurfaceCache.hpp"
 
 namespace merutilm::biome {
 
@@ -98,6 +99,7 @@ namespace merutilm::biome {
         manager.appendAccelerationStructure(2, VK_SHADER_STAGE_FRAGMENT_BIT,
                                             std::make_unique<vkh::ExternAccelerationStructure>());
         appendSurfaceInputs(manager, 3);
+        SurfaceCache::get().appendInputs(manager, 6, VK_SHADER_STAGE_FRAGMENT_BIT);
         appendUniqueDescriptor(SET_TERRAIN, descriptors, std::move(manager));
     }
 
@@ -136,6 +138,7 @@ namespace merutilm::biome {
         manager.appendAccelerationStructure(3, VK_SHADER_STAGE_FRAGMENT_BIT,
                                             std::make_unique<vkh::ExternAccelerationStructure>());
         appendSurfaceInputs(manager, 4);
+        SurfaceCache::get().appendInputs(manager, 7, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
         appendUniqueDescriptor(SET_WATER, descriptors, std::move(manager));
     }
 
@@ -165,6 +168,7 @@ namespace merutilm::biome {
         vkh::DescriptorManager manager;
         manager.appendAccelerationStructure(0, VK_SHADER_STAGE_FRAGMENT_BIT,
                                             std::make_unique<vkh::ExternAccelerationStructure>());
+        SurfaceCache::get().appendInputs(manager, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
     }
 
@@ -206,6 +210,7 @@ namespace merutilm::biome {
                                      std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
         }
         appendSurfaceInputs(manager, 5);
+        SurfaceCache::get().appendInputs(manager, 8, VK_SHADER_STAGE_FRAGMENT_BIT);
         appendUniqueDescriptor(SET_VEGETATION, descriptors, std::move(manager));
     }
 
@@ -250,6 +255,7 @@ namespace merutilm::biome {
                                      std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
         }
         appendSurfaceInputs(manager, 5);
+        SurfaceCache::get().appendInputs(manager, 8, VK_SHADER_STAGE_FRAGMENT_BIT);
         appendUniqueDescriptor(SET_GRASS, descriptors, std::move(manager));
     }
 
@@ -288,6 +294,7 @@ namespace merutilm::biome {
         manager.appendCombinedImgSampler(0, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(depth));
         manager.appendAccelerationStructure(1, VK_SHADER_STAGE_FRAGMENT_BIT,
                                             std::make_unique<vkh::ExternAccelerationStructure>());
+        SurfaceCache::get().appendInputs(manager, 2, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
     }
 
@@ -385,6 +392,7 @@ namespace merutilm::biome {
         depth->setImageContextMF(wc.getSharedImageContext().getImageContextMF(SharedImageIndices::MF_SCENE_DEPTH));
         vkh::DescriptorManager manager;
         manager.appendCombinedImgSampler(0, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(depth));
+        SurfaceCache::get().appendInputs(manager, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
     }
 
@@ -484,6 +492,7 @@ namespace merutilm::biome {
     void GPCParticles::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
         vkh::DescriptorManager manager;
         manager.appendAccelerationStructure(0, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternAccelerationStructure>());
+        SurfaceCache::get().appendInputs(manager, 1, VK_SHADER_STAGE_VERTEX_BIT);
         appendUniqueDescriptor(SET_PARTICLES, descriptors, std::move(manager));
     }
 
@@ -520,6 +529,7 @@ namespace merutilm::biome {
             manager.appendExternSSBO(binding, VK_SHADER_STAGE_COMPUTE_BIT,
                                      std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
         }
+        SurfaceCache::get().appendInputs(manager, 5, VK_SHADER_STAGE_COMPUTE_BIT);
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
     }
 

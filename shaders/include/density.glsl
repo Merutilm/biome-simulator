@@ -157,11 +157,16 @@ float climateHumidity(vec2 xz, uint seed) {
 
 // swamps: very humid, not cold, low; flat hummocky relief with standing water at base + SWAMP_WATER_OFFSET
 const float SWAMP_WATER_OFFSET = 0.15;
-float swampWeight(vec2 xz, float base, uint seed) {
+float swampWeight(float base, float temperatureSea, float humidity) {
     if (base > 20.0 || base < -1.0) return 0.0;
-    float t = climateTemperatureSea(xz, seed) - 0.0065 * max(base, 0.0);
-    return smoothstep(0.80, 0.88, climateHumidity(xz, seed)) * smoothstep(7.0, 11.0, t) *
+    float t = temperatureSea - 0.0065 * max(base, 0.0);
+    return smoothstep(0.80, 0.88, humidity) * smoothstep(7.0, 11.0, t) *
            (1.0 - smoothstep(14.0, 20.0, base)) * smoothstep(-0.5, 1.0, base);
+}
+
+float swampWeight(vec2 xz, float base, uint seed) {
+    if (base > 20.0 || base < -1.0) return 0.0; // most of the world: no climate to compute
+    return swampWeight(base, climateTemperatureSea(xz, seed), climateHumidity(xz, seed));
 }
 
 // Ridged multifractal (Musgrave), each octave weighted by the previous one. ~0 .. 1. roundness 0: sharp crests; the
@@ -484,38 +489,13 @@ float lavaTubeDensity(vec3 p, uint seed) {
     return (abs(n1) + abs(n2) - 0.045 * g) * 70.0 * 0.45;
 }
 
-// 3D noise part of the density: moves the surface up to +-31 m away from the base height h
-float terrainNoise(vec3 p, float h, float mountain, InlandWater water, uint seed) {
-    float swamp = swampWeight(p.xz, h, seed);
+// 3D noise part of the density: moves the surface up to +-31 m away from the base height
+float terrainNoise(vec3 p, float mountain, float waterWeight, float swamp, uint seed) {
     // flatter in swamps and on river / lake beds and shores (the water level must meet the ground cleanly)
     float noise = fbm(p / 35.0, 3, seed + 4u) * (1.2 + mountain * 2.5) * mix(1.0, 0.14, swamp) *
-                  mix(1.0, 0.3, water.weight);
+                  mix(1.0, 0.3, waterWeight);
     if (swamp > 0.0) noise += swamp * gradientNoise(p / 6.0, seed + 5u) * 0.07; // hummocks ~0.6 m
     return noise;
-}
-
-/**
- * Depth (m) of the surface point p with normal n below the terrain without caves: about 0 on the surface, the rock
- * cover on cave walls. h, mountain, water: baseHeightWater at p.
- * h - p.y alone is wrong on cliffs, where the base height rises by tens of metres within the mesh error, and in the
- * mountains, where the noise moves the surface. The base height is therefore also taken reach metres in front of the
- * surface: lower in front of a cliff, unchanged in a cave. water becomes the one in front of a cliff, too (not the
- * river on top of it).
- */
-float surfaceDepth(vec3 p, vec3 n, float reach, float h, float mountain, inout InlandWater water, uint seed) {
-    float depth = h - p.y;
-    if (depth < 4.0) return depth; // the surface for every user: no second lookup
-    float frontMountain;
-    InlandWater frontWater;
-    float front = baseHeightWater(p.xz + n.xz * (reach / max(length(n.xz), 0.05)), seed, frontMountain, frontWater);
-    float noise = terrainNoise(p, h, mountain, water, seed) / 0.12;
-    if (abs(front - p.y) < depth) water = frontWater;
-    return min(depth, front - p.y) + noise;
-}
-
-/** Reach for surfaceDepth: one and a half voxels of the LOD at this distance from the camera (2 m within 256 m). */
-float surfaceReach(float distance) {
-    return max(3.0, distance / 64.0);
 }
 
 /**
@@ -583,7 +563,7 @@ float terrainDensity(vec3 p, uint seed, float caveWeight) {
     float mountain;
     InlandWater water;
     float h = baseHeightWater(p.xz, seed, mountain, water);
-    float d = (h - p.y) * 0.12 + terrainNoise(p, h, mountain, water, seed);
+    float d = (h - p.y) * 0.12 + terrainNoise(p, mountain, water.weight, swampWeight(p.xz, h, seed), seed);
 
     float depth = h - p.y;
     // mantle cavern at every LOD (unlike the caves): open between the floor and the ceiling

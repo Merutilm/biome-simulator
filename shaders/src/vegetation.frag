@@ -15,6 +15,7 @@ layout (push_constant) uniform Push { ScenePush scene; };
 layout (set = 0, binding = 2) uniform accelerationStructureEXT tlas;
 #define MAT_BINDING 5
 #define GI_BINDING 7
+#define SURFACE_BINDING 8
 
 #include "terrain_shading.glsl"
 

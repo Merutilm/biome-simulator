@@ -17,6 +17,7 @@
 layout (push_constant) uniform Push { ScenePush scene; };
 layout (set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 
+#define SURFACE_BINDING 1
 #include "clouds.glsl"
 #include "climate.glsl"
 

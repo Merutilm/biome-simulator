@@ -1,0 +1,78 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-26.
+//
+
+#include "SurfaceComputePipelines.hpp"
+
+#include <vulkan-helper/engine/img/StorageImage.hpp>
+#include "render/SurfaceCache.hpp"
+
+namespace merutilm::biome {
+
+    namespace {
+        std::unique_ptr<vkh::StorageImage> storageImage(vkh::Core &core, const vkh::ImageContext &image) {
+            auto result = std::make_unique<vkh::StorageImage>(core, false);
+            result->setImageContext(image);
+            return result;
+        }
+    } // namespace
+
+    // ---------------- surface cache ----------------
+
+    void CPCSurfaceFill::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<SurfaceFillPush>(PUSH_RECTANGLE);
+        push = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_COMPUTE_BIT, std::move(host));
+        manager.appendPushConstantManager(push.get());
+    }
+
+    void CPCSurfaceFill::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        const SurfaceCache &cache = SurfaceCache::get();
+        vkh::DescriptorManager manager;
+        manager.appendStorageImage(0, VK_SHADER_STAGE_COMPUTE_BIT, storageImage(wc.core, cache.getHeights()));
+        manager.appendStorageImage(1, VK_SHADER_STAGE_COMPUTE_BIT, storageImage(wc.core, cache.getClimate()));
+        appendUniqueDescriptor(SET_OUTPUTS, descriptors, std::move(manager));
+    }
+
+    void CPCSurfaceFill::bindImages() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_OUTPUTS);
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void CPCSurfaceFill::setRectangle(const SurfaceFillPush &rectangle) {
+        push->getHostObject().set<SurfaceFillPush>(PUSH_RECTANGLE, rectangle);
+        setGroupCount({static_cast<uint32_t>(rectangle.size.x + 7) / 8, static_cast<uint32_t>(rectangle.size.y + 7) / 8, 1});
+    }
+
+    // ---------------- cloud shadow ----------------
+
+    void CPCCloudShadow::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<ScenePush>(PUSH_SCENE);
+        scenePush = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_COMPUTE_BIT, std::move(host));
+        manager.appendPushConstantManager(scenePush.get());
+    }
+
+    void CPCCloudShadow::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        const SurfaceCache &cache = SurfaceCache::get();
+        vkh::DescriptorManager manager;
+        cache.appendInputs(manager, 0, VK_SHADER_STAGE_COMPUTE_BIT);
+        manager.appendStorageImage(3, VK_SHADER_STAGE_COMPUTE_BIT, storageImage(wc.core, cache.getCloudShadow()));
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void CPCCloudShadow::bindImages() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void CPCCloudShadow::setRows(ScenePush scene, const int first, const int count) {
+        scene.viewProj[0].x = static_cast<float>(first); // the matrix is not used by the pass
+        scenePush->getHostObject().set<ScenePush>(PUSH_SCENE, scene);
+        setGroupCount({SurfaceCache::SIZE / 8, static_cast<uint32_t>(count) / 8, SurfaceCache::CLOUD_LEVELS});
+    }
+} // namespace merutilm::biome
