@@ -73,7 +73,10 @@ void main() {
     float tint = 0.85 + 0.3 * float((t.packed >> 20) & 15u) / 15.0;
     vec3 albedo = unpackVegetationAlbedo(v.packed);
     if ((v.packed >> 30) == 1u) albedo.b = albedo.g * 0.62; // leaf material: blue bits hold card data
-    outAlbedo = albedo * sqrt(tint);
+    // fresh and dry tufts side by side, in patches
+    float dry = fract(float((t.packed >> 20) & 15u) * 0.618 + float(t.packed & 255u) * 0.137);
+    dry = dry * dry * (0.5 + 0.5 * sin(worldXZ.x * 0.21 + 2.0 * sin(worldXZ.y * 0.17)));
+    outAlbedo = albedo * sqrt(tint * mix(vec3(1.0), vec3(1.7, 1.05, 0.9), 0.6 * dry));
     outMaterial = v.packed >> 30;
     outUv = vec2(0.0);
     outKind = 3u | 8u;

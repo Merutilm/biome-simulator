@@ -173,12 +173,18 @@ void main() {
     vec3 spec = sun * ggxSpecular(n, v, sunDir, roughness, vec3(leaf ? 0.05 : 0.04)) * (grass ? 0.35 : 1.0);
 
     // ambient: probe GI (or sky), canopy self-occlusion inside crowns, contact AO on wood / rock
-    float canopy = leaf && !grass ? mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)) : (grass ? mix(0.55, 1.0, smoothstep(0.0, 12.0, inHeight)) : dripstone ? 1.0 : 0.8);
+    float canopy = leaf && !grass ? mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)) : (grass ? mix(0.18, 1.0, smoothstep(0.0, 9.0, inHeight)) : dripstone ? 1.0 : 0.8);
     vec3 sky = ambientIrradiance(inRelPos, n, geomN, underground) * canopy * cavity;
     // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
     if (leaf && !grass) sky *= 1.0 + 0.35 * leafTex.a;
     if (!leaf && !grass) sky *= rtAmbientOcclusion(inRestPos, geomN, distance);
     vec3 ambient = sky;
+    if (leaf && distance < 120.0) { // the waxy side of the leaves mirrors the sky, as far as it is open here
+        const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+        float open = min(dot(sky, LUMA) / max(dot(SKY_AMBIENT, LUMA), 1e-5), 1.0);
+        spec += reflectedAmbient(inRelPos, reflect(-v, n), 0.0) * envBrdfApprox(vec3(0.04), roughness, max(abs(dot(n, v)), 1e-3)) *
+                open * (grass ? 0.2 : 0.4) * (1.0 - smoothstep(80.0, 120.0, distance));
+    }
     vec3 color = albedo * (direct + ambient) + spec + emission;
     if (dripstone && roughness < 0.6) {
         color += reflectedAmbient(inRelPos, reflect(-v, n), underground) *

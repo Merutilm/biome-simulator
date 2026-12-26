@@ -404,6 +404,31 @@ namespace merutilm::biome {
             mb.triangle(a, c, d);
         }
 
+        /** Ellipsoid around the leaf carriers of a tree: tells how much light reaches a leaf. */
+        struct Crown {
+            glm::vec3 centre = {0, 0, 0};
+            glm::vec3 extent = {1, 1, 1};
+
+            Crown(const Skeleton &sk, const std::vector<int> &carriers) {
+                if (carriers.empty()) return;
+                glm::vec3 low(1e9f), high(-1e9f);
+                for (const int i: carriers) {
+                    low = glm::min(low, sk.nodes[i].position);
+                    high = glm::max(high, sk.nodes[i].position);
+                }
+                centre = (low + high) * 0.5f;
+                extent = glm::max((high - low) * 0.5f, glm::vec3(0.1f));
+            }
+
+            /** Share of the light that the leaves around p let through: 1 on the outside, less inside and on the underside. */
+            [[nodiscard]] float light(const glm::vec3 &p) const {
+                const glm::vec3 q = (p - centre) / extent;
+                const float outside = glm::smoothstep(0.25f, 1.0f, glm::length(q));
+                const float above = glm::smoothstep(-1.0f, 0.6f, q.y);
+                return (0.35f + 0.65f * outside) * (0.6f + 0.4f * above);
+            }
+        };
+
         void buildLeaves(MeshBuilder &mb, const Skeleton &sk, const TreeSpecies &s, Rng &rng, bool needles,
                          const uint32_t lod = 0) {
             if (s.leafless) return;
@@ -430,10 +455,11 @@ namespace merutilm::biome {
             const float sizeScale = lod == 0 ? 1.0f : std::clamp(std::sqrt(keep0 / std::max(keep, 1e-4f)) * (needles ? 1.0f : 1.15f),
                                                                   1.0f, 7.0f);
             const glm::vec3 centre = {0, mb.mesh.height * 0.6f, 0};
+            const Crown crown(sk, carriers);
             for (const int i : carriers) {
                 const Node &n = sk.nodes[i];
                 const glm::vec3 branchDir = glm::normalize(n.position - sk.nodes[n.parent].position);
-                const glm::vec3 tint = s.leafColor * rng.uniform(0.8f, 1.15f) * glm::vec3(rng.uniform(0.95f, 1.08f), 1, 1);
+                const glm::vec3 tint = s.leafColor * crown.light(n.position) * rng.uniform(0.85f, 1.25f) * glm::vec3(rng.uniform(0.95f, 1.08f), 1, 1);
                 for (int l = 0; l < s.leavesPerTip; ++l) {
                     if (rng.uniform() > keep) continue;
                     if (needles) {
