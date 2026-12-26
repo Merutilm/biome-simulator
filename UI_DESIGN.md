@@ -4,7 +4,7 @@ Created by Claude Opus 5.6 on 2026-12-27.
 
 # UI 설계
 
-상태: 설계안. 승인 뒤 클래스와 메서드 구조를 이 문서에 더한다.
+상태: 설계 승인됨. 클래스와 메서드 구조(12절)는 승인 대기 중이다.
 
 ![시안](design/ui-mockup.jpg)
 
@@ -72,10 +72,10 @@ Created by Claude Opus 5.6 on 2026-12-27.
 
 ### 탭별 내용
 
-- **시간:** 큰 시각 아래에 하루 동안의 태양 높이 곡선을 그린다. 곡선 위의 해(밤에는 달)를 끌어 시각을 바꾼다. "일출", "정오", "일몰"을 누르면 그 시각으로 간다. 달의 위상은 여덟 개의 달 모양에서 고른다.
+- **시간:** 큰 시각 아래에 하루 동안의 태양 높이 곡선을 그린다. 곡선 위의 해(밤에는 달)를 끌어 시각을 바꾼다. "일출", "정오", "일몰", "밤"을 누르면 그 시각으로 간다. 달의 위상은 여덟 개의 달 모양에서 고르고, 줄을 따라 끌면 그 사이 값도 된다.
 - **월드:** 날씨, 시드, 새 월드 만들기. 삼각형 수와 검증 결과는 F3 화면에 이미 있으므로 뺀다. 개발용인 나무 라인업은 F3가 켜져 있을 때만 보인다.
 - **이동:** 장소 이름을 두 줄로 나열한다. 이름 앞에 그 바이옴의 땅색 점을 찍는다.
-- **그래픽:** 항목이 30개 가까이 되어 한 번에 보기 어렵다. "화면", "빛", "카메라", "성능" 네 묶음으로 나누고 묶음마다 소제목을 둔다. 스크롤된다.
+- **그래픽:** 항목이 25개쯤 되어 한 번에 보기 어렵다. "화면", "빛", "카메라", "성능" 네 묶음으로 나누고 묶음마다 소제목을 둔다. 스크롤된다.
 - **조작:** 감도, 이동 속도, 키 안내.
 
 지금 있는 설정은 모두 남긴다.
@@ -95,7 +95,7 @@ Created by Claude Opus 5.6 on 2026-12-27.
 
 ## 8. F3 화면
 
-개발용이므로 배치는 그대로 두고 글자색과 배경색만 맞춘다.
+개발용이므로 내용은 그대로 두고 글자색과 배경색만 맞춘다. 메뉴가 왼쪽에 놓이므로, 겹치지 않게 왼쪽 위에서 오른쪽 위로 옮긴다.
 
 ## 9. 흐린 배경을 만드는 방법
 
@@ -113,9 +113,147 @@ Created by Claude Opus 5.6 on 2026-12-27.
 | `src/ui/UiWidgets` (새 파일) | 가는 슬라이더, 스위치, 글자 버튼, 밑줄 선택, 태양 곡선, 달 모양 |
 | `src/ui/OptionsMenu`, `LoadingScreen`, `MapScreen` | 새 부품으로 다시 배치한다 |
 | `shaders/src/present.frag`와 그 파이프라인 | 메뉴 쪽 배경을 흐리게 한다 |
-| `src/app/BiomeSimApp` | 시간대 색과 여닫는 정도를 넘긴다 |
+| `src/terrain/Climate.hpp` | 바이옴별 표시 색 표를 더한다 |
+| `src/app/BiomeRenderer`, `src/vulkan/ScenePipelines` | 판의 색과 폭을 셰이더에 넘긴다 |
+| `src/app/BiomeSimApp` | 시간대 색과 여닫는 정도를 정한다 |
 
 ## 11. 하지 않는 것
 
 - 새 글꼴은 넣지 않는다.
 - 체력, 나침반처럼 평소에 떠 있는 표시는 만들지 않는다. 메뉴를 닫으면 풍경만 남는다.
+
+## 12. 클래스와 메서드 구조
+
+### 12.1 관계
+
+```
+BiomeSimApp ── UiContext { UiFonts, Theme, scale }
+   │              ├─> OptionsMenu ──┐
+   │              ├─> LoadingScreen ├─> UiWidgets ─> ImGui
+   │              ├─> MapScreen ────┘
+   │              └─> drawDebugOverlay
+   └── PostSettings::panel ─> BiomeRenderer ─> FrameData ─> present.frag (흐린 배경)
+```
+
+흐린 배경은 셰이더가, 글자와 선은 ImGui가 그린다. 둘은 같은 `Theme`, 같은 폭, 같은 `menuOpacity`를 쓰므로 어긋나지 않는다.
+
+### 12.2 `ui/UiTheme`
+
+`Palette`의 고정 색을 없애고 아래 구조체로 바꾼다.
+
+| 구조체 | 멤버 | 역할 |
+|---|---|---|
+| `Theme` | `ImVec4 accent`, `ImVec4 shade` | 시각에 따라 바뀌는 두 색 |
+| `UiContext` | `UiFonts fonts`, `Theme theme`, `float scale` | 모든 UI 함수가 받는 공통 값. 지금의 `fonts`, `uiScale` 매개변수 둘을 대신한다 |
+
+바뀌지 않는 색(`TEXT`, `TEXT_DIM`, `LINE`, `OK`, `BAD`)은 `Palette`에 남긴다. `FontSize`에는 `CLOCK` 92, `NUMBER` 64, `ITEM` 22를 더한다.
+
+| 함수 | 매개변수 → 반환값 | 하는 일 |
+|---|---|---|
+| `loadFonts` | 없음 → `UiFonts` | 지금의 `setupUi`에서 글꼴 읽기만 남긴 것. 시작할 때 한 번 부른다 |
+| `applyStyle` | `const UiContext &` → 없음 | `setupUi`의 나머지. 간격과 ImGui 색을 정한다. 매 프레임 불러 색과 크기가 바로 따라온다 |
+| `themeAt` | `float sunHeight, bool morning` → `Theme` | 태양 높이로 밤, 낮은 해(일출 또는 해질녘), 한낮의 색 가운데 이웃한 둘을 섞는다 |
+
+지금은 `uiScale`을 시작할 때 한 번만 정해서, 창 크기를 바꿔도 UI 크기가 그대로다. `applyStyle`이 매 프레임 적용되므로 이 문제도 함께 풀린다.
+
+### 12.3 `ui/UiWidgets` (새 파일)
+
+상태가 없는 함수들이다. 모두 첫 매개변수로 `const UiContext &`를 받으므로 표에서는 뺐다.
+
+| 함수 | 매개변수 → 반환값 | 하는 일 |
+|---|---|---|
+| `slider` | `label, float &value, min, max, format, SliderOptions` → `bool` 바뀜 | 이름과 값, 그 아래 가는 선과 점. `ImGui::SliderFloat`를 투명하게 쓰고 그 위에 그리므로, 로그 눈금과 Ctrl+클릭 입력이 그대로 된다 |
+| `toggle` | `label, bool &value` → `bool` 바뀜 | 이름과 스위치 |
+| `textButton` | `label, bool accent` → `bool` 눌림 | 글자 버튼. 마우스를 올리면 밑줄 |
+| `choice` | `label, std::span<const char *const> names, int &index` → `bool` 바뀜 | 나란히 놓은 글자에서 하나를 고른다. 탭도 이것으로 그린다 |
+| `valueRow` | `label, const char *value` → 없음 | 이름과 읽기 전용 값 |
+| `heading` | `text` → 없음 | 소제목. `OptionsMenu.cpp`의 `sectionTitle`을 옮긴 것 |
+| `hint` | `text` → 없음 | 작은 설명. `OptionsMenu.cpp`에서 옮긴 것 |
+| `sunCurve` | `float &hour` → `bool` 바뀜 | 태양 높이 곡선. 해나 달을 끌거나 시각 이름을 누른다 |
+| `moonPicker` | `float &moonAge` → `bool` 바뀜 | 여덟 개의 달 모양. 누르면 그 위상, 끌면 사이 값 |
+| `glow` | `ImDrawList &, ImVec2 centre, ImVec2 radius, ImVec4 color` → 없음 | 가장자리로 갈수록 투명해지는 타원. 해의 빛 번짐과 로딩 화면의 하늘에 쓴다 |
+
+`SliderOptions`의 멤버는 `bool logarithmic`과 `const char *zeroText`(값이 0일 때 보일 글자, 예: "끔")다.
+
+`OptionsMenu.cpp`의 `rowLabel`, `sectionTitle`, `hint`, `accentButton`, `navItem`은 위 함수로 대체되어 사라진다.
+
+### 12.4 `ui/OptionsMenu`
+
+| 이름 | 달라지는 점 |
+|---|---|
+| `PANEL_WIDTH`, `PANEL_FADE` (새 상수) | 판의 폭 720, 끝이 풀리는 폭 260. `BiomeSimApp`이 셰이더에 넘길 때도 쓴다 |
+| `MenuStatus` | `triangles`, `validationPassed`를 빼고 `bool debug`를 더한다. 나무 라인업을 보일지 정한다 |
+| `MenuActions` | 그대로 |
+| `renderScalePercent` (멤버) | 그대로. 배율은 마우스를 놓을 때만 적용된다 |
+| `draw` | `(settings, const UiContext &, status, float opacity)`. 화면을 어둡게 덮던 사각형을 없애고 왼쪽에 배치한다. 닫히는 동안에는 입력을 받지 않는다 |
+| `selectTab` | 그대로 |
+| `drawTime` | 큰 시각, `sunCurve`, `moonPicker`로 바꾼다 |
+| `drawWorld` | 삼각형 수와 검증 결과를 뺀다 |
+| `drawTeleport` | 버튼 격자를 두 줄 목록으로 바꾸고 색 점을 찍는다 |
+| `drawGraphics` | 아래 네 함수를 차례로 부른다 |
+| `drawControls` | 새 부품으로 바꾼다 |
+
+`drawGraphics`가 나뉘는 함수(모두 private). `drawPerformance`를 빼면 `Graphics &`만 바꾼다.
+
+| 함수 | 항목 |
+|---|---|
+| `drawPicture` | 자동 노출, 노출 보정, 색 보정, 블룸, 몽환적인 빛, 태양 눈부심, 렌즈 플레어 |
+| `drawLight` | 머리등, 그림자, 간접광, 접촉 그림자, 수면 반사, 빛줄기, 구름 |
+| `drawLens` | 피사계 심도, 모션 블러, 비네팅, 필름 그레인 |
+| `drawPerformance` | 업스케일러, DLSS 모드 또는 해상도 배율, 내부 해상도, 안티앨리어싱, 시야 거리, 원거리 나무, 떠다니는 입자. `MenuActions`도 바꾼다 |
+
+`drawDebugOverlay`는 `const UiContext &`를 받고 오른쪽 위에 그린다.
+
+### 12.5 `ui/LoadingScreen`
+
+| 함수 | 달라지는 점 |
+|---|---|
+| `loadingFraction` | 그대로 |
+| `currentStage` (새 함수) | `std::span<const LoadingStage>` → `const LoadingStage &`. 덜 끝난 첫 단계. 모두 끝났으면 마지막 단계 |
+| `drawLoadingScreen` | `(fraction, stages, const UiContext &, float opacity)`. 새벽 하늘, 지평선, 해, 진행률을 그린다. `opacity`가 1보다 작으면 뒤의 풍경이 비친다 |
+
+### 12.6 `ui/MapScreen`
+
+`MapStatus`, `MapActions`는 그대로다. `drawMapScreen`은 `const UiContext &`를 받는다. 내부 함수 `label`은 어두운 상자 없이 글자만 그리고, 아래쪽을 어둡게 하는 일은 `drawMapScreen`이 한 번에 한다. `scaleBar`와 `cameraArrow`는 강조색을 쓴다.
+
+### 12.7 `terrain/Climate.hpp`
+
+`BIOME_COLORS`: 바이옴마다 색 하나(`std::array<glm::vec3, COUNT>`). 이동 탭의 점에 쓴다. 땅색 계산은 셰이더에만 있고 습도와 무늬에 따라 변하므로, 지도에서 보이는 대표색을 표로 적는다.
+
+### 12.8 흐린 배경: `PostSettings`, `FrameData`, `GPCPresent`, `present.frag`
+
+| 이름 | 달라지는 점 |
+|---|---|
+| `PanelSettings` (새 구조체, `PostSettings::panel`) | `glm::vec3 shade`, `float opacity`, `float width`, `float fade`. 폭은 화면 폭에 대한 비율이다 |
+| `FrameData` | `reserved[3]` 가운데 둘을 `panelShade`(rgb 색, a 진하기)와 `panelShape`(x 폭, y 풀리는 폭)로 쓴다. 크기 256바이트는 그대로다 |
+| `GPCPresent` | 샘플러 하나를 더한다(binding 5, `MF_BLOOM_UP_1 + 2`, 1/8 크기). 입력 목록이 두 함수에 따로 적혀 있는 것을 상수 하나로 합친다 |
+| `present.frag`의 `frosted` (새 함수) | `vec3 ldr, vec2 uv` → `vec3`. 판 안에서 흐린 화면에 같은 노출과 톤 곡선을 적용하고, 어두운 색을 섞고, 밝기를 상한(0.28)으로 눌러 원래 화면과 섞는다. 판 밖에서는 그대로 돌려준다 |
+
+블룸을 꺼도 흐린 그림은 계속 만들어지므로(세기만 0이 된다) 판은 항상 나온다.
+
+### 12.9 `app/BiomeSimApp`
+
+| 이름 | 달라지는 점 |
+|---|---|
+| `fonts`, `uiScale` → `ui::UiContext ui` | 멤버 둘을 하나로 합친다 |
+| `float menuOpacity` (새 멤버) | 0 닫힘, 1 열림. 0.2초에 걸쳐 바뀐다 |
+| `float loadingOpacity` (새 멤버) | 로딩 중에는 1, 끝나면 0.6초에 걸쳐 0이 된다 |
+| `updateUi(float dt)` (새 메서드, private) | 창 높이로 `scale`을, 태양으로 `theme`을, 두 진하기를 정하고 `applyStyle`을 부른다. `update()`의 처음에 불리므로 로딩 중에도 동작한다 |
+| `renderImGui` | 로딩 화면을 `loadingOpacity > 0`인 동안, 메뉴를 `menuOpacity > 0`인 동안 그린다 |
+| `update` | `post.panel`을 채운다 |
+
+조작은 지금처럼 `menuOpen`과 `loading`을 따르므로, 사라지는 동안에도 바로 움직일 수 있다.
+
+## 13. 구현 순서와 확인
+
+1. `UiTheme`, `UiWidgets`, 흐린 배경
+2. 메뉴
+3. 로딩 화면과 지도, F3 화면
+
+단계마다 commit한다. 확인할 것은 다음과 같다.
+
+- 다섯 탭을 일출, 한낮, 해질녘, 밤에 캡처해 시안과 비교한다.
+- 가장 밝은 배경(한낮의 설원)에서 흐린 글자의 대비가 4.5:1 이상인지 픽셀로 잰다.
+- 1280×720, 1920×1080, 2560×1440에서 글자가 잘리지 않는지 본다.
+- 메뉴를 열었을 때와 닫았을 때의 GPU 시간을 비교한다.
+- Vulkan 검증 메시지가 늘지 않는지 본다.
