@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #include "render/DlssUpscaler.hpp"
@@ -42,8 +43,8 @@ int main() {
             {.framerate = 60,
              .name = "biome-sim",
              .icon = "",
-             .widthInfo = {.min = 640, .max = GLFW_DONT_CARE, .first = 2560},
-             .heightInfo = {.min = 360, .max = GLFW_DONT_CARE, .first = 1440},
+             .widthInfo = {.min = 640, .max = GLFW_DONT_CARE, .first = 1920},
+             .heightInfo = {.min = 360, .max = GLFW_DONT_CARE, .first = 1080},
              .resizable = true,
              .filedrop = false});
     return 0;
