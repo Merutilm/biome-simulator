@@ -89,14 +89,21 @@ vec3 caveRoughness(vec3 chunkPos, ivec3 chunk, vec3 n, float relDistance, inout 
     return bendNormal(n, gradient);
 }
 
-/** Uneven ground and rock in the open: relief of 3 m and 0.9 m, between the mesh and the textures. steepness: 0 .. ~0.6 */
-vec3 surfaceRelief(vec3 chunkPos, ivec3 chunk, vec3 n, float steepness, float relDistance, inout float cavity) {
-    const int CELLS[2] = int[](21, 71);
-    const float FADE[2] = float[](350.0, 100.0);
-    const float WEIGHT[2] = float[](0.8, 1.0);
+/**
+ * Uneven ground and rock in the open, between the mesh and the textures. Soil: relief of 3 m and 0.9 m. Rock: beds that
+ * stand out of the wall, joints running down across them and broken faces. steepness: 0 .. ~0.6, rock: 0 .. 1
+ */
+vec3 surfaceRelief(vec3 chunkPos, ivec3 chunk, vec3 n, float steepness, float rock, float relDistance, inout float cavity) {
+    const ivec3 CELLS[5] = ivec3[](ivec3(21), ivec3(71), ivec3(7, 27, 8), ivec3(23, 5, 19), ivec3(67, 118, 73));
+    const float FADE[5] = float[](350.0, 100.0, 700.0, 450.0, 100.0);
+    const float WEIGHT[5] = float[](0.8, 1.0, 1.0, 0.8, 0.7);
     vec3 gradient = vec3(0.0);
-    for (int i = 0; i < 2; ++i) {
-        addRelief(true, chunkPos, chunk, ivec3(CELLS[i]), 146u + uint(i), steepness * WEIGHT[i], FADE[i], relDistance, gradient, cavity);
+    for (int i = 0; i < 5; ++i) {
+        float share = i < 2 ? 1.0 - rock : rock;
+        if (share > 0.02) {
+            addRelief(i != 4, chunkPos, chunk, CELLS[i], 146u + uint(i) * 11u, steepness * WEIGHT[i] * share, FADE[i], relDistance,
+                      gradient, cavity);
+        }
     }
     return bendNormal(n, gradient);
 }

@@ -88,7 +88,7 @@ void main() {
         n = srf.normal;
         roughness = srf.roughness;
         cavity = srf.ao;
-        if (!dripstone) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, 0.45, distance, cavity);
+        if (!dripstone) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, 0.45, 1.0, distance, cavity);
         if (dripstone) {
             n = caveRoughness(chunkPos, scene.cameraChunk.xyz, n, distance, cavity);
             // water runs over all of them: never quite dry

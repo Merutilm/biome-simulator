@@ -67,6 +67,21 @@ float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
 
+/** Extreme altitude, 0 .. 1: storms sweep the snow off the ridges, what stays is packed hard or turned to ice. */
+float extremeAltitude(float height) {
+    return smoothstep(4000.0, 6000.0, height);
+}
+
+/** Glints of single snow crystals near the camera: a few cells of 1.5 cm mirror the light toward the eye. */
+float snowGlints(vec3 chunkPos, ivec3 chunk, vec3 v, vec3 lightDir, float relDistance) {
+    float fade = 1.0 - smoothstep(8.0, 25.0, relDistance);
+    if (fade <= 0.0) return 0.0;
+    ivec3 cell = ivec3(floor(chunkPos * 64.0)) + chunk * 4096;
+    uint h = hashLattice(cell, 151u);
+    vec3 facet = normalize(vec3(h & 255u, (h >> 8) & 255u, (h >> 16) & 255u) / 127.5 - 1.0 + 1e-3);
+    return smoothstep(0.985, 0.998, abs(dot(facet, normalize(v + lightDir)))) * fade;
+}
+
 // Lit colour of a terrain point before fog. relPos: camera-relative position, n: unit normal.
 // dpdx / dpdy: screen derivatives of relPos (textures); textured = false for secondary rays (reflections): means only.
 // Also returns whether the camera-in-rock view applies (then the colour is final).
@@ -135,7 +150,15 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         if (strataW > 0.0) rockTint = mix(rockTint, strataAlbedo(p), strataW);
     }
     // snow: cold places, on anything but cliffs
-    float snowCover = smoothstep(-6.0, -11.0, bs.temperature) * (1.0 - smoothstep(0.55, 0.75, slope)) * (1.0 - strataW);
+    float extreme = extremeAltitude(p.y);
+    float snowCover = smoothstep(-6.0, -11.0, bs.temperature) * (1.0 - strataW);
+    float ice = 0.0; // share of blue ice in the snow
+    if (snowCover > 0.0) {
+        // the wind leaves the snow in the hollows of the extreme heights, the rest is rock and ice
+        float swept = extreme * (0.5 + 0.5 * gradientNoise(p / vec3(70.0, 35.0, 40.0), 152u) + 0.25 * gradientNoise(p / 9.0, 153u));
+        snowCover *= 1.0 - smoothstep(0.55, 0.75, slope + 0.55 * max(swept - 0.25, 0.0));
+        ice = extreme * smoothstep(0.45, 0.62, gradientNoise(p / vec3(55.0, 90.0, 35.0), 154u) * 0.5 + 0.5 + 0.25 * slope);
+    }
     // leaf litter patches under broadleaf / mixed tree cover (near the camera, where trees stand)
     float litter = (layer0 != MAT_LITTER ? cover : 0.0) * (1.0 - siltW) * (1.0 - snowCover);
     if (litter > 0.0) litter *= smoothstep(0.0, 0.35, gradientNoise(vec3(p.xz / 7.0, 9.1), 107u));
@@ -167,13 +190,19 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     n = surf.normal;
     float cavity = 1.0;
     if (textured && underground < 1.0) { // rock is rugged, soil uneven, beaches almost smooth, snow wind-blown
-        float steepness = mix(mix(0.22, 0.10, siltW), 0.55, rockW) * (1.0 - underground);
+        // smooth faces between broken ones
+        float broken = rockW > 0.0 ? smoothstep(-0.35, 0.3, gradientNoise(p / vec3(28.0, 17.0, 28.0), 155u)) : 0.0;
+        float steepness = mix(mix(0.22, 0.10, siltW), mix(0.14, 0.50, broken), rockW) * (1.0 - underground);
         float snowy = snowCover * (1.0 - 0.5 * rockW);
         if (snowy < 1.0) {
-            n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, steepness * (1.0 - snowy), relDistance, cavity);
+            n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, steepness * (1.0 - snowy), rockW, relDistance, cavity);
         }
         if (snowy > 0.0) {
-            n = snowRelief(chunkPos, scene.cameraChunk.xyz, n, 0.32 * snowy * (1.0 - underground), relDistance, cavity);
+            // fresh snow lies soft, the hard one of the heights is carved into ridges, ice is polished
+            float carved = mix(0.11, 0.34, extreme) * (1.0 - 0.8 * ice);
+            n = snowRelief(chunkPos, scene.cameraChunk.xyz, n, carved * snowy * (1.0 - underground), relDistance, cavity);
+            albedo = mix(albedo, vec3(0.42, 0.62, 0.74), ice * snowy * 0.75);
+            roughness = mix(roughness, 0.18, ice * snowy);
         }
         albedo *= mix(1.0, cavity, 0.5);
     }
@@ -222,6 +251,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     vec3 color = albedo * (sunLight * ndl + ambient) + e;
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) return vec3(0.5) * ambient; // indirect light only
     color += sunLight * ggxSpecular(n, v, sunDir, roughness, vec3(f0)) * facing;
+    if (textured && snowCover > 0.5 && underground <= 0.0 && visibility > 0.0) {
+        color += sunLight * ndl * 6.0 * (1.0 - ice) * snowGlints(chunkPos, scene.cameraChunk.xyz, v, sunDir, relDistance);
+    }
     color += headlampLight(inRelPos, inRelPos, n, geomN, v, albedo, roughness, vec3(f0)) * waterAbsorb;
     // sky reflection on wet / smooth ground
     if (roughness < 0.6) {
