@@ -26,6 +26,7 @@ namespace merutilm::biome {
         GPCVegetation *vegetation = nullptr;
         GPCFarTrees *farTrees = nullptr;
         GPCGrass *grass = nullptr;
+        GPCFallingLeaves *fallingLeaves = nullptr;
         GPCParticles *particles = nullptr;
 
         template<typename F>

@@ -91,7 +91,12 @@ void main() {
     vec3 cam = cameraWorld(scene);
     vec3 p = inRelPos + cam;
     vec3 worldN = isTrunk ? inToCam : normalize(inRight * n.x + vec3(0.0, 1.0, 0.0) * n.y + inToCam * n.z);
-    vec3 albedo = isTrunk ? vec3(0.06, 0.045, 0.03) : canopyColor(biome) * (0.8 + 0.4 * rand(h, 7u));
+    vec3 canopy = canopyColor(biome);
+    if (biome == BIOME_AUTUMN) { // red, orange and yellow trees side by side, about canopyColor on average
+        float hue = rand(h, 8u);
+        canopy = hue < 0.4 ? vec3(0.23, 0.05, 0.02) : hue < 0.75 ? vec3(0.25, 0.10, 0.025) : vec3(0.23, 0.18, 0.035);
+    }
+    vec3 albedo = isTrunk ? vec3(0.06, 0.045, 0.03) : canopy * (0.8 + 0.4 * rand(h, 7u));
     if (!isTrunk) albedo *= 0.85 + 0.3 * leaf; // leaf clusters
 
     // sun: wrapped Lambert (foliage transmits), ray-traced terrain shadow, cloud shadow

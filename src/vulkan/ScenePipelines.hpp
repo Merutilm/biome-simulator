@@ -520,7 +520,7 @@ namespace merutilm::biome {
      * Floating dust motes around the camera (particles.vert): additive quads, depth tested, not written; the vertex
      * shader asks the TLAS whether each mote is in the sun.
      */
-    class GPCParticles final : public GPCSceneBase {
+    class GPCParticles : public GPCSceneBase {
     public:
         static constexpr uint32_t SET_PARTICLES = 0;
         static constexpr uint32_t PARTICLES = 6144; // particles.vert
@@ -528,7 +528,7 @@ namespace merutilm::biome {
         bool enabled = true;
 
         explicit GPCParticles(vkh::Engine &engine, vkh::WindowContext &wc) :
-            GPCSceneBase(engine, wc, "particles.vert", "particles.frag") {}
+            GPCParticles(engine, wc, "particles.vert", "particles.frag") {}
 
         void bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas);
 
@@ -544,5 +544,22 @@ namespace merutilm::biome {
             options.additive = true;
             return options;
         }
+
+        GPCParticles(vkh::Engine &engine, vkh::WindowContext &wc, const std::string &vertName, const std::string &fragName) :
+            GPCSceneBase(engine, wc, vertName, fragName) {}
+    };
+
+    /** Petals and leaves falling in the cherry groves and the autumn forests (falling_leaves.vert): opaque. */
+    class GPCFallingLeaves final : public GPCParticles {
+    public:
+        static constexpr uint32_t LEAVES = 3072;
+
+        explicit GPCFallingLeaves(vkh::Engine &engine, vkh::WindowContext &wc) :
+            GPCParticles(engine, wc, "falling_leaves.vert", "falling_leaves.frag") {}
+
+        void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
+
+    protected:
+        [[nodiscard]] RasterOptions getRasterOptions() const override { return {}; }
     };
 } // namespace merutilm::biome

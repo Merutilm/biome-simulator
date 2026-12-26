@@ -511,6 +511,14 @@ namespace merutilm::biome {
         vkCmdDraw(cbh, PARTICLES * 6, 1, 0, 0);
         vkCmdDraw(cbh, PRECIP_PARTICLES * 6, 1, 0, 1); // rain / snow (the shader drops them when it is dry)
     }
+
+    void GPCFallingLeaves::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        if (!enabled) return;
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        vkCmdDraw(cbh, LEAVES * 6, 1, 0, 0);
+    }
+
     // ---------------- GI probe update ----------------
 
     void CPCGiUpdate::configurePushConstant(vkh::PipelineLayoutManager &manager) {

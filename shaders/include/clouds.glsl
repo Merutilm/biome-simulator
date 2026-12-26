@@ -23,10 +23,17 @@ vec2 cloudWind(float t) {
     return vec2(11.0, 4.0) * t; // m
 }
 
+/** Showers: patches a few km wide that drift with the clouds, grow and die within the hour, 0 .. 1. Not in the driest places. */
+float shower(vec2 xz, float humidity, float t, uint seed) {
+    return smoothstep(0.26, 0.40, gradientNoise(vec3((xz + cloudWind(t) * 0.6) / 9000.0, t / 1500.0), seed + 302u)) *
+           smoothstep(0.02, 0.15, humidity); // the humidity changes within a km: more of it would tear the patches
+}
+
 float cloudCoverage(vec2 xz, float humidity, float t, uint seed) {
     float weather = fbm(vec3((xz + cloudWind(t) * 0.6) / 22000.0, 0.3), 3, seed + 301u);
     float coverage = clamp(-0.3 + 0.35 * humidity + 0.55 * weather, 0.0, 0.55); // broken cumulus, no full deck...
-    if ((cameraFlags(scene) & RENDER_WEATHER_STORM) != 0u) coverage = max(coverage, 0.78); // ...except in a storm
+    coverage = mix(coverage, 0.6, shower(xz, humidity, t, seed)); // ...but dark clouds where it rains
+    if ((cameraFlags(scene) & RENDER_WEATHER_STORM) != 0u) coverage = max(coverage, 0.78); // full deck
     return coverage;
 }
 

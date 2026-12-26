@@ -346,7 +346,7 @@ namespace merutilm::biome::ui {
         ImGui::SliderFloat("##ev", &graphics.exposureCompensation, -3.0f, 3.0f, "노출 보정 %+.1f EV", ImGuiSliderFlags_AlwaysClamp);
         hint("자동 노출은 눈의 동공처럼 밝은 곳으로 나가면 빠르게, 어두운 곳에 들어가면 천천히 적응합니다.");
         rowLabel("떠다니는 입자", uiScale);
-        ImGui::Checkbox("햇빛 속 먼지·꽃가루##particles", &graphics.particles);
+        ImGui::Checkbox("먼지·꽃가루·낙엽##particles", &graphics.particles);
 
         rowLabel("구름", uiScale);
         ImGui::Checkbox("볼류메트릭 구름 · 구름 그림자##clouds", &graphics.clouds);

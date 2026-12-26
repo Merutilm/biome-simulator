@@ -217,6 +217,7 @@ namespace merutilm::biome {
                                 streamer->getAccel().tlasHandles());
         volumetricGraph->volumetric->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->particles->bindTlas(streamer->getAccel().tlasHandles());
+        sceneGraph->fallingLeaves->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->farTrees->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->water->bindBuffers(streamer->getVertexBuffer(), streamer->getIndexBuffer(), streamer->getTableBuffer(),
                                        streamer->getAccel().tlasHandles());
@@ -387,6 +388,7 @@ namespace merutilm::biome {
         sceneGraph->setScene(scene);
         sceneGraph->farTrees->setEnabled(post.farTrees && vegetation != nullptr);
         sceneGraph->particles->enabled = post.particles;
+        sceneGraph->fallingLeaves->enabled = post.particles;
         volumetricGraph->volumetric->setScene(scene);
         vkh::RenderPassFullscreenRecorder::cmdFullscreenInternalRenderPass(wc, *sceneContext, frameIndex);
         timestamps->cmdWrite(cbh, frameIndex, TS_SCENE, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);

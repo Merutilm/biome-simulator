@@ -127,7 +127,7 @@ vec3 canopyColor(uint biome) {
     if (biome == BIOME_CONIFEROUS) return vec3(0.045, 0.085, 0.045);
     if (biome == BIOME_RAINFOREST) return vec3(0.05, 0.11, 0.035);
     if (biome == BIOME_AUTUMN) return vec3(0.23, 0.095, 0.025);
-    if (biome == BIOME_CHERRY) return vec3(0.42, 0.24, 0.27);
+    if (biome == BIOME_CHERRY) return vec3(0.46, 0.33, 0.35);
     return vec3(0.07, 0.12, 0.04);
 }
 

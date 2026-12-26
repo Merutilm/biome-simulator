@@ -31,7 +31,7 @@ vec3 unpackVegetationAlbedo(uint packed) {
 float leafBlue(vec3 albedo) {
     float ratio = albedo.r / max(albedo.g, 0.02);
     float pink = smoothstep(1.15, 1.20, ratio) * (1.0 - smoothstep(1.45, 1.53, ratio));
-    return albedo.g * mix(0.62, 1.12, pink); // 0.62: 0.38 x the green
+    return albedo.g * mix(0.62, 1.18, pink); // 0.62: 0.38 x the green
 }
 
 mat3 yawRotation(float yaw) {

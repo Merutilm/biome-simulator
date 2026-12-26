@@ -30,6 +30,7 @@ layout (location = 0) in vec2 inUV;
 layout (location = 1) flat in mat4 inInvViewProj;
 layout (location = 5) flat in float inForest; // forest air strength (volumetric.vert)
 layout (location = 6) flat in float inBlizzard; // 0 .. 1 (volumetric.vert)
+layout (location = 7) flat in float inRainbow; // 0 .. 1 (volumetric.vert)
 layout (location = 0) out vec4 outScatter;
 
 const int NEAR_STEPS = 6;           // 0 .. NEAR_DISTANCE: forest air, shafts between trunks and through the canopy
@@ -75,6 +76,22 @@ vec3 waterShafts(vec3 dir, float len, vec3 cam, vec3 sunDir, float jitter) {
     return SUN_COLOR * scene.sunDir.w * smoothstep(0.0, 0.25, sunDir.y) * sum * phase * 0.0045;
 }
 
+/**
+ * Rainbow in the rain 2.5 km away, in front of what lies dist m along dir: the bow 42 degrees around the point opposite the
+ * sun with red outside, and the faint second one at 51 degrees with red inside.
+ */
+vec3 rainbow(vec3 dir, float dist, vec3 cam, vec3 sunDir) {
+    const float RAIN_DISTANCE = 2500.0;
+    float angle = degrees(acos(clamp(-dot(dir, sunDir), -1.0, 1.0)));
+    if (inRainbow == 0.0 || angle < 36.0 || angle > 56.0) return vec3(0.0);
+    vec3 first = (angle - vec3(42.2, 41.4, 40.6)) / 0.65, second = (angle - vec3(50.4, 51.7, 53.0)) / 1.1;
+    vec3 bow = exp(-first * first) + 0.3 * exp(-second * second);
+    bow += 0.10 * smoothstep(41.5, 40.0, angle); // the sky inside the first bow is brighter
+    vec2 at = cam.xz + normalize(dir.xz + vec2(1e-5)) * RAIN_DISTANCE;
+    float rain = precipitation(at, surfaceAt(at).humidity, scene.cameraFrac.w, uint(scene.cameraChunk.w));
+    return SUN_COLOR * scene.sunDir.w * bow * rain * inRainbow * (1.0 - exp(-dist / RAIN_DISTANCE)) * 0.12;
+}
+
 bool sunVisible(vec3 tlasPos, vec3 sunDir) {
     rayQueryEXT query;
     rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, tlasPos, 0.0,
@@ -106,8 +123,9 @@ void main() {
     // the halo matters toward the sun only, in front of surfaces (the sky keeps its own), and not in cave air
     float haloWeight = depth < 0.999999 ? smoothstep(0.5, 0.8, dot(dir, sunDir)) * smoothstep(-0.18, 0.0, sunDir.y) *
                                           (1.0 - smoothstep(4.0, 20.0, scene.params.y)) : 0.0;
+    vec3 bow = rainbow(dir, dist, cameraWorld(scene), sunDir);
     if (strength == 0.0 && haloWeight == 0.0 && inBlizzard == 0.0) {
-        outScatter = vec4(0.0, 0.0, 0.0, 1.0);
+        outScatter = vec4(bow, 1.0);
         return;
     }
 
@@ -183,5 +201,5 @@ void main() {
         light = light * clear + snow * blizzardGlow;
         transmittance *= clear;
     }
-    outScatter = vec4(light, transmittance);
+    outScatter = vec4(light + bow, transmittance);
 }
