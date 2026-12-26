@@ -1,0 +1,30 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-26.
+//
+
+#pragma once
+#include <optional>
+#include "../render/WorldMap.hpp"
+#include "UiTheme.hpp"
+
+namespace merutilm::biome::ui {
+
+    /** What the map screen shows. */
+    struct MapStatus {
+        VkDescriptorSet picture = VK_NULL_HANDLE;
+        glm::vec2 usedPart = {1, 1}; // of the picture
+        glm::dvec2 position = {0, 0}; // of the camera, world (x, z)
+        float yaw = 0;
+        uint32_t seed = 0;
+        bool clickTeleports = false;
+    };
+
+    /** What the mouse did in this frame. */
+    struct MapActions {
+        MapView view;                       // moved by dragging, scaled by the wheel
+        std::optional<glm::dvec2> teleport; // clicked place, world (x, z)
+    };
+
+    /** The map over the whole window, with the camera, a scale and the place under the cursor. */
+    MapActions drawMapScreen(const MapView &view, const MapStatus &status, const UiFonts &fonts, float uiScale);
+} // namespace merutilm::biome::ui

@@ -48,6 +48,7 @@ namespace merutilm::biome {
         materials = std::make_unique<MaterialTextures>(engine, wc, 512);
         giVolume = std::make_unique<GiVolume>(engine, wc);
         surfaceCache = std::make_unique<SurfaceCache>(engine);
+        worldMap = std::make_unique<WorldMap>(engine);
         // RendererImGui's constructor already attached the ImGui render context; these are the scene contexts.
         sceneContext = vkh::RenderContextUtils::attachRenderContext<RenderGraphScene>(
                 &sceneGraph, configurators, engine, wc,
@@ -109,6 +110,8 @@ namespace merutilm::biome {
         surfaceFill->bindImages();
         cloudShadow = vkh::ComputePipelineConfigurator::createComputePipeline<CPCCloudShadow>(computeConfigurators, engine, wc);
         cloudShadow->bindImages();
+        worldMapPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCWorldMap>(computeConfigurators, engine, wc);
+        worldMapPass->bindImage(worldMap->getImage());
         giPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCGiUpdate>(computeConfigurators, engine, wc);
         framesBuffer = vkh::BufferContext::createContext(
                 wc.core, {.size = FRAME_DATA_STRIDE * vkh::Constants::MAX_FRAMES_IN_FLIGHT,
@@ -126,6 +129,7 @@ namespace merutilm::biome {
         computeConfigurators.clear();
         vkh::BufferContext::destroyContext(wc.core, exposureBuffer);
         vkh::BufferContext::destroyContext(wc.core, framesBuffer);
+        worldMap.reset();
         surfaceCache.reset();
         giVolume.reset();
         materials.reset();
@@ -237,7 +241,8 @@ namespace merutilm::biome {
     void BiomeRenderer::cmdRender(const uint32_t swapchainImageIndex) {
         const VkCommandBuffer cbh = wc.getCommandBufferGroup().getCommandBuffer(frameIndex).getCommandBufferHandle();
 
-        if (loading) {
+        if (loading || mapOpen) {
+            if (!loading) worldMap->cmdUpdate(cbh, frameIndex, *worldMapPass);
             {
                 // the ImGui pass expects the layout that the present pass leaves
                 vkh::ScopedPipelineBarrierRecorder barrier(cbh);

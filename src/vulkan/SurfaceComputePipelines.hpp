@@ -5,6 +5,7 @@
 #pragma once
 #include <vulkan-helper/engine/configurator/ComputePipelineConfigurator.hpp>
 #include "ScenePipelines.hpp"
+#include "render/WorldMap.hpp"
 
 namespace merutilm::biome {
 
@@ -66,6 +67,33 @@ namespace merutilm::biome {
 
         /** count: a multiple of 8. */
         void setRows(ScenePush scene, int first, int count);
+
+    protected:
+        void configurePushConstant(vkh::PipelineLayoutManager &manager) override;
+
+        void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+    };
+
+    /** world_map.comp: draws the map. Binding 0: its picture (storage image). */
+    class CPCWorldMap final : public vkh::ComputePipelineConfigurator {
+        std::unique_ptr<vkh::PushConstant> push = nullptr;
+
+    public:
+        static constexpr uint32_t SET_OUTPUT = 0;
+        static constexpr uint32_t PUSH_AREA = 0;
+
+        CPCWorldMap(vkh::Engine &engine, vkh::WindowContext &wc) :
+            ComputePipelineConfigurator(engine, wc, "world_map.comp") {}
+
+        void updateQueue(vkh::DescriptorUpdateQueue &, uint32_t) override {}
+
+        void pipelineInitialized() override {}
+
+        void renderContextRefreshed() override {}
+
+        void bindImage(const vkh::ImageContext &picture);
+
+        void setArea(const WorldMapPush &area);
 
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &manager) override;

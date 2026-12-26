@@ -8,6 +8,7 @@
 #include "BiomeRenderer.hpp"
 #include "FlyCamera.hpp"
 #include "SimSettings.hpp"
+#include "../ui/MapScreen.hpp"
 #include "../ui/OptionsMenu.hpp"
 
 namespace merutilm::biome {
@@ -28,6 +29,9 @@ namespace merutilm::biome {
         float uiScale = 1.0f;
         bool menuOpen = false;
         bool debugOverlay = false;
+        bool mapOpen = false;
+        MapView mapView = {};
+        std::optional<glm::dvec2> mapTeleport = std::nullopt; // requested place (x, z), see teleportFromMap
         bool quitRequested = false;
         bool regenerateRequested = false;
         const char *teleportRequested = nullptr; // place, see teleport
@@ -94,7 +98,7 @@ namespace merutilm::biome {
 
         void respawn();
 
-        /** Captures the cursor while the menu is closed and turns the camera with the mouse. */
+        /** Captures the cursor while the menu and the map are closed and turns the camera with the mouse. */
         void updateLook();
 
         /** Walk <-> fly; leaving flight in the air starts a fall. */
@@ -133,6 +137,12 @@ namespace merutilm::biome {
 
         /** Menu request: teleport in the current movement mode; closes the menu, or leaves a message in it. */
         void teleportFromMenu(const char *place);
+
+        /** Onto the highest ground (or the water) at the place, in the current movement mode; closes the map. */
+        void teleportFromMap(glm::dvec2 place);
+
+        /** Opens the map around the camera, or closes it. */
+        void toggleMap();
 
         void applyStartupOverrides();
 

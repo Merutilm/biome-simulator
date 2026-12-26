@@ -15,6 +15,7 @@
 #include "../render/GiVolume.hpp"
 #include "../render/MaterialTextures.hpp"
 #include "../render/SurfaceCache.hpp"
+#include "../render/WorldMap.hpp"
 #include "../render/DlssUpscaler.hpp"
 
 namespace merutilm::biome {
@@ -91,6 +92,9 @@ namespace merutilm::biome {
         std::unique_ptr<SurfaceCache> surfaceCache = nullptr;
         CPCSurfaceFill *surfaceFill = nullptr;
         CPCCloudShadow *cloudShadow = nullptr;
+        std::unique_ptr<WorldMap> worldMap = nullptr;
+        CPCWorldMap *worldMapPass = nullptr;
+        bool mapOpen = false; // the map covers the window: the scene is not drawn
         vkh::BufferContext exposureBuffer = {};
         PostSettings post = {};
         VkExtent2D lastBloomExtent = {};
@@ -142,6 +146,10 @@ namespace merutilm::biome {
 
         /** While loading, a frame is only the UI on the swapchain image: it needs none of the pipelines of the scene. */
         void setLoading(const bool value) { loading = value; }
+
+        void setMapOpen(const bool value) { mapOpen = value; }
+
+        [[nodiscard]] WorldMap &getWorldMap() const { return *worldMap; }
 
         void setPostSettings(const PostSettings &settings) { post = settings; }
 

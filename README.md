@@ -22,7 +22,7 @@ CPU tests (no GPU needed): cmake --build build --target BiomeSimTests && ctest -
 Requires glslangValidator (shaders/compile.sh runs as part of the build).
 
 ## keys
-Esc 설정 (이동 탭: 바이옴별 순간이동) · F3 디버그 정보 · WASD 이동 · 마우스/방향키 시점 · Space 점프/상승 · Space 두 번(또는 F) 비행 전환 · Ctrl 웅크리기/하강 · Shift(또는 W 두 번) 달리기 4배 · L 머리등
+Esc 설정 (이동 탭: 바이옴별 순간이동) · F3 디버그 정보 · WASD 이동 · 마우스/방향키 시점 · Space 점프/상승 · Space 두 번(또는 F) 비행 전환 · Ctrl 웅크리기/하강 · Shift(또는 W 두 번) 달리기 4배 · L 머리등 · M 전체 지도 (끌기 이동, 휠 확대·축소, F3이 켜져 있으면 클릭으로 순간이동)
 
 ## fonts
 res/fonts: Pretendard (SIL Open Font License 1.1, see Pretendard-LICENSE.txt)

@@ -296,6 +296,29 @@ namespace merutilm::biome {
         menuOpen = false;
     }
 
+    void BiomeSimApp::teleportFromMap(const glm::dvec2 place) {
+        const uint32_t seed = streamer->getSeed();
+        const auto xz = glm::vec2(place);
+        float mountain;
+        calc::InlandWater water;
+        calc::base_height_water(xz, seed, &mountain, water);
+        float ground = std::max(calc::surface_height(xz.x, xz.y, seed), Constants::SEA_LEVEL);
+        if (water.kind != calc::InlandWater::NONE && water.weight > 0.0f) ground = std::max(ground, water.level);
+        camera.position = {place.x, ground + settings.controls.eyeHeight, place.y};
+        renderer->resetHistory();
+        renderer->resetGi();
+        verticalSpeed = 0;
+        airborne = false;
+        mapOpen = false;
+        std::printf("[map] teleport to (%.1f, %.1f, %.1f)\n", camera.position.x, camera.position.y, camera.position.z);
+        std::fflush(stdout);
+    }
+
+    void BiomeSimApp::toggleMap() {
+        mapOpen = !mapOpen;
+        mapView.centre = {camera.position.x, camera.position.z};
+    }
+
     void BiomeSimApp::respawn() {
         const auto seed = static_cast<uint32_t>(settings.world.seed);
         streamer->reset(seed);
@@ -398,9 +421,13 @@ namespace merutilm::biome {
             }
         });
         events.keyboard.onKeyDown.add([this](const int key) {
-            if (key == GLFW_KEY_ESCAPE) menuOpen = !menuOpen;
+            if (key == GLFW_KEY_ESCAPE) {
+                if (mapOpen) toggleMap();
+                else menuOpen = !menuOpen;
+            }
             if (key == GLFW_KEY_F3) debugOverlay = !debugOverlay;
-            if (menuOpen) return;
+            if (key == GLFW_KEY_M && !menuOpen && pipelinesReady) toggleMap();
+            if (menuOpen || mapOpen) return;
             const double now = rootWindowContext->getWindow()->getTime();
             // events are timed per frame: allow for one more at low frame rates
             const double doubleTapSeconds = DOUBLE_TAP_SECONDS + smoothedFrameMs * 1e-3;
@@ -530,7 +557,7 @@ namespace merutilm::biome {
 
     void BiomeSimApp::updateLook() {
         GLFWwindow *handle = rootWindowContext->getWindow()->getWindow();
-        const bool capture = !menuOpen;
+        const bool capture = !menuOpen && !mapOpen;
         glm::dvec2 cursor;
         if (capture != cursorCaptured) {
             cursorCaptured = capture;
@@ -667,6 +694,10 @@ namespace merutilm::biome {
             teleportFromMenu(teleportRequested);
             teleportRequested = nullptr;
         }
+        if (mapTeleport) {
+            teleportFromMap(*mapTeleport);
+            mapTeleport.reset();
+        }
         if (renderScaleChanged) {
             renderScaleChanged = false;
             recreateContexts(rootWindowContext->getSwapchain().getSwapchainExtent());
@@ -678,7 +709,7 @@ namespace merutilm::biome {
             settings.time.moonAge = std::fmod(settings.time.moonAge + hours / SYNODIC_MONTH, 1.0f);
         }
         updateLook();
-        if (!menuOpen) {
+        if (!menuOpen && !mapOpen) {
             moveCamera(dt);
         }
         updateCameraMedium();
@@ -708,6 +739,11 @@ namespace merutilm::biome {
         grass->update(*streamer, camera.position);
 
         renderer->setScene(buildScene(), camera.position);
+        renderer->setMapOpen(mapOpen);
+        if (mapOpen) {
+            const VkExtent2D extent = rootWindowContext->getSwapchain().getSwapchainExtent();
+            renderer->getWorldMap().setView(mapView, {extent.width, extent.height}, streamer->getSeed());
+        }
         {
             PostSettings post;
             post.bloom = settings.graphics.bloom ? 0.05f * settings.graphics.bloomStrength : 0.0f;
@@ -871,6 +907,19 @@ namespace merutilm::biome {
             const auto [finished, submitted] = engine->getCore().getPipelineCompiler().getProgress();
             ui::drawLoadingScreen(finished, submitted, fonts, uiScale);
             return;
+        }
+        if (mapOpen) {
+            WorldMap &map = renderer->getWorldMap();
+            const ui::MapActions actions = ui::drawMapScreen(mapView,
+                                                             {.picture = map.getTexture(),
+                                                              .usedPart = map.getUsedPart(),
+                                                              .position = {camera.position.x, camera.position.z},
+                                                              .yaw = camera.yaw,
+                                                              .seed = streamer->getSeed(),
+                                                              .clickTeleports = debugOverlay},
+                                                             fonts, uiScale);
+            mapView = actions.view;
+            mapTeleport = actions.teleport;
         }
         if (debugOverlay) {
             const auto &props = engine->getCore().getPhysicalDeviceLoader().getPhysicalDeviceProperties();

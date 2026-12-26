@@ -69,12 +69,13 @@ namespace merutilm::biome {
 
         static SurfaceCache &get();
 
+        /** Barrier of an image between compute writes and shader reads; initialized: false drops the old contents. */
+        static void cmdTransition(VkCommandBuffer cbh, const vkh::ImageContext &image, uint32_t layers, bool writable,
+                                  bool initialized);
+
     private:
         void cmdFillLevels(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, CPCSurfaceFill &fill);
 
         void cmdUpdateClouds(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, CPCCloudShadow &clouds);
-
-        static void cmdTransition(VkCommandBuffer cbh, const vkh::ImageContext &image, uint32_t layers, bool writable,
-                                  bool initialized);
     };
 } // namespace merutilm::biome

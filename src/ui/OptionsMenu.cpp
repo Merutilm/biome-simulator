@@ -410,6 +410,7 @@ namespace merutilm::biome::ui {
                                         {"Shift  /  W 두 번", "달리기 (4배)"},
                                         {"방향키", "시점 회전"},
                                         {"L", "머리등 켜기 / 끄기"},
+                                        {"M", "지도 열기 / 닫기"},
                                         {"Esc", "설정 열기 / 닫기"},
                                         {"F3", "디버그 정보"}};
         if (ImGui::BeginTable("##keys", 2, ImGuiTableFlags_SizingStretchProp)) {

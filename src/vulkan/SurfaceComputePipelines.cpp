@@ -75,4 +75,32 @@ namespace merutilm::biome {
         scenePush->getHostObject().set<ScenePush>(PUSH_SCENE, scene);
         setGroupCount({SurfaceCache::SIZE / 8, static_cast<uint32_t>(count) / 8, SurfaceCache::CLOUD_LEVELS});
     }
+
+    // ---------------- world map ----------------
+
+    void CPCWorldMap::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<WorldMapPush>(PUSH_AREA);
+        push = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_COMPUTE_BIT, std::move(host));
+        manager.appendPushConstantManager(push.get());
+    }
+
+    void CPCWorldMap::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        manager.appendStorageImage(0, VK_SHADER_STAGE_COMPUTE_BIT, std::make_unique<vkh::StorageImage>(wc.core, false));
+        appendUniqueDescriptor(SET_OUTPUT, descriptors, std::move(manager));
+    }
+
+    void CPCWorldMap::bindImage(const vkh::ImageContext &picture) {
+        vkh::Descriptor &descriptor = getDescriptor(SET_OUTPUT);
+        descriptor.get<vkh::StorageImage>(0, 0).setImageContext(picture);
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void CPCWorldMap::setArea(const WorldMapPush &area) {
+        push->getHostObject().set<WorldMapPush>(PUSH_AREA, area);
+        setGroupCount({static_cast<uint32_t>(area.size.x + 7) / 8, static_cast<uint32_t>(area.size.y + 7) / 8, 1});
+    }
 } // namespace merutilm::biome
