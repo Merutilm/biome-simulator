@@ -20,6 +20,7 @@
 #include <imgui.h>
 #include <vulkan-helper/engine/window/PlatformWindow.hpp>
 #include "../terrain/RegionSearch.hpp"
+#include "../ui/LoadingScreen.hpp"
 
 namespace merutilm::biome {
 
@@ -28,6 +29,9 @@ namespace merutilm::biome {
     }
 
     BiomeSimApp::~BiomeSimApp() {
+        // closed while loading: only the pipelines being created now are waited for, without the window
+        glfwHideWindow(rootWindowContext->getWindow()->getWindow());
+        engine->getCore().getPipelineCompiler().cancelPending();
         engine->getCore().getLogicalDevice().waitDeviceIdle();
         grass.reset();
         vegetation.reset();
@@ -387,7 +391,11 @@ namespace merutilm::biome {
         auto &events = window.eventSystem;
         events.applicationLifecycle.onUpdate.add([this] { update(); });
         events.resize.onResize.add([this](const int w, const int h) {
-            recreateContexts({static_cast<uint32_t>(w), static_cast<uint32_t>(h)});
+            if (pipelinesReady) {
+                recreateContexts({static_cast<uint32_t>(w), static_cast<uint32_t>(h)});
+            } else {
+                resizePending = true;
+            }
         });
         events.keyboard.onKeyDown.add([this](const int key) {
             if (key == GLFW_KEY_ESCAPE) menuOpen = !menuOpen;
@@ -616,6 +624,24 @@ namespace merutilm::biome {
         }
     }
 
+    bool BiomeSimApp::updateLoading() {
+        if (pipelinesReady) return true;
+        const auto [finished, submitted] = engine->getCore().getPipelineCompiler().getProgress();
+        pipelinesReady = finished == submitted;
+        renderer->setLoading(!pipelinesReady);
+        if (!pipelinesReady) {
+            if (!resizePending) renderer->render(); // the old swapchain cannot be presented after a resize
+            return false;
+        }
+        std::printf("[loading] %u pipelines ready after %.1f s\n", submitted, rootWindowContext->getWindow()->getTime());
+        std::fflush(stdout);
+        if (resizePending) {
+            resizePending = false;
+            recreateContexts(rootWindowContext->getWindow()->calcCurrentExtent());
+        }
+        return true;
+    }
+
     void BiomeSimApp::update() {
         vkh::PlatformWindow &window = *rootWindowContext->getWindow();
         const double now = window.getTime();
@@ -631,6 +657,7 @@ namespace merutilm::biome {
             glfwSetWindowShouldClose(window.getWindow(), GLFW_TRUE);
             return;
         }
+        if (!updateLoading()) return;
         if (regenerateRequested) {
             regenerateRequested = false;
             teleportFailed = false;
@@ -840,6 +867,11 @@ namespace merutilm::biome {
     }
 
     void BiomeSimApp::renderImGui() {
+        if (!pipelinesReady) {
+            const auto [finished, submitted] = engine->getCore().getPipelineCompiler().getProgress();
+            ui::drawLoadingScreen(finished, submitted, fonts, uiScale);
+            return;
+        }
         if (debugOverlay) {
             const auto &props = engine->getCore().getPhysicalDeviceLoader().getPhysicalDeviceProperties();
             const FrameTimings &t = renderer->getLastTimings();

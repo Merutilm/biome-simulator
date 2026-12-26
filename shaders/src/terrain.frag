@@ -1,8 +1,10 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Terrain fragment: shading in terrain_shading.glsl (shared with the water reflections), then fog.
 

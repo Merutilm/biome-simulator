@@ -231,6 +231,20 @@ namespace merutilm::biome {
     void BiomeRenderer::cmdRender(const uint32_t swapchainImageIndex) {
         const VkCommandBuffer cbh = wc.getCommandBufferGroup().getCommandBuffer(frameIndex).getCommandBufferHandle();
 
+        if (loading) {
+            {
+                // the ImGui pass expects the layout that the present pass leaves
+                vkh::ScopedPipelineBarrierRecorder barrier(cbh);
+                barrier.cmdImageMemoryBarrier(wc.getSwapchain().getSwapchainImages()[swapchainImageIndex], 0,
+                                              VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                                              VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                              VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+            }
+            RendererImGui::cmdRender(swapchainImageIndex);
+            return;
+        }
+
         // this frame's fence was waited in SwapchainUtils::begin, so its previous queries are complete
         if (const auto ms = timestamps->fetchMilliseconds(frameIndex)) {
             FrameTimings t;

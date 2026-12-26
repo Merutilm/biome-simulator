@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <algorithm>
+#include <array>
 #include <glm/glm.hpp>
 #include "TerrainLayout.hpp"
 
@@ -334,9 +335,10 @@ namespace merutilm::biome::calc {
             const float valley = halfW * 1.6f + 2.5f * std::max(relief, 0.0f) + 6.0f;
             if (t < valley) {
                 constexpr float E = 4.0f;
-                const glm::vec2 g = glm::vec2(river_distance(xz + glm::vec2(E, 0.0f), seed) - river_distance(xz - glm::vec2(E, 0.0f), seed),
-                                              river_distance(xz + glm::vec2(0.0f, E), seed) - river_distance(xz - glm::vec2(0.0f, E), seed)) /
-                                    (2.0f * E);
+                constexpr std::array STEPS = {glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1)};
+                glm::vec2 g(0.0f);
+                for (const glm::vec2 step: STEPS) g += step * river_distance(xz + step * E, seed);
+                g /= 2.0f * E;
                 const glm::vec2 centre = xz - g / std::max(glm::dot(g, g), 1e-4f) * t;
                 const float W = std::max(0.15f, continent_level(centre, seed) * 0.85f - 0.7f);
                 const float depth = 0.8f + halfW * 0.08f;
@@ -365,12 +367,19 @@ namespace merutilm::biome::calc {
                 r /= shore;
                 // one per lake: a level that varied inside would tilt it
                 const Continent atCentre = continent(centre, seed);
-                float cm, cl, rm;
-                const float centreLand = raw_land(centre, atCentre, seed, &cm, &cl);
-                const float rim = std::min(std::min(raw_land(centre + glm::vec2(radius * 1.2f, 0.0f), atCentre, seed, &rm, &cl),
-                                                    raw_land(centre - glm::vec2(radius * 1.2f, 0.0f), atCentre, seed, &rm, &cl)),
-                                           std::min(raw_land(centre + glm::vec2(0.0f, radius * 1.2f), atCentre, seed, &rm, &cl),
-                                                    raw_land(centre - glm::vec2(0.0f, radius * 1.2f), atCentre, seed, &rm, &cl)));
+                constexpr std::array SIDES = {glm::vec2(0, 0), glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1),
+                                              glm::vec2(0, -1)};
+                float cm = 0.0f, centreLand = 0.0f, rim = 1e9f;
+                for (size_t i = 0; i < SIDES.size(); ++i) { // a loop for the shader compiler, see density.glsl
+                    float sideMountain, sideLevel;
+                    const float sideLand = raw_land(centre + SIDES[i] * (radius * 1.2f), atCentre, seed, &sideMountain, &sideLevel);
+                    if (i == 0) {
+                        centreLand = sideLand;
+                        cm = sideMountain;
+                    } else {
+                        rim = std::min(rim, sideLand);
+                    }
+                }
                 const float L = std::min(centreLand - 1.5f, rim - 1.0f);
                 if (atCentre.flatness >= 1.0f && L > 2.0f && L < 2600.0f && cm < 0.55f && centreLand - L < 25.0f && r < 1.6f) {
                     const float depth = 2.0f + radius * 0.035f;

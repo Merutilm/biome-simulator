@@ -1,10 +1,12 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
 #extension GL_EXT_shader_16bit_storage : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Grass generation for one LOD-0 chunk (once, when the chunk enters the grass radius): one thread per terrain
 // triangle. Tufts per triangle ~ area x biome density (patchy), dropped on steep, wet or covered ground (an upward ray

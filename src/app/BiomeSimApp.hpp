@@ -34,6 +34,8 @@ namespace merutilm::biome {
         bool teleportFailed = false;             // shown in the menu
         bool renderScaleChanged = false;
         bool readyPrinted = false;
+        bool pipelinesReady = false; // see updateLoading
+        bool resizePending = false;  // the window was resized before that
         bool giStale = false;        // the probes were filled before the terrain around the spawn was complete
         double lastTime = 0;
         double sceneTime = 0;
@@ -83,6 +85,12 @@ namespace merutilm::biome {
 
     private:
         void update();
+
+        /**
+         * Until the pipelines are created, draws the loading screen instead of the frame and returns false. A resize in
+         * that time is done at the end: the render passes cannot be replaced while pipelines are created with them.
+         */
+        bool updateLoading();
 
         void respawn();
 

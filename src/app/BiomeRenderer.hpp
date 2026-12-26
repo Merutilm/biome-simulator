@@ -95,6 +95,7 @@ namespace merutilm::biome {
         VegetationLibrary *vegetation = nullptr;
         GrassSystem *grass = nullptr;
         FrameTimings lastTimings = {};
+        bool loading = false; // the pipelines are not ready: only the UI is drawn
 
     public:
         template<typename F>
@@ -132,6 +133,9 @@ namespace merutilm::biome {
             dlssReset = true;
             if (imagesRecreated) taaImagesUndefined = true;
         }
+
+        /** While loading, a frame is only the UI on the swapchain image: it needs none of the pipelines of the scene. */
+        void setLoading(const bool value) { loading = value; }
 
         void setPostSettings(const PostSettings &settings) { post = settings; }
 

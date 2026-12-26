@@ -323,8 +323,12 @@ float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out 
         if (t < valley) {
             // the surface is flat across the channel: the level is taken at the nearest centre-line point
             const float E = 4.0;
-            vec2 g = vec2(riverDistance(xz + vec2(E, 0.0), seed) - riverDistance(xz - vec2(E, 0.0), seed),
-                          riverDistance(xz + vec2(0.0, E), seed) - riverDistance(xz - vec2(0.0, E), seed)) / (2.0 * E);
+            const vec2 STEPS[4] = vec2[](vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1));
+            vec2 g = vec2(0.0);
+            [[dont_unroll]] for (int i = 0; i < 4; ++i) { // one call, see the lakes below
+                g += STEPS[i] * riverDistance(xz + STEPS[i] * E, seed);
+            }
+            g /= 2.0 * E;
             vec2 centre = xz - g / max(dot(g, g), 1e-4) * t; // t / |g| along -g / |g|
             float W = max(0.15, continentLevel(centre, seed) * 0.85 - 0.7);
             float depth = 0.8 + halfW * 0.08;
@@ -356,12 +360,19 @@ float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out 
             // cell whose rim falls far below its centre (hilltop, coast) has no lake
             // one per lake: a level that varied inside would tilt it
             Continent atCentre = continent(centre, seed);
-            float cm, cl, rm;
-            float centreLand = rawLand(centre, atCentre, seed, cm, cl);
-            float rim = min(min(rawLand(centre + vec2(radius * 1.2, 0.0), atCentre, seed, rm, cl),
-                                rawLand(centre - vec2(radius * 1.2, 0.0), atCentre, seed, rm, cl)),
-                            min(rawLand(centre + vec2(0.0, radius * 1.2), atCentre, seed, rm, cl),
-                                rawLand(centre - vec2(0.0, radius * 1.2), atCentre, seed, rm, cl)));
+            // a loop with one call: the driver inlines every call, and five copies of rawLand take it minutes to compile
+            const vec2 SIDES[5] = vec2[](vec2(0, 0), vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1));
+            float cm = 0.0, centreLand = 0.0, rim = 1e9;
+            [[dont_unroll]] for (int i = 0; i < 5; ++i) {
+                float sideMountain, sideLevel;
+                float sideLand = rawLand(centre + SIDES[i] * (radius * 1.2), atCentre, seed, sideMountain, sideLevel);
+                if (i == 0) {
+                    centreLand = sideLand;
+                    cm = sideMountain;
+                } else {
+                    rim = min(rim, sideLand);
+                }
+            }
             float L = min(centreLand - 1.5, rim - 1.0);
             if (atCentre.flatness >= 1.0 && L > 2.0 && L < 2600.0 && cm < 0.55 && centreLand - L < 25.0 && r < 1.6) {
                 float depth = 2.0 + radius * 0.035;
