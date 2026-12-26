@@ -6,7 +6,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Probe GI update (lighting.glsl): one thread per probe, a rotating subset of both cascades per frame.
 // Each probe casts GI_RAYS rays (spherical Fibonacci, rotated per update along a low-discrepancy sequence) and averages
@@ -91,6 +91,23 @@ vec3 terrainAlbedo(vec3 p, vec3 n, float depth, SurfaceSample column) {
     return mix(a, vec3(0.3, 0.28, 0.26), smoothstep(4.0, 10.0, depth));
 }
 
+/**
+ * Mean colour of a crown as the light in its shade sees it: leaves, twigs, gaps and the green below together. Paler and darker
+ * than canopyColor, whose blossom would dye the whole grove after a few bounces.
+ */
+vec3 crownAlbedo(uint biome) {
+    if (biome == BIOME_CHERRY) return vec3(0.23, 0.205, 0.215);
+    if (biome == BIOME_AUTUMN) return vec3(0.15, 0.115, 0.045);
+    return vec3(0.10, 0.17, 0.06);
+}
+
+/** Colour of a crown hit at p, blended between the two biomes there. */
+vec3 foliageAlbedo(vec3 p) {
+    SurfaceSample column = surfaceAt(p.xz);
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity);
+    return mix(crownAlbedo(bs.primary), crownAlbedo(bs.secondary), bs.blend);
+}
+
 void main() {
     uint total = uint(GI_PROBES_PER_CASCADE * GI_CASCADES);
     uint perUpdate = uint(giParams.z);
@@ -137,14 +154,14 @@ void main() {
             vec3 hitRel = hitLocal - scene.cameraFrac.xyz;
             if (slot >= VEGETATION_INSTANCE_BIT) {
                 bool rock = (slot & ROCK_INSTANCE_BIT) != 0u; // boulders, dripstones
-                vec3 foliage = rock ? vec3(0.45, 0.41, 0.35) : vec3(0.10, 0.17, 0.06);
+                vec3 foliage = rock ? vec3(0.45, 0.41, 0.35) : foliageAlbedo(hitWorld);
                 float lit = shadowed(hitLocal - dir * 0.05, sunDir) ? 0.0 : 0.5;
                 float coverage;
                 vec3 bounce = giLookup(hitRel, -dir, probeBelow ? 1.0 : 0.0, coverage);
                 bounce = mix(probeBelow ? vec3(0.0) : SKY_AMBIENT * 0.5, bounce, coverage);
                 // leaves transmit: sunlight diffused through the crown reaches its underside even where the shadow
                 // ray from this hit is blocked (several thin layers, ~30 % per layer)
-                vec3 transmitted = rock ? vec3(0.0) : vec3(0.09, 0.15, 0.04) * sun * max(sunDir.y, 0.0) * 0.35;
+                vec3 transmitted = rock ? vec3(0.0) : foliage * 0.9 * sun * max(sunDir.y, 0.0) * 0.35;
                 radiance = foliage * (sun * lit * max(sunDir.y, 0.0) + bounce) + transmitted;
             } else {
                 uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
