@@ -7,6 +7,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Sea surface: Gerstner normal (vertex) + fine noise ripples, Schlick Fresnel (F0 = 0.02), sun glint, and ray-traced
 // reflections: the reflected ray is tested against the terrain TLAS; a hit is shaded like the terrain itself
@@ -145,7 +146,11 @@ void main() {
         vec3 leaving = refract(-v, below, 1.33);
         if (leaving != vec3(0.0)) {
             float through = smoothstep(0.0, 0.35, leaving.y); // grazing light stays in the water
-            vec3 seen = skyColor(leaving, sky) + SUN_COLOR * scene.sunDir.w * 12.0 * pow(max(dot(leaving, sunDir), 0.0), 600.0);
+            // the water scatters the sun's image away within some 20 m of depth, a wide faint glow is left
+            float sharp = exp(-max(SEA_LEVEL - cameraWorld(scene).y, 0.0) / 6.0);
+            vec3 seen = skyColorNoDiscAt(leaving, sky, 0.0);
+            seen += (skyColor(leaving, sky) - seen) * sharp * sharp;
+            seen += SUN_COLOR * scene.sunDir.w * mix(0.5, 12.0, sharp) * pow(max(dot(leaving, sunDir), 0.0), mix(12.0, 600.0, sharp));
             color = mix(color, seen * 0.9, through);
         }
         outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);

@@ -35,7 +35,7 @@ float hg(float c, float g) {
 }
 
 void main() {
-    if ((cameraFlags(scene) & (RENDER_NO_CLOUDS | CAMERA_IN_ROCK)) != 0u) {
+    if ((cameraFlags(scene) & (RENDER_NO_CLOUDS | CAMERA_IN_ROCK | CAMERA_IN_WATER)) != 0u) { // the pass lies in front of the water surface
         outCloud = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -44,10 +44,10 @@ void main() {
     vec2 texel = 1.0 / vec2(textureSize(sceneDepth, 0)) * 4.0;
     vec2 uv = inUV + (vec2(fract(frame * 0.618034), fract(frame * 0.754878)) - 0.5) * texel;
     float depth = textureLod(sceneDepth, uv, 0.0).r;
-    bool sky = depth >= 0.999999;
-    vec4 hp = inInvViewProj * vec4(uv * 2.0 - 1.0, sky ? 0.5 : depth, 1.0);
+    bool open = depth >= 0.999999; // no surface
+    vec4 hp = inInvViewProj * vec4(uv * 2.0 - 1.0, open ? 0.5 : depth, 1.0);
     vec3 rel = hp.xyz / hp.w;
-    float sceneDist = sky ? 1e9 : length(rel);
+    float sceneDist = open ? 1e9 : length(rel);
     vec3 dir = normalize(rel);
     vec3 cam = cameraWorld(scene);
     // slab intersection
@@ -71,8 +71,14 @@ void main() {
     float c = dot(dir, sunDir);
     float phase = mix(hg(c, 0.75), hg(c, -0.25), 0.3);
     // ambient: the sky dome above the cloud tops, ground-bounced light under the bases
-    vec3 skyTop = SKY_AMBIENT * 1.1;
-    vec3 skyBottom = SKY_AMBIENT * 0.55;
+    // (by day the sun outshines them). After sunset they are all the light a cloud has: a cloud under an even sky is
+    // almost as bright as that sky, not black
+    SkyLight sky = SKY_LIGHT;
+    float dark = 1.0 - daylight(sky.sunDir);
+    vec3 dome = mix(skyColorNoDiscAt(vec3(0.0, 1.0, 0.0), sky, cam.y),
+                    skyColorNoDiscAt(normalize(vec3(dir.x, 0.2, dir.z) + vec3(1e-4)), sky, cam.y), 0.5);
+    vec3 skyTop = mix(SKY_AMBIENT * 1.1, dome, dark);
+    vec3 skyBottom = mix(SKY_AMBIENT * 0.55, dome * 0.7, dark);
 
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(time * 60.0), 64.0),
                                                 vec2(0.06711056, 0.00583715))));
@@ -126,6 +132,8 @@ void main() {
         // the air in front of the cloud: its own transmittance and in-scattering (covering the cloud's opacity)
         vec3 inscatter = applyFog(vec3(0.0), dir * firstHit, SKY_LIGHT, 1e9, cam.y);
         vec3 airT = applyFog(vec3(1.0), dir * firstHit, SKY_LIGHT, 1e9, cam.y) - inscatter;
+        // applyFog knows the sun only: at night the glow of the sky fills the air instead
+        inscatter += skyColorNoDiscAt(dir, sky, cam.y) * (1.0 - airT) * nightFactor(sky.sunDir);
         scatter = scatter * airT + inscatter * (1.0 - transmittance);
     }
     outCloud = vec4(scatter, transmittance);
