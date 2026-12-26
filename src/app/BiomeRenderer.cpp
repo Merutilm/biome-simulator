@@ -119,6 +119,7 @@ namespace merutilm::biome {
                           .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
         vkh::BufferContext::mapMemory(wc.core, framesBuffer);
         std::memset(framesBuffer.mappedMemory, 0, FRAME_DATA_STRIDE * vkh::Constants::MAX_FRAMES_IN_FLIGHT);
+        cloudsGraph->clouds->bindFrames(framesBuffer);
         taaGraph->pass->bindFrames(framesBuffer);
         presentGraph->present->bindFrames(framesBuffer);
     }
@@ -297,8 +298,37 @@ namespace merutilm::biome {
                 vkCmdPipelineBarrier(cbh, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0,
                                      nullptr, 0, nullptr, 1, &toRead);
             }
+
+            // the clouds pass reads the clouds and the depth of the other frame: ignored at first, but the layout must fit
+            const auto toRead = [cbh](const vkh::ImageContext &image, const VkImageAspectFlags aspect) {
+                const VkImageMemoryBarrier barrier = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                                      .pNext = nullptr,
+                                                      .srcAccessMask = 0,
+                                                      .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+                                                      .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                                      .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                                      .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                                      .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                                      .image = image.image,
+                                                      .subresourceRange = {aspect, 0, 1, 0, 1}};
+                vkCmdPipelineBarrier(cbh, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0,
+                                     nullptr, 0, nullptr, 1, &barrier);
+            };
+            auto &shared = wc.getSharedImageContext();
+            for (const vkh::ImageContext &image: shared.getImageContextMF(SharedImageIndices::MF_CLOUDS)) toRead(image, VK_IMAGE_ASPECT_COLOR_BIT);
+            for (const vkh::ImageContext &image: shared.getImageContextMF(SharedImageIndices::MF_SCENE_DEPTH)) toRead(image, VK_IMAGE_ASPECT_DEPTH_BIT);
             taaImagesUndefined = false;
         }
+        {
+            // the frame before may still read the clouds and the depth that this frame overwrites
+            vkh::ScopedPipelineBarrierRecorder barrier(cbh);
+            barrier.cmdMemoryBarrier(VK_ACCESS_SHADER_READ_BIT,
+                                     VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                                             VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
+        }
+
         // realism flags (graphics options) into the scene flag word
         {
             uint32_t flags = static_cast<uint32_t>(scene.params.z);

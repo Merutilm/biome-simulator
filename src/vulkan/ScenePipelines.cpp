@@ -403,6 +403,15 @@ namespace merutilm::biome {
 
     // ---------------- clouds ----------------
 
+    namespace {
+        /** The other frame-in-flight images: frame i samples image 1 - i (the previous frame's output). */
+        vkh::MultiframeImageContext swapped(const vkh::MultiframeImageContext &images) {
+            vkh::MultiframeImageContext result = images;
+            if (result.size() == 2) std::swap(result[0], result[1]);
+            return result;
+        }
+    } // namespace
+
     void GPCClouds::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
         vkh::Sampler &nearest = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_NEAREST));
         auto depth = std::make_unique<vkh::CombinedImageSampler>(wc.core, nearest, true);
@@ -410,13 +419,25 @@ namespace merutilm::biome {
         vkh::DescriptorManager manager;
         manager.appendCombinedImgSampler(0, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(depth));
         SurfaceCache::get().appendInputs(manager, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
+        const uint32_t previous[] = {SharedImageIndices::MF_CLOUDS, SharedImageIndices::MF_SCENE_DEPTH};
+        for (uint32_t i = 0; i < 2; ++i) {
+            auto sampler = std::make_unique<vkh::CombinedImageSampler>(wc.core, nearest, true);
+            sampler->setImageContextMF(swapped(wc.getSharedImageContext().getImageContextMF(previous[i])));
+            manager.appendCombinedImgSampler(4 + i, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(sampler));
+        }
+        manager.appendExternSSBO(6, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
     }
 
-    void GPCClouds::renderContextRefreshed() {
+    void GPCClouds::writeAll() {
         vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
-        descriptor.get<vkh::CombinedImageSampler>(0, 0).setImageContextMF(
-                wc.getSharedImageContext().getImageContextMF(SharedImageIndices::MF_SCENE_DEPTH));
+        auto &shared = wc.getSharedImageContext();
+        const vkh::MultiframeImageContext &depth = shared.getImageContextMF(SharedImageIndices::MF_SCENE_DEPTH);
+        descriptor.get<vkh::CombinedImageSampler>(0, 0).setImageContextMF(depth);
+        descriptor.get<vkh::CombinedImageSampler>(0, 4).setImageContextMF(swapped(shared.getImageContextMF(SharedImageIndices::MF_CLOUDS)));
+        descriptor.get<vkh::CombinedImageSampler>(0, 5).setImageContextMF(swapped(depth));
+        if (frames != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, 6).context = *frames;
         writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             descriptor.queue(queue, frameIndex, {}, {});
         });
@@ -425,7 +446,9 @@ namespace merutilm::biome {
     void GPCClouds::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
         pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
         cmdPushAll(cbh);
-        cmdDrawNonIndexed(cbh, 3);
+
+        // the push constant is full: the first instance carries the slot of the frame data
+        cmdDrawNonIndexed(cbh, 3, 1, 0, frameIndex);
     }
 
     // ---------------- TAA ----------------
@@ -436,15 +459,6 @@ namespace merutilm::biome {
         push = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_FRAGMENT_BIT, std::move(host));
         manager.appendPushConstantManager(push.get());
     }
-
-    namespace {
-        /** The other frame-in-flight images: frame i samples image 1 - i (the previous frame's output). */
-        vkh::MultiframeImageContext swapped(const vkh::MultiframeImageContext &images) {
-            vkh::MultiframeImageContext result = images;
-            if (result.size() == 2) std::swap(result[0], result[1]);
-            return result;
-        }
-    } // namespace
 
     void GPCTaa::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
         vkh::Sampler &linear = pickFromGlobalRepository<vkh::GlobalSamplerRepo, vkh::Sampler &>(samplerInfo(VK_FILTER_LINEAR));

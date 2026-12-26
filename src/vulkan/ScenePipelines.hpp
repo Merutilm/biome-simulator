@@ -356,16 +356,24 @@ namespace merutilm::biome {
 
     /**
      * Cumulus layer (clouds.frag), quarter resolution, marched up to the scene depth. Output rgb in-scattering,
-     * a transmittance (composited by the TAA pass).
+     * a transmittance (composited by the TAA pass), averaged over the last frames. Bindings: 0 depth, 1 - 3 surface
+     * cache, 4 clouds and 5 depth of the previous frame (the other frame-in-flight images), 6 frame data.
      */
     class GPCClouds final : public GPCSceneBase {
+        const vkh::BufferContext *frames = nullptr;
+
     public:
         static constexpr uint32_t SET_INPUTS = 0;
 
         explicit GPCClouds(vkh::Engine &engine, vkh::WindowContext &wc) :
             GPCSceneBase(engine, wc, "fullscreen_ray.vert", "clouds.frag") {}
 
-        void renderContextRefreshed() override;
+        void renderContextRefreshed() override { writeAll(); }
+
+        void bindFrames(const vkh::BufferContext &buffer) {
+            frames = &buffer;
+            writeAll();
+        }
 
         void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
 
@@ -378,6 +386,9 @@ namespace merutilm::biome {
             options.depthWrite = false;
             return options;
         }
+
+    private:
+        void writeAll();
     };
 
     /** Mirrors FrameData in frame_data.glsl (one slot per frame in flight, host-visible SSBO). */

@@ -3,10 +3,11 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Volumetric cumulus (clouds.glsl), quarter resolution, composited by taa.frag. Ray: camera -> min(scene depth,
-// 60 km) clipped to the cloud slab; 28 steps with a per-pixel, per-frame jittered start (TAA resolves the noise).
+// 60 km) clipped to the cloud slab; 28 steps with a per-pixel, per-frame jittered start. The noise is averaged here over
+// the last frames (accumulate): the TAA sees one value of the clouds per pixel and cannot tell noise from motion.
 // Lighting per sample: sun transmittance from a 4-step light march (shape only), dual-lobe Henyey-Greenstein phase,
 // a multiple-scattering approximation (Wrenninge 2013: 3 octaves of attenuated extinction / phase), sky ambient
 // brighter at the cloud top, then aerial perspective toward the horizon sky.
@@ -14,6 +15,7 @@
 
 #include "scene_common.glsl"
 #include "density.glsl"
+#include "frame_data.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
 layout (set = 0, binding = 0) uniform sampler2D sceneDepth;
@@ -21,8 +23,14 @@ layout (set = 0, binding = 0) uniform sampler2D sceneDepth;
 #define SURFACE_BINDING 1
 #include "clouds.glsl"
 
+// the previous frame: its clouds (accumulated) and its scene depth
+layout (set = 0, binding = 4) uniform sampler2D previousClouds;
+layout (set = 0, binding = 5) uniform sampler2D previousDepth;
+layout (std430, set = 0, binding = 6) readonly buffer Frames { FrameData frames[]; };
+
 layout (location = 0) in vec2 inUV;
 layout (location = 1) flat in mat4 inInvViewProj;
+layout (location = 5) flat in uint frameSlot; // of frames
 layout (location = 0) out vec4 outCloud;
 
 const int STEPS = 28;
@@ -32,6 +40,42 @@ const float MAX_DISTANCE = 60000.0;
 float hg(float c, float g) {
     float g2 = g * g;
     return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * c, 1.5));
+}
+
+// ~linear depth (near plane 0.1 m)
+float viewDepth(float d) { return 0.1 / max(1.0 - d, 1e-7); }
+
+/**
+ * Blends the clouds of this frame into those of the frames before, looked up where the same piece of cloud was seen then:
+ * moved by the camera and the wind. dir, distance: of that piece; depth: of the scene. Texels where the scene was much
+ * nearer or further away than now (the edge of a mountain that moved) do not count.
+ */
+vec4 accumulate(vec4 current, vec3 dir, float distance, float depth) {
+    const float SHARE = 0.07; // of the new frame
+    FrameData fd = frames[frameSlot];
+    if (fd.cameraDelta.w < 0.5) return current;
+    vec2 wind = cloudWind(fd.camera.w);
+    vec4 clip = fd.prevViewProj * vec4(dir * distance + fd.cameraDelta.xyz + vec3(wind.x, 0.0, wind.y), 1.0);
+    if (clip.w <= 0.0) return current;
+    vec2 size = vec2(textureSize(previousClouds, 0));
+    vec2 at = (clip.xy / clip.w * 0.5 + 0.5) * size - 0.5;
+    if (any(lessThan(at, vec2(-0.5))) || any(greaterThan(at, size - 0.5))) return current;
+    ivec2 first = ivec2(floor(at));
+    vec2 f = at - vec2(first);
+    float z = min(viewDepth(depth), MAX_DISTANCE);
+    vec4 sum = vec4(0.0);
+    float total = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        ivec2 o = ivec2(i & 1, i >> 1);
+        ivec2 texel = clamp(first + o, ivec2(0), ivec2(size) - 1);
+        float before = min(viewDepth(textureLod(previousDepth, (vec2(texel) + 0.5) / size, 0.0).r), MAX_DISTANCE);
+        float weight = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+        if (min(z, before) < 0.6 * max(z, before)) weight = 0.0;
+        sum += texelFetch(previousClouds, texel, 0) * weight;
+        total += weight;
+    }
+    if (total < 0.05) return current;
+    return mix(sum / total, current, SHARE);
 }
 
 void main() {
@@ -44,7 +88,8 @@ void main() {
     // sub-texel jitter of the quarter-resolution sample per frame: TAA reconstructs smooth cloud edges
     float frame = mod(floor(scene.cameraFrac.w * 60.0), 16.0);
     vec2 texel = 1.0 / vec2(textureSize(sceneDepth, 0)) * 4.0;
-    vec2 uv = inUV + (vec2(fract(frame * 0.618034), fract(frame * 0.754878)) - 0.5) * texel;
+    vec2 centre = inUV + frames[frameSlot].jitter.xy; // the scene is jittered, the clouds are composited without it
+    vec2 uv = centre + (vec2(fract(frame * 0.618034), fract(frame * 0.754878)) - 0.5) * texel;
     float depth = textureLod(sceneDepth, uv, 0.0).r;
 
     // no surface
@@ -141,5 +186,8 @@ void main() {
         inscatter += skyColorNoDiscAt(dir, sky, cam.y) * (1.0 - airT) * nightFactor(sky.sunDir);
         scatter = scatter * airT + inscatter * (1.0 - transmittance);
     }
-    outCloud = vec4(scatter, transmittance);
+    // the texel's own direction, without the jitter inside of it
+    vec4 middle = inInvViewProj * vec4(centre * 2.0 - 1.0, 0.5, 1.0);
+    outCloud = accumulate(vec4(scatter, transmittance), normalize(middle.xyz / middle.w),
+                          firstHit > 0.0 ? firstHit : 0.5 * (t0 + t1), depth);
 }
