@@ -267,6 +267,8 @@ namespace merutilm::biome {
                 const double y = calc::surface_height(static_cast<float>(at.x), static_cast<float>(at.y), seed);
                 spot = SpawnPoint{.eye = {at.x, y + eyeHeight, at.y}, .lookAt = {site->centre.x, site->top - 2.0, site->centre.y}};
             }
+        } else if (std::strcmp(place, "peak") == 0) {
+            spot = findHighestPeak(seed, near, eyeHeight);
         } else {
             const auto name = std::ranges::find_if(BIOME_NAMES, [&](const char *n) { return std::strcmp(n, place) == 0; });
             if (name == BIOME_NAMES.end()) {

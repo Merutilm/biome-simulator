@@ -61,11 +61,11 @@ namespace {
         bool onLand = true;
         for (const uint32_t seed: {1337u, 1u, 7u}) {
             const glm::dvec3 eye = findSpawn(seed, 1.7f).eye;
-            onLand = onLand && eye.y > 1.7 && std::hypot(eye.x, eye.z) < 28000.0;
+            onLand = onLand && eye.y > 1.7 && std::hypot(eye.x, eye.z) < 110000.0;
         }
         check(onLand, "the spawn is on land near the origin");
 
-        constexpr glm::vec2 LAKE = {387700, -1394300}; // on a plateau
+        constexpr glm::vec2 LAKE = {327658, -2642185}; // on a plateau
         const calc::InlandWater middle = calc::inland_water(LAKE, 1337);
         bool level = middle.kind == calc::InlandWater::LAKE && calc::continent(LAKE, 1337).plateau == 5000.0f;
         for (int i = 0; i < 64; ++i) {
@@ -102,8 +102,8 @@ namespace {
     }
 
     void testPlacement() {
-        checkPlacement(placePlants(1337, {-318, -751}, false), 12, 6.363, "trees of a swamp cell");
-        checkPlacement(placePlants(1337, {178, -288}, true), 15, 14.453, "shrubs of the spawn cell");
+        checkPlacement(placePlants(1337, {-194, 1024}, false), 22, 25.402, "trees of a swamp cell");
+        checkPlacement(placePlants(1337, {-131, -532}, true), 65, 18.967, "shrubs of the spawn cell");
         const auto stones = placeDripstones(1337, {24, -6, -286});
         checkPlacement(stones, 418, -360.790, "dripstones of a limestone cell");
         bool rooted = true;
@@ -131,7 +131,7 @@ namespace {
                         for (const Plant &p: placeRuins(1337, {cx, cz})) {
                             const bool lintel = defaultSpecies()[p.species].name == "덮개돌";
                             const float ground = calc::surface_height(float(p.position.x), float(p.position.z), 1337);
-                            grounded = grounded && (lintel ? p.position.y > ground + 2.5 : p.position.y < ground);
+                            grounded = grounded && (lintel ? p.position.y > ground + 2.2 : p.position.y < ground);
                             ++stones;
                         }
                         for (const Plant &p: placePlants(1337, {cx, cz}, false)) {

@@ -165,11 +165,12 @@ namespace merutilm::biome::ui {
         place("강", "river", WATER);
         place("호수", "lake", WATER);
         place("유적", "ruin", STONE);
+        place("최고봉", "peak", STONE);
         gap(ui);
         if (status.teleportFailed) {
             ImGui::TextColored(Palette::BAD, "%s", "이 시드에서는 가까운 곳에 없습니다.");
         } else {
-            hint("현재 위치에서 가장 가까운 곳으로 이동합니다. 극한 고도(8 km 이상)는 시드에 따라 없을 수 있습니다.");
+            hint("현재 위치에서 가장 가까운 곳으로 이동합니다. 극한 고도(8 km 이상)와 최고봉은 1,000 km 넘게 떨어져 있을 수 있습니다.");
         }
     }
 

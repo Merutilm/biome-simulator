@@ -60,8 +60,12 @@ namespace merutilm::biome {
         constexpr uint32_t DENSITY_GROUPS = (Constants::CHUNK_SAMPLES + Constants::LOCAL_SIZE - 1) / Constants::LOCAL_SIZE;
         constexpr uint32_t EXTRACT_GROUPS = Constants::CHUNK_CELLS / Constants::LOCAL_SIZE;
         constexpr uint32_t GROUP_INVOCATIONS = Constants::LOCAL_SIZE * Constants::LOCAL_SIZE * Constants::LOCAL_SIZE;
+        // chunk_density.comp: 4 x 16 x 4 samples per group
+        constexpr uint32_t COLUMN_SAMPLES = 16, DENSITY_GROUP_SAMPLES = 256;
+        constexpr VkExtent3D LATTICE_GROUPS = {DENSITY_GROUPS, (Constants::CHUNK_SAMPLES + COLUMN_SAMPLES - 1) / COLUMN_SAMPLES,
+                                               DENSITY_GROUPS};
         constexpr uint32_t FACE_DENSITY_GROUPS =
-                (Constants::FACE_SAMPLES * Constants::FACE_SAMPLES + GROUP_INVOCATIONS - 1) / GROUP_INVOCATIONS;
+                (Constants::FACE_SAMPLES * Constants::FACE_SAMPLES + DENSITY_GROUP_SAMPLES - 1) / DENSITY_GROUP_SAMPLES;
         constexpr uint32_t TRANSITION_GROUPS = Constants::CHUNK_CELLS * Constants::CHUNK_CELLS / GROUP_INVOCATIONS;
 
         // debug switch for before/after comparisons: BIOME_SIM_NO_TRANSITIONS=1 disables transition cells
@@ -448,7 +452,7 @@ namespace merutilm::biome {
             const VkCommandBuffer cbh = executor.getCommandBuffer().getCommandBufferHandle();
             vkh::BufferImageContextUtils::cmdClearBuffer(cbh, countBuffer, 0, VK_WHOLE_SIZE, 0);
             for (uint32_t b = 0; b < batch.size(); ++b) {
-                densityPass->setGroupCount({DENSITY_GROUPS, DENSITY_GROUPS, DENSITY_GROUPS});
+                densityPass->setGroupCount(LATTICE_GROUPS);
                 densityPass->setParams(paramsFor(b, static_cast<uint32_t>(DensityMode::LATTICE), 0, 0));
                 densityPass->cmdRender(cbh, 0, {});
                 if (hasTransition(b)) {

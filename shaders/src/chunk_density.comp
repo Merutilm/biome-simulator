@@ -8,13 +8,17 @@
 // mode 0: samples one chunk's density on a 35^3 lattice (cells -1 .. 33) into its batch scratch slot.
 // mode 1: samples the transition face (b.z) at half-voxel spacing, 65^2 points, after the lattice.
 //
-// Both modes reach terrainDensity through the single call below, so a point sampled by a coarse chunk's face and by
+// The columns (all that depends on xz only, most of the work) are computed once per workgroup and shared by the samples above
+// each other. Both modes reach terrainColumn and terrainDensity through the single calls below, so a point sampled by a coarse chunk's face and by
 // the finer neighbour's lattice gets bit-identical values (same position bits, same voxel size, same code).
 
 #include "terrain_common.glsl"
 #include "density.glsl"
 
-layout (local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+// mode 0: 4 x 4 columns of 16 samples, mode 1: 256 points with a column each
+layout (local_size_x = 4, local_size_y = 16, local_size_z = 4) in;
+
+shared TerrainColumn columns[256];
 
 layout (push_constant) uniform Push { ChunkPassParams params; };
 
@@ -32,25 +36,34 @@ float finestVoxelAt(vec3 p) {
     return voxel;
 }
 
+// lattice sample to world position
+vec3 latticePoint(ivec3 s) {
+    return params.origin.xyz + (vec3(s) - 1.0) * params.origin.w;
+}
+
 void main() {
+    uint local = gl_LocalInvocationIndex;
+    bool lattice = params.a.w == 0u;
+    ivec3 s = ivec3(gl_GlobalInvocationID);
+    uint index = gl_WorkGroupID.x * 256u + local;
+    ivec2 ij = ivec2(int(index % uint(FACE_SAMPLES)), int(index / uint(FACE_SAMPLES)));
     vec3 p;
-    uint dst;
-    if (params.a.w == 0u) {
-        ivec3 s = ivec3(gl_GlobalInvocationID);
-        if (any(greaterThanEqual(s, ivec3(CHUNK_SAMPLES)))) {
-            return;
-        }
-        p = params.origin.xyz + (vec3(s) - 1.0) * params.origin.w;
-        dst = params.a.y + chunkSampleIndex(s);
+    vec2 columnAt;
+    if (lattice) {
+        p = latticePoint(s);
+        columnAt = latticePoint(ivec3(gl_WorkGroupID) * ivec3(4, 16, 4) + ivec3(int(local & 3u), 0, int(local >> 2))).xz;
     } else {
-        uint index = gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex;
-        if (index >= uint(FACE_SAMPLES * FACE_SAMPLES)) {
-            return;
-        }
-        ivec2 ij = ivec2(int(index % uint(FACE_SAMPLES)), int(index / uint(FACE_SAMPLES)));
         // exact: half voxel and the integer lattice offsets are representable, origins are whole metres
         p = params.origin.xyz + vec3(faceLatticeHalf(params.b.z & 7u, ij)) * (params.origin.w * 0.5);
-        dst = params.a.y + CHUNK_SAMPLE_COUNT + faceSampleIndex(ij);
+        columnAt = p.xz;
     }
-    densities[dst] = terrainDensity(p, params.a.x, finestVoxelAt(p));
+    if (lattice ? local < 16u : index < uint(FACE_SAMPLES * FACE_SAMPLES)) {
+        columns[local] = terrainColumn(columnAt, params.a.x);
+    }
+    barrier();
+
+    if (lattice ? any(greaterThanEqual(s, ivec3(CHUNK_SAMPLES))) : index >= uint(FACE_SAMPLES * FACE_SAMPLES)) return;
+    uint slot = lattice ? gl_LocalInvocationID.x + gl_LocalInvocationID.z * 4u : local;
+    uint dst = params.a.y + (lattice ? chunkSampleIndex(s) : CHUNK_SAMPLE_COUNT + faceSampleIndex(ij));
+    densities[dst] = terrainDensity(columns[slot], p, params.a.x, finestVoxelAt(p));
 }

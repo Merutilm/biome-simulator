@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -24,13 +24,13 @@ namespace merutilm::biome {
     inline constexpr int SPAWN_SEARCH_ROWS = 121;
 
     /**
-     * Picks a spawn for the seed: the 320 m tile (within +-19 km) that mixes sea, lowland and mountains best, then a
+     * Picks a spawn for the seed: the 1280 m tile (within +-77 km) that mixes sea, lowland and mountains best, then a
      * lowland point in it, looking at the tile's highest point. CPU reference only (base height), about 6 s of work shared by
      * several threads.
      * rowsDone: counts the rows of tiles searched so far, up to SPAWN_SEARCH_ROWS
      */
     inline SpawnPoint findSpawn(const uint32_t seed, const float eyeHeight, std::atomic<uint32_t> *rowsDone = nullptr) {
-        constexpr float TILE = 320.0f;
+        constexpr float TILE = 1280.0f;
         constexpr int RADIUS = SPAWN_SEARCH_ROWS / 2;
         constexpr int SAMPLES = 16;
         constexpr float STEP = TILE / SAMPLES;
@@ -48,7 +48,7 @@ namespace merutilm::biome {
                         float mountain;
                         const float h = calc::base_height(origin + (glm::vec2(x, z) + 0.5f) * STEP, seed, &mountain);
                         if (h < Constants::SEA_LEVEL) ++sea;
-                        else if (h > 45.0f) ++high;
+                        else if (h > 60.0f) ++high;
                         else ++mid;
                     }
                 }
@@ -152,14 +152,14 @@ namespace merutilm::biome {
         return std::nullopt;
     }
 
-    /** Debug / capture helper: nearest column (500 m spiral, <= 100 km) whose seabed lies deeper than minFloorDepth. */
+    /** Debug / capture helper: nearest column (2 km spiral, <= 400 km) whose seabed lies deeper than minFloorDepth. */
     inline std::optional<glm::vec2> findSea(const uint32_t seed, const glm::vec2 near, const float minFloorDepth) {
         for (int ring = 0; ring <= 200; ++ring) {
             for (int i = -ring; i <= ring; ++i) {
                 for (int side = 0; side < 4; ++side) {
                     const glm::ivec2 c = side == 0 ? glm::ivec2(i, -ring) : side == 1 ? glm::ivec2(i, ring)
                                        : side == 2 ? glm::ivec2(-ring, i) : glm::ivec2(ring, i);
-                    const glm::vec2 xz = near + glm::vec2(c) * 500.0f;
+                    const glm::vec2 xz = near + glm::vec2(c) * 2000.0f;
                     float m;
                     if (calc::base_height(xz, seed, &m) < -minFloorDepth) return xz;
                 }
@@ -170,14 +170,15 @@ namespace merutilm::biome {
 
     /**
      * Capture helper: nearest river or lake (open water at least ~1 m deep, above the sea), seen from its shore: the
-     * nearest dry ground (>= 1 m above the water) in 24 directions, eye at eyeHeight, looking across the water.
+     * nearest dry ground (>= 1 m above the water) in 24 directions, eye at eyeHeight, looking across the water. Samples
+     * spacing metres apart out to 60 km, then coarser ones out to 360 km.
      */
     inline std::optional<SpawnPoint> findWaterSpot(const uint32_t seed, const glm::vec2 near,
                                                    const calc::InlandWater::Kind kind, const float eyeHeight,
-                                                   const float maxTemperature = 100.0f) {
-        const int rings = maxTemperature < 50.0f ? 400 : 120;
-        const float spacing = maxTemperature < 50.0f ? 150.0f : 60.0f;
-        for (int ring = 0; ring <= rings; ++ring) {
+                                                   const float maxTemperature = 100.0f, const float spacing = 150.0f) {
+        constexpr int RINGS = 400;
+        constexpr float WIDE = 900.0f;
+        for (int ring = 0; ring <= RINGS; ++ring) {
             for (int i = -ring; i <= ring; ++i) {
                 for (int side = 0; side < 4; ++side) {
                     const glm::ivec2 c = side == 0 ? glm::ivec2(i, -ring) : side == 1 ? glm::ivec2(i, ring)
@@ -195,7 +196,7 @@ namespace merutilm::biome {
                     glm::vec2 shore{};
                     for (int a = 0; a < 24; ++a) {
                         const glm::vec2 dir = {std::cos(a * 0.2618f), std::sin(a * 0.2618f)};
-                        for (float d = 4.0f; d < 500.0f; d += 4.0f) {
+                        for (float d = 4.0f; d < 1500.0f; d += 4.0f) {
                             const glm::vec2 q = xz + dir * d;
                             if (calc::surface_height(q.x, q.y, seed) > w.level + 1.0f) {
                                 if (d < best) {
@@ -214,7 +215,7 @@ namespace merutilm::biome {
                 }
             }
         }
-        return std::nullopt;
+        return spacing < WIDE ? findWaterSpot(seed, near, kind, eyeHeight, maxTemperature, WIDE) : std::nullopt;
     }
 
     /** Debug / capture helper: nearest doline (300 m cells) with a cenote pit in clear karst, viewed from above its rim. */
@@ -267,7 +268,8 @@ namespace merutilm::biome {
     }
 
     /**
-     * Nearest region of a biome (rings of 300 m samples out to 90 km): the biome must be primary with a small blend at
+     * Nearest region of a biome (rings of 300 m samples out to 90 km, extreme: 5 km out to 1500 km, alpine and snow: 1 km
+     * out to 300 km): the biome must be primary with a small blend at
      * the sample and at four neighbours 150 m away (coast: next to the sea; alpine, snow, extreme: high,
      * rugged mountains, the sample alone). The eye
      * is placed eyeHeight above the true surface, looking toward the most open of 16 directions.
@@ -286,19 +288,19 @@ namespace merutilm::biome {
         const auto matches = [&](const glm::vec2 xz) {
             float h, m;
             const BiomeSample s = classify(xz, h, m);
-            if (target == Biome::ALPINE) return h > 1800.0f && h < 3200.0f && m > 0.45f; // high, rugged, below the snow
+            if (target == Biome::ALPINE) return h > 1800.0f && h < 3200.0f && m > 0.2f; // high, rugged, below the snow
             if (target == Biome::SNOW) return s.primary == Biome::SNOW && h > 2500.0f;     // snowfields on the ranges
             if (target == Biome::COAST) return s.primary == Biome::COAST && h > 1.6f;
             return s.primary == target && s.blend < 0.2f;
         };
-        constexpr float STEP = 300.0f;
+        const float step = target == Biome::EXTREME ? 5000.0f : summits ? 1000.0f : 300.0f;
         for (int ring = 0; ring <= 300; ++ring) {
             for (int i = -ring; i <= ring; ++i) {
                 for (int side = 0; side < 4; ++side) {
                     if (ring > 0 && (side >= 2) && (i == -ring || i == ring)) continue; // corners once
                     const glm::ivec2 c = side == 0 ? glm::ivec2(i, -ring) : side == 1 ? glm::ivec2(i, ring)
                                        : side == 2 ? glm::ivec2(-ring, i) : glm::ivec2(ring, i);
-                    const glm::vec2 xz = near + glm::vec2(c) * STEP;
+                    const glm::vec2 xz = near + glm::vec2(c) * step;
                     if (!matches(xz)) continue;
                     bool ok = true;
                     if (target == Biome::COAST) {
@@ -387,5 +389,70 @@ namespace merutilm::biome {
             }
         }
         return std::nullopt;
+    }
+
+    /**
+     * The highest summit within 1500 km: samples 5 km apart, then a climb from each of the best ones. The eye is placed
+     * eyeHeight above it, looking in the most open direction. About 1 s of work shared by
+     * several threads.
+     */
+    inline std::optional<SpawnPoint> findHighestPeak(const uint32_t seed, const glm::vec2 near, const float eyeHeight) {
+        constexpr int RADIUS = 300, DIRECTIONS = 16;
+        constexpr float STEP = 5000.0f, FINEST = 4.0f;
+        const auto heightAt = [seed](const glm::vec2 xz) {
+            float mountain;
+            return calc::base_height(xz, seed, &mountain);
+        };
+        const auto direction = [](const int k) {
+            const float a = 6.2831853f * static_cast<float>(k) / static_cast<float>(DIRECTIONS);
+            return glm::vec2(std::cos(a), std::sin(a));
+        };
+        struct Summit {
+            float height = -1e9f;
+            glm::vec2 xz = {};
+        };
+        const auto searchRow = [&](const int z) {
+            Summit best;
+            for (int x = -RADIUS; x <= RADIUS; ++x) {
+                const glm::vec2 xz = near + glm::vec2(x, z) * STEP;
+                if (const float h = heightAt(xz); h > best.height) best = {h, xz};
+            }
+            for (float stride = STEP * 0.5f; stride > FINEST; stride *= 0.7f) {
+                for (int k = 0; k < DIRECTIONS; ++k) {
+                    const glm::vec2 xz = best.xz + direction(k) * stride;
+                    if (const float h = heightAt(xz); h > best.height) best = {h, xz};
+                }
+            }
+            return best;
+        };
+        std::vector<Summit> rows(2 * RADIUS + 1);
+        {
+            std::atomic<int> next = 0;
+            std::vector<std::jthread> threads;
+            for (unsigned i = 0; i < std::clamp(std::thread::hardware_concurrency(), 1u, 8u); ++i) {
+                threads.emplace_back([&] {
+                    for (int row = next++; row <= 2 * RADIUS; row = next++) rows[row] = searchRow(row - RADIUS);
+                });
+            }
+        }
+        const Summit top = *std::ranges::max_element(rows, {}, &Summit::height);
+        if (top.height < Constants::SEA_LEVEL) return std::nullopt;
+
+        const float ground = calc::surface_height(top.xz.x, top.xz.y, seed);
+        glm::vec2 ahead = direction(0);
+        float lowest = 1e9f;
+        for (int k = 0; k < DIRECTIONS; ++k) {
+            float horizon = -1e9f;
+            for (const float d: {8.0f, 20.0f, 45.0f, 100.0f, 250.0f, 600.0f}) {
+                const glm::vec2 xz = top.xz + direction(k) * d;
+                horizon = std::max(horizon, (calc::surface_height(xz.x, xz.y, seed) - ground - eyeHeight) / d);
+            }
+            if (horizon < lowest) {
+                lowest = horizon;
+                ahead = direction(k);
+            }
+        }
+        const glm::dvec3 eye = {top.xz.x, ground + eyeHeight, top.xz.y};
+        return SpawnPoint{eye, eye + glm::dvec3(ahead.x, -0.15, ahead.y) * 100.0};
     }
 } // namespace merutilm::biome

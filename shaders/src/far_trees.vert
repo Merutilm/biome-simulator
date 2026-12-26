@@ -74,8 +74,8 @@ void main() {
     float maxDistance = min(viewDistance(scene) * 1.2, BAND_INNER * 8.0);
     if (dist < inner * 0.95 || dist > outer * 1.05 || dist > maxDistance) { cull(); return; }
     // horizontal frustum test at two heights (the terrain height is not known yet)
-    vec4 lo = scene.viewProj * vec4(d2.x, -300.0 - cam.y, d2.y, 1.0);  // trees grow between ~0 and ~4 km
-    vec4 hi = scene.viewProj * vec4(d2.x, 4500.0 - cam.y, d2.y, 1.0);
+    vec4 lo = scene.viewProj * vec4(d2.x, -300.0 - cam.y, d2.y, 1.0);  // trees grow between ~0 and ~9 km
+    vec4 hi = scene.viewProj * vec4(d2.x, 9500.0 - cam.y, d2.y, 1.0);
     if (outsideX(lo, hi)) { cull(); return; }
 
     SurfaceSample column = surfaceAt(xz);

@@ -103,6 +103,7 @@ float karstMask(vec2 xz, float landHeight, uint seed) {
 // Continental scale at one point: oceans and plateaus about 1000 km wide.
 struct Continent {
     float ocean;    // -1 .. 1: < -0.1 ocean basins, > 0.3 far inland
+    float deep;     // 0 .. 1: the continental slope down to the sea floor, without the gulfs of ocean
     float plateau;  // the land is raised by this (m)
     float flatness; // 1: the plateau height is the same all around, 0: on its slope
 };
@@ -138,6 +139,7 @@ Continent continent(vec2 xz, uint seed) {
     float ocean = oceanNoise(xz, seed);
     Continent result;
     result.ocean = clamp(0.45 * ocean + 2.2 * core + 0.12, -1.0, 1.0);
+    result.deep = smoothstep(0.02, 0.2, -(0.1 * ocean + 2.2 * core + 0.12));
     result.plateau = plateauHeight(xz, core, ocean, seed, result.flatness);
     return result;
 }
@@ -158,14 +160,14 @@ float climateHumidity(vec2 xz, uint seed) {
 // swamps: very humid, not cold, low; flat hummocky relief with standing water at base + SWAMP_WATER_OFFSET
 const float SWAMP_WATER_OFFSET = 0.15;
 float swampWeight(float base, float temperatureSea, float humidity) {
-    if (base > 20.0 || base < -1.0) return 0.0;
+    if (base > 28.0 || base < -1.0) return 0.0;
     float t = temperatureSea - 0.0065 * max(base, 0.0);
     return smoothstep(0.80, 0.88, humidity) * smoothstep(7.0, 11.0, t) *
-           (1.0 - smoothstep(14.0, 20.0, base)) * smoothstep(-0.5, 1.0, base);
+           (1.0 - smoothstep(21.0, 28.0, base)) * smoothstep(-0.5, 1.0, base);
 }
 
 float swampWeight(vec2 xz, float base, uint seed) {
-    if (base > 20.0 || base < -1.0) return 0.0; // most of the world: no climate to compute
+    if (base > 28.0 || base < -1.0) return 0.0; // most of the world: no climate to compute
     return swampWeight(base, climateTemperatureSea(xz, seed), climateHumidity(xz, seed));
 }
 
@@ -207,71 +209,114 @@ float gullyNoise(vec2 p, vec2 dir, float wavelength, uint seed) {
     return sum / max(wsum, 1e-6);
 }
 
-// Mountain ranges (30 km mask) with ridged crests (12 km): peaks ~4.5 km, cores of the highest ranges ~8.5 km. Only
-// crests above ~5 km are sharp, below 1.5 km they are round.
+// height (0 .. 1) of a crest from ridgedNoise: valley floors at 0, and no summit is cut off flat at the top
+float softenCrest(float ridge) {
+    float x = max((ridge - 0.2) / 0.6, 0.0);
+    float x2 = x * x;
+    return x / sqrt(sqrt(1.0 + x2 * x2));
+}
+
+// rises and falls of the plateaus: 1000 m, about 60 km apart, slopes of about 2 degrees. plateau: height of the plateau
+float plateauSwell(vec2 xz, float plateau, uint seed) {
+    if (plateau <= 0.0) return 0.0;
+    float n = fbm(vec3(xz / 32000.0, 17.5), 2, seed + 47u);
+    return 1000.0 * smoothstep(1500.0, 5000.0, plateau) * smoothstep(-0.45, 0.45, n);
+}
+
+// highest terrain (m); the plateaus and the ranges on them share it
+const float MAX_HEIGHT = 15000.0;
+
+// Mountain ranges (250 km mask) with ridged crests (40 km): peaks ~4.5 km, cores of the highest ranges up to 15 km. Only
+// the peaks are steep: crests above ~8 km are sharp, below 2.5 km they are round.
 float mountainRange(vec2 xz, float inland, uint seed, out float rugged) {
     rugged = 0.0;
     if (inland <= 0.0) return 0.0;
-    float r = fbm(vec3(xz / 30000.0, 14.5), 3, seed + 80u) * 1.6;
+    const float CREST = 40000.0;
+    float r = fbm(vec3(xz / 250000.0, 14.5), 3, seed + 80u) * 1.6;
     float range = smoothstep(0.05, 0.45, r) * inland;
-    if (range <= 0.0) {
-        rugged = 0.0;
-        return 0.0;
-    }
+    if (range <= 0.0) return 0.0;
     float core = smoothstep(0.55, 0.85, r);
-    float scale = range * (4500.0 + 4000.0 * core);
+    float scale = range * (4500.0 + (1.1 * MAX_HEIGHT - 4500.0) * core);
     // bent lattice: else straight ridges run along it
-    vec2 bent = xz + 3500.0 * vec2(gradientNoise(vec3(xz / 9000.0, 3.5), seed + 84u),
-                                   gradientNoise(vec3(xz / 9000.0, 7.5), seed + 85u));
-    float coarse = ridgedNoise(bent / 12000.0, 2, seed + 81u, 0.0);
-    float high = smoothstep(1500.0, 5000.0, pow(clamp((coarse - 0.2) / 0.6, 0.0, 1.0), 1.5) * scale);
+    vec2 bent = xz + 11500.0 * vec2(gradientNoise(vec3(xz / 30000.0, 3.5), seed + 84u),
+                                    gradientNoise(vec3(xz / 30000.0, 7.5), seed + 85u));
+    float coarse = ridgedNoise(bent / CREST, 2, seed + 81u, 0.0);
+    float high = smoothstep(2500.0, 8000.0, pow(softenCrest(coarse), 1.5) * scale);
     float roundness = 0.25 * (1.0 - high);
     float gain = 1.0 + 9.6 * roundness * roundness; // round crests are lower: keeps the mountain area
-    float crest = clamp((ridgedNoise(bent / 12000.0, 5, seed + 81u, roundness) * gain - 0.2) / 0.6, 0.0, 1.0);
-    rugged = range * crest;
+    float crest = softenCrest(ridgedNoise(bent / CREST, 7, seed + 81u, roundness) * gain);
+    rugged = range * crest * (0.35 + 0.65 * high);
     float height = pow(crest, 1.5) * scale;
     // erosion: gullies down the flanks (slope from the coarse crest field), none on the crests and valley floors nor
     // where the slope turns around (peaks, basins: the stripes would fan out), shallow on low mountains
     if (height > 30.0) {
-        const float E = 120.0;
-        float cx = ridgedNoise((bent + vec2(E, 0.0)) / 12000.0, 2, seed + 81u, 0.0);
-        float cz = ridgedNoise((bent + vec2(0.0, E)) / 12000.0, 2, seed + 81u, 0.0);
+        const float E = 400.0;
+        float cx = ridgedNoise((bent + vec2(E, 0.0)) / CREST, 2, seed + 81u, 0.0);
+        float cz = ridgedNoise((bent + vec2(0.0, E)) / CREST, 2, seed + 81u, 0.0);
         vec2 rise = vec2(cx - coarse, cz - coarse) / E;
         vec2 g = rise * scale * 1.6;
         float slope = length(g);
         vec2 along = g / max(slope, 1e-6);
-        float gully = 0.65 * gullyNoise(xz, along, 700.0, seed + 82u) + 0.35 * gullyNoise(xz, along, 260.0, seed + 83u);
+        float gully = 0.75 * gullyNoise(xz, along, 2400.0, seed + 82u) + 0.25 * gullyNoise(xz, along, 800.0, seed + 83u);
         float flank = smoothstep(0.15, 0.7, slope) * smoothstep(0.05, 0.3, crest) * (1.0 - smoothstep(0.85, 1.0, crest)) *
-                      smoothstep(0.35, 1.1, length(rise) * 12000.0) * mix(0.25, 1.0, high);
-        height += (gully - 0.35) * flank * (60.0 + 0.04 * height);
+                      smoothstep(0.35, 1.1, length(rise) * CREST) * mix(0.25, 1.0, high);
+        height += (gully - 0.35) * flank * (60.0 + 0.006 * height);
     }
     return max(height, 0.0);
 }
 
-// low-frequency continental level (no hills or mountains): the plain the rivers run on
-float continentLevel(vec2 xz, uint seed) {
-    float c = fbm(vec3(xz / 900.0, 0.5), 4, seed + 1u) * 1.6;
-    return mix(-35.0, 6.0, smoothstep(-0.35, -0.05, c)) + smoothstep(-0.05, 0.6, c) * 28.0;
+// land and shallow seas of 18 km: < -0.35 sea, > 0.6 the highest plains; the interior of a continent has no seas
+float continentNoise(vec2 xz, Continent at, uint seed) {
+    return fbm(vec3(xz / 18000.0, 0.5), 4, seed + 1u) * 1.6 + 0.4 * smoothstep(0.15, 0.6, at.ocean);
 }
 
-// land surface before rivers and lakes, without the plateau's height; level: the low-frequency continental part (no
-// hills or mountains). at: the continental scale at xz or near it
-float rawLand(vec2 xz, Continent at, uint seed, out float mountain, out float level) {
-    float c = fbm(vec3(xz / 900.0, 0.5), 4, seed + 1u) * 1.6;
-    float h = mix(-35.0, 6.0, smoothstep(-0.35, -0.05, c)) + smoothstep(-0.05, 0.6, c) * 28.0;
-    level = h;
-    mountain = smoothstep(-0.1, 0.45, c);
-    if (mountain > 0.0) {
-        float e = fbm(vec3(xz / 600.0, 1.5), 3, seed + 2u) * 1.6;
-        float ridged = 1.0 - abs(fbm(vec3(xz / 300.0, 2.5), 3, seed + 3u) * 1.6);
-        mountain = mountain * (1.0 - smoothstep(-0.3, 0.5, e)) * ridged * ridged;
-    }
-    float rugged;
-    // ranges only inland, away from the ocean basins; lower on the plateaus, which carry them up to the same ~9 km
-    float range = mountainRange(xz, smoothstep(-0.05, 0.3, at.ocean), seed, rugged);
-    h += mountain * 95.0 + range * (1.0 - 0.00011 * at.plateau);
-    mountain = max(mountain, rugged);
+// height of the plains (no hills or mountains) for a value c of continentNoise
+float plainHeight(float c) {
+    return mix(-45.0, 6.0, smoothstep(-0.35, -0.05, c)) + smoothstep(-0.05, 0.6, c) * 240.0;
+}
 
+// low-frequency continental level (no hills or mountains): the plain the rivers run on
+float continentLevel(vec2 xz, Continent at, uint seed) {
+    return plainHeight(continentNoise(xz, at, seed));
+}
+
+// Hills between the plains and the 3D noise: ridges and valleys 5 km apart (in some regions of 12 km) and knolls of 1.4 km
+// everywhere. c: continentNoise, relief: 0 .. 1, how hilly the place is
+float hills(vec2 xz, float c, uint seed, out float relief) {
+    relief = 0.0;
+    float land = smoothstep(-0.15, 0.1, c);
+    if (land <= 0.0) return 0.0;
+    float knolls = 0.5 + 0.8 * fbm(vec3(xz / 1400.0, 3.5), 3, seed + 6u);
+    float inland = smoothstep(-0.1, 0.45, c);
+    if (inland > 0.0) {
+        float e = fbm(vec3(xz / 12000.0, 1.5), 3, seed + 2u) * 1.6;
+        float ridge = 1.0 - abs(fbm(vec3(xz / 5000.0, 2.5), 4, seed + 3u) * 1.6);
+        relief = inland * (1.0 - smoothstep(-0.3, 0.5, e)) * ridge * ridge;
+    }
+    return 170.0 * relief + 40.0 * land * knolls;
+}
+
+// beaches: the land crosses the sea level six times as steeply as the plains around it, which are nearly level there
+float steepenShore(float land) {
+    float x = land / 1.2;
+    return land + 6.0 * x / sqrt(1.0 + x * x);
+}
+
+// land surface before rivers and lakes, without the plateau's height (its swell included); level: the low-frequency
+// continental part (no hills, mountains or swell). at: the continental scale at xz or near it
+float rawLand(vec2 xz, Continent at, uint seed, out float mountain, out float level) {
+    float c = continentNoise(xz, at, seed);
+    level = plainHeight(c);
+    float relief, rugged;
+    float hill = hills(xz, c, seed, relief);
+
+    // ranges only inland, away from the ocean basins (a large-scale mask: the coast noise would cut them); lower on
+    // the plateaus, which carry them up to the same MAX_HEIGHT
+    float range = mountainRange(xz, smoothstep(-0.05, 0.3, at.ocean), seed, rugged);
+    float swell = plateauSwell(xz, at.plateau, seed);
+    float h = level + hill + swell + range * (1.0 - (at.plateau + swell) / MAX_HEIGHT);
+    h = steepenShore(h);
+    mountain = max(0.35 * relief, rugged);
     // dolines: bowl (1 - r^2)^2, zero slope at the rim
     Doline dl;
     if (dolineAt(xz, seed, dl)) {
@@ -285,15 +330,15 @@ float rawLand(vec2 xz, Continent at, uint seed, out float mountain, out float le
 }
 
 // ---------------- rivers and lakes (src/terrain/Density.hpp: carve_water) ----------------
-// Rivers: the zero set of a domain-warped 3.6 km noise is the channel centre line (|n| * 2200 ~ distance in m).
+// Rivers: the zero set of a domain-warped 18 km noise is the channel centre line (|n| * 11000 ~ distance in m).
 // The surface W sits on the continental level (a smooth plain-scale field, down to the sea at the coast) and never
 // above the local land - 0.8 m; the land is carved into a parabolic bed under W and a valley whose walls rise
-// ~1:2.5 back to the land. Where the valley would be deeper than RIVER_MAX_RELIEF (mountains) the river has not
-// started yet (its source), and dry climates have none. Lakes: one possible lake per 1.8 km cell, a flat level just
+// ~1:4 back to the land. Where the valley would be deeper than RIVER_MAX_RELIEF (mountains) the river has not
+// started yet (its source), and dry climates have none. Lakes: one possible lake per 9 km cell, a flat level just
 // below the land at its centre, a bowl inside the (noise-warped) shore and a ring lifted above the level around it,
 // so the water is always contained. Ice: inland water and the sea freeze in the shader (water.frag), not here.
-const float RIVER_MAX_RELIEF = 160.0;
-const float LAKE_CELL = 1800.0;
+const float RIVER_MAX_RELIEF = 300.0;
+const float LAKE_CELL = 9000.0;
 const uint WATER_NONE = 0u;
 const uint WATER_RIVER = 2u;
 const uint WATER_LAKE = 3u;
@@ -304,10 +349,12 @@ struct InlandWater {
     uint kind;
 };
 
+// distance (m, roughly) to the centre line of the nearest river: every ~18 km one, winding in bends of 2 km
 float riverDistance(vec2 xz, uint seed) {
-    vec2 warp = vec2(gradientNoise(vec3(xz / 1700.0, 22.5), seed + 91u), gradientNoise(vec3(xz / 1700.0, 23.5), seed + 92u));
-    float n = gradientNoise(vec3((xz + warp * 900.0) / 3600.0, 21.5), seed + 90u);
-    return abs(n) * 2200.0;
+    vec2 warp = vec2(gradientNoise(vec3(xz / 8500.0, 22.5), seed + 91u), gradientNoise(vec3(xz / 8500.0, 23.5), seed + 92u));
+    float n = gradientNoise(vec3((xz + warp * 4500.0) / 18000.0, 21.5), seed + 90u);
+    float bends = gradientNoise(vec3(xz / 2200.0, 24.5), seed + 93u);
+    return abs(n * 11000.0 + bends * 260.0);
 }
 
 // None on the slopes of the plateaus: the water would lie tilted.
@@ -319,12 +366,12 @@ float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out 
     // river
     float hum = climateHumidity(xz, seed);
     float Wp = max(0.15, level * 0.85 - 0.7); // surface target here; refined at the centre line below
-    float relief = land - Wp;
-    float halfW = mix(4.0, 22.0, 1.0 - smoothstep(4.0, 60.0, Wp)) * smoothstep(0.12, 0.32, hum) *
+    float relief = land - plateauSwell(xz, at.plateau, seed) - Wp;
+    float halfW = mix(6.0, 36.0, 1.0 - smoothstep(4.0, 180.0, Wp)) * smoothstep(0.12, 0.32, hum) *
                   (1.0 - smoothstep(RIVER_MAX_RELIEF * 0.55, RIVER_MAX_RELIEF, relief)) * smoothstep(-4.0, 1.0, land) * at.flatness;
     if (halfW > 1.5) {
         float t = riverDistance(xz, seed);
-        float valley = halfW * 1.6 + 2.5 * max(relief, 0.0) + 6.0;
+        float valley = halfW * 1.6 + 4.0 * max(relief, 0.0) + 6.0;
         if (t < valley) {
             // the surface is flat across the channel: the level is taken at the nearest centre-line point
             const float E = 4.0;
@@ -335,7 +382,7 @@ float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out 
             }
             g /= 2.0 * E;
             vec2 centre = xz - g / max(dot(g, g), 1e-4) * t; // t / |g| along -g / |g|
-            float W = max(0.15, continentLevel(centre, seed) * 0.85 - 0.7);
+            float W = max(0.15, continentLevel(centre, at, seed) * 0.85 - 0.7) + plateauSwell(centre, at.plateau, seed);
             float depth = 0.8 + halfW * 0.08;
             // bed: parabola under the level; banks: graded from W + 0.4 at the edge back to the land at the valley
             // rim (lowers hills, lifts low ground into a levee: the water stays inside)
@@ -344,8 +391,11 @@ float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out 
             } else {
                 h = W + 0.4 + (land - W - 0.4) * smoothstep(halfW, valley, t);
             }
+            // toward the source and the dry land the bed rises out of the water and the valley closes
+            float open = smoothstep(1.5, 12.0, halfW);
+            h = mix(land, h, open);
             water.level = W;
-            water.weight = (1.0 - smoothstep(halfW, valley, t)) * smoothstep(0.0, 1.5, land);
+            water.weight = open * (1.0 - smoothstep(halfW, valley, t)) * smoothstep(0.0, 1.5, land);
             water.kind = WATER_RIVER;
         }
     }
@@ -354,32 +404,39 @@ float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out 
     uint hc = hashLattice(ivec3(cell.x, 9, cell.y), seed + 95u);
     if ((hc & 255u) < 128u) { // half of the cells
         vec2 centre = (vec2(cell) + 0.32 + 0.36 * vec2(float((hc >> 8) & 255u), float((hc >> 16) & 255u)) / 255.0) * LAKE_CELL;
-        float radius = 120.0 + 240.0 * float((hc >> 24) & 15u) / 15.0;
+        float radius = 150.0 + 400.0 * float((hc >> 24) & 15u) / 15.0;
         vec2 o = xz - centre;
         float r = length(o) / radius;
         if (r < 1.7) {
             float shore = 1.0 + 0.22 * gradientNoise(vec3(xz / 160.0, 25.5), seed + 96u) +
                           0.1 * gradientNoise(vec3(xz / 45.0, 26.5), seed + 97u);
             r /= shore;
-            // level: below the land at the centre and at 4 rim points (r = 1.2), so the shore holds the water; a
+            // level: below the land at the centre and at 8 rim points (r = 1.2), so the shore holds the water; a
             // cell whose rim falls far below its centre (hilltop, coast) has no lake
             // one per lake: a level that varied inside would tilt it
             Continent atCentre = continent(centre, seed);
-            // a loop with one call: the driver inlines every call, and five copies of rawLand take it minutes to compile
-            const vec2 SIDES[5] = vec2[](vec2(0, 0), vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1));
-            float cm = 0.0, centreLand = 0.0, rim = 1e9;
-            [[dont_unroll]] for (int i = 0; i < 5; ++i) {
+            // a loop with one call: the driver inlines every call, and nine copies of rawLand take it minutes to compile
+            const float D = 0.7071;
+            const vec2 SIDES[9] = vec2[](vec2(0, 0), vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1), vec2(D, D), vec2(-D, D),
+                                         vec2(D, -D), vec2(-D, -D));
+            float cm = 0.0, centreLand = 0.0, centreLevel = 0.0, rim = 1e9;
+            [[dont_unroll]] for (int i = 0; i < 9; ++i) {
                 float sideMountain, sideLevel;
                 float sideLand = rawLand(centre + SIDES[i] * (radius * 1.2), atCentre, seed, sideMountain, sideLevel);
                 if (i == 0) {
                     centreLand = sideLand;
                     cm = sideMountain;
+                    centreLevel = sideLevel;
                 } else {
                     rim = min(rim, sideLand);
                 }
             }
             float L = min(centreLand - 1.5, rim - 1.0);
-            if (atCentre.flatness >= 1.0 && L > 2.0 && L < 2600.0 && cm < 0.55 && centreLand - L < 25.0 && r < 1.6) {
+
+            // a river valley (its width as above, with a margin) would drain the lake
+            float above = centreLand - plateauSwell(centre, atCentre.plateau, seed) - centreLevel * 0.85;
+            bool drained = riverDistance(centre, seed) < radius * 2.4 + 6.0 * max(above, 0.0) + 100.0;
+            if (!drained && atCentre.flatness >= 1.0 && L > 2.0 && L < 2600.0 && cm < 0.55 && centreLand - L < 40.0 && r < 1.6) {
                 float depth = 2.0 + radius * 0.035;
                 if (r < 1.0) {
                     h = min(h, L - depth * (1.0 - r * r) + 0.3 * smoothstep(0.8, 1.0, r));
@@ -389,7 +446,7 @@ float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out 
                 if (r >= 1.0) {
                     float beach = L + 0.3 + (r - 1.0) * radius * 0.05;
                     float upper = mix(L + 0.3, h, smoothstep(1.0, 1.45, r));
-                    float lower = min(beach, h + 3.0) - smoothstep(1.3, 1.6, r) * 1000.0; // lift at most 3 m
+                    float lower = min(beach, h + 8.0) - smoothstep(1.3, 1.6, r) * 1000.0; // lift at most 8 m
                     h = max(min(h, upper), lower);
                 }
                 water.level = L;
@@ -401,6 +458,47 @@ float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out 
     return h;
 }
 
+// distance (m, roughly) to a line that winds over scale metres: straight when seen from nearby. slice: which line
+float longLineDistance(vec2 xz, float scale, float slice, uint seed) {
+    return abs(fbm(vec3(xz / scale, slice), 2, seed)) * scale * 0.7;
+}
+
+// one underwater volcano at most per square of this size (m)
+const float VOLCANO_CELL = 60000.0;
+
+// height of the underwater volcanoes above the sea floor: cones with a crater, the highest ones are islands
+float seamount(vec2 xz, uint seed) {
+    ivec2 cell = ivec2(floor(xz / VOLCANO_CELL));
+    uint h = hashLattice(ivec3(cell.x, 11, cell.y), seed + 48u);
+    if ((h & 255u) >= 150u) return 0.0;
+    vec2 centre = (vec2(cell) + 0.35 + 0.3 * vec2(float((h >> 8) & 255u), float((h >> 16) & 255u)) / 255.0) * VOLCANO_CELL;
+    float size = float((h >> 24) & 255u) / 255.0;
+    float height = 800.0 + 6000.0 * size * size;
+    float radius = 6000.0 + 11000.0 * size;
+    float lobes = 1.0 + 0.25 * fbm(vec3(xz / 7000.0, 7.5), 3, seed + 49u);
+    float r = length(xz - centre) / (radius * lobes);
+    if (r >= 1.0) return 0.0;
+
+    // steeper toward the top, level at the foot; the summit is cut off by a crater
+    float cone = (1.0 - r) * (1.0 - r) * (1.0 + 0.4 * r);
+    float crater = 1.0 - smoothstep(0.0, 0.07, r);
+    return height * min(cone, 0.88) - 0.05 * height * crater;
+}
+
+// Height of the deep sea floor: plains at 4.5 - 6 km, mid-ocean ridges (400 km wide, a rift along the crest) and trenches
+// to MAX_OCEAN_DEPTH along lines of thousands of km, and volcanoes. inner: 0 at the foot of the continents
+float oceanFloor(vec2 xz, float inner, uint seed) {
+    float depth = 5200.0 + 1100.0 * fbm(vec3(xz / 400000.0, 7.5), 2, seed + 41u);
+    float axis = longLineDistance(xz, 2600000.0, 9.5, seed + 45u);
+    float swell = max(1.0 - axis / 200000.0, 0.0);
+    float rift = max(1.0 - axis / 9000.0, 0.0);
+    depth -= inner * (2400.0 * swell * swell - 1300.0 * rift);
+    float groove = max(1.0 - longLineDistance(xz, 1700000.0, 8.5, seed + 42u) / 45000.0, 0.0);
+    float open = smoothstep(-0.05, 0.1, fbm(vec3(xz / 1500000.0, 10.5), 2, seed + 46u));
+    depth += (MAX_OCEAN_DEPTH - depth) * groove * sqrt(groove) * open * inner;
+    return seamount(xz, seed) * (1.0 - groove) * inner - depth;
+}
+
 float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater water) {
     Continent at = continent(xz, seed);
     float level;
@@ -408,16 +506,14 @@ float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater wa
     h = carveWater(xz, h, level, at, seed, water) + at.plateau;
     water.level += at.plateau;
 
-    // ocean basins: continental slope down to a 4.5-6 km abyssal plain, trenches to MAX_OCEAN_DEPTH
-    float basin = smoothstep(-0.1, 0.35, -at.ocean);
-    if (basin <= 0.0) return h;
-    float abyss = 4500.0 + 1500.0 * fbm(vec3(xz / 7000.0, 7.5), 2, seed + 41u);
-    float trench = smoothstep(0.75, 1.0, 1.0 - abs(gradientNoise(vec3(xz / 30000.0, 8.5), seed + 42u)));
-    trench *= trench;
-    float seabed = -abyss - (MAX_OCEAN_DEPTH - abyss) * trench * smoothstep(0.6, 1.0, basin);
-    mountain *= 1.0 - basin;
-    water.weight *= 1.0 - smoothstep(0.0, 0.05, basin);
-    return mix(h, seabed, basin);
+    // shelf: shallow sea around the continents, then the slope down to the deep sea floor
+    float shelf = smoothstep(-0.1, 0.2, -at.ocean);
+    if (shelf <= 0.0) return h;
+    mountain *= 1.0 - shelf;
+    water.weight *= 1.0 - smoothstep(0.0, 0.05, shelf);
+    float sea = mix(h, -220.0, shelf);
+    float deep = shelf * at.deep;
+    return deep > 0.0 ? mix(sea, oceanFloor(xz, smoothstep(0.6, 1.0, deep), seed), deep) : sea;
 }
 
 float baseHeight(vec2 xz, uint seed, out float mountain) {
@@ -496,7 +592,7 @@ float lavaTubeDensity(vec3 p, uint seed) {
 // 3D noise part of the density: moves the surface up to +-31 m away from the base height
 float terrainNoise(vec3 p, float mountain, float waterWeight, float swamp, uint seed) {
     // flatter in swamps and on river / lake beds and shores (the water level must meet the ground cleanly)
-    float noise = fbm(p / 35.0, 3, seed + 4u) * (1.2 + mountain * 2.5) * mix(1.0, 0.14, swamp) *
+    float noise = fbm(p / 35.0, 3, seed + 4u) * (1.2 + mountain * 1.2) * mix(1.0, 0.14, swamp) *
                   mix(1.0, 0.3, waterWeight);
     if (swamp > 0.0) noise += swamp * gradientNoise(p / 6.0, seed + 5u) * 0.07; // hummocks ~0.6 m
     return noise;
@@ -563,16 +659,33 @@ float caveWetness(vec3 p, uint seed) {
     return smoothstep(-0.25, 0.35, gradientNoise(p / 60.0, seed + 128u));
 }
 
-/** voxel: size of the voxels of the finest level that uses the point, decides which hollows exist there. */
-float terrainDensity(vec3 p, uint seed, float voxel) {
+/** Everything the density needs that depends on xz only: computed once per vertical line. */
+struct TerrainColumn {
+    float height; // base height
     float mountain;
+    float waterWeight;
+    float swamp;
+    float mantleCeiling;
+};
+
+TerrainColumn terrainColumn(vec2 xz, uint seed) {
+    TerrainColumn column;
     InlandWater water;
-    float h = baseHeightWater(p.xz, seed, mountain, water);
-    float d = (h - p.y) * 0.12 + terrainNoise(p, mountain, water.weight, swampWeight(p.xz, h, seed), seed);
+    column.height = baseHeightWater(xz, seed, column.mountain, water);
+    column.waterWeight = water.weight;
+    column.swamp = swampWeight(xz, column.height, seed);
+    column.mantleCeiling = min(mantleCeiling(xz, seed), column.height - 250.0);
+    return column;
+}
+
+/** column: of p.xz, voxel: size of the voxels of the finest level that uses the point, decides which hollows exist there. */
+float terrainDensity(TerrainColumn column, vec3 p, uint seed, float voxel) {
+    float h = column.height;
+    float d = (h - p.y) * 0.12 + terrainNoise(p, column.mountain, column.waterWeight, column.swamp, seed);
 
     float depth = h - p.y;
     // mantle cavern at every LOD (unlike the caves): open between the floor and the ceiling
-    d = min(d, max(p.y - min(mantleCeiling(p.xz, seed), h - 250.0), MANTLE_FLOOR - p.y) * 0.12);
+    d = min(d, max(p.y - column.mantleCeiling, MANTLE_FLOOR - p.y) * 0.12);
 
     // cenote pits are collapses: they open to the surface (karst only exists on land, so no sea seal either)
     if (pitsForVoxel(voxel)) d = min(d, pitDensity(p, h, seed));
