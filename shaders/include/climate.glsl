@@ -171,7 +171,7 @@ vec3 biomeGround(uint biome, GroundNoise noise, float relDistance) {
         case BIOME_TUNDRA: a = mix(vec3(0.20, 0.21, 0.12), vec3(0.30, 0.27, 0.17), clumps * 0.7 + dry * 0.3); break;
         case BIOME_ALPINE: a = mix(vec3(0.36, 0.34, 0.31), vec3(0.30, 0.30, 0.20), clumps * 0.5); break;
         case BIOME_AUTUMN: a = mix(vec3(0.33, 0.16, 0.06), vec3(0.24, 0.17, 0.07), clumps * 0.6 + dry * 0.4); break; // fallen leaves
-        case BIOME_CHERRY: a = mix(vec3(0.18, 0.28, 0.09), vec3(0.62, 0.42, 0.44), smoothstep(0.35, 0.75, clumps) * (1.0 - 0.6 * dry)); break; // petals
+        case BIOME_CHERRY: a = mix(vec3(0.18, 0.28, 0.09), vec3(0.46, 0.29, 0.31), smoothstep(0.35, 0.75, clumps) * (1.0 - 0.6 * dry)); break; // petals
         case BIOME_BADLANDS: a = mix(vec3(0.52, 0.24, 0.12), vec3(0.60, 0.34, 0.19), clumps * 0.5 + dry * 0.5); break;
         case BIOME_SNOW: a = vec3(0.90, 0.92, 0.96); break;
         default: a = vec3(0.35, 0.33, 0.30); break;

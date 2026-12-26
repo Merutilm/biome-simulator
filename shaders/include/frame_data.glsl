@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Per-frame camera data for the temporal / camera passes (src/vulkan/FrameData.hpp), one slot per frame in flight.
 
@@ -13,7 +14,8 @@ struct FrameData {
     vec4 jitter;       // xy: current jitter (uv units), zw: TAA blend / flags
     vec4 camera;       // x: focus distance (m, 0 = auto), y: aperture (DOF strength, 0 = off), z: motion blur, w: frame dt
     vec4 look;         // x: vignette, y: grain, z: grading (0 = off), w: time
-    vec4 reserved[4];  // pads the struct to the 256-byte slot stride of the buffer
+    vec4 dream;        // x: strength of the dreamy glow (Orton effect, halation), 0 = off
+    vec4 reserved[3];  // pads the struct to the 256-byte slot stride of the buffer
 };
 
 #endif

@@ -44,6 +44,7 @@ namespace merutilm::biome {
         float vignette = 0.6f;
         float grain = 0.2f;
         float grading = 1.0f;        // colour grading strength
+        float dream = 0.0f;          // dreamy glow of this moment (0 = off), see BiomeSimApp::dreamyLight
         bool debugGi = false;        // surfaces show indirect light only
     };
 

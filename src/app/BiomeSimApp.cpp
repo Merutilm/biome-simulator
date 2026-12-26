@@ -541,6 +541,15 @@ namespace merutilm::biome {
         }
     }
 
+    float BiomeSimApp::dreamyLight() const {
+        const float sun = sunDirection().y;
+        const float low = 1.0f - 0.65f * glm::smoothstep(0.12f, 0.5f, sun); // 0.35 at noon
+        const float day = glm::mix(0.35f, low, glm::smoothstep(-0.2f, -0.05f, sun));
+        const auto top = static_cast<float>(mistLevel - camera.position.y);
+        const float mist = mistLevel > 0.0f ? 0.8f * glm::smoothstep(-40.0f, 10.0f, top) : 0.0f;
+        return std::max(day, mist);
+    }
+
     void BiomeSimApp::showTreeLineup() {
         const uint32_t seed = streamer->getSeed();
         const glm::dvec3 centre = findLineupSite(seed, glm::vec2(camera.position.x, camera.position.z));
@@ -821,6 +830,7 @@ namespace merutilm::biome {
             post.vignette = settings.graphics.vignette;
             post.grain = settings.graphics.filmGrain;
             post.grading = settings.graphics.colorGrading ? 1.0f : 0.0f;
+            post.dream = settings.graphics.dreamStrength * dreamyLight();
             // capture hook: BIOME_SIM_POST="dof=0.2,mb=0,taa=1,grain=0,vig=0.6,gi=1,ao=1,clouds=1"
             if (const char *spec = std::getenv("BIOME_SIM_POST")) {
                 std::string list(spec);
@@ -833,6 +843,7 @@ namespace merutilm::biome {
                         const std::string key = item.substr(0, eq);
                         const float v = static_cast<float>(std::atof(item.c_str() + eq + 1));
                         if (key == "dof") post.dof = v;
+                        if (key == "dream") post.dream = v;
                         else if (key == "mb") post.motionBlur = v;
                         else if (key == "taa") post.taa = v != 0.0f;
                         else if (key == "grain") post.grain = v;

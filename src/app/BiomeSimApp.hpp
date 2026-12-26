@@ -140,6 +140,9 @@ namespace merutilm::biome {
         /** Lets the mist of the plateaus follow the valley floors around the camera. */
         void updateMist(float dt);
 
+        /** How dreamy the light is right now, 0 .. 1: a low sun and mist around the camera, little at noon and at night. */
+        [[nodiscard]] float dreamyLight() const;
+
         /** Tree lineup on the nearest flat land and a camera framing it. */
         void showTreeLineup();
 

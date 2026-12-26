@@ -5,8 +5,8 @@
 // Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // TAA output (scene + clouds + forest air) -> camera motion blur -> depth of field -> bloom -> sun glare and lens flare
-// -> eye adaptation exposure -> scotopic shift at night -> colour grading -> ACES (Narkowicz) -> sRGB -> vignette,
-// film grain, dither.
+// -> eye adaptation exposure -> scotopic shift at night -> halation -> colour grading -> AgX
+// -> Orton effect -> vignette, film grain, dither.
 // The sun's visibility for the flare comes from the TAA alpha (1 - visibility: sky marked by scene alpha 0, clouds by
 // their transmittance), so trees, ridges and clouds passing in front of it dim or break up the flare.
 
@@ -34,12 +34,27 @@ layout (push_constant) uniform Push {
 layout (location = 0) in vec2 inUV;
 layout (location = 0) out vec4 outColor;
 
-vec3 aces(vec3 x) {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
-}
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
-vec3 linearToSrgb(vec3 c) {
-    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+/**
+ * AgX (Troy Sobotka, polynomial fit by Benjamin Wrensch), result encoded for the display. Compared to ACES the shade keeps
+ * its details and bright colours fade out late and evenly, sunlit ground does not turn into a white patch.
+ * look: 0 neutral, 1 with the contrast and the saturation that the neutral curve lacks.
+ */
+vec3 agx(vec3 hdr, float look) {
+    const mat3 INSET = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                            0.0784335999999992, 0.878468636469772, 0.0784336,
+                            0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+    const mat3 OUTSET = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                             -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                             -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+    const float MIN_EV = -12.47393, MAX_EV = 4.026069;
+    vec3 x = (clamp(log2(max(INSET * hdr, vec3(1e-10))), MIN_EV, MAX_EV) - MIN_EV) / (MAX_EV - MIN_EV);
+    vec3 x2 = x * x, x4 = x2 * x2;
+    vec3 c = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+    c = pow(max(c, vec3(0.0)), vec3(mix(1.0, 1.6, look)));
+    c = max(mix(vec3(dot(c, LUMA)), c, mix(1.0, 1.35, look)), vec3(0.0));
+    return clamp(OUTSET * c, 0.0, 1.0);
 }
 
 float hash12(vec2 p) {
@@ -134,6 +149,7 @@ void main() {
     // and by day more saturated than its source: colours melt into their surroundings (the luminance stays). Not after
     // sunset, where the colours of the scene would drown the blue
     vec3 glow = texture(bloom, inUV).rgb;
+    vec3 soft = max(glow * (1.0 / 5.0), vec3(0.0)); // the sum of 5 levels: the picture itself, out of focus
     glow = max(mix(vec3(dot(glow, vec3(0.2126, 0.7152, 0.0722))), glow, mix(BLOOM_SATURATION, 1.0, dusk)), vec3(0.0));
     glow *= mix(BLOOM_DAY, BLOOM_NIGHT, dusk) * pc.params.x;
 
@@ -197,24 +213,26 @@ void main() {
         hdr = mix(hdr, lum * vec3(0.62, 0.78, 1.0), scotopic * 0.75);
     }
     hdr += glow * state.exposure; // after the scotopic shift, which would grey the blue out
-    // colour grading (in place of a LUT): white balance, log-space contrast around mid grey, saturation,
-    // split toning (cool shadows, warm highlights)
+    soft *= state.exposure;
+    // halation: light that went through a film and comes back from behind it, a thin red rim on the dark side of bright edges
+    float rim = max(dot(soft - hdr, LUMA) - 0.10, 0.0);
+    hdr += vec3(1.0, 0.32, 0.08) * rim * 0.6 * fd.dream.x * (1.0 - dusk);
+    // colour grading (in place of a LUT): white balance, split toning (cool shadows, warm highlights); contrast and
+    // saturation are part of the tone curve
     if (fd.look.z > 0.0) {
         float g = fd.look.z;
         hdr *= mix(vec3(1.0), vec3(1.03, 1.0, 0.96), g);
-        vec3 lg = log2(max(hdr, vec3(1e-6)) / 0.18);
-        hdr = 0.18 * exp2(lg * mix(1.0, 1.08, g));
-        float lum = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
-        hdr = max(mix(vec3(lum), hdr, mix(1.0, 1.06, g)), vec3(0.0));
+        float lum = dot(hdr, LUMA);
         float t = clamp(log2(max(lum, 1e-6) / 0.18) * 0.25 + 0.5, 0.0, 1.0);
         hdr *= mix(vec3(1.0), mix(vec3(0.97, 0.99, 1.04), vec3(1.03, 1.0, 0.96), t), g);
     }
-    // tone map: ACES per channel desaturates bright colours toward white (sunlit grass turns grey); blend in a
-    // luminance-based mapping that keeps the hue, clamped to the displayable range
-    vec3 perChannel = aces(hdr);
-    float lumIn = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
-    vec3 hueKept = clamp(hdr * (aces(vec3(lumIn)).g / max(lumIn, 1e-5)), 0.0, 1.0);
-    vec3 ldr = linearToSrgb(mix(perChannel, hueKept, 0.4));
+    const float TONE_EXPOSURE = 2.0; // the curve is darker than ACES in the mid tones
+    vec3 ldr = agx(hdr * TONE_EXPOSURE, fd.look.z);
+    // Orton effect: the unfocused picture screened over the sharp one. Light melts, outlines stay
+    if (fd.dream.x > 0.0) {
+        vec3 veil = agx(soft * TONE_EXPOSURE, fd.look.z);
+        ldr = 1.0 - (1.0 - ldr) * (1.0 - min(0.5 * fd.dream.x, 1.0) * veil * veil);
+    }
     // vignette (natural cos^4-like falloff), film grain (stronger in the mid tones), dither
     if (fd.look.x > 0.0) {
         vec2 q = (inUV - 0.5) * vec2(aspect, 1.0);

@@ -336,6 +336,7 @@ namespace merutilm::biome {
             fd.jitter = glm::vec4(jitter * 0.5f, 0.0f, 0.0f);
             fd.camera = glm::vec4(0.0f, post.dof, post.motionBlur, post.dt);
             fd.look = glm::vec4(post.vignette, post.grain, post.grading, scene.cameraFrac.w);
+            fd.dream = glm::vec4(post.dream, 0.0f, 0.0f, 0.0f);
             std::memcpy(framesBuffer.mappedMemory + FRAME_DATA_STRIDE * frameIndex, &fd, sizeof(fd));
             if (std::getenv("BIOME_SIM_DEBUG_TAA")) {
                 std::printf("[taa] frame %llu delta %.4f m valid %d jitter %.6f %.6f\n",

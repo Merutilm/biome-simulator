@@ -334,6 +334,11 @@ namespace merutilm::biome::ui {
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
         ImGui::SliderFloat("##bloomStrength", &graphics.bloomStrength, 0.25f, 3.0f, "세기 %.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::EndDisabled();
+        rowLabel("몽환적인 빛", uiScale);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+        ImGui::SliderFloat("##dream", &graphics.dreamStrength, 0.0f, 2.0f, graphics.dreamStrength <= 0.0f ? "끔" : "세기 %.2f",
+                           ImGuiSliderFlags_AlwaysClamp);
+        hint("해가 낮을 때와 안개 속에서 강해지고 한낮에는 약해집니다.");
         rowLabel("태양 눈부심", uiScale);
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
         ImGui::SliderFloat("##glare", &graphics.glareStrength, 0.0f, 2.0f, graphics.glareStrength <= 0.0f ? "끔" : "세기 %.2f",
