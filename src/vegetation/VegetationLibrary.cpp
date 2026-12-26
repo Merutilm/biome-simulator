@@ -5,6 +5,7 @@
 
 #include "VegetationLibrary.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -317,6 +318,7 @@ namespace merutilm::biome {
         const auto planes = frustumPlanes(viewProjRelative);
         const glm::dvec3 chunkOrigin = glm::dvec3(cameraChunk0) * Constants::CHUNK_SIZE0;
         struct Visible {
+            float distance;
             uint32_t mesh;
             VegetationInstanceGpu gpu;
         };
@@ -330,24 +332,24 @@ namespace merutilm::biome {
             const float distance = glm::length(rel);
             if (clearRadius > 0 && glm::length(glm::vec2(rel.x, rel.z)) < clearRadius) return;
             struct Range {
-                float lod0, lod1, shadow, draw;
+                float lod0, lod1, lod2, shadow, draw;
             };
             static constexpr Range RANGES[LAYERS] = {
-                    {LOD0_DISTANCE, LOD1_DISTANCE, TREE_SHADOW_DISTANCE, 1e9f},
-                    {SHRUB_LOD0_DISTANCE, SHRUB_LOD1_DISTANCE, SHRUB_SHADOW_DISTANCE, static_cast<float>(SHRUB_RADIUS)},
-                    {DRIPSTONE_LOD0_DISTANCE, DRIPSTONE_LOD1_DISTANCE, DRIPSTONE_SHADOW_DISTANCE, 1e9f}};
-            const auto &[lod0, lod1, shadowDistance, drawDistance] = RANGES[static_cast<size_t>(in.layer)];
+                    {LOD0_DISTANCE, LOD1_DISTANCE, LOD2_DISTANCE, TREE_SHADOW_DISTANCE, 1e9f},
+                    {SHRUB_LOD0_DISTANCE, SHRUB_LOD1_DISTANCE, 1e9f, SHRUB_SHADOW_DISTANCE, static_cast<float>(SHRUB_RADIUS)},
+                    {DRIPSTONE_LOD0_DISTANCE, DRIPSTONE_LOD1_DISTANCE, 1e9f, DRIPSTONE_SHADOW_DISTANCE, 1e9f}};
+            const auto &[lod0, lod1, lod2, shadowDistance, drawDistance] = RANGES[static_cast<size_t>(in.layer)];
             if (distance > drawDistance) return;
             const TreeSpecies &species = defaultSpecies()[in.species];
             const bool dripstone = species.archetype == TreeArchetype::DRIPSTONE;
-            const uint32_t wantLod = distance < lod0 ? 0 : (distance < lod1 ? 1 : 2);
+            const uint32_t wantLod = distance < lod0 ? 0 : (distance < lod1 ? 1 : (distance < lod2 ? 2 : 3));
             // pick the wanted LOD if ready, else the nearest ready one; request the wanted one
             uint32_t lod = wantLod;
             uint32_t index = meshIndex(in.species, in.variant, lod);
             if (!meshes[index].generated) {
                 wantedMeshes.insert(index);
                 bool found = false;
-                for (const uint32_t alt: {wantLod == 0 ? 1u : 1u, 2u, 0u}) {
+                for (const uint32_t alt: {wantLod == 3 ? 2u : 1u, 2u, 3u, 0u}) {
                     const uint32_t ai = meshIndex(in.species, in.variant, alt);
                     if (meshes[ai].generated && meshes[ai].indexCount > 0) {
                         lod = alt;
@@ -380,7 +382,7 @@ namespace merutilm::biome {
             }
             const bool hanging = dripstone && species.dripstone == DripstoneKind::STALACTITE;
             if (!sphereVisible(planes, rel + glm::vec3(0, height * (hanging ? -0.5f : 0.5f), 0), radius)) return;
-            visible.push_back({index, {glm::vec4(relChunk, in.yaw),
+            visible.push_back({distance, index, {glm::vec4(relChunk, in.yaw),
                                        glm::vec4(in.scale, in.tint, dripstone ? 2.0f : species.rock ? 1.0f : 0.0f, in.stretch)}});
         };
 
@@ -400,19 +402,25 @@ namespace merutilm::biome {
         }
         stats.shadowCasters = tlasCount;
 
-        // group by mesh (counting sort) and write this frame's slice
+        // near to far: the depth pass then rejects most of the hidden leaves before it cuts out their shapes
+        std::ranges::sort(visible, {}, &Visible::distance);
+
+        // group by mesh (counting sort, keeps the order within a mesh) and write this frame's slice
         auto *gpu = reinterpret_cast<VegetationInstanceGpu *>(instanceBuffer.mappedMemory) +
                     static_cast<size_t>(frameIndex) * Constants::MAX_VEGETATION_DRAWS;
         static thread_local std::vector<uint32_t> counts;
         counts.assign(meshes.size() + 1, 0);
         const size_t n = std::min<size_t>(visible.size(), Constants::MAX_VEGETATION_DRAWS);
-        for (size_t i = 0; i < n; ++i) counts[visible[i].mesh + 1]++;
+        static thread_local std::vector<uint32_t> meshOrder; // by the nearest instance
+        meshOrder.clear();
+        for (size_t i = 0; i < n; ++i) {
+            if (counts[visible[i].mesh + 1]++ == 0) meshOrder.push_back(visible[i].mesh);
+        }
         for (size_t i = 1; i < counts.size(); ++i) counts[i] += counts[i - 1];
         frameDraws.clear();
         stats.drawnTriangles = 0;
-        for (size_t mIndex = 0; mIndex < meshes.size(); ++mIndex) {
+        for (const uint32_t mIndex: meshOrder) {
             const uint32_t count = counts[mIndex + 1] - counts[mIndex];
-            if (count == 0) continue;
             const Mesh &m = meshes[mIndex];
             frameDraws.push_back({m.indexCount, m.firstIndex, static_cast<int32_t>(m.vertexOffset), count,
                                   frameIndex * Constants::MAX_VEGETATION_DRAWS + counts[mIndex]});

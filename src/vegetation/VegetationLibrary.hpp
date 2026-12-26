@@ -44,6 +44,7 @@ namespace merutilm::biome {
         static constexpr double DRIPSTONE_MAX_ALTITUDE = 5.0; // m above the ground where they are still placed
         static constexpr float LOD0_DISTANCE = 45.0f;
         static constexpr float LOD1_DISTANCE = 200.0f;
+        static constexpr float LOD2_DISTANCE = 380.0f; // the smaller plants have no LOD 3
         static constexpr float SHRUB_LOD0_DISTANCE = 22.0f;
         static constexpr float SHRUB_LOD1_DISTANCE = 80.0f;
         static constexpr float DRIPSTONE_LOD0_DISTANCE = 12.0f;

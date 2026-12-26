@@ -312,8 +312,10 @@ namespace merutilm::biome {
 
         /** Tubes along chains: each node continues with its thickest child; other children start new chains. */
         void buildWood(MeshBuilder &mb, const Skeleton &sk, const TreeSpecies &s, Rng &rng, const uint32_t lod = 0) {
-            const float minStartRadius = lod == 0 ? 0.0f : (lod == 1 ? 0.018f : 0.06f);
-            const size_t stride = lod == 0 ? 1 : (lod == 1 ? 2 : 4);
+            static constexpr float MIN_START_RADIUS[TREE_LODS] = {0.0f, 0.018f, 0.06f, 0.12f};
+            static constexpr size_t STRIDES[TREE_LODS] = {1, 2, 4, 8};
+            const float minStartRadius = MIN_START_RADIUS[lod];
+            const size_t stride = STRIDES[lod];
             std::vector<int> starts = {0};
             for (size_t si = 0; si < starts.size(); ++si) {
                 std::vector<int> chain;
@@ -335,7 +337,7 @@ namespace merutilm::biome {
                 if (si > 0 && startRadius < minStartRadius) continue; // the trunk chain always stays
                 const int sides = lod == 0 ? std::clamp(3 + static_cast<int>(startRadius * 60.0f), 3, 12)
                                 : lod == 1 ? std::clamp(3 + static_cast<int>(startRadius * 25.0f), 3, 6)
-                                           : (startRadius > 0.15f ? 5 : 3);
+                                           : (lod == 2 && startRadius > 0.15f ? 5 : 3);
                 glm::vec3 dir = glm::normalize(sk.nodes[chain[1]].position - sk.nodes[chain[0]].position);
                 glm::vec3 side = anyPerpendicular(dir);
                 int previousRing = -1;
@@ -406,10 +408,11 @@ namespace merutilm::biome {
                          const uint32_t lod = 0) {
             if (s.leafless) return;
             needles = needles || s.needleLeaves;
-            const bool cards = lod <= 1; // alpha-tested cluster cards; LOD 2 keeps opaque diamonds
+            const bool cards = lod <= 1; // alpha-tested cluster cards; LOD 2 and 3 keep opaque diamonds
             const uint32_t cardVariant = needles ? 2u : (s.leafSize < 0.3f ? 1u : 0u);
             const int perLeaf = 2;
-            const float lodScale = lod == 0 ? 1.0f : (lod == 1 ? 1.0f / 7.0f : 1.0f / 45.0f);
+            static constexpr float LOD_SCALES[TREE_LODS] = {1.0f, 1.0f / 7.0f, 1.0f / 45.0f, 1.0f / 130.0f};
+            const float lodScale = LOD_SCALES[lod];
             std::vector<int> carriers;
             for (int i = 0; i < static_cast<int>(sk.nodes.size()); ++i) {
                 const Node &n = sk.nodes[i];
