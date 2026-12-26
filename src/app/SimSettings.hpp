@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -15,6 +16,7 @@ namespace merutilm::biome {
             float hour = 15.5f;       // 0..24
             float speed = 60.0f;      // simulated seconds per real second
             bool paused = true;
+            float moonAge = 0.45f;    // 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter
         } time;
 
         struct World {
@@ -27,13 +29,14 @@ namespace merutilm::biome {
             enum class Upscaler { TAAU, DLSS } upscaler = Upscaler::TAAU;
             int dlssQuality = 0;              // 0 quality, 1 balanced, 2 performance (DlssUpscaler::Quality)
             float viewDistance = 2500.0f;
+            bool headlamp = false;            // L
             bool shadows = true;              // RT sun shadows
             bool lightShafts = true;          // RT volumetric sun scattering
             float lightShaftStrength = 1.0f;
             bool waterReflections = true;     // RT reflections on the sea
         bool bloom = true;                // glare around bright light
         float bloomStrength = 1.0f;
-        bool lensFlare = true;            // ghosts / halo when the sun is in view
+        bool lensFlare = true;            // soft reddish ghosts / haze when the sun is in view
         float glareStrength = 1.0f;       // sun glare: corona, starburst, veiling glare
         bool autoExposure = true;         // eye adaptation ("pupil")
         float exposureCompensation = 0.0f; // EV
@@ -52,7 +55,7 @@ namespace merutilm::biome {
 
         struct Controls {
             float mouseSensitivity = 1.0f;
-            float moveSpeed = 12.0f;  // m/s, x4 with shift
+            float moveSpeed = 12.0f;  // m/s, x4 sprinting (Shift), x0.3 sneaking (Ctrl)
             bool walk = true;         // follow the ground (no collision otherwise)
             float eyeHeight = 1.7f;
         } controls;

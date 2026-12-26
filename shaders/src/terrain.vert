@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Vertex pulling from the shared vertex pool (gl_VertexIndex = uint16 index + the chunk's vertexOffset). gl_InstanceIndex = chunk table slot (firstInstance of the indirect command).
 // Chunk origin minus camera is evaluated in integers first, so precision does not depend on the distance
@@ -17,6 +18,8 @@ layout (std430, set = 0, binding = 1) readonly buffer Chunks { ChunkEntry chunks
 layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec3 outWorldPos;
 layout (location = 2) out vec3 outNormal;
+
+invariant gl_Position; // the depth pass and the shading pass must agree exactly
 
 void main() {
     PackedVertex v = vertices[gl_VertexIndex];

@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Far tree impostors (beyond the real trees, TREE_RADIUS 720 m, out to 5.4 km): camera-facing quads placed on
 // world-anchored grids, no buffers. Band k covers [BAND_INNER * 2^k, BAND_INNER * 2^(k+1)) with cells of
@@ -66,7 +67,7 @@ void main() {
     vec2 xz = (vec2(coord) + 0.1 + 0.8 * jitter) * cell;
     vec2 d2 = xz - cam.xz;
     float dist = length(d2);
-    float maxDistance = min(scene.params.x * 1.2, BAND_INNER * 8.0);
+    float maxDistance = min(viewDistance(scene) * 1.2, BAND_INNER * 8.0);
     if (dist < inner * 0.95 || dist > outer * 1.05 || dist > maxDistance) { cull(); return; }
     // horizontal frustum test at two heights (the terrain height is not known yet)
     vec4 lo = scene.viewProj * vec4(d2.x, -300.0 - cam.y, d2.y, 1.0);  // trees grow between ~0 and ~4 km
@@ -84,6 +85,7 @@ void main() {
 
     uint biome = bs.blend > 0.5 ? bs.secondary : bs.primary;
     float temperature = climateTemperatureSea(xz, seed) - 0.0065 * max(ground, 0.0);
+    if (temperature < -12.0) { cull(); return; } // above the tree line, like the species near the camera
     uint hs = hashU(h ^ 0x5bd1e995u);
     uint form = (biome == BIOME_CONIFEROUS || biome == BIOME_TUNDRA || biome == BIOME_ALPINE ||
                  (temperature < 6.0 && (hs & 3u) != 0u)) ? 1u
@@ -98,8 +100,8 @@ void main() {
     if (band == 0) fade = smoothstep(660.0, 760.0, dist) * (1.0 - smoothstep(outer * 0.95, outer * 1.05, dist));
     if (fade <= 0.01) { cull(); return; }
 
-    const vec2 CORNERS[6] = vec2[](vec2(-1, 0), vec2(1, 0), vec2(1, 1), vec2(-1, 0), vec2(1, 1), vec2(-1, 1));
-    vec2 c = CORNERS[gl_VertexIndex % 6];
+    const vec2 CORNERS[4] = vec2[](vec2(1, 0), vec2(1, 1), vec2(-1, 0), vec2(-1, 1)); // triangle strip
+    vec2 c = CORNERS[gl_VertexIndex];
     vec3 base = vec3(xz.x, ground - 2.5, xz.y) - cam; // sunk: the base height ignores the small surface noise
     vec3 toCam = normalize(vec3(-base.x, 0.0, -base.z));
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));

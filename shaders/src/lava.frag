@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Mantle lava sea: slowly drifting dark crust plates over bright molten rock (emissive HDR, opaque).
 
@@ -29,7 +30,7 @@ void main() {
     vec3 color = mix(molten, rock, crust) + vec3(1.0, 0.40, 0.08) * seams * 2.5;
 
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
-        outColor = vec4(inRockView(vec3(0, 1, 0), inRelPos, color * 0.2), 1.0);
+        outColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);

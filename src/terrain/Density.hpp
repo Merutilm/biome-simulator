@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // CPU reference of shaders/include/density.glsl. Keep the two in lockstep (same operation order).
 
@@ -100,9 +101,60 @@ namespace merutilm::biome::calc {
                glm::smoothstep(-0.1f, 0.2f, gradient_noise(glm::vec3(xz / 2500.0f, 11.5f), seed + 52u));
     }
 
-    /** Sea-level temperature: -14 .. 34 deg C, 7 km features (climate). */
+    /** Continental scale at one point: oceans and plateaus about 1000 km wide. */
+    struct Continent {
+        float ocean = 0;    // -1 .. 1: < -0.1 ocean basins, > 0.3 far inland
+        float plateau = 0;  // the land is raised by this (m)
+        float flatness = 1; // 1: the plateau height is the same all around, 0: on its slope
+    };
+
+    /**
+     * How far inside of a continent, about -1 .. 1. The world starts at the origin: within ~85 km always the value of a
+     * coastal lowland, whatever the seed (and no noise to compute), blending into the noise over the next 200 km.
+     */
+    inline float continent_core(const glm::vec2 xz, const uint32_t seed) {
+        constexpr float HOME_RADIUS = 200000.0f, HOME_CORE = 0.06f;
+        const float home = std::min(1.2f * std::exp(-glm::dot(xz, xz) / (HOME_RADIUS * HOME_RADIUS)), 1.0f);
+        if (home >= 1.0f) return HOME_CORE;
+        return glm::mix(fbm(glm::vec3(xz / 1300000.0f, 15.5f), 3, seed + 43u) * 1.6f, HOME_CORE, home);
+    }
+
+    /** 50 km noise: gulfs, islands and inland seas along the coasts of the continents. */
+    inline float ocean_noise(const glm::vec2 xz, const uint32_t seed) {
+        return fbm(glm::vec3(xz / 50000.0f, 6.5f), 3, seed + 40u) * 1.6f;
+    }
+
+    /** Height of the plateau at xz (only inside the continents); flatness as in Continent. */
+    inline float plateau_height(const glm::vec2 xz, const float core, const float ocean, const uint32_t seed, float *flatness) {
+        constexpr float HEIGHT = 5000.0f, MARGIN = 0.05f;
+        *flatness = 1.0f;
+        const float inner = (core - 0.08f) / 0.17f;
+        if (inner <= -MARGIN) return 0.0f;
+        const float high = (fbm(glm::vec3(xz / 1100000.0f, 16.5f), 4, seed + 44u) * 1.6f + 0.05f * ocean - 0.02f) / 0.14f;
+        const float lowest = std::min(high, inner);
+        *flatness = glm::smoothstep(0.0f, MARGIN, std::max(-lowest, lowest - 1.0f));
+        return HEIGHT * glm::smoothstep(0.0f, 1.0f, high) * glm::smoothstep(0.0f, 1.0f, inner);
+    }
+
+    inline Continent continent(const glm::vec2 xz, const uint32_t seed) {
+        const float core = continent_core(xz, seed);
+        const float ocean = ocean_noise(xz, seed);
+        Continent result;
+        result.ocean = std::clamp(0.45f * ocean + 2.2f * core + 0.12f, -1.0f, 1.0f);
+        result.plateau = plateau_height(xz, core, ocean, seed, &result.flatness);
+        return result;
+    }
+
+    /**
+     * Temperature brought to sea level (callers subtract 6.5 deg C per km of height): -14 .. 34 deg C, 7 km features.
+     * Plateaus heat the air above them: half of the lapse over their height is given back.
+     */
     inline float climate_temperature_sea(const glm::vec2 xz, const uint32_t seed) {
-        return 10.0f + 24.0f * std::clamp(fbm(glm::vec3(xz / 7000.0f, 11.5f), 3, seed + 70u) * 1.7f, -1.0f, 1.0f);
+        const float core = continent_core(xz, seed);
+        float flatness;
+        const float plateau = core > 0.08f ? plateau_height(xz, core, ocean_noise(xz, seed), seed, &flatness) : 0.0f;
+        return 10.0f + 24.0f * std::clamp(fbm(glm::vec3(xz / 7000.0f, 11.5f), 3, seed + 70u) * 1.7f, -1.0f, 1.0f) +
+               0.00325f * plateau;
     }
 
     inline float climate_humidity(const glm::vec2 xz, const uint32_t seed) {
@@ -119,11 +171,15 @@ namespace merutilm::biome::calc {
     }
     inline constexpr float SWAMP_WATER_OFFSET = 0.15f;
 
-    /** Ridged multifractal (Musgrave): sharp crests, each octave weighted by the previous one. ~0 .. 1. */
-    inline float ridged_noise(const glm::vec2 p, const int octaves, const uint32_t seed) {
+    /**
+     * Ridged multifractal (Musgrave), each octave weighted by the previous one. ~0 .. 1. roundness 0: sharp crests; the
+     * larger, the rounder and the lower.
+     */
+    inline float ridged_noise(const glm::vec2 p, const int octaves, const uint32_t seed, const float roundness = 0.0f) {
         float sum = 0, amplitude = 0.5f, frequency = 1, weight = 1;
         for (int i = 0; i < octaves; ++i) {
-            float n = 1.0f - std::abs(gradient_noise(glm::vec3(p * frequency, 13.5f + static_cast<float>(i)), seed + static_cast<uint32_t>(i)) * 1.4f);
+            const float g = gradient_noise(glm::vec3(p * frequency, 13.5f + static_cast<float>(i)), seed + static_cast<uint32_t>(i)) * 1.4f;
+            float n = 1.0f - std::sqrt(g * g + roundness * roundness);
             n = std::max(n, 0.0f);
             n *= n * weight;
             weight = std::clamp(n * 1.8f, 0.0f, 1.0f);
@@ -161,7 +217,7 @@ namespace merutilm::biome::calc {
 
     /**
      * Mountain ranges (30 km scale mask) with ridged crests (12 km): peaks ~4.5 km, the cores of the highest ranges
-     * ~8.5 km (extreme altitude). Returns the added height; rugged (0 .. 1) is the share of steep rocky relief.
+     * ~8.5 km (extreme altitude). Only crests above ~5 km are sharp, below 1.5 km they are round. Returns the added height; rugged (0 .. 1) is the share of steep rocky relief.
      */
     inline float mountain_range(const glm::vec2 xz, const float inland, const uint32_t seed, float *rugged) {
         const float r = fbm(glm::vec3(xz / 30000.0f, 14.5f), 3, seed + 80u) * 1.6f;
@@ -170,24 +226,35 @@ namespace merutilm::biome::calc {
             *rugged = 0.0f;
             return 0.0f;
         }
-        const float crest = std::clamp((ridged_noise(xz / 12000.0f, 5, seed + 81u) - 0.2f) / 0.6f, 0.0f, 1.0f);
         const float core = glm::smoothstep(0.55f, 0.85f, r);
-        *rugged = range * crest;
         const float scale = range * (4500.0f + 4000.0f * core);
+        // bent lattice: else straight ridges run along it
+        const glm::vec2 bent = xz + 3500.0f * glm::vec2(gradient_noise(glm::vec3(xz / 9000.0f, 3.5f), seed + 84u),
+                                                        gradient_noise(glm::vec3(xz / 9000.0f, 7.5f), seed + 85u));
+        const float coarse = ridged_noise(bent / 12000.0f, 2, seed + 81u);
+        const float high = glm::smoothstep(1500.0f, 5000.0f,
+                                           std::pow(std::clamp((coarse - 0.2f) / 0.6f, 0.0f, 1.0f), 1.5f) * scale);
+        const float roundness = 0.25f * (1.0f - high);
+        const float gain = 1.0f + 9.6f * roundness * roundness; // round crests are lower: keeps the mountain area
+        const float crest = std::clamp((ridged_noise(bent / 12000.0f, 5, seed + 81u, roundness) * gain - 0.2f) / 0.6f,
+                                       0.0f, 1.0f);
+        *rugged = range * crest;
         float height = std::pow(crest, 1.5f) * scale;
-        // erosion: gullies down the flanks (slope from the coarse crest field), none on the crests and valley floors
+        // erosion: gullies down the flanks (slope from the coarse crest field), none on the crests and valley floors nor
+        // where the slope turns around (peaks, basins: the stripes would fan out), shallow on low mountains
         if (height > 30.0f) {
             constexpr float E = 120.0f;
-            const float c0 = ridged_noise(xz / 12000.0f, 2, seed + 81u);
-            const float cx = ridged_noise((xz + glm::vec2(E, 0.0f)) / 12000.0f, 2, seed + 81u);
-            const float cz = ridged_noise((xz + glm::vec2(0.0f, E)) / 12000.0f, 2, seed + 81u);
-            const glm::vec2 g = glm::vec2(cx - c0, cz - c0) / E * scale * 1.6f;
+            const float cx = ridged_noise((bent + glm::vec2(E, 0.0f)) / 12000.0f, 2, seed + 81u);
+            const float cz = ridged_noise((bent + glm::vec2(0.0f, E)) / 12000.0f, 2, seed + 81u);
+            const glm::vec2 rise = glm::vec2(cx - coarse, cz - coarse) / E;
+            const glm::vec2 g = rise * scale * 1.6f;
             const float slope = glm::length(g);
             const glm::vec2 along = g / std::max(slope, 1e-6f);
             const float gully = 0.65f * gully_noise(xz, along, 700.0f, seed + 82u) +
                                 0.35f * gully_noise(xz, along, 260.0f, seed + 83u);
             const float flank = glm::smoothstep(0.15f, 0.7f, slope) * glm::smoothstep(0.05f, 0.3f, crest) *
-                                (1.0f - glm::smoothstep(0.85f, 1.0f, crest));
+                                (1.0f - glm::smoothstep(0.85f, 1.0f, crest)) *
+                                glm::smoothstep(0.35f, 1.1f, glm::length(rise) * 12000.0f) * glm::mix(0.25f, 1.0f, high);
             height += (gully - 0.35f) * flank * (60.0f + 0.04f * height);
         }
         return std::max(height, 0.0f);
@@ -199,8 +266,11 @@ namespace merutilm::biome::calc {
         return glm::mix(-35.0f, 6.0f, glm::smoothstep(-0.35f, -0.05f, c)) + glm::smoothstep(-0.05f, 0.6f, c) * 28.0f;
     }
 
-    /** Land surface before rivers and lakes; level: the low-frequency continental part (no hills or mountains). */
-    inline float raw_land(const glm::vec2 xz, const uint32_t seed, float *mountain, float *level) {
+    /**
+     * Land surface before rivers and lakes, without the plateau's height; level: the low-frequency continental part (no
+     * hills or mountains). at: the continental scale at xz or near it.
+     */
+    inline float raw_land(const glm::vec2 xz, const Continent &at, const uint32_t seed, float *mountain, float *level) {
         const float c = fbm(glm::vec3(xz / 900.0f, 0.5f), 4, seed + 1u) * 1.6f;
         const float e = fbm(glm::vec3(xz / 600.0f, 1.5f), 3, seed + 2u) * 1.6f;
         const float w = fbm(glm::vec3(xz / 300.0f, 2.5f), 3, seed + 3u) * 1.6f;
@@ -210,9 +280,10 @@ namespace merutilm::biome::calc {
         *level = h;
         *mountain = glm::smoothstep(-0.1f, 0.45f, c) * (1.0f - glm::smoothstep(-0.3f, 0.5f, e)) * ridged * ridged;
         float rugged;
-        // inland: away from the 50 km ocean basins (a large-scale mask: the 900 m coast noise would cut the ranges)
-        const float ocean = fbm(glm::vec3(xz / 50000.0f, 6.5f), 3, seed + 40u) * 1.6f;
-        float land = h + *mountain * 95.0f + mountain_range(xz, glm::smoothstep(-0.05f, 0.3f, ocean), seed, &rugged);
+        // ranges only inland, away from the ocean basins (a large-scale mask: the 900 m coast noise would cut them);
+        // lower on the plateaus, which carry them up to the same ~9 km
+        const float range = mountain_range(xz, glm::smoothstep(-0.05f, 0.3f, at.ocean), seed, &rugged);
+        float land = h + *mountain * 95.0f + range * (1.0f - 0.00011f * at.plateau);
         *mountain = std::max(*mountain, rugged);
         Doline dl;
         if (doline_at(xz, seed, dl)) {
@@ -243,8 +314,11 @@ namespace merutilm::biome::calc {
         return std::abs(n) * 2200.0f;
     }
 
-    /** Rivers from the foothills to the coast and dammed basin lakes carved into the land; see density.glsl. */
-    inline float carve_water(const glm::vec2 xz, const float land, const float level, const uint32_t seed,
+    /**
+     * Rivers from the foothills to the coast and dammed basin lakes carved into the land; see density.glsl. None on the
+     * slopes of the plateaus: the water would lie tilted.
+     */
+    inline float carve_water(const glm::vec2 xz, const float land, const float level, const Continent &at, const uint32_t seed,
                              InlandWater &water) {
         water = {};
         float h = land;
@@ -254,7 +328,7 @@ namespace merutilm::biome::calc {
         const float halfW = glm::mix(4.0f, 22.0f, 1.0f - glm::smoothstep(4.0f, 60.0f, Wp)) *
                             glm::smoothstep(0.12f, 0.32f, hum) *
                             (1.0f - glm::smoothstep(RIVER_MAX_RELIEF * 0.55f, RIVER_MAX_RELIEF, relief)) *
-                            glm::smoothstep(-4.0f, 1.0f, land);
+                            glm::smoothstep(-4.0f, 1.0f, land) * at.flatness;
         if (halfW > 1.5f) {
             const float t = river_distance(xz, seed);
             const float valley = halfW * 1.6f + 2.5f * std::max(relief, 0.0f) + 6.0f;
@@ -289,14 +363,16 @@ namespace merutilm::biome::calc {
                 const float shore = 1.0f + 0.22f * gradient_noise(glm::vec3(xz / 160.0f, 25.5f), seed + 96u) +
                                     0.1f * gradient_noise(glm::vec3(xz / 45.0f, 26.5f), seed + 97u);
                 r /= shore;
+                // one per lake: a level that varied inside would tilt it
+                const Continent atCentre = continent(centre, seed);
                 float cm, cl, rm;
-                const float centreLand = raw_land(centre, seed, &cm, &cl);
-                const float rim = std::min(std::min(raw_land(centre + glm::vec2(radius * 1.2f, 0.0f), seed, &rm, &cl),
-                                                    raw_land(centre - glm::vec2(radius * 1.2f, 0.0f), seed, &rm, &cl)),
-                                           std::min(raw_land(centre + glm::vec2(0.0f, radius * 1.2f), seed, &rm, &cl),
-                                                    raw_land(centre - glm::vec2(0.0f, radius * 1.2f), seed, &rm, &cl)));
+                const float centreLand = raw_land(centre, atCentre, seed, &cm, &cl);
+                const float rim = std::min(std::min(raw_land(centre + glm::vec2(radius * 1.2f, 0.0f), atCentre, seed, &rm, &cl),
+                                                    raw_land(centre - glm::vec2(radius * 1.2f, 0.0f), atCentre, seed, &rm, &cl)),
+                                           std::min(raw_land(centre + glm::vec2(0.0f, radius * 1.2f), atCentre, seed, &rm, &cl),
+                                                    raw_land(centre - glm::vec2(0.0f, radius * 1.2f), atCentre, seed, &rm, &cl)));
                 const float L = std::min(centreLand - 1.5f, rim - 1.0f);
-                if (L > 2.0f && L < 2600.0f && cm < 0.55f && centreLand - L < 25.0f && r < 1.6f) {
+                if (atCentre.flatness >= 1.0f && L > 2.0f && L < 2600.0f && cm < 0.55f && centreLand - L < 25.0f && r < 1.6f) {
                     const float depth = 2.0f + radius * 0.035f;
                     if (r < 1.0f) {
                         h = std::min(h, L - depth * (1.0f - r * r) + 0.3f * glm::smoothstep(0.8f, 1.0f, r));
@@ -317,12 +393,13 @@ namespace merutilm::biome::calc {
     }
 
     inline float base_height_water(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water) {
+        const Continent at = continent(xz, seed);
         float level;
-        float land = raw_land(xz, seed, mountain, &level);
-        land = carve_water(xz, land, level, seed, water);
+        float land = raw_land(xz, at, seed, mountain, &level);
+        land = carve_water(xz, land, level, at, seed, water) + at.plateau;
+        water.level += at.plateau;
 
-        const float o = fbm(glm::vec3(xz / 50000.0f, 6.5f), 3, seed + 40u) * 1.6f;
-        const float basin = glm::smoothstep(-0.1f, 0.35f, -o);
+        const float basin = glm::smoothstep(-0.1f, 0.35f, -at.ocean);
         const float abyss = 4500.0f + 1500.0f * fbm(glm::vec3(xz / 7000.0f, 7.5f), 2, seed + 41u);
         float trench = glm::smoothstep(0.75f, 1.0f,
                                        1.0f - std::abs(gradient_noise(glm::vec3(xz / 30000.0f, 8.5f), seed + 42u)));
@@ -402,35 +479,139 @@ namespace merutilm::biome::calc {
         return (std::abs(n1) + std::abs(n2) - 0.045f * g) * 70.0f * 0.45f;
     }
 
-    inline float terrain_density(const glm::vec3 p, const uint32_t seed, const float caveWeight = 1.0f) {
-        float mountain;
-        InlandWater water;
-        const float h = base_height_water(glm::vec2(p.x, p.z), seed, &mountain, water);
-        const float swamp = swamp_weight(glm::vec2(p.x, p.z), h, seed);
-        float d = (h - p.y) * 0.12f + fbm(p / 35.0f, 3, seed + 4u) * (1.2f + mountain * 2.5f) * glm::mix(1.0f, 0.14f, swamp) *
-                                              glm::mix(1.0f, 0.3f, water.weight);
-        if (swamp > 0.0f) d += swamp * gradient_noise(p / 6.0f, seed + 5u) * 0.07f; // hummocks ~0.6 m
-        const float depth = h - p.y;
-        d = std::min(d, std::max(p.y - std::min(mantle_ceiling(glm::vec2(p.x, p.z), seed), h - 250.0f),
-                                 Constants::MANTLE_FLOOR - p.y) * 0.12f);
+    /** Everything the density needs that depends on xz only: computed once per vertical line. */
+    struct TerrainColumn {
+        glm::vec2 xz = {};
+        float height = 0;   // base height
+        float mountain = 0;
+        InlandWater water = {};
+        float swamp = 0;
+        float mantleCeiling = 0;
+    };
 
-        const float cheese =
-                (0.36f + 0.12f * glm::smoothstep(500.0f, 9000.0f, depth) - gradient_noise(p / 38.0f, seed + 10u)) * 5.0f;
-        const float s1 = gradient_noise(p / 26.0f, seed + 11u);
-        const float s2 = gradient_noise(p / 26.0f + glm::vec3(17.3f, 5.1f, -9.7f), seed + 12u);
-        const float spaghetti = (std::abs(s1) + std::abs(s2) - 0.075f) * 12.0f;
+    inline TerrainColumn terrain_column(const glm::vec2 xz, const uint32_t seed) {
+        TerrainColumn column = {.xz = xz};
+        column.height = base_height_water(xz, seed, &column.mountain, column.water);
+        column.swamp = swamp_weight(xz, column.height, seed);
+        column.mantleCeiling = std::min(mantle_ceiling(xz, seed), column.height - 250.0f);
+        return column;
+    }
+
+    /** 3D noise part of the density: moves the surface up to +-31 m away from the base height. */
+    inline float terrain_noise(const TerrainColumn &column, const float y, const uint32_t seed) {
+        const glm::vec3 p = {column.xz.x, y, column.xz.y};
+        float noise = fbm(p / 35.0f, 3, seed + 4u) * (1.2f + column.mountain * 2.5f) * glm::mix(1.0f, 0.14f, column.swamp) *
+                      glm::mix(1.0f, 0.3f, column.water.weight);
+        if (column.swamp > 0.0f) noise += column.swamp * gradient_noise(p / 6.0f, seed + 5u) * 0.07f; // hummocks ~0.6 m
+        return noise;
+    }
+
+    /**
+     * Rooms and passages of the noise caves: open below 0. offset moves the walls by about that many metres (> 0: more
+     * rock); the two fields have different slopes, so each gets its own factor. w: passage width in noise units.
+     * Cave coordinates are scaled by reciprocals: GPUs round divisions differently, and these terms amplify it.
+     */
+    inline float cave_core(const glm::vec3 q, const float w, const float roomThreshold, const float offset,
+                               const uint32_t seed) {
+        const float room = (roomThreshold - gradient_noise(q * (1.0f / 38.0f), seed + 10u)) * 5.0f + offset * 0.16f;
+        const float s1 = gradient_noise(q * (1.0f / 26.0f), seed + 11u);
+        const float s2 = gradient_noise(q * (1.0f / 26.0f) + glm::vec3(17.3f, 5.1f, -9.7f), seed + 12u);
+        return std::min(room, (std::abs(s1) + std::abs(s2) - w) * 12.0f + offset * 0.55f);
+    }
+
+    /**
+     * Vast halls, wider than high: open below 0. vast: 0 .. 1, how far inside of a zone of halls; offset as in cave_core.
+     * They close toward the surface (none above ~27 m of depth): only the cenotes open to the sky.
+     */
+    inline float cave_hall(const glm::vec3 q, const float vast, const float depth, const float offset, const uint32_t seed) {
+        const float noise = gradient_noise(q * glm::vec3(1.0f, 1.5f, 1.0f) * (1.0f / 150.0f), seed + 130u);
+        return (0.60f - 0.34f * vast - noise) * 18.0f + offset * 0.16f + std::max(0.0f, 80.0f - depth) * 0.25f;
+    }
+
+    /**
+     * Noise caves (CAVE_DESIGN.md): winding passages of changing width, ledges along the rock beds, rough walls (only what
+     * the 2 m grid can hold, finer relief is shaded) and floors levelled by sediment. Zones of ~600 m differ in size:
+     * tight passages, rooms and passages, vast halls (TERRAIN_SHAPE_DESIGN.md).
+     */
+    inline float cave_shape(const glm::vec3 p, const float depth, const uint32_t seed) {
+        const glm::vec3 q = p + 12.0f * glm::vec3(gradient_noise(p * (1.0f / 45.0f), seed + 120u), 0.5f * gradient_noise(p * (1.0f / 45.0f), seed + 121u),
+                                 gradient_noise(p * (1.0f / 45.0f), seed + 122u));
+        const float zone = gradient_noise(p * (1.0f / 600.0f), seed + 129u);
+        const float narrow = 1.0f - glm::smoothstep(-0.2f, 0.0f, zone);
+        const float w = (0.045f + 0.085f * glm::smoothstep(-0.35f, 0.45f, gradient_noise(p * (1.0f / 90.0f), seed + 123u))) *
+                        (1.0f - 0.35f * narrow);
+        const float roomThreshold = 0.36f + 0.14f * narrow + 0.12f * glm::smoothstep(500.0f, 9000.0f, depth); // rooms widen with depth
+        // beds of ~11 m, wavy, missing in places: hard ones stand out of the wall
+        const float bed = glm::fract(p.y * (1.0f / 11.0f) + 1.6f * gradient_noise(p * (1.0f / 60.0f), seed + 124u));
+        const float ledges = (glm::smoothstep(0.1f, 0.4f, bed) - glm::smoothstep(0.8f, 1.0f, bed) - 0.6f) * 1.6f *
+                       glm::smoothstep(-0.3f, 0.3f, gradient_noise(p * (1.0f / 75.0f), seed + 126u));
+        const float crags = (0.4f - 2.0f * std::abs(gradient_noise(p * (1.0f / 9.0f), seed + 125u))) * 1.8f;
+        float d = cave_core(q, w, roomThreshold, ledges + crags, seed);
+        // sediment: a gently rolling plane every 9 m, filled up to where the cave bottom lies less than FILL below it
+        constexpr float SPACING = 9.0f, FILL = 4.0f;
+        const float lift = 2.5f * gradient_noise(glm::vec3(p.x * (1.0f / 40.0f), 0.5f, p.z * (1.0f / 40.0f)), seed + 127u);
+        const float plane = std::ceil((p.y - lift - 2.0f) / SPACING) * SPACING + lift;
+        const float under = plane - p.y; // -2 .. 7 m
+        if (under < FILL + 2.0f) {
+            const float bottom = cave_core(q + glm::vec3(0.0f, under - FILL, 0.0f), w, roomThreshold, 0.0f, seed);
+            const float fill = std::min(under, FILL + 1.0f - under);
+            // steep outside of the layer: below any cave value where the plane changes, so the density stays continuous
+            d = std::max(d, std::min(fill * (fill < 0.0f ? 5.0f : 0.55f), bottom * 1.5f));
+        }
+        // after the sediment: its layers would fill the halls
+        const float vast = glm::smoothstep(0.05f, 0.25f, zone);
+        if (vast > 0.0f) d = std::min(d, cave_hall(q, vast, depth, ledges + crags, seed));
+        return d;
+    }
+
+    /** Moisture of the cave rock: 0 dry .. 1 wet. */
+    inline float cave_wetness(const glm::vec3 p, const uint32_t seed) {
+        return glm::smoothstep(-0.25f, 0.35f, gradient_noise(p / 60.0f, seed + 128u));
+    }
+
+    /** Share of limestone at p, 1 above the granite (the layer boundary of strataAlbedo, terrain_shading.glsl). */
+    inline float limestone_weight(const glm::vec3 p) {
+        return 1.0f - glm::smoothstep(1200.0f, 1800.0f, -p.y + 300.0f * gradient_noise(p / 900.0f, 51u));
+    }
+
+    /** Density without the caves (the mantle cavern included). */
+    inline float rock_density(const TerrainColumn &column, const float y, const uint32_t seed) {
+        const float d = (column.height - y) * 0.12f + terrain_noise(column, y, seed);
+        return std::min(d, std::max(y - column.mantleCeiling, Constants::MANTLE_FLOOR - y) * 0.12f);
+    }
+
+    /** Cuts the caves into the rock density d; never raises it. */
+    inline float carve_caves(const TerrainColumn &column, const float y, const float d, const uint32_t seed,
+                             const float caveWeight = 1.0f) {
+        const glm::vec3 p = {column.xz.x, y, column.xz.y};
+        const float h = column.height;
+        const float depth = h - y;
         const float region = glm::smoothstep(-0.1f, 0.2f, gradient_noise(p / 420.0f, seed + 13u));
-        float cave = std::min(std::min(cheese, spaghetti) + (1.0f - region) * 6.0f,
-                              std::min(fissure_density(p, seed), lava_tube_density(p, seed)));
+        // the penalty grows without bound toward the region's edge: skipping the caves beyond it leaves no step
+        const float shape = region > 0.0f ? cave_shape(p, depth, seed) + 3.0f * (1.0f / region - 1.0f) : 1000.0f;
+        float cave = std::min(shape, std::min(fissure_density(p, seed), lava_tube_density(p, seed)));
         cave += (1.0f - glm::smoothstep(-2.0f, 6.0f, h)) * 8.0f * (1.0f - glm::smoothstep(60.0f, 120.0f, depth));
         cave += std::max(0.0f, 9.0f - depth) * 0.45f;
-        cave += std::max(0.0f, Constants::MANTLE_LAVA_LEVEL - p.y) * 0.5f;
+        cave += std::max(0.0f, Constants::MANTLE_LAVA_LEVEL - y) * 0.5f;
         cave = std::min(cave, pit_density(p, h, seed));
-        const float weight = caveWeight;
-        if (weight <= 0.0f) {
-            return d;
-        }
-        return std::min(d, glm::mix(d + 1.0f, cave, weight));
+        return std::min(d, glm::mix(d + 1.0f, cave, caveWeight));
+    }
+
+    /** terrain_density on a precomputed column. */
+    inline float terrain_density(const TerrainColumn &column, const float y, const uint32_t seed,
+                                 const float caveWeight = 1.0f) {
+        const float d = rock_density(column, y, seed);
+        return caveWeight <= 0.0f ? d : carve_caves(column, y, d, seed, caveWeight);
+    }
+
+    inline float terrain_density(const glm::vec3 p, const uint32_t seed, const float caveWeight = 1.0f) {
+        return terrain_density(terrain_column({p.x, p.z}, seed), p.y, seed, caveWeight);
+    }
+
+    /** terrain_density > 0 with full caves; open air needs no cave evaluation, as caves only remove rock. */
+    inline bool is_solid(const TerrainColumn &column, const float y, const uint32_t seed) {
+        const float d = rock_density(column, y, seed);
+        return d > 0.0f && carve_caves(column, y, d, seed) > 0.0f;
     }
 
     /**
@@ -460,13 +641,12 @@ namespace merutilm::biome::calc {
      * Highest solid point below the sky at (x, z): the surface a walker stands on (cave ceilings excluded because the
      * search starts above the surface and stops at the first solid sample).
      */
-    inline float surface_height(const float x, const float z, const uint32_t seed) {
-        float mountain;
-        const float h = base_height({x, z}, seed, &mountain);
+    inline float surface_height(const TerrainColumn &column, const uint32_t seed) {
+        const float h = column.height;
         float hi = h + 34.0f; // above any possible surface (noise margin 31 m)
         float step = 1.0f;
         float y = hi;
-        while (y > h - 80.0f && terrain_density({x, y, z}, seed) <= 0.0f) {
+        while (y > h - 80.0f && !is_solid(column, y, seed)) {
             y -= step;
         }
         // refine between y (solid) and y + step (air)
@@ -474,17 +654,22 @@ namespace merutilm::biome::calc {
         hi = y + step;
         for (int i = 0; i < 12; ++i) {
             const float mid = 0.5f * (lo + hi);
-            if (terrain_density({x, mid, z}, seed) > 0.0f) lo = mid;
+            if (is_solid(column, mid, seed)) lo = mid;
             else hi = mid;
         }
         return 0.5f * (lo + hi);
     }
 
+    inline float surface_height(const float x, const float z, const uint32_t seed) {
+        return surface_height(terrain_column({x, z}, seed), seed);
+    }
+
     /** Highest solid point at most maxDrop below y (cave floors when walking underground); NaN if none. */
     inline float floor_below(const float x, const float y, const float z, const uint32_t seed, const float maxDrop) {
         constexpr float STEP = 0.5f;
+        const TerrainColumn column = terrain_column({x, z}, seed);
         float probe = y;
-        while (probe > y - maxDrop && terrain_density({x, probe, z}, seed) <= 0.0f) {
+        while (probe > y - maxDrop && !is_solid(column, probe, seed)) {
             probe -= STEP;
         }
         if (probe <= y - maxDrop) {
@@ -493,7 +678,7 @@ namespace merutilm::biome::calc {
         float lo = probe, hi = probe + STEP;
         for (int i = 0; i < 10; ++i) {
             const float mid = 0.5f * (lo + hi);
-            if (terrain_density({x, mid, z}, seed) > 0.0f) lo = mid;
+            if (is_solid(column, mid, seed)) lo = mid;
             else hi = mid;
         }
         return 0.5f * (lo + hi);

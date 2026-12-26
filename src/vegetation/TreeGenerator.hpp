@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -30,7 +31,8 @@ namespace merutilm::biome {
         [[nodiscard]] uint32_t triangles() const { return static_cast<uint32_t>(indices.size() / 3); }
     };
 
-    enum class TreeArchetype { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG };
+    enum class TreeArchetype { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE };
+    enum class DripstoneKind : uint8_t { STALACTITE, STALAGMITE, COLUMN };
     enum class CrownShape { ELLIPSOID, UMBRELLA, COLUMN, DOME };
 
     /** Parameters of one species (the global species pool of design §3.4 is a list of these). */
@@ -52,6 +54,7 @@ namespace merutilm::biome {
         // wood
         float tipRadius = 0.012f;             // m
         float pipeExponent = 2.4f;            // da Vinci / pipe model: r^n = sum child r^n
+        float slenderness = 45;               // most height / trunk diameter (single-stem trees, no palms)
         glm::vec3 barkColor = {0.30f, 0.24f, 0.18f};
         bool birchBark = false;               // white bark with dark lenticel bands
         // leaves
@@ -76,7 +79,11 @@ namespace merutilm::biome {
         bool cave = false;                    // cave biomes only (never on the surface)
         float abundance = 1.0f;               // placement weight multiplier (on top of the climate fitness)
         bool rock = false;                    // boulders: rock material (triplanar rock texture), any climate
+        DripstoneKind dripstone = DripstoneKind::STALACTITE; // DRIPSTONE archetype only
     };
+
+    /** Index of the species of a dripstone kind in defaultSpecies(). */
+    uint32_t dripstoneSpecies(DripstoneKind kind);
 
     /** Climate fitness in [0, 1]: product of the triangular temperature and humidity responses. */
     float speciesFitness(const TreeSpecies &species, float temperature, float humidity);

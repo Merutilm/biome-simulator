@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -83,5 +84,16 @@ namespace merutilm::biome {
         [[nodiscard]] uint64_t getBlasBytes() const { return blasBytes; }
 
         [[nodiscard]] uint64_t getTlasBytes() const;
+
+    private:
+        /**
+         * Scratch buffer of at least size usable bytes from scratchAddress on. The allocator only guarantees the
+         * alignment of a storage buffer (64 on NVIDIA), builds need minAccelerationStructureScratchOffsetAlignment
+         * (128): the buffer has room for moving the start up.
+         */
+        [[nodiscard]] vkh::BufferContext createScratch(VkDeviceSize size) const;
+
+        /** First aligned address in a buffer made by createScratch. */
+        [[nodiscard]] VkDeviceAddress scratchAddress(const vkh::BufferContext &scratch) const;
     };
 } // namespace merutilm::biome

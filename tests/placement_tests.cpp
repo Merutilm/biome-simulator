@@ -1,0 +1,122 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-26.
+//
+
+// CPU tests of the terrain surface, the continents, the halls and the placement: fast paths against plain searches,
+// results against known values.
+#include <cmath>
+#include <cstdio>
+#include <random>
+#include "terrain/Density.hpp"
+#include "terrain/RegionSearch.hpp"
+#include "vegetation/DripstonePlacement.hpp"
+#include "vegetation/PlantPlacement.hpp"
+
+using namespace merutilm::biome;
+
+namespace {
+    int failures = 0;
+
+    void check(const bool ok, const char *what) {
+        std::printf("[%s] %s\n", ok ? "PASS" : "FAIL", what);
+        failures += ok ? 0 : 1;
+    }
+
+    /** surface_height by its definition: the first solid sample from above, on the plain density. */
+    float plainSurface(const float x, const float z, const uint32_t seed) {
+        float mountain;
+        const float h = calc::base_height({x, z}, seed, &mountain);
+        float y = h + 34.0f;
+        while (y > h - 80.0f && calc::terrain_density({x, y, z}, seed) <= 0.0f) y -= 1.0f;
+        float lo = y, hi = y + 1.0f;
+        for (int i = 0; i < 12; ++i) {
+            const float mid = 0.5f * (lo + hi);
+            (calc::terrain_density({x, mid, z}, seed) > 0.0f ? lo : hi) = mid;
+        }
+        return 0.5f * (lo + hi);
+    }
+
+    void testSurface() {
+        std::mt19937 random(1);
+        const auto coordinate = [&random] { return static_cast<float>(random() % 60000) - 30000.0f; };
+        bool same = true, above = true;
+        for (const uint32_t seed: {1337u, 1u, 7u}) {
+            for (int i = 0; i < 200; ++i) {
+                const float x = coordinate(), z = coordinate();
+                const float y = calc::surface_height(x, z, seed);
+                same = same && y == plainSurface(x, z, seed);
+                const float floor = calc::floor_below(x, y + 5.0f, z, seed, 40.0f);
+                above = above && std::abs(floor - y) < 0.5f;
+            }
+        }
+        check(same, "surface_height equals the plain search");
+        check(above, "floor_below finds the surface from 5 m above it");
+    }
+
+    /** The world starts on a coast near the origin, and lakes on a plateau are level. */
+    void testContinent() {
+        bool onLand = true;
+        for (const uint32_t seed: {1337u, 1u, 7u}) {
+            const glm::dvec3 eye = findSpawn(seed, 1.7f).eye;
+            onLand = onLand && eye.y > 1.7 && std::hypot(eye.x, eye.z) < 28000.0;
+        }
+        check(onLand, "the spawn is on land near the origin");
+
+        constexpr glm::vec2 LAKE = {387700, -1394300}; // on a plateau
+        const calc::InlandWater middle = calc::inland_water(LAKE, 1337);
+        bool level = middle.kind == calc::InlandWater::LAKE && calc::continent(LAKE, 1337).plateau == 5000.0f;
+        for (int i = 0; i < 64; ++i) {
+            const glm::vec2 offset = glm::vec2(i % 8 - 4, i / 8 - 4) * 20.0f;
+            const calc::InlandWater water = calc::inland_water(LAKE + offset, 1337);
+            level = level && (water.kind != calc::InlandWater::LAKE || water.level == middle.level);
+        }
+        check(level, "a lake on a plateau is level");
+    }
+
+    /** Halls exist at depth and stay closed near the surface, whatever the zone. */
+    void testHalls() {
+        std::mt19937 random(2);
+        const auto coordinate = [&random] { return static_cast<float>(random() % 60000) - 30000.0f; };
+        int deep = 0, shallow = 0;
+        for (int i = 0; i < 200000; ++i) {
+            const glm::vec3 p = {coordinate(), coordinate(), coordinate()};
+            deep += calc::cave_hall(p, 1.0f, 200.0f, 0.0f, 1337) < 0.0f;
+            shallow += calc::cave_hall(p, 1.0f, 20.0f, 0.0f, 1337) < 0.0f;
+        }
+        check(deep > 0, "halls exist at depth");
+        check(shallow == 0, "halls stay closed near the surface");
+    }
+
+    /** Count and mean height: change only when the placement itself changes (update the numbers then). */
+    template<typename T>
+    void checkPlacement(const std::vector<T> &placed, const size_t count, const double meanY, const char *what) {
+        double sum = 0;
+        for (const T &p: placed) sum += p.position.y;
+        const double mean = placed.empty() ? 0 : sum / static_cast<double>(placed.size());
+        const bool ok = placed.size() == count && std::abs(mean - meanY) < 0.01;
+        check(ok, what);
+        if (!ok) std::printf("       count %zu (expected %zu), mean y %.3f (expected %.3f)\n", placed.size(), count, mean, meanY);
+    }
+
+    void testPlacement() {
+        checkPlacement(placePlants(1337, {-318, -751}, false), 17, 6.411, "trees of a swamp cell");
+        checkPlacement(placePlants(1337, {178, -288}, true), 25, 15.380, "shrubs of the spawn cell");
+        const auto stones = placeDripstones(1337, {24, -6, -286});
+        checkPlacement(stones, 418, -360.790, "dripstones of a limestone cell");
+        bool rooted = true;
+        for (const Dripstone &d: stones) {
+            // the root end lies in the rock; fine density, so allow the relief the 2 m grid cannot hold
+            rooted = rooted && calc::terrain_density(glm::vec3(d.position), 1337) > -0.5f;
+        }
+        check(rooted, "dripstone roots lie in the rock");
+    }
+} // namespace
+
+int main() {
+    testSurface();
+    testContinent();
+    testHalls();
+    testPlacement();
+    std::printf("%d failed\n", failures);
+    return failures == 0 ? 0 : 1;
+}

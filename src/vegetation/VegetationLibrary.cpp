@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "VegetationLibrary.hpp"
@@ -10,22 +11,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <vulkan-helper/util/Constants.hpp>
-#include "../terrain/Climate.hpp"
+#include "../terrain/Density.hpp"
+#include "DripstonePlacement.hpp"
+#include "PlantPlacement.hpp"
 
 namespace merutilm::biome {
 
+    static_assert(VegetationLibrary::CELL_SIZE == PLANT_CELL && VegetationLibrary::CELL_SIZE == DRIPSTONE_CELL);
+
     namespace {
-        uint32_t hash32(uint32_t x) {
-            x ^= x >> 16;
-            x *= 0x7feb352du;
-            x ^= x >> 15;
-            x *= 0x846ca68bu;
-            x ^= x >> 16;
-            return x;
-        }
-
-        float unit(const uint32_t h) { return static_cast<float>(h >> 8) * (1.0f / 16777216.0f); }
-
         /** Frustum planes (normalized) from a camera-relative view-projection (Vulkan clip space, z in [0, w]). */
         std::array<glm::vec4, 6> frustumPlanes(const glm::mat4 &m) {
             const glm::mat4 t = glm::transpose(m); // rows of m
@@ -85,73 +79,30 @@ namespace merutilm::biome {
 
     // ---------------- placement ----------------
 
-    std::vector<VegetationLibrary::Instance> VegetationLibrary::placeCell(const uint32_t seed, const int32_t cellX,
-                                                                          const int32_t cellZ, const bool shrubs) {
-        const auto &species = defaultSpecies();
-        float maxDensity = 0;
-        for (const BiomeVegetation &v: BIOME_VEGETATION) maxDensity = std::max(maxDensity, shrubs ? v.understory : v.trees);
-        const double spacing = 1.0 / std::sqrt(static_cast<double>(maxDensity));
-        const int perAxis = static_cast<int>(std::ceil(CELL_SIZE / spacing));
-        const double step = CELL_SIZE / perAxis;
+    std::vector<VegetationLibrary::Instance> VegetationLibrary::placeCell(const uint32_t seed, const CellKey &key,
+                                                                          const Layer layer) {
         std::vector<Instance> out;
-        std::vector<float> weights(species.size());
-        for (int j = 0; j < perAxis; ++j) {
-            for (int i = 0; i < perAxis; ++i) {
-                const uint32_t h = hash32(static_cast<uint32_t>(cellX * perAxis + i) * 0x9E3779B1u ^
-                                          hash32(static_cast<uint32_t>(cellZ * perAxis + j) ^ seed ^ (shrubs ? 0x5A5A5A5Au : 0u)));
-                const double x = (cellX * perAxis + i + unit(h)) * step;
-                const double z = (cellZ * perAxis + j + unit(hash32(h))) * step;
-                const glm::vec2 xz = {static_cast<float>(x), static_cast<float>(z)};
-                float mountain;
-                const float base = calc::base_height(xz, seed, &mountain);
-                if (base < 0.5f) continue; // sea floor
-                const float bx = calc::base_height(xz + glm::vec2(2, 0), seed, &mountain) - base;
-                const float bz = calc::base_height(xz + glm::vec2(0, 2), seed, &mountain) - base;
-                const float upY = 2.0f / std::sqrt(4.0f + bx * bx + bz * bz);
-                const BiomeSample bs = climate::sample(xz, base, upY, seed);
-                const BiomeVegetation v0 = BIOME_VEGETATION[static_cast<size_t>(bs.primary)];
-                const BiomeVegetation v1 = BIOME_VEGETATION[static_cast<size_t>(bs.secondary)];
-                const float density = glm::mix(shrubs ? v0.understory : v0.trees, shrubs ? v1.understory : v1.trees, bs.blend);
-                if (unit(hash32(h ^ 0x1234567u)) * maxDensity >= density) continue;
-                float total = 0;
-                for (size_t s = 0; s < species.size(); ++s) {
-                    weights[s] = species[s].understory == shrubs ? speciesFitness(species[s], bs.temperature, bs.humidity) : 0.0f;
-                    if (species[s].beachOnly && (base < 0.5f || base > 3.5f)) weights[s] = 0.0f;
-                    if (species[s].mountainOnly && mountain < 0.3f) weights[s] = 0.0f;
-                    total += weights[s];
-                }
-                if (total <= 0) continue;
-                float pick = unit(hash32(h ^ 0x77777u)) * total;
-                size_t chosen = 0;
-                for (; chosen + 1 < species.size(); ++chosen) {
-                    pick -= weights[chosen];
-                    if (pick < 0) break;
-                }
-                if (weights[chosen] <= 0) continue;
-                const float y = calc::surface_height(xz.x, xz.y, seed);
-                if (y < 0.8f) continue; // water / wet beach
-                {   // rivers and lakes: nothing in the water or on the wet margin
-                    const calc::InlandWater water = calc::inland_water(xz, seed);
-                    if (water.kind != calc::InlandWater::NONE && y < water.level + 0.6f) continue;
-                }
-                // standing swamp water: only bald cypress grows in it
-                if (y < base + calc::SWAMP_WATER_OFFSET && calc::swamp_weight(xz, base, seed) >= 0.5f &&
-                    species[chosen].name != "낙우송") {
-                    continue;
-                }
-                // steep ground (true surface): sample two neighbours
-                const float sx = calc::surface_height(xz.x + 1.5f, xz.y, seed) - y;
-                const float sz = calc::surface_height(xz.x, xz.y + 1.5f, seed) - y;
-                if (std::sqrt(sx * sx + sz * sz) / 1.5f > (species[chosen].mountainOnly ? 1.5f : shrubs ? 1.0f : 0.75f)) continue;
-                const uint32_t h2 = hash32(h ^ 0xABCDEFu);
-                out.push_back({.position = {x, y - 0.25, z},
-                               .yaw = unit(h2) * 6.2831853f,
-                               .scale = 0.82f + 0.36f * unit(hash32(h2)),
-                               .tint = 0.86f + 0.28f * unit(hash32(h2 ^ 0x55u)),
-                               .species = static_cast<uint16_t>(chosen),
-                               .variant = static_cast<uint8_t>(hash32(h2 ^ 0x99u) & 3u),
-                               .understory = shrubs});
+        if (layer == Layer::DRIPSTONES) {
+            for (const Dripstone &d: placeDripstones(seed, {key.x, key.y, key.z})) {
+                out.push_back({.position = d.position,
+                               .yaw = d.yaw,
+                               .scale = d.radius,
+                               .tint = d.tint,
+                               .species = static_cast<uint16_t>(dripstoneSpecies(d.kind)),
+                               .variant = d.variant,
+                               .layer = layer,
+                               .stretch = d.length / d.radius});
             }
+            return out;
+        }
+        for (const Plant &p: placePlants(seed, {key.x, key.z}, layer == Layer::SHRUBS)) {
+            out.push_back({.position = p.position,
+                           .yaw = p.yaw,
+                           .scale = p.scale,
+                           .tint = p.tint,
+                           .species = p.species,
+                           .variant = p.variant,
+                           .layer = layer});
         }
         return out;
     }
@@ -167,21 +118,22 @@ namespace merutilm::biome {
                 jobs.pop_front();
                 ++busy;
             }
-            std::vector<Instance> result = placeCell(seed, job.x, job.z, job.shrubs);
+            std::vector<Instance> result = placeCell(seed, job.key, job.layer);
             {
                 std::lock_guard lock(mutex);
-                finished.push_back({cellKey(job.x, job.z), job.shrubs, std::move(result)});
+                finished.push_back({job, std::move(result)});
                 --busy;
             }
         }
     }
 
-    void VegetationLibrary::update(const glm::dvec3 &camera) {
+    void VegetationLibrary::update(const glm::dvec3 &camera, const double cameraDepth) {
         // merge finished cells
         {
             std::lock_guard lock(mutex);
-            for (auto &[key, shrubs, instances]: finished) {
-                if (!requested[shrubs].contains(key)) continue;
+            for (auto &[job, instances]: finished) {
+                const auto layer = static_cast<size_t>(job.layer);
+                if (!requested[layer].contains(job.key)) continue;
                 // prefetch: every LOD of the (species, variant) pairs of the cell (generated before they are drawn)
                 for (const Instance &in: instances) {
                     for (uint32_t lod = 0; lod < TREE_LODS; ++lod) {
@@ -189,42 +141,59 @@ namespace merutilm::biome {
                         if (!meshes[index].generated) wantedMeshes.insert(index);
                     }
                 }
-                cells[shrubs][key] = std::move(instances);
+                cells[layer][job.key] = std::move(instances);
             }
             finished.clear();
         }
         if (placementEnabled && explicitInstances.empty()) {
             const auto cx = static_cast<int32_t>(std::floor(camera.x / CELL_SIZE));
+            const auto cy = static_cast<int32_t>(std::floor(camera.y / CELL_SIZE));
             const auto cz = static_cast<int32_t>(std::floor(camera.z / CELL_SIZE));
             std::vector<std::pair<double, Job>> wanted;
-            std::unordered_set<CellKey> keep[2];
-            for (const bool shrubs: {false, true}) {
-                const double radius = shrubs ? SHRUB_RADIUS : TREE_RADIUS;
+            std::unordered_set<CellKey, CellHash> keep[LAYERS];
+            const auto visit = [&](const CellKey key, const Layer layer, const double d, const double radius) {
+                if (d > radius + CELL_SIZE) return; // hysteresis: keep one extra cell
+                keep[static_cast<size_t>(layer)].insert(key);
+                if (d <= radius && !requested[static_cast<size_t>(layer)].contains(key)) wanted.push_back({d, {key, layer}});
+            };
+            for (const Layer layer: {Layer::TREES, Layer::SHRUBS}) {
+                const double radius = layer == Layer::SHRUBS ? SHRUB_RADIUS : TREE_RADIUS;
                 const int r = static_cast<int>(std::ceil(radius / CELL_SIZE)) + 1;
                 for (int dz = -r; dz <= r; ++dz) {
                     for (int dx = -r; dx <= r; ++dx) {
                         const double ox = (cx + dx + 0.5) * CELL_SIZE - camera.x, oz = (cz + dz + 0.5) * CELL_SIZE - camera.z;
                         const double d = std::sqrt(ox * ox + oz * oz) - CELL_SIZE * 0.71;
-                        if (d > radius + CELL_SIZE) continue; // hysteresis: keep one extra cell
-                        const CellKey key = cellKey(cx + dx, cz + dz);
-                        keep[shrubs].insert(key);
-                        if (d <= radius && !requested[shrubs].contains(key)) wanted.push_back({d, {cx + dx, cz + dz, shrubs}});
+                        visit({cx + dx, 0, cz + dz}, layer, d, radius);
                     }
                 }
             }
-            for (int layer = 0; layer < 2; ++layer) {
+            if (cameraDepth > -DRIPSTONE_MAX_ALTITUDE) {
+                constexpr int R = 3; // DRIPSTONE_RADIUS plus the extra cell
+                for (int dy = -R; dy <= R; ++dy) {
+                    for (int dz = -R; dz <= R; ++dz) {
+                        for (int dx = -R; dx <= R; ++dx) {
+                            const CellKey key = {cx + dx, cy + dy, cz + dz};
+                            const glm::dvec3 centre = (glm::dvec3(key.x, key.y, key.z) + 0.5) * CELL_SIZE;
+                            visit(key, Layer::DRIPSTONES, glm::length(centre - camera) - CELL_SIZE * 0.71, DRIPSTONE_RADIUS);
+                        }
+                    }
+                }
+            }
+            for (size_t layer = 0; layer < LAYERS; ++layer) {
                 std::erase_if(cells[layer], [&](const auto &kv) { return !keep[layer].contains(kv.first); });
-                std::erase_if(requested[layer], [&](const CellKey k) { return !keep[layer].contains(k); });
+                std::erase_if(requested[layer], [&](const CellKey &k) { return !keep[layer].contains(k); });
             }
             std::sort(wanted.begin(), wanted.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
             if (!wanted.empty()) {
                 std::lock_guard lock(mutex);
                 // re-prioritise: drop queued jobs that are no longer wanted
-                std::erase_if(jobs, [&](const Job &j) { return !keep[j.shrubs].contains(cellKey(j.x, j.z)); });
+                std::erase_if(jobs, [&](const Job &j) { return !keep[static_cast<size_t>(j.layer)].contains(j.key); });
                 for (const auto &[d, job]: wanted) {
-                    requested[job.shrubs].insert(cellKey(job.x, job.z));
+                    requested[static_cast<size_t>(job.layer)].insert(job.key);
                     jobs.push_back(job);
                 }
+                // the plants first: dripstones take longer and are mostly out of sight
+                std::ranges::stable_partition(jobs, [](const Job &j) { return j.layer != Layer::DRIPSTONES; });
             }
             wake.notify_one();
         }
@@ -241,10 +210,10 @@ namespace merutilm::biome {
             std::lock_guard lock(mutex);
             stats.pendingJobs = static_cast<uint32_t>(jobs.size()) + busy + static_cast<uint32_t>(finished.size());
         }
-        stats.treeCells = stats.shrubCells = 0;
         stats.instances = 0;
         stats.treeCells = static_cast<uint32_t>(cells[0].size());
         stats.shrubCells = static_cast<uint32_t>(cells[1].size());
+        stats.dripstoneCells = static_cast<uint32_t>(cells[2].size());
         for (const auto &layer: cells) for (const auto &[key, instances]: layer) stats.instances += instances.size();
     }
 
@@ -335,8 +304,7 @@ namespace merutilm::biome {
                                              .scale = 1.0f,
                                              .tint = 1.0f,
                                              .species = static_cast<uint16_t>(order[c]),
-                                             .variant = static_cast<uint8_t>(k % 4),
-                                             .understory = false});
+                                             .variant = static_cast<uint8_t>(k % 4)});
             }
         }
     }
@@ -361,9 +329,17 @@ namespace merutilm::biome {
             const glm::vec3 rel = glm::vec3(in.position - camera);
             const float distance = glm::length(rel);
             if (clearRadius > 0 && glm::length(glm::vec2(rel.x, rel.z)) < clearRadius) return;
-            const float lod0 = in.understory ? SHRUB_LOD0_DISTANCE : LOD0_DISTANCE;
-            const float lod1 = in.understory ? SHRUB_LOD1_DISTANCE : LOD1_DISTANCE;
-            if (in.understory && distance > static_cast<float>(SHRUB_RADIUS)) return;
+            struct Range {
+                float lod0, lod1, shadow, draw;
+            };
+            static constexpr Range RANGES[LAYERS] = {
+                    {LOD0_DISTANCE, LOD1_DISTANCE, TREE_SHADOW_DISTANCE, 1e9f},
+                    {SHRUB_LOD0_DISTANCE, SHRUB_LOD1_DISTANCE, SHRUB_SHADOW_DISTANCE, static_cast<float>(SHRUB_RADIUS)},
+                    {DRIPSTONE_LOD0_DISTANCE, DRIPSTONE_LOD1_DISTANCE, DRIPSTONE_SHADOW_DISTANCE, 1e9f}};
+            const auto &[lod0, lod1, shadowDistance, drawDistance] = RANGES[static_cast<size_t>(in.layer)];
+            if (distance > drawDistance) return;
+            const TreeSpecies &species = defaultSpecies()[in.species];
+            const bool dripstone = species.archetype == TreeArchetype::DRIPSTONE;
             const uint32_t wantLod = distance < lod0 ? 0 : (distance < lod1 ? 1 : 2);
             // pick the wanted LOD if ready, else the nearest ready one; request the wanted one
             uint32_t lod = wantLod;
@@ -384,26 +360,28 @@ namespace merutilm::biome {
             }
             const Mesh &m = meshes[index];
             if (m.indexCount == 0) return;
-            const float height = m.height * in.scale;
+            const float vertical = in.scale * in.stretch;
+            const float height = m.height * vertical;
             const float radius = std::max(height * 0.5f, m.radius * in.scale);
             const glm::vec3 relChunk = glm::vec3(in.position - chunkOrigin);
             // shadow casters: near instances regardless of the frustum (off-screen trees shade the view)
-            const float shadowDistance = in.understory ? SHRUB_SHADOW_DISTANCE : TREE_SHADOW_DISTANCE;
             if (distance < shadowDistance && tlasCount < tlasCapacity) {
                 const uint32_t shadowIndex = meshIndex(in.species, in.variant, distance < lod0 ? 0 : 1);
                 const Mesh &shadow = meshes[shadowIndex].blas.valid() ? meshes[shadowIndex] : meshes[index];
                 if (shadow.blas.valid()) {
                     const float c = std::cos(in.yaw) * in.scale, s = std::sin(in.yaw) * in.scale;
                     const VkTransformMatrixKHR transform = {
-                            {{c, 0, s, relChunk.x}, {0, in.scale, 0, relChunk.y}, {-s, 0, c, relChunk.z}}};
+                            {{c, 0, s, relChunk.x}, {0, vertical, 0, relChunk.y}, {-s, 0, c, relChunk.z}}};
                     tlasInstances[tlasCount++] = vkh::AccelerationStructureUtils::makeInstance(
-                            shadow.blas, transform, Constants::VEGETATION_INSTANCE_BIT | tlasCount,
+                            shadow.blas, transform,
+                            Constants::VEGETATION_INSTANCE_BIT | (species.rock ? Constants::ROCK_INSTANCE_BIT : 0u) | tlasCount,
                             Constants::VEGETATION_RAY_MASK);
                 }
             }
-            if (!sphereVisible(planes, rel + glm::vec3(0, height * 0.5f, 0), radius)) return;
+            const bool hanging = dripstone && species.dripstone == DripstoneKind::STALACTITE;
+            if (!sphereVisible(planes, rel + glm::vec3(0, height * (hanging ? -0.5f : 0.5f), 0), radius)) return;
             visible.push_back({index, {glm::vec4(relChunk, in.yaw),
-                                       glm::vec4(in.scale, in.tint, defaultSpecies()[in.species].rock ? 1.0f : 0.0f, 0)}});
+                                       glm::vec4(in.scale, in.tint, dripstone ? 2.0f : species.rock ? 1.0f : 0.0f, in.stretch)}});
         };
 
         if (!explicitInstances.empty()) {
@@ -411,8 +389,7 @@ namespace merutilm::biome {
         } else {
             for (const auto &layer: cells) for (const auto &[key, instances]: layer) {
                 // cell-level frustum / distance skip for far cells (shadow casters are near: always processed)
-                const int32_t cx = cellX(key), cz = cellZ(key);
-                const glm::vec3 centre = glm::vec3((cx + 0.5) * CELL_SIZE - camera.x, 0.0, (cz + 0.5) * CELL_SIZE - camera.z);
+                const glm::vec3 centre = glm::vec3((key.x + 0.5) * CELL_SIZE - camera.x, 0.0, (key.z + 0.5) * CELL_SIZE - camera.z);
                 const float d = glm::length(glm::vec2(centre.x, centre.z));
                 if (d > TREE_SHADOW_DISTANCE + CELL_SIZE && !instances.empty()) {
                     const glm::vec3 c = glm::vec3(centre.x, static_cast<float>(instances.front().position.y - camera.y), centre.z);

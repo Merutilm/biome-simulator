@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "TerrainAccel.hpp"
@@ -16,10 +17,7 @@ namespace merutilm::biome {
         for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
             tlas[i] = vkh::AccelerationStructureContext::createContext(core, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
                                                                        sizes.accelerationStructureSize);
-            tlasScratch[i] = vkh::BufferContext::createContext(
-                    core, {.size = vkh::AccelerationStructureUtils::alignScratch(core, sizes.buildScratchSize),
-                           .usage = vkh::AccelerationStructureUtils::SCRATCH_USAGE,
-                           .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+            tlasScratch[i] = createScratch(sizes.buildScratchSize);
             instanceBuffers[i] = vkh::BufferContext::createContext(
                     core, {.size = sizeof(VkAccelerationStructureInstanceKHR) * Constants::MAX_TLAS_INSTANCES,
                            .usage = vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
@@ -87,16 +85,14 @@ namespace merutilm::biome {
                 scratchOffsets[i] = scratchTotal;
                 scratchTotal += vkh::AccelerationStructureUtils::alignScratch(core, sizes.buildScratchSize);
             }
-            if (blasScratch.buffer == VK_NULL_HANDLE || blasScratch.bufferSize < scratchTotal) {
+            const VkDeviceSize alignment = vkh::AccelerationStructureUtils::alignScratch(core, 1);
+            if (blasScratch.buffer == VK_NULL_HANDLE || blasScratch.bufferSize < scratchTotal + alignment) {
                 if (blasScratch.buffer != VK_NULL_HANDLE) {
                     vkh::BufferContext::destroyContext(core, blasScratch);
                 }
-                blasScratch = vkh::BufferContext::createContext(
-                        core, {.size = scratchTotal * 5 / 4, // headroom: fewer reallocations
-                               .usage = vkh::AccelerationStructureUtils::SCRATCH_USAGE,
-                               .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+                blasScratch = createScratch(scratchTotal * 5 / 4); // headroom: fewer reallocations
             }
-            const VkDeviceAddress scratchBase = vkh::BufferContext::getDeviceAddress(core, blasScratch);
+            const VkDeviceAddress scratchBase = scratchAddress(blasScratch);
 
             // build + compacted sizes
             std::vector<VkAccelerationStructureKHR> handles(geometries.size());
@@ -174,7 +170,7 @@ namespace merutilm::biome {
         vkh::AccelerationStructureUtils::cmdBuildTlas(core, cbh,
                                                       vkh::BufferContext::getDeviceAddress(core, instanceBuffers[frameIndex]),
                                                       instanceCount, TLAS_FLAGS, tlas[frameIndex],
-                                                      vkh::BufferContext::getDeviceAddress(core, tlasScratch[frameIndex]));
+                                                      scratchAddress(tlasScratch[frameIndex]));
         {
             vkh::ScopedPipelineBarrierRecorder barrier(cbh);
             barrier.cmdMemoryBarrier(VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
@@ -197,5 +193,19 @@ namespace merutilm::biome {
             bytes += tlas[i].size() + tlasScratch[i].bufferSize + instanceBuffers[i].bufferSize;
         }
         return bytes;
+    }
+
+    vkh::BufferContext TerrainAccel::createScratch(const VkDeviceSize size) const {
+        vkh::Core &core = engine.getCore();
+        const VkDeviceSize alignment = vkh::AccelerationStructureUtils::alignScratch(core, 1);
+        return vkh::BufferContext::createContext(
+                core, {.size = vkh::AccelerationStructureUtils::alignScratch(core, size) + alignment,
+                       .usage = vkh::AccelerationStructureUtils::SCRATCH_USAGE,
+                       .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+    }
+
+    VkDeviceAddress TerrainAccel::scratchAddress(const vkh::BufferContext &scratch) const {
+        vkh::Core &core = engine.getCore();
+        return vkh::AccelerationStructureUtils::alignScratch(core, vkh::BufferContext::getDeviceAddress(core, scratch));
     }
 } // namespace merutilm::biome

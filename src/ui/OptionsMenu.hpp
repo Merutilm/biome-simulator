@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -19,6 +20,7 @@ namespace merutilm::biome::ui {
         double positionZ = 0;
         uint64_t triangles = 0;
         bool validationPassed = false;
+        bool teleportFailed = false; // the last teleport request found no such place
         VkExtent2D outputExtent = {};
         VkExtent2D internalExtent = {};
         bool dlssAvailable = false;
@@ -32,21 +34,23 @@ namespace merutilm::biome::ui {
         bool regenerate = false;
         bool renderScaleChanged = false;
         bool treeLineup = false;
+        const char *teleport = nullptr; // place for BiomeSimApp::teleport (static string)
     };
 
-    /** Esc options menu: dims the frame, centred panel, tabs 시간 / 월드 / 그래픽 / 조작. */
+    /** Esc options menu: dims the frame, centred panel, tabs 시간 / 월드 / 이동 / 그래픽 / 조작. */
     class OptionsMenu {
-        enum class Tab { TIME, WORLD, GRAPHICS, CONTROLS };
+        enum class Tab { TIME, WORLD, TELEPORT, GRAPHICS, CONTROLS };
         Tab tab = Tab::TIME;
         int renderScalePercent = 100;
 
     public:
         MenuActions draw(SimSettings &settings, const UiFonts &fonts, const MenuStatus &status, float uiScale);
 
-        /** "time" | "world" | "graphics" | "controls" (capture hook) */
+        /** "time" | "world" | "teleport" | "graphics" | "controls" (capture hook) */
         void selectTab(const char *name) {
             const std::string n = name;
             if (n == "world") tab = Tab::WORLD;
+            else if (n == "teleport") tab = Tab::TELEPORT;
             else if (n == "graphics") tab = Tab::GRAPHICS;
             else if (n == "controls") tab = Tab::CONTROLS;
             else tab = Tab::TIME;
@@ -56,6 +60,9 @@ namespace merutilm::biome::ui {
         void drawTime(SimSettings::Time &time, float uiScale) const;
 
         void drawWorld(SimSettings::World &world, const MenuStatus &status, MenuActions &actions, float uiScale) const;
+
+        /** One button per biome plus river and lake. */
+        static void drawTeleport(const MenuStatus &status, MenuActions &actions, float uiScale);
 
         void drawGraphics(SimSettings::Graphics &graphics, const MenuStatus &status, MenuActions &actions,
                           float uiScale);

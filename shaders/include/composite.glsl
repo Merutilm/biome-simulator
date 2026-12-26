@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Upsampling of the quarter-resolution volumetric passes (light shafts, clouds) onto the scene, shared by the TAA
 // resolve and the DLSS input pass. The including shader declares `sampler2D sceneDepth` (internal resolution) first.
@@ -13,6 +14,13 @@ vec4 quarter(sampler2D tex, vec2 uv) {
     s += (texture(tex, uv + texel) + texture(tex, uv - texel) + texture(tex, uv + vec2(texel.x, -texel.y)) +
           texture(tex, uv + vec2(-texel.x, texel.y))) * 0.0625;
     return s;
+}
+
+// scene colour behind the clouds and the air of the light shaft pass. Negative shafts take the sun's halo out of the
+// fog of shadowed air: they belong to the scene behind the clouds.
+vec3 compositeAir(vec3 scene, vec4 cloud, vec4 shafts) {
+    vec3 behind = max(scene + min(shafts.rgb, vec3(0.0)), vec3(0.0));
+    return (behind * cloud.a + cloud.rgb) * shafts.a + max(shafts.rgb, vec3(0.0));
 }
 
 // depth-aware upsampling of a quarter-resolution input (joint bilateral over the 2x2 low-res texels): at silhouettes

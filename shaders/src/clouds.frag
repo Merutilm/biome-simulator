@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Volumetric cumulus (clouds.glsl), quarter resolution, composited by taa.frag. Ray: camera -> min(scene depth,
 // 60 km) clipped to the cloud slab; 28 steps with a per-pixel, per-frame jittered start (TAA resolves the noise).
@@ -63,7 +64,6 @@ void main() {
 
     uint seed = uint(scene.cameraChunk.w);
     float time = scene.cameraFrac.w;
-    vec3 trueSun = normalize(scene.sunDir.xyz);
     vec3 sunDir = KEY_DIR; // moonlit clouds at night
     vec3 sun = KEY_COLOR;
     float c = dot(dir, sunDir);
@@ -122,8 +122,8 @@ void main() {
     // aerial perspective: distant clouds fade into the horizon sky
     if (firstHit > 0.0) {
         // the air in front of the cloud: its own transmittance and in-scattering (covering the cloud's opacity)
-        vec3 inscatter = applyFog(vec3(0.0), dir * firstHit, trueSun, 1e9, cam.y);
-        vec3 airT = applyFog(vec3(1.0), dir * firstHit, trueSun, 1e9, cam.y) - inscatter;
+        vec3 inscatter = applyFog(vec3(0.0), dir * firstHit, SKY_LIGHT, 1e9, cam.y);
+        vec3 airT = applyFog(vec3(1.0), dir * firstHit, SKY_LIGHT, 1e9, cam.y) - inscatter;
         scatter = scatter * airT + inscatter * (1.0 - transmittance);
     }
     outCloud = vec4(scatter, transmittance);

@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -29,19 +30,33 @@ namespace merutilm::biome {
         bool debugOverlay = false;
         bool quitRequested = false;
         bool regenerateRequested = false;
+        const char *teleportRequested = nullptr; // place, see teleport
+        bool teleportFailed = false;             // shown in the menu
         bool renderScaleChanged = false;
         bool readyPrinted = false;
+        bool giStale = false;        // the probes were filled before the terrain around the spawn was complete
         double lastTime = 0;
         double sceneTime = 0;
+        // input state (Minecraft controls, Shift and Ctrl swapped)
+        double lastSpaceTime = -1;   // double tap toggles flying
+        double lastForwardTime = -1; // double tap sprints until W is released
+        bool sprintLatched = false;
+        bool cursorCaptured = false;
+        glm::dvec2 lastCursor = {0, 0};
+        double verticalSpeed = 0;    // m/s, only while airborne
+        bool airborne = false;       // jumping / falling (walk mode)
         uint64_t frameCount = 0;
         double smoothedFrameMs = 0;
         // where the camera is (CPU density at the camera, refreshed every frame)
         float surfaceHeight = 0;     // topmost surface in the camera's column
         double cameraDepth = 0;      // surfaceHeight - camera y: > 0 underground, < 0 above / in water
         uint32_t cameraFlags = 0;    // CAMERA_IN_ROCK | CAMERA_IN_WATER (ScenePipelines.hpp)
+        float mistLevel = 0;         // height of the mist in the valleys of a plateau (m), 0: none
+        float mistTarget = 0;        // what mistLevel moves toward
 
     public:
         static constexpr uint64_t READY_AFTER_FRAMES = 4;
+        static constexpr int SURROUNDING_POINTS = 17;
         int settledCount = 0;
 
         explicit BiomeSimApp(vkh::ApplicationCreateInfo info, vkh::WindowInitializerSettings wic) :
@@ -71,9 +86,27 @@ namespace merutilm::biome {
 
         void respawn();
 
+        /** Captures the cursor while the menu is closed and turns the camera with the mouse. */
+        void updateLook();
+
+        /** Walk <-> fly; leaving flight in the air starts a fall. */
+        void toggleFlying();
+
         void moveCamera(float dt);
 
+        /** Walk mode: ground following, jump and fall. */
+        void moveVertically(float dt);
+
+        /** Ground under the feet: cave floor, surface or sea surface (y); NaN without a floor within reach. */
+        [[nodiscard]] double groundBelow() const;
+
         void updateCameraMedium();
+
+        /** Point index (< SURROUNDING_POINTS) of two rings around the camera, 900 m and 2 km wide; the last is the camera. */
+        [[nodiscard]] glm::vec2 surroundingPoint(int index) const;
+
+        /** Lets the mist of the plateaus follow the valley floors around the camera. */
+        void updateMist(float dt);
 
         /** Tree lineup on the nearest flat land and a camera framing it. */
         void showTreeLineup();
@@ -81,8 +114,17 @@ namespace merutilm::biome {
         /** (Re)creates trees and grass for the streamer's current seed. */
         void createVegetation();
 
-        /** Capture hook: camera at eye height inside the nearest region of the named biome. */
+        /** Capture hook BIOME_SIM_BIOME=<place>,<eye height>,<pitch deg>: teleport, then flying. */
         void moveToBiome(const char *spec);
+
+        /**
+         * Camera eyeHeight above the ground at the nearest spot of the place: a name of BIOME_NAMES, "river" or
+         * "lake" (with "-frozen": frozen water). false: none within reach, the camera stays.
+         */
+        bool teleport(const char *place, float eyeHeight);
+
+        /** Menu request: teleport in the current movement mode; closes the menu, or leaves a message in it. */
+        void teleportFromMenu(const char *place);
 
         void applyStartupOverrides();
 

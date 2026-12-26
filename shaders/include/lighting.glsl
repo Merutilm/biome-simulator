@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Indirect light for surface shaders:
 //   - probe GI: two camera-centred, world-anchored grids of irradiance probes (SH L1, RGB), updated by gi_update.comp
@@ -28,8 +29,10 @@ struct GiProbe {
     vec4 r; // SH L1 coefficients (L00, L1-1, L10, L11) of the incoming radiance, per colour channel
     vec4 g;
     vec4 b;
-    ivec4 key; // xyz: world probe index the data belongs to, w: 1 valid (outside rock), 0 invalid
+    ivec4 key; // xyz: world probe index the data belongs to, w: 0 empty, else GI_SAMPLES | GI_VALID | back face share << 16
 };
+const uint GI_SAMPLES = 0xFFu; // key.w: updates averaged so far
+const uint GI_VALID = 0x100u;  // key.w: outside rock
 
 #ifdef GI_BINDING
 #ifndef GI_BUFFER_QUALIFIER
@@ -55,8 +58,11 @@ vec3 giProbeIrradiance(GiProbe p, vec3 n) {
     return max(vec3(dot(p.r, basis), dot(p.g, basis), dot(p.b, basis)), vec3(0.0));
 }
 
-/** Probe irradiance / pi at a surface point (camera-relative), or a negative value when no cascade covers it. */
-vec3 giLookup(vec3 relPos, vec3 n, out float coverage) {
+/**
+ * Probe irradiance / pi at a surface point (camera-relative); coverage: how far the cascades cover it.
+ * underground (0 .. 1) drops the coarse cascade: its probes are 32 m apart, the ones in daylight would reach the caves.
+ */
+vec3 giLookup(vec3 relPos, vec3 n, float underground, out float coverage) {
     coverage = 0.0;
     vec3 result = vec3(0.0);
     for (int c = 0; c < GI_CASCADES; ++c) {
@@ -77,7 +83,7 @@ vec3 giLookup(vec3 relPos, vec3 n, out float coverage) {
         for (int i = 0; i < 8; ++i) {
             ivec3 o = ivec3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
             GiProbe p = giProbes[giSlot(c, world + o)];
-            if (p.key.w == 0 || p.key.xyz != world + o) continue;
+            if ((uint(p.key.w) & GI_VALID) == 0u || p.key.xyz != world + o) continue;
             vec3 t = mix(1.0 - f, f, vec3(o));
             float w = t.x * t.y * t.z;
             // facing: probes behind the surface see the other side
@@ -88,7 +94,7 @@ vec3 giLookup(vec3 relPos, vec3 n, out float coverage) {
         }
         if (wsum < 1e-4) continue;
         vec3 value = sum / wsum;
-        float take = border * (1.0 - coverage);
+        float take = border * (1.0 - coverage) * (c == 0 ? 1.0 : 1.0 - underground);
         result += value * take;
         coverage += take;
         if (coverage > 0.999) break;
@@ -97,21 +103,35 @@ vec3 giLookup(vec3 relPos, vec3 n, out float coverage) {
 }
 #endif
 
-/** Ambient irradiance (/ pi, scene units) at a surface point: probe GI where available, else the analytic sky. */
-vec3 ambientIrradiance(vec3 relPos, vec3 n, vec3 geomN, bool textured) {
+/** Ambient irradiance (/ pi, scene units) at a surface point: probe GI where available, else the analytic sky (none underground). */
+vec3 ambientIrradiance(vec3 relPos, vec3 n, vec3 geomN, float underground) {
     // sky from above, a little ground bounce from below (used where no probe covers the point)
     vec3 skyAmbient = SKY_AMBIENT * (0.55 + 0.45 * n.y) + SKY_AMBIENT * 0.12 * (0.5 - 0.5 * n.y);
+    skyAmbient *= 1.0 - underground;
 #ifdef GI_BINDING
     if (giParams.x > 0.5 && (cameraFlags(scene) & RENDER_NO_GI) == 0u) {
         float coverage;
-        vec3 gi = giLookup(relPos, geomN, coverage);
+        vec3 gi = giLookup(relPos, geomN, underground, coverage);
         // shading-normal response: scale the probe value by the sky term's normal dependence
         // the probes see the geometric normal; the shading normal (textures) modulates it
         float response = (0.5 + 0.5 * dot(n, vec3(0.0, 1.0, 0.0)) + 0.35 * dot(n - geomN, vec3(0.0, 1.0, 0.0)));
-        return mix(skyAmbient, gi * clamp(response / max(0.5 + 0.5 * geomN.y, 0.15), 0.5, 1.6), coverage);
+        response = clamp(response / max(0.5 + 0.5 * geomN.y, 0.15), 0.5, 1.6);
+        return mix(skyAmbient, gi * mix(response, 1.0, underground), coverage); // caves: light comes from anywhere
     }
 #endif
     return skyAmbient;
+}
+
+/** Light arriving along r on a glossy surface: the open sky, underground the probes' light from that side. */
+vec3 reflectedAmbient(vec3 relPos, vec3 r, float underground) {
+    vec3 result = underground < 1.0 ? SKY_AMBIENT_RADIANCE(r) * smoothstep(-0.2, 0.2, r.y) * (1.0 - underground) : vec3(0.0);
+#ifdef GI_BINDING
+    if (underground > 0.0 && giParams.x > 0.5 && (cameraFlags(scene) & RENDER_NO_GI) == 0u) {
+        float coverage;
+        result += giLookup(relPos, r, 1.0, coverage) * underground;
+    }
+#endif
+    return result;
 }
 
 #ifndef LIGHTING_NO_AO

@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Surface materials: two 2D texture arrays (procedurally baked, src/render/MaterialBake.cpp; same layout as scanned
 // PBR sets so they can be swapped in):
@@ -39,6 +40,16 @@ float materialTilesPerChunk(int layer) {
         case MAT_SNOW: return 16.0;   // 4 m
         case MAT_LITTER: return 40.0; // 1.6 m
         default: return 32.0;
+    }
+}
+
+// how much the texture normals are exaggerated (1: as baked)
+float materialRelief(int layer) {
+    switch (layer) {
+        case MAT_ROCK: return 1.8;
+        case MAT_SAND: return 1.2;
+        case MAT_SNOW: return 1.4;
+        default: return 1.6;
     }
 }
 
@@ -142,6 +153,7 @@ Surface triplanarMaterials(vec3 pos, vec3 n, vec3 dpdx, vec3 dpdy, ivec3 chunk, 
         int layer = layers[l];
         float tiles = materialTilesPerChunk(layer);
         float inv = tiles / 64.0;
+        float relief = materialRelief(layer);
         ivec3 tileBase = chunk * int(tiles);
         for (int a = 0; a < 3; ++a) {
             if (bw[a] <= 0.0) continue;
@@ -153,7 +165,7 @@ Surface triplanarMaterials(vec3 pos, vec3 n, vec3 dpdx, vec3 dpdy, ivec3 chunk, 
             albedo[l] += bw[a] * t.albedoHeight.rgb;
             height[l] += bw[a] * t.albedoHeight.a;
             surf[l] += bw[a] * t.surface;
-            vec2 tn = t.surface.xy * 2.0 - 1.0;
+            vec2 tn = (t.surface.xy * 2.0 - 1.0) * relief;
             if (a == 0) tnX[l] = tn; else if (a == 1) tnY[l] = tn; else tnZ[l] = tn;
         }
         vec3 mean = materialMean(layer);

@@ -1,3 +1,7 @@
+#
+# Modified by Claude Opus 5.6 on 2026-12-26.
+#
+
 cmake_minimum_required(VERSION 3.28)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +28,19 @@ add_custom_target(BiomeSimShaders ALL
         COMMAND ${CMAKE_SOURCE_DIR}/shaders/compile.sh
         COMMENT "Compiling shaders")
 add_dependencies(BiomeSim BiomeSimShaders)
+
+# CPU tests of the pure functions (no Vulkan): cmake --build <dir> --target BiomeSimTests && ctest --test-dir <dir>
+enable_testing()
+add_executable(BiomeSimTests EXCLUDE_FROM_ALL
+        ${CMAKE_SOURCE_DIR}/tests/placement_tests.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/DripstonePlacement.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/PlantPlacement.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/TreeGenerator.cpp)
+target_include_directories(BiomeSimTests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include)
+target_compile_options(BiomeSimTests PRIVATE -ffp-contract=off)
+add_test(NAME placement COMMAND BiomeSimTests)
 
 # NVIDIA DLSS (NGX). The SDK is not redistributed here: clone https://github.com/NVIDIA/DLSS and point
 # BIOME_SIM_DLSS_SDK at it. At run time libnvidia-ngx-dlss.so.* (SDK lib/Linux_x86_64/rel) must be next to the binary.

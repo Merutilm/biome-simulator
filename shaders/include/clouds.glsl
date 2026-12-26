@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Cumulus layer (2.0 - 4.8 km above sea level), shared by the cloud raymarch (clouds.frag) and the cloud shadows in
 // the surface shaders. Coverage: humidity climate field + a drifting 22 km weather noise; shape: 2.6 km base fbm with
@@ -20,18 +21,41 @@ vec2 cloudWind(float t) {
     return vec2(11.0, 4.0) * t; // m
 }
 
-float cloudCoverage(vec2 xz, float t, uint seed) {
-    float humidity = clamp(climateHumidity(xz, seed), 0.0, 1.0);
+// humidity: climateHumidity at xz
+float cloudCoverage(vec2 xz, float humidity, float t, uint seed) {
     float weather = fbm(vec3((xz + cloudWind(t) * 0.6) / 22000.0, 0.3), 3, seed + 301u);
     float coverage = clamp(-0.3 + 0.35 * humidity + 0.55 * weather, 0.0, 0.55); // broken cumulus, no full deck...
     if ((cameraFlags(scene) & RENDER_WEATHER_STORM) != 0u) coverage = max(coverage, 0.78); // ...except in a storm
     return coverage;
 }
 
+float cloudCoverage(vec2 xz, float t, uint seed) {
+    return cloudCoverage(xz, climateHumidity(xz, seed), t, seed);
+}
+
 // rain / snow: under the densest cloud fields (or forced); 0 .. 1
-float precipitation(vec2 xz, float t, uint seed) {
+float precipitation(vec2 xz, float humidity, float t, uint seed) {
     if ((cameraFlags(scene) & RENDER_WEATHER_STORM) != 0u) return 1.0;
-    return smoothstep(0.47, 0.55, cloudCoverage(xz, t, seed));
+    return smoothstep(0.47, 0.55, cloudCoverage(xz, humidity, t, seed));
+}
+
+float precipitation(vec2 xz, float t, uint seed) {
+    return precipitation(xz, climateHumidity(xz, seed), t, seed);
+}
+
+const vec3 BLIZZARD_WIND = vec3(28.0, -2.5, 12.0); // m/s
+const float BLIZZARD_DENSITY = 0.22; // driven snow (1/m): the eye reaches some 15 m
+const float BLIZZARD_MAX_DEPTH = 4.0; // optical depth
+
+/**
+ * Blizzard at night on the snowfields of the mountains with hardly any trees, 0 .. 1. It blows under the clouds: the
+ * weaker, the higher in their layer, and never above. It rises during dusk and dies down at dawn.
+ * ground: height of the terrain (m), treeCover, temperature (deg C): there, height: of the viewer (m), sunY: sine of the
+ * sun's elevation
+ */
+float blizzard(float ground, float treeCover, float temperature, float height, float sunY) {
+    return smoothstep(-7.0, -11.0, temperature) * smoothstep(800.0, 1500.0, ground) * (1.0 - smoothstep(0.10, 0.30, treeCover)) *
+           (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, height)) * (1.0 - smoothstep(-0.16, 0.0, sunY));
 }
 
 /** Density 0..1 (times CLOUD_EXTINCTION). detail: 2 = full (raymarch), 1 = shape only (shadows). */

@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -128,6 +129,11 @@ namespace merutilm::biome {
             vkh::AccelerationStructureContext blas = {}; // compacted, shadows / ray queries
         };
 
+        struct VisibleDraw {
+            float distance2 = 0; // squared distance camera - chunk box (m^2)
+            VkDrawIndexedIndirectCommand command = {};
+        };
+
         vkh::Engine &engine;
         vkh::WindowContext &wc;
         std::vector<std::unique_ptr<vkh::PipelineConfigurator>> computeConfigurators = {};
@@ -149,6 +155,7 @@ namespace merutilm::biome {
         std::unordered_map<ChunkKey, Chunk, ChunkKeyHasher> resident = {};
         std::unordered_set<ChunkKey, ChunkKeyHasher> desired = {};
         std::vector<ChunkKey> queue = {};      // sorted, highest priority at the back
+        std::vector<ChunkKey> deferred = {};   // found no space in the pools: tried again once chunks were released
         std::unordered_map<uint64_t, glm::vec2> columnRanges = {}; // (level, cx, cz) -> min/max base height
 
         uint32_t seed = Constants::WORLD_SEED;
@@ -157,6 +164,7 @@ namespace merutilm::biome {
         bool dirty = true;
         uint32_t validatedBatches = 0;
         StreamerStats stats = {};
+        std::vector<VisibleDraw> visibleDraws = {}; // writeDraws scratch, kept for its capacity
 
         /** Each pool is bound as one SSBO, so it may not exceed maxStorageBufferRange (spec minimum 128 MiB). */
         static uint32_t poolTriangleCapacity(vkh::Core &core);
@@ -194,7 +202,7 @@ namespace merutilm::biome {
 
         [[nodiscard]] TerrainAccel &getAccel() const { return *accel; }
 
-        /** Frustum-culls resident chunks and writes this frame's indirect commands. Returns the draw count. */
+        /** Frustum-culls resident chunks and writes this frame's indirect commands, near to far. Returns the draw count. */
         uint32_t writeDraws(uint32_t frameIndex, const glm::mat4 &viewProjRelative, const glm::dvec3 &camera);
 
         [[nodiscard]] static VkDeviceSize drawOffset(const uint32_t frameIndex) {
@@ -231,7 +239,8 @@ namespace merutilm::biome {
 
         void processBatch();
 
-        void releaseUndesired();
+        /** Frees the chunks that are no longer desired; true when there were any. */
+        bool releaseUndesired();
 
         void validateSlot0(const ChunkPassParams &params);
 

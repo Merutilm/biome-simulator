@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -8,10 +9,16 @@
 
 namespace merutilm::biome {
 
-    /** Internal-resolution HDR scene: terrain, lava, sky, water in one subpass, color (RGBA16F) + depth (D32). */
+    /**
+     * Internal-resolution HDR scene in one subpass, color (RGBA16F) + depth (D32): depth prepass of the terrain, the
+     * vegetation and the grass, then the shading. The methods below give both passes the same data.
+     */
     struct RenderGraphScene final : vkh::RenderPassGraphGenerator {
         vkh::RenderPassAttachment *colorAttachment = nullptr;
         vkh::RenderPassAttachment *depthAttachment = nullptr;
+        GPCTerrainDepth *terrainDepth = nullptr;
+        GPCVegetationDepth *vegetationDepth = nullptr;
+        GPCGrassDepth *grassDepth = nullptr;
         GPCTerrain *terrain = nullptr;
         GPCSky *sky = nullptr;
         GPCWater *water = nullptr;
@@ -25,6 +32,31 @@ namespace merutilm::biome {
             requires std::is_invocable_r_v<vkh::MultiframeImageContext, F>
         explicit RenderGraphScene(vkh::Engine &engine, vkh::WindowContext &wc, F &&swapchainImageContextGetter) :
             RenderPassGraphGenerator(engine, wc, std::forward<F>(swapchainImageContextGetter)) {}
+
+        /** Sets the push constant of every pipeline of the scene. */
+        void setScene(const ScenePush &push) const;
+
+        /** GPCTerrain::bindBuffers for both passes. */
+        void bindTerrain(const vkh::BufferContext &vertexPool, const vkh::BufferContext &indexPool,
+                         const vkh::BufferContext &chunkTable,
+                         const std::vector<VkAccelerationStructureKHR> &tlas) const;
+
+        /** GPCVegetation::bindBuffers for both passes. */
+        void bindVegetation(const vkh::BufferContext &vertices, const vkh::BufferContext &indices,
+                            const vkh::BufferContext &instances,
+                            const std::vector<VkAccelerationStructureKHR> &tlas) const;
+
+        /** GPCGrass::bindBuffers for both passes. */
+        void bindGrass(const vkh::BufferContext &variants, const vkh::BufferContext &tufts,
+                       const vkh::BufferContext &slotChunks, const vkh::BufferContext &visible,
+                       const vkh::BufferContext &commandBuffer,
+                       const std::vector<VkAccelerationStructureKHR> &tlas) const;
+
+        void setTerrainDraws(const vkh::BufferContext &buffer, VkDeviceSize offset, uint32_t count) const;
+
+        void setVegetationDraws(std::vector<GPCVegetation::Draw> draws) const;
+
+        void setGrassCommandOffset(VkDeviceSize offset) const;
 
     protected:
         void configureAttachments() override;

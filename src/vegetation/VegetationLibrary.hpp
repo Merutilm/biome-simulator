@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -18,15 +19,16 @@ namespace merutilm::biome {
     /** Per-instance data read by vegetation.vert (gl_InstanceIndex = frame slice + instance). */
     struct VegetationInstanceGpu {
         glm::vec4 positionYaw; // xyz: position relative to the camera's LOD-0 chunk origin, w: yaw (rad)
-        glm::vec4 params;      // x: uniform scale, y: albedo tint
+        glm::vec4 params;      // x: scale, y: albedo tint, z: 0 plant, 1 rock, 2 dripstone, w: vertical / horizontal scale
     };
     static_assert(sizeof(VegetationInstanceGpu) == 32);
 
     /**
      * Trees and shrubs (design §3.4 / §3.5).
      * Placement: deterministic per 64 m cell on a worker thread (jittered grid hash -> climate / biome -> density
-     * acceptance -> species by climate fitness -> ground height). Two layers: trees (cells within TREE_RADIUS) and
+     * acceptance -> species by climate fitness -> ground height). Layers: trees (cells within TREE_RADIUS) and
      * understory shrubs (cells within SHRUB_RADIUS, denser).
+     * Dripstones (placeDripstones) form a third layer in cubic cells, only while the camera is near the caves.
      * Meshes: generated on first use per (species, variant, LOD) on the main thread within a per-frame budget;
      * instances whose mesh is not ready yet fall back to another ready LOD or wait.
      * Drawing: per frame, LOD by distance, frustum culling, grouped by mesh into instanced draws.
@@ -35,17 +37,32 @@ namespace merutilm::biome {
      */
     class VegetationLibrary {
     public:
-        static constexpr double CELL_SIZE = 64.0;
+        static constexpr double CELL_SIZE = 64.0; // = PLANT_CELL = DRIPSTONE_CELL
         static constexpr double TREE_RADIUS = 720.0;
         static constexpr double SHRUB_RADIUS = 240.0;
+        static constexpr double DRIPSTONE_RADIUS = 100.0;
+        static constexpr double DRIPSTONE_MAX_ALTITUDE = 5.0; // m above the ground where they are still placed
         static constexpr float LOD0_DISTANCE = 45.0f;
         static constexpr float LOD1_DISTANCE = 200.0f;
         static constexpr float SHRUB_LOD0_DISTANCE = 22.0f;
         static constexpr float SHRUB_LOD1_DISTANCE = 80.0f;
+        static constexpr float DRIPSTONE_LOD0_DISTANCE = 12.0f;
+        static constexpr float DRIPSTONE_LOD1_DISTANCE = 35.0f;
         static constexpr float TREE_SHADOW_DISTANCE = 260.0f;
         static constexpr float SHRUB_SHADOW_DISTANCE = 60.0f;
+        static constexpr float DRIPSTONE_SHADOW_DISTANCE = 60.0f;
         static constexpr uint32_t VERTEX_CAPACITY = 6u << 20; // 96 MiB
         static constexpr uint32_t INDEX_CAPACITY = 18u << 20; // 72 MiB
+
+        enum class Layer : uint8_t { TREES, SHRUBS, DRIPSTONES };
+        static constexpr size_t LAYERS = 3;
+
+        /** Placement cell: columns (y = 0) for the plants, cubes for the dripstones. */
+        struct CellKey {
+            int32_t x = 0, y = 0, z = 0;
+
+            bool operator==(const CellKey &) const = default;
+        };
 
         struct Mesh {
             uint32_t vertexOffset = 0;
@@ -64,7 +81,8 @@ namespace merutilm::biome {
             float tint = 1;
             uint16_t species = 0;
             uint8_t variant = 0;
-            bool understory = false;
+            Layer layer = Layer::TREES;
+            float stretch = 1; // vertical scale / scale
         };
 
         struct Draw {
@@ -76,7 +94,7 @@ namespace merutilm::biome {
         };
 
         struct Stats {
-            uint32_t treeCells = 0, shrubCells = 0, pendingJobs = 0;
+            uint32_t treeCells = 0, shrubCells = 0, dripstoneCells = 0, pendingJobs = 0;
             uint64_t instances = 0;
             uint32_t drawn = 0, draws = 0, shadowCasters = 0;
             uint64_t drawnTriangles = 0;
@@ -85,20 +103,16 @@ namespace merutilm::biome {
         };
 
     private:
-        using CellKey = uint64_t;
-
-        /** Cell coordinates packed losslessly (32 bits each); the layer (trees / shrubs) selects the container. */
-        static CellKey cellKey(const int32_t x, const int32_t z) {
-            return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint64_t>(static_cast<uint32_t>(z));
-        }
-
-        static int32_t cellX(const CellKey k) { return static_cast<int32_t>(static_cast<uint32_t>(k >> 32)); }
-
-        static int32_t cellZ(const CellKey k) { return static_cast<int32_t>(static_cast<uint32_t>(k & 0xFFFFFFFFu)); }
+        struct CellHash {
+            size_t operator()(const CellKey &k) const {
+                return static_cast<uint32_t>(k.x) * 0x9E3779B1u ^ static_cast<uint32_t>(k.y) * 0x85EBCA77u ^
+                       static_cast<uint32_t>(k.z) * 0xC2B2AE3Du;
+            }
+        };
 
         struct Job {
-            int32_t x, z;
-            bool shrubs;
+            CellKey key;
+            Layer layer;
         };
 
         vkh::Engine &engine;
@@ -112,8 +126,8 @@ namespace merutilm::biome {
         std::vector<Mesh> meshes = {}; // index = meshIndex(species, variant, lod)
         std::unordered_set<uint32_t> wantedMeshes = {};
 
-        std::unordered_map<CellKey, std::vector<Instance>> cells[2] = {}; // [0] trees, [1] understory
-        std::unordered_set<CellKey> requested[2] = {};
+        std::unordered_map<CellKey, std::vector<Instance>, CellHash> cells[LAYERS] = {}; // index: Layer
+        std::unordered_set<CellKey, CellHash> requested[LAYERS] = {};
         float clearRadius = 0; // capture hook: no vegetation this close to the camera (horizontal)
         std::vector<Instance> explicitInstances = {}; // lineup preview; replaces placement while non-empty
         bool placementEnabled = true;
@@ -124,8 +138,7 @@ namespace merutilm::biome {
         std::condition_variable wake;
         std::deque<Job> jobs = {};
         struct Finished {
-            CellKey key;
-            bool shrubs;
+            Job job;
             std::vector<Instance> instances;
         };
         std::vector<Finished> finished = {};
@@ -152,11 +165,12 @@ namespace merutilm::biome {
 
         VegetationLibrary &operator=(const VegetationLibrary &) = delete;
 
-        /** Pure, thread-safe: the instances of one cell (trees or understory layer). */
-        static std::vector<Instance> placeCell(uint32_t seed, int32_t cellX, int32_t cellZ, bool shrubs);
+        /** Pure, thread-safe: the instances of one cell. */
+        static std::vector<Instance> placeCell(uint32_t seed, const CellKey &key, Layer layer);
 
-        /** Requests / drops cells around the camera, merges finished cells, generates wanted meshes (budget). */
-        void update(const glm::dvec3 &camera);
+        /** Requests / drops cells around the camera, merges finished cells, generates wanted meshes (budget).
+         *  cameraDepth: below the terrain surface (m, < 0 above). */
+        void update(const glm::dvec3 &camera, double cameraDepth);
 
         /** True when no placement job is pending and every mesh drawn last frame is generated. */
         [[nodiscard]] bool settled();

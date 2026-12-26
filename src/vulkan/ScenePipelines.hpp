@@ -1,11 +1,13 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
 #include "SharedImageIndices.hpp"
 #include <vulkan-helper/engine/configurator/BufferlessGraphicsPipelineConfigurator.hpp>
 #include <vulkan-helper/engine/configurator/GeneralPostProcessGraphicsPipelineConfigurator.hpp>
+#include <algorithm>
 #include <glm/glm.hpp>
 
 namespace merutilm::biome {
@@ -16,10 +18,20 @@ namespace merutilm::biome {
         glm::ivec4 cameraChunk; // xyz: camera LOD-0 chunk (64 m units), w: world seed
         glm::vec4 cameraFrac;   // xyz: position inside that chunk (m), w: time (s)
         glm::vec4 sunDir;       // w: intensity
-        glm::vec4 params;       // x: view distance (m), y: camera depth below the surface (m), z: CAMERA_* flags,
+        glm::vec4 params;       // x: packViewAndMist, y: camera depth below the surface (m), z: flags (below) and the moon age,
                                 // w: light shaft strength (0 = off)
     };
     static_assert(sizeof(ScenePush) == 128, "maxPushConstantsSize is only guaranteed to be 128");
+
+    /**
+     * ScenePush::params.x: view distance (m, in steps of 64, below 16 km) and the height of the mist in the valleys of a
+     * plateau (m, in steps of 1/4, 0: none) as one whole number, which a float holds exactly up to 24 bits.
+     */
+    inline float packViewAndMist(const float viewDistance, const float mistLevel) {
+        const auto view = static_cast<uint32_t>(std::clamp(viewDistance / 64.0f + 0.5f, 1.0f, 255.0f));
+        const auto mist = static_cast<uint32_t>(std::clamp(mistLevel * 4.0f, 0.0f, 65535.0f));
+        return static_cast<float>(view << 16 | mist);
+    }
 
     // ScenePush::params.z flags, mirrored in scene_common.glsl
     inline constexpr uint32_t CAMERA_IN_ROCK = 1;
@@ -32,6 +44,9 @@ namespace merutilm::biome {
     inline constexpr uint32_t RENDER_DEBUG_GI = 128;
     inline constexpr uint32_t RENDER_WEATHER_STORM = 256; // clouds.glsl
     inline constexpr uint32_t RENDER_WEATHER_FOG = 512;
+    inline constexpr uint32_t RENDER_HEADLAMP = 1024;     // headlamp.glsl
+    inline constexpr uint32_t MOON_AGE_SHIFT = 11;        // bits 11-22: moon age (a float holds 24 bits exactly)
+    inline constexpr uint32_t MOON_AGE_STEPS = 4096;
 
     /**
      * Common part of the scene pipelines: a ScenePush push constant (vertex + fragment).
@@ -59,11 +74,40 @@ namespace merutilm::biome {
         void appendSurfaceInputs(vkh::DescriptorManager &manager, uint32_t base);
     };
 
+    /** The two passes of the depth prepass. */
+    enum class ScenePass {
+        DEPTH,  // writes the depth only
+        SHADING // shades the pixels whose depth equals the one of the depth pass
+    };
+
+    /**
+     * Opaque geometry drawn in both passes of the depth prepass: only the nearest surface of a pixel is shaded.
+     * The passes share the vertex shader (invariant gl_Position) and must get the same push constant and the same draws,
+     * otherwise the EQUAL test fails and leaves holes (RenderGraphScene sets both).
+     */
+    class GPCPrepassed : public GPCSceneBase {
+        ScenePass pass;
+
+    public:
+        explicit GPCPrepassed(vkh::Engine &engine, vkh::WindowContext &wc, const std::string &vertName,
+                              const std::string &shadingFragName, const std::string &depthFragName,
+                              const ScenePass pass) :
+            GPCSceneBase(engine, wc, vertName, pass == ScenePass::DEPTH ? depthFragName : shadingFragName),
+            pass(pass) {}
+
+    protected:
+        [[nodiscard]] RasterOptions getRasterOptions() const override;
+
+        [[nodiscard]] std::vector<VkGraphicsPipelineCreateInfo>
+        generatePipelineInfo(const vkh::PipelineManager &pipelineManager, vkh::RenderPass *rp, uint32_t subpass,
+                             vkh::GraphicsPipelineConfiguration &pipelineConfiguration) override;
+    };
+
     /**
      * Streamed terrain chunks: vertex pulling from the shared vertex pool through uint16 indices (vertexOffset = the
      * chunk's base vertex), one multi-draw indexed indirect per frame (firstInstance = chunk table slot).
      */
-    class GPCTerrain final : public GPCSceneBase {
+    class GPCTerrain : public GPCPrepassed {
         const vkh::BufferContext *drawBuffer = nullptr;
         const vkh::BufferContext *indexBuffer = nullptr;
         VkDeviceSize drawOffset = 0;
@@ -72,8 +116,8 @@ namespace merutilm::biome {
     public:
         static constexpr uint32_t SET_TERRAIN = 0;
 
-        explicit GPCTerrain(vkh::Engine &engine, vkh::WindowContext &wc) :
-            GPCSceneBase(engine, wc, "terrain.vert", "terrain.frag") {}
+        explicit GPCTerrain(vkh::Engine &engine, vkh::WindowContext &wc, const ScenePass pass = ScenePass::SHADING) :
+            GPCPrepassed(engine, wc, "terrain.vert", "terrain.frag", "depth_only.frag", pass) {}
 
         /** tlas: one handle per frame in flight (rebuilt each frame), used by the fragment shader's shadow rays. */
         void bindBuffers(const vkh::BufferContext &vertexPool, const vkh::BufferContext &indexPool,
@@ -89,12 +133,13 @@ namespace merutilm::biome {
 
     protected:
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+    };
 
-        [[nodiscard]] RasterOptions getRasterOptions() const override {
-            RasterOptions options;
-            options.cullMode = VK_CULL_MODE_NONE; // normals come from the density gradient, winding is irrelevant
-            return options;
-        }
+    /** Depth pass of the terrain. */
+    class GPCTerrainDepth final : public GPCTerrain {
+    public:
+        explicit GPCTerrainDepth(vkh::Engine &engine, vkh::WindowContext &wc) :
+            GPCTerrain(engine, wc, ScenePass::DEPTH) {}
     };
 
     /**
@@ -172,7 +217,7 @@ namespace merutilm::biome {
      * this frame grouped by mesh; firstInstance = frame slice + group start), uint32 indices. Sun shadows through
      * the TLAS (terrain + near vegetation).
      */
-    class GPCVegetation final : public GPCSceneBase {
+    class GPCVegetation : public GPCPrepassed {
     public:
         struct Draw {
             uint32_t indexCount;
@@ -189,8 +234,9 @@ namespace merutilm::biome {
     public:
         static constexpr uint32_t SET_VEGETATION = 0;
 
-        explicit GPCVegetation(vkh::Engine &engine, vkh::WindowContext &wc) :
-            GPCSceneBase(engine, wc, "vegetation.vert", "vegetation.frag") {}
+        explicit GPCVegetation(vkh::Engine &engine, vkh::WindowContext &wc,
+                               const ScenePass pass = ScenePass::SHADING) :
+            GPCPrepassed(engine, wc, "vegetation.vert", "vegetation.frag", "leaf_depth.frag", pass) {}
 
         void bindBuffers(const vkh::BufferContext &vertices, const vkh::BufferContext &indices,
                          const vkh::BufferContext &instances, const std::vector<VkAccelerationStructureKHR> &tlas);
@@ -203,19 +249,26 @@ namespace merutilm::biome {
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
     };
 
+    /** Depth pass of the trees and shrubs: cuts the leaf cards out. */
+    class GPCVegetationDepth final : public GPCVegetation {
+    public:
+        explicit GPCVegetationDepth(vkh::Engine &engine, vkh::WindowContext &wc) :
+            GPCVegetation(engine, wc, ScenePass::DEPTH) {}
+    };
+
     /**
      * Grass: one indirect draw of the tufts kept by grass_cull.comp (45 vertices each). Bindings: 0 tuft variants,
      * 1 tuft pool, 2 TLAS (fragment, same as the trees' shader), 3 slot chunks, 4 visible list.
      */
-    class GPCGrass final : public GPCSceneBase {
+    class GPCGrass : public GPCPrepassed {
         const vkh::BufferContext *commands = nullptr;
         VkDeviceSize commandOffset = 0;
 
     public:
         static constexpr uint32_t SET_GRASS = 0;
 
-        explicit GPCGrass(vkh::Engine &engine, vkh::WindowContext &wc) :
-            GPCSceneBase(engine, wc, "grass.vert", "vegetation.frag") {}
+        explicit GPCGrass(vkh::Engine &engine, vkh::WindowContext &wc, const ScenePass pass = ScenePass::SHADING) :
+            GPCPrepassed(engine, wc, "grass.vert", "vegetation.frag", "depth_only.frag", pass) {}
 
         void bindBuffers(const vkh::BufferContext &variants, const vkh::BufferContext &tufts,
                          const vkh::BufferContext &slotChunks, const vkh::BufferContext &visible,
@@ -227,6 +280,13 @@ namespace merutilm::biome {
 
     protected:
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+    };
+
+    /** Depth pass of the grass. */
+    class GPCGrassDepth final : public GPCGrass {
+    public:
+        explicit GPCGrassDepth(vkh::Engine &engine, vkh::WindowContext &wc) :
+            GPCGrass(engine, wc, ScenePass::DEPTH) {}
     };
 
     /**
@@ -253,6 +313,12 @@ namespace merutilm::biome {
 
     protected:
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+
+        [[nodiscard]] RasterOptions getRasterOptions() const override {
+            RasterOptions options;
+            options.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+            return options;
+        }
     };
 
     /**
@@ -266,7 +332,7 @@ namespace merutilm::biome {
         static constexpr uint32_t SET_INPUTS = 0;
 
         explicit GPCVolumetric(vkh::Engine &engine, vkh::WindowContext &wc) :
-            GPCSceneBase(engine, wc, "fullscreen_ray.vert", "volumetric.frag") {}
+            GPCSceneBase(engine, wc, "volumetric.vert", "volumetric.frag") {}
 
         void bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas);
 

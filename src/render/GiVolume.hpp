@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -28,7 +29,7 @@ namespace merutilm::biome {
 
         struct Header {
             glm::ivec4 origin[CASCADES];
-            glm::vec4 params; // x enabled, y update counter, z probes per update, w hysteresis
+            glm::vec4 params; // x enabled, y update counter, z probes per update, w updates averaged per probe
         };
         static_assert(sizeof(Header) == HEADER_BYTES);
 
@@ -37,6 +38,7 @@ namespace merutilm::biome {
         vkh::BufferContext buffer{};
         uint32_t counter = 0;
         uint32_t warmup = 0;
+        glm::vec3 settledSun = {0, 0, 0}; // follows the sun slowly: how far the averaged light lags behind
         static GiVolume *current;
 
     public:
@@ -56,9 +58,10 @@ namespace merutilm::biome {
 
         /**
          * Records the header update for this frame (grid origins around the camera) with the barriers around it.
-         * Returns the number of probes to update (dispatch size).
+         * Returns the number of probes to update (dispatch size). sunDir: the averages are kept short while it moves
+         * fast (hour slider, high time speed).
          */
-        uint32_t cmdBeginFrame(VkCommandBuffer cbh, glm::ivec3 cameraChunk, glm::vec3 cameraFrac);
+        uint32_t cmdBeginFrame(VkCommandBuffer cbh, glm::ivec3 cameraChunk, glm::vec3 cameraFrac, glm::vec3 sunDir);
 
         static GiVolume &get();
     };

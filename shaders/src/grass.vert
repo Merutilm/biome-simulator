@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Grass: instanced indirect draw of the tufts the cull pass kept (gl_InstanceIndex -> visible list -> tuft).
 // 45 vertices per tuft (15 triangles), unit height, scaled per tuft. Far tufts (thinned by the cull pass) are widened
@@ -31,11 +32,14 @@ layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight;
 layout (location = 5) out vec2 outUv;
 layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass
+layout (location = 7) out vec3 outRestPos; // before the wind (steady shadow rays)
 
 const uint VERTICES_PER_TUFT = 45u; // GRASS_TUFT_TRIANGLES * 3
 const uint TUFTS_PER_SLOT = 174592u; // GrassSystem::SLOT_CAPACITY
 const float GRASS_RADIUS = 150.0;   // GrassSystem::RADIUS
 const float FULL_DENSITY_DISTANCE = 18.0;
+
+invariant gl_Position; // the depth pass and the shading pass must agree exactly
 
 void main() {
     uint index = visible[gl_InstanceIndex];
@@ -52,6 +56,8 @@ void main() {
     height *= (1.0 + 0.25 * (1.0 - keep)) * (1.0 - smoothstep(GRASS_RADIUS - 30.0, GRASS_RADIUS, d));
     mat3 rotation = yawRotation(float(t.packed & 255u) / 255.0 * 6.2831853);
     vec3 local = rotation * vec3(v.position.x * height * widen, v.position.y * height, v.position.z * height * widen);
+
+    outRestPos = root + local;
 
     float time = scene.cameraFrac.w;
     vec2 worldXZ = root.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0;

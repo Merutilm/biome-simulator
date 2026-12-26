@@ -1,9 +1,11 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "OptionsMenu.hpp"
 #include "../render/DlssUpscaler.hpp"
+#include "../terrain/Climate.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -112,6 +114,7 @@ namespace merutilm::biome::ui {
         ImGui::PushFont(fonts.semiBold, 0.0f);
         if (navItem("시간", tab == Tab::TIME, uiScale)) tab = Tab::TIME;
         if (navItem("월드", tab == Tab::WORLD, uiScale)) tab = Tab::WORLD;
+        if (navItem("이동", tab == Tab::TELEPORT, uiScale)) tab = Tab::TELEPORT;
         if (navItem("그래픽", tab == Tab::GRAPHICS, uiScale)) tab = Tab::GRAPHICS;
         if (navItem("조작", tab == Tab::CONTROLS, uiScale)) tab = Tab::CONTROLS;
         ImGui::PopFont();
@@ -122,6 +125,7 @@ namespace merutilm::biome::ui {
         switch (tab) {
             case Tab::TIME: drawTime(settings.time, uiScale); break;
             case Tab::WORLD: drawWorld(settings.world, status, actions, uiScale); break;
+            case Tab::TELEPORT: drawTeleport(status, actions, uiScale); break;
             case Tab::GRAPHICS: drawGraphics(settings.graphics, status, actions, uiScale); break;
             case Tab::CONTROLS: drawControls(settings.controls, uiScale); break;
         }
@@ -167,6 +171,17 @@ namespace merutilm::biome::ui {
             if (ImGui::Button(PRESETS[i].label, ImVec2(w, 0))) time.hour = PRESETS[i].hour;
         }
         ImGui::Spacing();
+        rowLabel("달의 위상", uiScale);
+        ImGui::SliderFloat("##moonAge", &time.moonAge, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        rowLabel("", uiScale);
+        struct Phase { const char *label; float age; };
+        constexpr Phase PHASES[] = {{"삭", 0.0f}, {"상현", 0.25f}, {"보름", 0.5f}, {"하현", 0.75f}};
+        for (int i = 0; i < 4; ++i) {
+            if (i > 0) ImGui::SameLine();
+            if (ImGui::Button(PHASES[i].label, ImVec2(w, 0))) time.moonAge = PHASES[i].age;
+        }
+        ImGui::Spacing();
+        hint("삭에는 달이 보이지 않고 달빛도 없습니다. 상현달은 자정 무렵에 지고 하현달은 자정 무렵에 뜹니다.");
         hint("배속은 현실 1초당 흐르는 시뮬레이션 시간입니다. x 3600이면 1초에 1시간이 지납니다.");
     }
 
@@ -226,6 +241,27 @@ namespace merutilm::biome::ui {
         ImGui::EndGroup();
     }
 
+    void OptionsMenu::drawTeleport(const MenuStatus &status, MenuActions &actions, const float uiScale) {
+        constexpr int COLUMNS = 4;
+        sectionTitle("바이옴");
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        const ImVec2 size = {(ImGui::GetContentRegionAvail().x - spacing * (COLUMNS - 1)) / COLUMNS, 52.0f * uiScale};
+        int count = 0;
+        const auto place = [&](const char *label, const char *name) {
+            if (count++ % COLUMNS != 0) ImGui::SameLine();
+            if (ImGui::Button(label, size)) actions.teleport = name;
+        };
+        for (size_t b = 0; b < BIOME_NAMES.size(); ++b) place(BIOME_NAMES_KO[b], BIOME_NAMES[b]);
+        place("강", "river");
+        place("호수", "lake");
+        ImGui::Spacing();
+        if (status.teleportFailed) {
+            ImGui::TextColored(Palette::BAD, "%s", "이 시드에서는 가까운 곳에 없습니다.");
+        } else {
+            hint("현재 위치에서 가장 가까운 곳으로 이동합니다. 극한 고도(8 km 이상)는 시드에 따라 없을 수 있습니다.");
+        }
+    }
+
     void OptionsMenu::drawGraphics(SimSettings::Graphics &graphics, const MenuStatus &status, MenuActions &actions,
                                    const float uiScale) {
         using Upscaler = SimSettings::Graphics::Upscaler;
@@ -276,6 +312,8 @@ namespace merutilm::biome::ui {
                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 
         ImGui::Spacing();
+        rowLabel("머리등", uiScale);
+        ImGui::Checkbox("켜기 (L)##headlamp", &graphics.headlamp);
         rowLabel("그림자", uiScale);
         ImGui::Checkbox("레이 트레이싱 태양 그림자##shadows", &graphics.shadows);
         rowLabel("빛줄기", uiScale);
@@ -365,11 +403,13 @@ namespace merutilm::biome::ui {
         sectionTitle("키 안내");
         struct Binding { const char *keys; const char *action; };
         constexpr Binding BINDINGS[] = {{"W  A  S  D", "이동"},
-                                        {"Q  /  E", "하강 / 상승 (비행 모드)"},
-                                        {"F", "지면 걷기 / 비행 전환"},
-                                        {"Shift", "4배 빠르게"},
-                                        {"마우스 왼쪽 드래그", "시점 회전"},
+                                        {"마우스", "시점 회전"},
+                                        {"Space", "점프 / 상승 (비행)"},
+                                        {"Space 두 번", "비행 전환 (F도 가능)"},
+                                        {"Ctrl", "웅크리기 / 하강 (비행)"},
+                                        {"Shift  /  W 두 번", "달리기 (4배)"},
                                         {"방향키", "시점 회전"},
+                                        {"L", "머리등 켜기 / 끄기"},
                                         {"Esc", "설정 열기 / 닫기"},
                                         {"F3", "디버그 정보"}};
         if (ImGui::BeginTable("##keys", 2, ImGuiTableFlags_SizingStretchProp)) {

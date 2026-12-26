@@ -5,9 +5,11 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Probe GI update (lighting.glsl): one thread per probe, a rotating subset of both cascades per frame.
-// Each probe casts GI_RAYS rays (spherical Fibonacci, randomly rotated per update):
+// Each probe casts GI_RAYS rays (spherical Fibonacci, rotated per update along a low-discrepancy sequence) and averages
+// them with its earlier updates (the more it has, the less a new one counts: no flicker in the shade):
 //   miss -> sky radiance (lighting units of SKY_AMBIENT); below the horizon a dim ground term
 //   hit  -> terrain: interpolated normal from the vertex / index pools, biome albedo (texture means), sun with a
 //           shadow ray, plus the previous probes' irradiance at the hit (multi-bounce, converges over updates)
@@ -32,6 +34,7 @@ layout (std430, set = 0, binding = 4) readonly buffer Chunks { ChunkEntry chunks
 #define GI_BUFFER_QUALIFIER // read-write here
 #define LIGHTING_NO_AO
 #include "clouds.glsl"
+#include "cave.glsl"
 #include "lighting.glsl"
 
 const int GI_RAYS = 24;
@@ -53,10 +56,11 @@ vec3 sphericalFibonacci(float i, float n) {
     return vec3(cos(phi) * sinTheta, cosTheta, sin(phi) * sinTheta);
 }
 
-mat3 randomRotation(uint seed) {
-    float u1 = float(hashU(seed) & 0xFFFFu) / 65536.0;
-    float u2 = float(hashU(seed * 3u + 1u) & 0xFFFFu) / 65536.0;
-    float u3 = float(hashU(seed * 7u + 2u) & 0xFFFFu) / 65536.0;
+/** Rotation of a probe's n-th update: R3 sequence (consecutive updates fill the sphere evenly), offset per probe. */
+mat3 updateRotation(uint probe, uint n) {
+    vec3 offset = vec3(hashU(probe) & 0xFFFFu, hashU(probe * 3u + 1u) & 0xFFFFu, hashU(probe * 7u + 2u) & 0xFFFFu) / 65536.0;
+    vec3 u = fract(offset + float(n & 0xFFFu) * vec3(0.8191725, 0.6710436, 0.5497005));
+    float u1 = u.x, u2 = u.y, u3 = u.z;
     // random unit quaternion (Shoemake)
     vec4 q = vec4(sqrt(1.0 - u1) * sin(6.2831853 * u2), sqrt(1.0 - u1) * cos(6.2831853 * u2),
                   sqrt(u1) * sin(6.2831853 * u3), sqrt(u1) * cos(6.2831853 * u3));
@@ -74,12 +78,11 @@ bool shadowed(vec3 origin, vec3 dir) {
     return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
 
-// texture-mean albedo of the terrain at p (biome ground, slope rock, snow; underground strata)
-vec3 terrainAlbedo(vec3 p, vec3 n, uint seed) {
-    float mountain;
-    float depth = baseHeight(p.xz, seed, mountain) - p.y;
+// texture-mean albedo of the terrain at p, depth below the surface (biome ground, slope rock, snow; underground strata)
+vec3 terrainAlbedo(vec3 p, vec3 n, float depth, uint seed) {
     BiomeSample bs = biomeSample(p.xz, p.y, n.y, seed);
-    vec3 a = mix(biomeGround(bs.primary, p, 1000.0), biomeGround(bs.secondary, p, 1000.0), bs.blend);
+    GroundNoise noise = groundNoise(p, 1000.0);
+    vec3 a = mix(biomeGround(bs.primary, noise, 1000.0), biomeGround(bs.secondary, noise, 1000.0), bs.blend);
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
     a = mix(a, vec3(0.38, 0.36, 0.33), smoothstep(0.35, 0.55, slope));
     a = mix(a, vec3(0.9, 0.92, 0.95), smoothstep(-6.0, -11.0, bs.temperature) * (1.0 - smoothstep(0.55, 0.75, slope)));
@@ -106,9 +109,14 @@ void main() {
     uint seed = uint(scene.cameraChunk.w);
     vec3 sunDir = normalize(scene.sunDir.xyz);
     vec3 sun = SUN_COLOR * scene.sunDir.w;
-    float maxDistance = cascade == 0 ? 160.0 : 1500.0;
+    // below the ground a miss must mean that the ray reached the sky, not that the cave is large
+    float probeMountain;
+    float probeDepth = baseHeight(probeWorld.xz, seed, probeMountain) - probeWorld.y;
+    if (cascade == 1 && probeDepth > 96.0) return; // the coarse cascade only lights the surface
+    bool probeBelow = probeDepth > 2.0;
+    float maxDistance = probeBelow ? 40000.0 : cascade == 0 ? 160.0 : 1500.0;
 
-    mat3 rot = randomRotation(counter * 2654435761u + index);
+    mat3 rot = updateRotation(index, counter / (total / perUpdate));
     vec4 shR = vec4(0.0), shG = vec4(0.0), shB = vec4(0.0);
     int backHits = 0;
     for (int i = 0; i < GI_RAYS; ++i) {
@@ -119,7 +127,7 @@ void main() {
         }
         vec3 radiance;
         if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
-            radiance = dir.y > -0.02 ? SKY_AMBIENT_RADIANCE(dir) : SKY_AMBIENT * 0.25;
+            radiance = dir.y > -0.02 ? SKY_AMBIENT_RADIANCE(dir) : probeBelow ? vec3(0.0) : SKY_AMBIENT * 0.25;
         } else {
             float t = rayQueryGetIntersectionTEXT(q, true);
             uint slot = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(q, true));
@@ -127,14 +135,15 @@ void main() {
             vec3 hitWorld = probeWorld + dir * t;
             vec3 hitRel = hitLocal - scene.cameraFrac.xyz;
             if (slot >= VEGETATION_INSTANCE_BIT) {
-                vec3 foliage = vec3(0.10, 0.17, 0.06);
+                bool rock = (slot & ROCK_INSTANCE_BIT) != 0u; // boulders, dripstones
+                vec3 foliage = rock ? vec3(0.45, 0.41, 0.35) : vec3(0.10, 0.17, 0.06);
                 float lit = shadowed(hitLocal - dir * 0.05, sunDir) ? 0.0 : 0.5;
                 float coverage;
-                vec3 bounce = giLookup(hitRel, -dir, coverage);
-                bounce = mix(SKY_AMBIENT * 0.5, bounce, coverage);
+                vec3 bounce = giLookup(hitRel, -dir, probeBelow ? 1.0 : 0.0, coverage);
+                bounce = mix(probeBelow ? vec3(0.0) : SKY_AMBIENT * 0.5, bounce, coverage);
                 // leaves transmit: sunlight diffused through the crown reaches its underside even where the shadow
                 // ray from this hit is blocked (several thin layers, ~30 % per layer)
-                vec3 transmitted = vec3(0.09, 0.15, 0.04) * sun * max(sunDir.y, 0.0) * 0.35;
+                vec3 transmitted = rock ? vec3(0.0) : vec3(0.09, 0.15, 0.04) * sun * max(sunDir.y, 0.0) * 0.35;
                 radiance = foliage * (sun * lit * max(sunDir.y, 0.0) + bounce) + transmitted;
             } else {
                 uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
@@ -149,20 +158,22 @@ void main() {
                     ++backHits;
                     radiance = vec3(0.0);
                 } else {
-                    vec3 albedo = terrainAlbedo(hitWorld, n, seed);
+                    float mountain;
+                    InlandWater water;
+                    float base = baseHeightWater(hitWorld.xz, seed, mountain, water);
+                    float depth = surfaceDepth(hitWorld, n, surfaceReach(length(hitRel)), base, mountain, water, seed);
+                    vec3 albedo = terrainAlbedo(hitWorld, n, depth, seed);
                     float ndl = max(dot(n, sunDir), 0.0);
                     vec3 direct = vec3(0.0);
                     if (ndl > 0.0 && scene.sunDir.w > 0.0 && !shadowed(hitLocal + n * 0.1, sunDir)) {
                         direct = sun * ndl * cloudShadow(hitWorld, sunDir);
                     }
                     float coverage;
-                    vec3 bounce = giLookup(hitRel, n, coverage);
-                    float mountain;
-                    float underground = smoothstep(6.0, 18.0, baseHeight(hitWorld.xz, seed, mountain) - hitWorld.y);
+                    float underground = smoothstep(6.0, 18.0, depth);
+                    vec3 bounce = giLookup(hitRel, n, underground, coverage);
                     bounce = mix(SKY_AMBIENT * (0.6 + 0.4 * n.y) * (1.0 - underground), bounce, coverage);
-                    // lava light in the deep: a rough glow term so caves near lava pick it up
-                    vec3 heat = vec3(1.0, 0.25, 0.05) * 0.4 * smoothstep(9000.0, 14800.0, -hitWorld.y);
-                    radiance = albedo * (direct + bounce) + heat;
+                    // crystals, lava pools and hot cracks light their surroundings
+                    radiance = albedo * (direct + bounce) + emission(hitWorld, n, depth, scene.cameraFrac.w);
                 }
             }
         }
@@ -179,13 +190,17 @@ void main() {
 
     uint slotIndex = uint(cascade * GI_PROBES_PER_CASCADE) + uint(local);
     GiProbe old = giProbes[slotIndex];
-    bool valid = backHits * 4 < GI_RAYS;
-    bool fresh = old.key.xyz != world || old.key.w == 0;
-    float keep = fresh ? 0.0 : giParams.w;
+    // running mean over the updates, exponential from giParams.w updates on (follows the sun)
+    uint state = old.key.xyz != world ? 0u : uint(old.key.w);
+    float samples = min(float(state & GI_SAMPLES), giParams.w);
+    float keep = samples / (samples + 1.0);
+    // inside rock: the mean share of back faces, with hysteresis (single updates near a wall vary around the limit)
+    float inside = mix(float(backHits) / float(GI_RAYS), float(state >> 16) / 65535.0, keep);
+    bool valid = inside < ((state & GI_VALID) != 0u ? 0.28 : 0.22);
     GiProbe p;
     p.r = mix(shR, old.r, keep);
     p.g = mix(shG, old.g, keep);
     p.b = mix(shB, old.b, keep);
-    p.key = ivec4(world, valid ? 1 : 0);
+    p.key = ivec4(world, int(uint(samples + 1.0) | (valid ? GI_VALID : 0u) | uint(inside * 65535.0 + 0.5) << 16));
     giProbes[slotIndex] = p;
 }

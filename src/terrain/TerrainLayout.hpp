@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // C++ mirrors of shaders/include/terrain_common.glsl and scene_common.glsl.
 
@@ -34,6 +35,7 @@ namespace merutilm::biome {
         static constexpr uint32_t MAX_TLAS_INSTANCES = MAX_CHUNK_SLOTS + MAX_VEGETATION_INSTANCES;
         // TLAS instanceCustomIndex: terrain = chunk slot, vegetation = this bit | vegetation instance index
         static constexpr uint32_t VEGETATION_INSTANCE_BIT = 0x800000;
+        static constexpr uint32_t ROCK_INSTANCE_BIT = 0x400000; // with VEGETATION_INSTANCE_BIT: boulders, dripstones
         static constexpr uint32_t BATCH_CHUNKS = 16;
         static constexpr uint32_t LOCAL_SIZE = 4;
         // density = (h - y) * 0.12 + noise * (1.2 + 2.5 m)  =>  the surface lies within +-31 m of h (caves only lower it)

@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // TAA output (scene + clouds + forest air) -> camera motion blur -> depth of field -> bloom -> sun glare and lens flare
 // -> eye adaptation exposure -> scotopic shift at night -> colour grading -> ACES (Narkowicz) -> sRGB -> vignette,
@@ -47,11 +48,13 @@ float hash12(vec2 p) {
     return fract((p3.x + p3.y) * p3.z);
 }
 
-// soft disc / hexagon (aperture-shaped ghost)
-float ghost(vec2 d, float radius, float softness) {
-    vec2 q = abs(d);
-    float hex = max(q.x * 0.866025 + q.y * 0.5, q.y);
-    return 1.0 - smoothstep(radius * (1.0 - softness), radius, hex);
+const vec3 BLOOM_DAY = vec3(1.15, 0.97, 0.90);
+const vec3 BLOOM_NIGHT = vec3(0.9, 2.2, 6.0);
+const float BLOOM_SATURATION = 2.4; // by day, 1: as in the scene
+
+// out-of-focus ghost: a soft blob without an edge
+float ghost(vec2 d, float radius) {
+    return exp(-dot(d, d) / (radius * radius));
 }
 
 float linearDistance(FrameData fd, vec2 uv) {
@@ -126,8 +129,13 @@ void main() {
         }
     }
 
-    // bloom: the eye's / lens' scattering of bright light
-    hdr += texture(bloom, inUV).rgb * pc.params.x;
+    // bloom: the eye's / lens' scattering of bright light, dreamily tinted: warm by day, strong and blue after sunset
+    float dusk = 1.0 - smoothstep(-0.12, 0.05, pc.sunDir.y);
+    // and by day more saturated than its source: colours melt into their surroundings (the luminance stays). Not after
+    // sunset, where the colours of the scene would drown the blue
+    vec3 glow = texture(bloom, inUV).rgb;
+    glow = max(mix(vec3(dot(glow, vec3(0.2126, 0.7152, 0.0722))), glow, mix(BLOOM_SATURATION, 1.0, dusk)), vec3(0.0));
+    glow *= mix(BLOOM_DAY, BLOOM_NIGHT, dusk) * pc.params.x;
 
     // sun on screen
     vec3 sunDir = normalize(pc.sunDir.xyz);
@@ -155,31 +163,27 @@ void main() {
         float r = length(d);
         // glare (veiling glare + corona + starburst from the eyelashes / aperture blades)
         float angle = atan(d.y, d.x);
-        float burst = pow(abs(cos(angle * 3.0)), 90.0) + 0.7 * pow(abs(cos(angle * 4.0 + 0.35)), 160.0) +
-                      0.4 * pow(abs(cos(angle * 11.0 + 1.1)), 40.0) * (0.6 + 0.4 * hash12(vec2(floor(angle * 30.0), 1.0)));
+        float burst = pow(abs(cos(angle * 3.0)), 14.0) + 0.7 * pow(abs(cos(angle * 4.0 + 0.35)), 24.0) +
+                      0.4 * pow(abs(cos(angle * 11.0 + 1.1)), 6.0) * (0.7 + 0.3 * sin(angle * 7.0 + 2.0));
         // scaled to the sun disc's radiance: a camera / eye scatters a fixed fraction of it
-        float glare = 14.0 * exp(-r * 45.0) + 0.6 / (1.0 + pow(r / 0.1, 2.0)) + burst * 3.0 * exp(-r * 5.5);
+        float glare = 14.0 * exp(-r * 60.0) + 0.6 / (1.0 + pow(r / 0.07, 2.0)) + burst * 1.4 * exp(-r * 5.0);
         hdr += sunLight * glare * pc.params.y;
 
         if (flareStrength > 0.0) {
-            // ghosts on the line through the screen centre, chromatic tints
+            // faint blurred ghosts on the line through the screen centre, rose to amber
             vec2 toCentre = vec2(0.5) - sunUV;
             vec3 flare = vec3(0.0);
             const float POS[6] = float[](0.45, 0.75, 1.05, 1.35, 1.7, 2.2);
-            const float SIZE[6] = float[](0.035, 0.08, 0.025, 0.14, 0.05, 0.22);
-            const vec3 TINT[6] = vec3[](vec3(0.9, 0.6, 0.3), vec3(0.3, 0.7, 0.4), vec3(0.6, 0.5, 1.0),
-                                        vec3(0.4, 0.55, 0.9), vec3(1.0, 0.45, 0.35), vec3(0.35, 0.5, 0.6));
+            const float SIZE[6] = float[](0.03, 0.07, 0.025, 0.12, 0.05, 0.2);
+            const vec3 TINT[6] = vec3[](vec3(1.0, 0.55, 0.30), vec3(1.0, 0.42, 0.38), vec3(0.95, 0.45, 0.55),
+                                        vec3(1.0, 0.38, 0.32), vec3(1.0, 0.50, 0.28), vec3(0.85, 0.32, 0.38));
             for (int i = 0; i < 6; ++i) {
-                vec2 p = sunUV + toCentre * POS[i];
-                vec2 g = (inUV - p) * vec2(aspect, 1.0);
-                // slight chromatic separation: red ghost a bit larger than blue
-                vec3 shape = vec3(ghost(g, SIZE[i] * 1.03, 0.35), ghost(g, SIZE[i], 0.35), ghost(g, SIZE[i] * 0.97, 0.35));
-                flare += shape * TINT[i] * (i == 5 ? 0.35 : 0.9);
+                vec2 g = (inUV - sunUV - toCentre * POS[i]) * vec2(aspect, 1.0);
+                flare += ghost(g, SIZE[i]) * TINT[i] * (i == 5 ? 0.35 : 0.9);
             }
-            // halo ring around the screen centre on the sun's side
-            float ringR = length((inUV - vec2(0.5)) * vec2(aspect, 1.0));
-            float ring = exp(-pow((ringR - 0.42) / 0.012, 2.0)) * 0.6 * max(dot(normalize(inUV - 0.5 + 1e-5), normalize(sunUV - 0.5 + 1e-5)), 0.0);
-            flare += vec3(ring) * vec3(0.8, 0.9, 1.0);
+            flare *= 0.9;
+            // warm haze around the sun
+            flare += vec3(1.0, 0.45, 0.28) * 0.06 * exp(-r * 3.0);
             hdr += sunLight * flare * flareStrength * onScreen;
         }
     }
@@ -192,6 +196,7 @@ void main() {
         float lum = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
         hdr = mix(hdr, lum * vec3(0.62, 0.78, 1.0), scotopic * 0.75);
     }
+    hdr += glow * state.exposure; // after the scotopic shift, which would grey the blue out
     // colour grading (in place of a LUT): white balance, log-space contrast around mid grey, saturation,
     // split toning (cool shadows, warm highlights)
     if (fd.look.z > 0.0) {
@@ -219,7 +224,7 @@ void main() {
         float luma = dot(ldr, vec3(0.299, 0.587, 0.114));
         float grain = hash12(gl_FragCoord.xy * 1.37 + fract(pc.params.w * 13.1) * 311.0) +
                       hash12(gl_FragCoord.xy * 0.71 + fract(pc.params.w * 7.3) * 157.0) - 1.0;
-        ldr += grain * fd.look.y * 0.045 * (1.0 - abs(luma - 0.5) * 1.4);
+        ldr += grain * fd.look.y * 0.045 * (1.0 - abs(luma - 0.5) * 1.4) * smoothstep(0.0, 0.05, luma); // black stays black
     }
     ldr += (hash12(gl_FragCoord.xy + fract(pc.params.w) * 117.0) - 0.5) / 255.0; // dither (no banding in the sky)
     outColor = vec4(clamp(ldr, 0.0, 1.0), 1.0);

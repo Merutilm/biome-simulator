@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "BiomeRenderer.hpp"
@@ -202,8 +203,8 @@ namespace merutilm::biome {
 
     void BiomeRenderer::bindStreamer(ChunkStreamer &chunkStreamer) {
         streamer = &chunkStreamer;
-        sceneGraph->terrain->bindBuffers(streamer->getVertexBuffer(), streamer->getIndexBuffer(), streamer->getTableBuffer(),
-                                         streamer->getAccel().tlasHandles());
+        sceneGraph->bindTerrain(streamer->getVertexBuffer(), streamer->getIndexBuffer(), streamer->getTableBuffer(),
+                                streamer->getAccel().tlasHandles());
         volumetricGraph->volumetric->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->particles->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->farTrees->bindTlas(streamer->getAccel().tlasHandles());
@@ -215,15 +216,14 @@ namespace merutilm::biome {
 
     void BiomeRenderer::bindVegetation(VegetationLibrary &library) {
         vegetation = &library;
-        sceneGraph->vegetation->bindBuffers(library.getVertexBuffer(), library.getIndexBuffer(),
-                                            library.getInstanceBuffer(), streamer->getAccel().tlasHandles());
+        sceneGraph->bindVegetation(library.getVertexBuffer(), library.getIndexBuffer(), library.getInstanceBuffer(),
+                                   streamer->getAccel().tlasHandles());
     }
 
     void BiomeRenderer::bindGrass(GrassSystem &system) {
         grass = &system;
-        sceneGraph->grass->bindBuffers(system.getVariantBuffer(), system.getTuftBuffer(), system.getSlotChunkBuffer(),
-                                       system.getVisibleBuffer(), system.getCommandBuffer(),
-                                       streamer->getAccel().tlasHandles());
+        sceneGraph->bindGrass(system.getVariantBuffer(), system.getTuftBuffer(), system.getSlotChunkBuffer(),
+                              system.getVisibleBuffer(), system.getCommandBuffer(), streamer->getAccel().tlasHandles());
     }
 
     void BiomeRenderer::setSwampVisible(const bool visible) { sceneGraph->water->setSwampVisible(visible); }
@@ -325,7 +325,7 @@ namespace merutilm::biome {
         if (streamer != nullptr) {
             // this frame's fence was waited: its slice of the draw buffer is free to overwrite
             const uint32_t drawCount = streamer->writeDraws(frameIndex, scene.viewProj, cameraPosition);
-            sceneGraph->terrain->setDraws(streamer->getDrawBuffer(), ChunkStreamer::drawOffset(frameIndex), drawCount);
+            sceneGraph->setTerrainDraws(streamer->getDrawBuffer(), ChunkStreamer::drawOffset(frameIndex), drawCount);
             // shadow rays: TLAS over every resident chunk, camera-chunk relative like the raster pass
             uint32_t instanceCount = streamer->writeInstances(frameIndex, glm::ivec3(scene.cameraChunk));
             if (vegetation != nullptr) {
@@ -337,18 +337,19 @@ namespace merutilm::biome {
                 for (const auto &d: vegetation->getFrameDraws()) {
                     draws.push_back({d.indexCount, d.firstIndex, d.vertexOffset, d.instanceCount, d.firstInstance});
                 }
-                sceneGraph->vegetation->setDraws(std::move(draws));
+                sceneGraph->setVegetationDraws(std::move(draws));
             }
             streamer->getAccel().cmdBuildTlas(cbh, frameIndex, instanceCount);
             if (grass != nullptr) {
                 grass->cmdFrame(cbh, frameIndex, streamer->getSeed(), glm::ivec3(scene.cameraChunk),
                                 glm::vec3(scene.cameraFrac), scene.viewProj);
-                sceneGraph->grass->setCommandOffset(static_cast<VkDeviceSize>(frameIndex) * GrassSystem::COMMAND_STRIDE);
+                sceneGraph->setGrassCommandOffset(static_cast<VkDeviceSize>(frameIndex) * GrassSystem::COMMAND_STRIDE);
             }
         }
         timestamps->cmdWrite(cbh, frameIndex, TS_PRE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         if (streamer != nullptr && giPass->isBound() && (static_cast<uint32_t>(scene.params.z) & RENDER_NO_GI) == 0) {
-            const uint32_t probes = giVolume->cmdBeginFrame(cbh, glm::ivec3(scene.cameraChunk), glm::vec3(scene.cameraFrac));
+            const uint32_t probes = giVolume->cmdBeginFrame(cbh, glm::ivec3(scene.cameraChunk), glm::vec3(scene.cameraFrac),
+                                                             glm::vec3(scene.sunDir));
             giPass->setScene(scene);
             giPass->setGroupCount({(probes + 63) / 64, 1, 1});
             giPass->cmdRender(cbh, frameIndex, {});
@@ -357,15 +358,8 @@ namespace merutilm::biome {
                                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
         }
         timestamps->cmdWrite(cbh, frameIndex, TS_GI, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-        sceneGraph->terrain->setScene(scene);
-        sceneGraph->sky->setScene(scene);
-        sceneGraph->water->setScene(scene);
-        sceneGraph->lava->setScene(scene);
-        sceneGraph->vegetation->setScene(scene);
-        sceneGraph->farTrees->setScene(scene);
+        sceneGraph->setScene(scene);
         sceneGraph->farTrees->setEnabled(post.farTrees && vegetation != nullptr);
-        sceneGraph->grass->setScene(scene);
-        sceneGraph->particles->setScene(scene);
         sceneGraph->particles->enabled = post.particles;
         volumetricGraph->volumetric->setScene(scene);
         vkh::RenderPassFullscreenRecorder::cmdFullscreenInternalRenderPass(wc, *sceneContext, frameIndex);
@@ -378,7 +372,7 @@ namespace merutilm::biome {
                                      VK_ACCESS_SHADER_READ_BIT,
                                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
                                              VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-                                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT); // + DLSS inputs
         }
         vkh::RenderPassFullscreenRecorder::cmdFullscreenInternalRenderPass(wc, *volumetricContext, frameIndex);
         cloudsGraph->clouds->setScene(scene);
@@ -388,7 +382,7 @@ namespace merutilm::biome {
             vkh::ScopedPipelineBarrierRecorder barrier(cbh);
             barrier.cmdMemoryBarrier(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT); // + DLSS inputs
         }
         if (dlss != nullptr && post.dlss && post.taa) {
             cmdDlss(cbh, frameIndex, internal, jitter, post);

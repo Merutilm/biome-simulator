@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Vegetation vertex / instance layouts shared by vegetation.vert and grass.vert.
 
@@ -9,7 +10,7 @@ struct VegetationVertex {
 };
 struct VegetationInstance {
     vec4 positionYaw; // xyz relative to the camera's LOD-0 chunk origin, w yaw
-    vec4 params;      // trees: x scale; grass: x height, y variant
+    vec4 params;      // trees: x scale, y tint, z 0 plant / 1 rock / 2 dripstone, w vertical / horizontal scale; grass: x height, y variant
 };
 
 vec3 unpackVegetationNormal(uint packed) {

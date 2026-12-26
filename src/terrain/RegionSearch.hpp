@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #pragma once
@@ -240,11 +241,13 @@ namespace merutilm::biome {
 
     /**
      * Nearest region of a biome (rings of 300 m samples out to 90 km): the biome must be primary with a small blend at
-     * the sample and at four neighbours 150 m away (coast: next to the sea; alpine: high, rugged mountains). The eye
+     * the sample and at four neighbours 150 m away (coast: next to the sea; alpine, snow, extreme: high,
+     * rugged mountains, the sample alone). The eye
      * is placed eyeHeight above the true surface, looking toward the most open of 16 directions.
      */
     inline std::optional<SpawnPoint> findBiomeSpot(const uint32_t seed, const glm::vec2 near, const Biome target,
                                                    const float eyeHeight) {
+        const bool summits = target == Biome::ALPINE || target == Biome::SNOW || target == Biome::EXTREME; // small, rugged
         const auto classify = [&](const glm::vec2 xz, float &height, float &mountain) {
             height = calc::base_height(xz, seed, &mountain);
             const float bx = calc::base_height(xz + glm::vec2(4, 0), seed, &mountain) - height;
@@ -277,7 +280,7 @@ namespace merutilm::biome {
                             float mtn;
                             if (calc::base_height(xz + o, seed, &mtn) < -3.0f) ok = true;
                         }
-                    } else if (target != Biome::ALPINE && target != Biome::SNOW) {
+                    } else if (!summits) {
                         for (const glm::vec2 o: {glm::vec2(150, 0), glm::vec2(-150, 0), glm::vec2(0, 150), glm::vec2(0, -150)}) {
                             if (!matches(xz + o)) ok = false;
                         }
@@ -291,7 +294,7 @@ namespace merutilm::biome {
                         for (const glm::vec2 o: {glm::vec2(5, 0), glm::vec2(-5, 0), glm::vec2(0, 5), glm::vec2(0, -5)}) {
                             steepest = std::max(steepest, std::abs(calc::surface_height(xz.x + o.x, xz.y + o.y, seed) - ground) / 5.0f);
                         }
-                        if (steepest > (target == Biome::ALPINE || target == Biome::SNOW ? 0.6f : 0.35f)) continue;
+                        if (steepest > (summits ? 0.6f : 0.35f)) continue;
                     }
                     // most open direction: smallest max elevation angle of the terrain 3 .. 400 m ahead (true surface
                     // near the eye: hillocks, ledges and cliffs of the 3D density; base height beyond 90 m)
@@ -322,7 +325,7 @@ namespace merutilm::biome {
                             float mtn; // face the sea
                             if (calc::base_height(xz + dir * 150.0f, seed, &mtn) > -1.0f) worst += 10.0f;
                         }
-                        if (target == Biome::ALPINE || target == Biome::SNOW) {
+                        if (summits) {
                             // face the peaks: reward high terrain 1.5 - 6 km away
                             float peak = -1e9f;
                             for (const float d: {1500.0f, 3000.0f, 6000.0f}) {

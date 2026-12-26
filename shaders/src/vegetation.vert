@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Vegetation: vertex pulling from the vegetation pool (gl_VertexIndex = index + mesh base), per-instance yaw / scale /
 // position relative to the camera's LOD-0 chunk (the same transform as the TLAS instance).
@@ -20,13 +21,17 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight; // canopy occlusion term (m above the root)
 layout (location = 5) out vec2 outUv;      // leaf cards: card uv (u across, v base -> tip)
-layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass
+layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 dripstone
+layout (location = 7) out vec3 outRestPos; // before the wind: where the TLAS has this point
+
+invariant gl_Position; // the depth pass and the shading pass must agree exactly
 
 void main() {
     VegetationVertex v = vertices[gl_VertexIndex];
     VegetationInstance inst = instances[gl_InstanceIndex];
     mat3 rotation = yawRotation(inst.positionYaw.w);
-    vec3 rel = inst.positionYaw.xyz - scene.cameraFrac.xyz + rotation * (v.position * inst.params.x);
+    vec3 rel = inst.positionYaw.xyz - scene.cameraFrac.xyz + rotation * (v.position * inst.params.x * vec3(1.0, inst.params.w, 1.0));
+    outRestPos = rel;
     if (inst.params.z < 0.5) {
         // sway in the macro wind: the whole plant bends with (height / size)^2 (trunk stiff at the root), leaves
         // flutter on top; logs and rocks lie still (low)
@@ -43,7 +48,7 @@ void main() {
         }
     }
     outRelPos = rel;
-    outNormal = rotation * unpackVegetationNormal(v.packed);
+    outNormal = rotation * normalize(unpackVegetationNormal(v.packed) / vec3(1.0, inst.params.w, 1.0));
     vec3 albedo = unpackVegetationAlbedo(v.packed);
     outMaterial = v.packed >> 30;
     outKind = 3u;
@@ -57,6 +62,7 @@ void main() {
         albedo.b = albedo.g * 0.62; // sqrt space: (0.38 g^2)^0.5
     }
     if (inst.params.z > 0.5) outKind |= 4u;
+    if (inst.params.z > 1.5) outKind |= 16u;
     outAlbedo = albedo * sqrt(inst.params.y); // per-instance tint (albedo is sqrt-stored)
     outHeight = v.position.y;
     gl_Position = scene.viewProj * vec4(rel, 1.0);

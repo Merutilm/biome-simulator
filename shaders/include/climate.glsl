@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Climate and biomes: GPU mirror of src/terrain/Climate.hpp (keep in sync), plus per-biome ground and grass data.
 // Requires density.glsl (fbm).
@@ -114,12 +115,25 @@ vec3 canopyColor(uint biome) {
     return vec3(0.07, 0.12, 0.04);
 }
 
-/** Ground albedo of one biome at p (world), before slope rock / snow / underwater / strata. */
-vec3 biomeGround(uint biome, vec3 p, float relDistance) {
-    float clumps = gradientNoise(vec3(p.xz * 0.25, 1.7), 102u) * 0.5 + 0.5;         // 4 m clumps
-    float dry = smoothstep(0.05, 0.45, fbm(vec3(p.xz / 60.0, 3.1), 2, 101u));       // 60 m dry patches
+/** Noise terms of biomeGround at one point: the same for every biome. */
+struct GroundNoise {
+    float clumps; // 4 m clumps
+    float dry;    // 60 m dry patches
+    float speck;  // fine speckle, near the camera only
+};
+
+GroundNoise groundNoise(vec3 p, float relDistance) {
+    GroundNoise noise;
+    noise.clumps = gradientNoise(vec3(p.xz * 0.25, 1.7), 102u) * 0.5 + 0.5;
+    noise.dry = smoothstep(0.05, 0.45, fbm(vec3(p.xz / 60.0, 3.1), 2, 101u));
     float near = 1.0 - smoothstep(20.0, 60.0, relDistance);
-    float speck = mix(1.0, 0.9 + 0.2 * (gradientNoise(p * 2.0, 103u) * 0.5 + 0.5), near);
+    noise.speck = near > 0.0 ? mix(1.0, 0.9 + 0.2 * (gradientNoise(p * 2.0, 103u) * 0.5 + 0.5), near) : 1.0;
+    return noise;
+}
+
+/** Ground albedo of one biome at p (world), before slope rock / snow / underwater / strata. */
+vec3 biomeGround(uint biome, GroundNoise noise, float relDistance) {
+    float clumps = noise.clumps, dry = noise.dry, speck = noise.speck;
     vec3 a;
     switch (biome) {
         case BIOME_OCEAN:

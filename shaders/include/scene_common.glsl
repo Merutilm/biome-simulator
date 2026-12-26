@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #ifndef SCENE_COMMON_GLSL
@@ -12,21 +13,33 @@ struct ScenePush {
     ivec4 cameraChunk; // xyz: camera LOD-0 chunk (64 m units), w: world seed
     vec4 cameraFrac;   // xyz: camera position inside that chunk (m), w: time (s)
     vec4 sunDir;       // xyz towards the sun, w: sun intensity
-    vec4 params;       // x: view distance (m), y: camera depth below the local terrain surface (m, < 0 above),
-                       // z: CAMERA_* flags, w: light shaft strength (0 = off)
+    vec4 params;       // x: view distance and plateau mist (viewDistance, mistLevel), y: camera depth below the local terrain surface (m, < 0 above),
+                       // z: flags (bits 0-10: CAMERA_*, RENDER_*; bits 11-22: moon age / 4096), w: light shaft strength (0 = off)
 };
 
 // must equal Constants in src/terrain/TerrainLayout.hpp
 const float SEA_LEVEL = 0.0;
 const float LAVA_LEVEL = -15000.0;
 
-const uint CAMERA_IN_ROCK = 1u;  // inside solid rock (no collision): dark rock view with faint cave outlines
+const uint CAMERA_IN_ROCK = 1u;  // inside solid rock (no collision): black
 const uint CAMERA_IN_WATER = 2u; // below the sea surface, above the seabed
 const uint RENDER_NO_SHADOWS = 4u;     // graphics options (same flag word)
 const uint RENDER_NO_REFLECTIONS = 8u;
+const uint RENDER_HEADLAMP = 1024u;
+const uint MOON_AGE_SHIFT = 11u;       // 12 bits: 0 new, 1024 first quarter, 2048 full, 3072 last quarter
 
 uint cameraFlags(ScenePush s) {
     return uint(s.params.z);
+}
+
+// params.x, see packViewAndMist: bits 0-15 mist level (1/4 m), bits 16-23 view distance (64 m)
+float viewDistance(ScenePush s) {
+    return float(uint(s.params.x) >> 16) * 64.0;
+}
+
+// height of the mist in the valleys of a plateau (m), 0: none
+float mistLevel(ScenePush s) {
+    return float(uint(s.params.x) & 0xFFFFu) * 0.25;
 }
 
 vec3 cameraWorld(ScenePush s) {
@@ -49,12 +62,13 @@ const vec3 BETA_R = vec3(5.8e-6, 13.5e-6, 33.1e-6); // Rayleigh scattering at se
 const float BETA_M = 21e-6;                          // Mie scattering at sea level (1/m); extinction 1.11x
 const float H_R = 8000.0;                            // scale heights (m)
 const float H_M = 1200.0;
-const float MIE_G = 0.76;
+const float MIE_G = 0.85;
+const float MIE_HALO = 0.6; // artistic: a smaller halo around the sun than the aerosol would give
 const float SKY_RADIANCE = 80.0;          // sun irradiance in sky radiance units
 const float SUN_DISC_RADIANCE = 1800.0;   // HDR: drives bloom / glare
 const float SUN_COS_RADIUS = 0.999989;    // 0.27 degrees
 const float AERIAL_PATH_SCALE = 2.5;      // aerosol haze: the lower air is hazier than the clear-air model
-const vec3 NIGHT_SKY = vec3(0.004, 0.006, 0.014);
+const vec3 NIGHT_SKY = vec3(0.0004, 0.0006, 0.0014); // starlight and airglow
 
 float airMass(float cosZenith) {
     float c = clamp(cosZenith, 0.0, 1.0);
@@ -98,31 +112,65 @@ vec3 atmosphereInscatter(vec3 dir, vec3 sunDir, float h, float pathLength, out v
     transmittance = exp(-tau);
     float twilight = smoothstep(-0.18, 0.03, sunDir.y);
     vec3 sunT = exp(-columnDepth(h) * airMass(max(sunDir.y, 0.0) + 0.02));
-    vec3 scatter = (betaR * phaseRayleigh(mu) + vec3(betaM * phaseMie(mu))) / betaExt;
+    vec3 scatter = (betaR * phaseRayleigh(mu) + vec3(betaM * MIE_HALO * phaseMie(mu))) / betaExt;
     vec3 single = SKY_RADIANCE * sunT * scatter * (1.0 - transmittance);
     vec3 multiple = SKY_RADIANCE * 0.012 * (1.0 - transmittance) * vec3(0.35, 0.55, 1.0) * (0.3 + 0.7 * sunT.g);
     return (single + multiple) * twilight;
 }
 
 // ---------------- night: moon, stars, Milky Way ----------------
-// The moon rides opposite the sun, tilted (a waxing gibbous moon: the sun lights it from the side a little);
-// at night it is the key light (KEY_DIR / KEY_COLOR) and lights the sky through the same atmosphere model.
-vec3 moonDirection(vec3 sunDir) {
-    return normalize(vec3(-sunDir.x, -sunDir.y * 0.9 + 0.12, -sunDir.z * 0.4 + 0.3));
+// The moon follows the sun's great circle, moonAge x 360 degrees behind it (new moon: beside the sun, full moon:
+// opposite). The angle to the sun gives its phase and brightness, at new moon both vanish. At night it is the key
+// light (KEY_DIR / KEY_COLOR) and lights the sky through the same atmosphere model.
+const vec3 SKY_AXIS = vec3(0.0, -0.468, 0.884); // normal of the sun's daily path
+
+/** Sun and moon, unpacked once per use from the push constant. */
+struct SkyLight {
+    vec3 sunDir;
+    vec3 moonDir;
+    float moonLight; // 0 new moon .. 1 full moon
+};
+
+vec3 moonDirection(vec3 sunDir, float moonAge) {
+    vec3 pole = normalize(SKY_AXIS - sunDir * dot(SKY_AXIS, sunDir));
+    float lag = -2.0 * PI * moonAge;
+    vec3 onPath = sunDir * cos(lag) + cross(pole, sunDir) * sin(lag);
+    return normalize(onPath + pole * 0.06); // tilted orbit: passes beside the sun, not in front of it
+}
+
+/** Moonlight relative to the full moon (Allen's phase law); 0 while less than 1 % of the disc is lit. */
+float moonPhaseLight(vec3 sunDir, vec3 moonDir) {
+    float c = clamp(dot(sunDir, moonDir), -1.0, 1.0);
+    float phase = 180.0 - degrees(acos(c));
+    float lit = 0.5 - 0.5 * c;
+    return pow(10.0, -0.4 * (0.026 * phase + 4e-9 * pow(phase, 4.0))) * smoothstep(0.01, 0.02, lit);
+}
+
+SkyLight skyLight(ScenePush s) {
+    SkyLight l;
+    l.sunDir = normalize(s.sunDir.xyz);
+    l.moonDir = moonDirection(l.sunDir, float((cameraFlags(s) >> MOON_AGE_SHIFT) & 4095u) / 4096.0);
+    l.moonLight = moonPhaseLight(l.sunDir, l.moonDir);
+    return l;
 }
 
 float nightFactor(vec3 sunDir) { return 1.0 - smoothstep(-0.2, -0.09, sunDir.y); } // after civil twilight
 
-vec3 keyLightDir(vec3 sunDir) { return nightFactor(sunDir) > 0.5 ? moonDirection(sunDir) : sunDir; }
+vec3 keyLightDir(SkyLight l) { return nightFactor(l.sunDir) > 0.5 ? l.moonDir : l.sunDir; }
 
-const vec3 MOON_IRRADIANCE = vec3(0.62, 0.70, 0.86) * 0.07; // in the units of SUN_COLOR * intensity
-const float MOON_SKY = 0.012;                               // moonlit sky / sunlit sky
+const vec3 MOON_IRRADIANCE = vec3(0.62, 0.70, 0.86) * 0.105; // full moon, in the units of SUN_COLOR * intensity
+const float MOON_SKY = 0.018;                               // sky lit by the full moon / sunlit sky
 const float MOON_COS_RADIUS = 0.99993;                      // ~0.68 deg (drawn a little larger than the real 0.5)
 
-vec3 moonColorAt(vec3 sunDir, float h) {
-    vec3 m = moonDirection(sunDir);
-    return MOON_IRRADIANCE * exp(-columnDepth(h) * airMass(max(m.y, 0.0) + 0.02)) * smoothstep(-0.02, 0.08, m.y) *
-           nightFactor(sunDir);
+vec3 moonColorAt(SkyLight l, float h) {
+    vec3 m = l.moonDir;
+    return MOON_IRRADIANCE * l.moonLight * exp(-columnDepth(h) * airMass(max(m.y, 0.0) + 0.02)) * smoothstep(-0.02, 0.08, m.y) *
+           nightFactor(l.sunDir);
+}
+
+/** Brightness of the sky and of lit water: 1 by day, down to starlight. */
+float skyLevel(SkyLight l) {
+    return max(daylight(l.sunDir), 0.05 * l.moonLight * smoothstep(-0.02, 0.2, l.moonDir.y) + 0.002);
 }
 
 vec3 starHash3(vec3 p) {
@@ -132,17 +180,17 @@ vec3 starHash3(vec3 p) {
 }
 
 // stars + Milky Way + moon disc, in the frame that turns with the time of day (axis of the sun's daily path)
-vec3 nightSky(vec3 dir, vec3 sunDir, float h, float time) {
+vec3 nightSky(vec3 dir, SkyLight l, float h, float time) {
+    vec3 sunDir = l.sunDir;
     float night = nightFactor(sunDir) * smoothstep(-0.05, 0.12, dir.y);
     vec3 result = vec3(0.0);
-    vec3 m = moonDirection(sunDir);
+    vec3 m = l.moonDir;
     if (night > 0.0) {
-        const vec3 AXIS = vec3(0.0, -0.468, 0.884); // normal of the sun path plane
         const vec3 E1 = vec3(1.0, 0.0, 0.0);
         const vec3 E2 = vec3(0.0, 0.884, 0.468);
         float a = atan(dot(sunDir, E2), dot(sunDir, E1));
         float ca = cos(-a), sa = sin(-a);
-        vec3 d = vec3(dot(dir, E1), dot(dir, E2), dot(dir, AXIS));
+        vec3 d = vec3(dot(dir, E1), dot(dir, E2), dot(dir, SKY_AXIS));
         d = vec3(ca * d.x - sa * d.y, sa * d.x + ca * d.y, d.z); // star frame
         // stars: one candidate per cell of a 3D grid over the sphere, sharp Gaussian, a few bright ones
         vec3 g = d * 110.0;
@@ -164,12 +212,12 @@ vec3 nightSky(vec3 dir, vec3 sunDir, float h, float time) {
         float lane = 1.0 - 0.7 * exp(-pow((b - 0.02 + 0.03 * sin(d.x * 9.0)) / 0.035, 2.0));
         result += vec3(0.85, 0.82, 0.95) * band * clumps * lane * 0.012;
         // moonlight washes the faint stars out near the moon
-        result *= 1.0 - 0.7 * smoothstep(0.6, 0.99, dot(dir, m));
+        result *= 1.0 - 0.7 * l.moonLight * smoothstep(0.6, 0.99, dot(dir, m));
         result *= night;
     }
     // moon disc: phase from the sun direction, maria, limb darkening; slightly reddened near the horizon
     float c = dot(dir, m);
-    if (c > MOON_COS_RADIUS && m.y > -0.02) {
+    if (c > MOON_COS_RADIUS && m.y > -0.02 && l.moonLight > 0.0) {
         vec3 t1 = normalize(cross(m, vec3(0.0, 1.0, 0.0)));
         vec3 t2 = cross(t1, m);
         vec2 q = vec2(dot(dir - m, t1), dot(dir - m, t2)) / sqrt(1.0 - MOON_COS_RADIUS * MOON_COS_RADIUS);
@@ -186,20 +234,20 @@ vec3 nightSky(vec3 dir, vec3 sunDir, float h, float time) {
     return result;
 }
 
-vec3 skyColorNoDiscAt(vec3 dir, vec3 sunDir, float h) {
+vec3 skyColorNoDiscAt(vec3 dir, SkyLight l, float h) {
     vec3 d = normalize(vec3(dir.x, max(dir.y, 0.0) + 0.002, dir.z)); // below the horizon: horizon haze
     vec3 t;
-    vec3 sky = atmosphereInscatter(d, sunDir, h, 1e9, t) + NIGHT_SKY;
-    float night = nightFactor(sunDir);
+    vec3 sky = atmosphereInscatter(d, l.sunDir, h, 1e9, t) + NIGHT_SKY;
+    float night = nightFactor(l.sunDir) * l.moonLight;
     if (night > 0.0) { // moonlit sky: the same scattering lit by the moon
-        vec3 m = moonDirection(sunDir);
-        sky += atmosphereInscatter(d, m, h, 1e9, t) * MOON_SKY * night * smoothstep(-0.05, 0.1, m.y);
+        sky += atmosphereInscatter(d, l.moonDir, h, 1e9, t) * MOON_SKY * night * smoothstep(-0.05, 0.1, l.moonDir.y);
     }
     return sky;
 }
 
-vec3 skyColorAt(vec3 dir, vec3 sunDir, float h) {
-    vec3 sky = skyColorNoDiscAt(dir, sunDir, h);
+vec3 skyColorAt(vec3 dir, SkyLight l, float h) {
+    vec3 sunDir = l.sunDir;
+    vec3 sky = skyColorNoDiscAt(dir, l, h);
     float c = dot(dir, sunDir);
     if (c > SUN_COS_RADIUS && dir.y > -0.01) {
         float r = sqrt(clamp((1.0 - c) / (1.0 - SUN_COS_RADIUS), 0.0, 1.0));
@@ -209,42 +257,57 @@ vec3 skyColorAt(vec3 dir, vec3 sunDir, float h) {
     return sky;
 }
 
-vec3 skyColor(vec3 dir, vec3 sunDir) {
-    return skyColorAt(dir, sunDir, 0.0);
+vec3 skyColor(vec3 dir, SkyLight l) {
+    return skyColorAt(dir, l, 0.0);
 }
 
-vec3 skyColorNoDisc(vec3 dir, vec3 sunDir) {
-    return skyColorNoDiscAt(dir, sunDir, 0.0);
-}
-
-// ambient irradiance-like sky light at altitude h (hemisphere average of the sky model) + night floor
-vec3 skyAmbient(vec3 sunDir, float h) {
+// ambient irradiance-like sky light at altitude h (hemisphere average of the sky model) + starlight
+vec3 skyAmbient(SkyLight l, float h) {
+    vec3 sunDir = l.sunDir;
     vec3 side = normalize(vec3(sunDir.x, 0.0, sunDir.z) + vec3(1e-4, 0.0, 0.0));
-    vec3 a = 0.5 * skyColorNoDiscAt(vec3(0.0, 1.0, 0.0), sunDir, h) +
-             0.25 * (skyColorNoDiscAt(normalize(side + vec3(0, 0.2, 0)), sunDir, h) +
-                     skyColorNoDiscAt(normalize(-side + vec3(0, 0.2, 0)), sunDir, h));
-    return a * 0.11 + vec3(0.008, 0.010, 0.015);
+    vec3 a = 0.5 * skyColorNoDiscAt(vec3(0.0, 1.0, 0.0), l, h) +
+             0.25 * (skyColorNoDiscAt(normalize(side + vec3(0, 0.2, 0)), l, h) +
+                     skyColorNoDiscAt(normalize(-side + vec3(0, 0.2, 0)), l, h));
+    return a * 0.11 + vec3(0.0008, 0.0010, 0.0015);
 }
 
+#define SKY_LIGHT skyLight(scene)
 #define SUN_COLOR sunColorAt(normalize(scene.sunDir.xyz), cameraWorld(scene).y)
 // key light: the sun by day, the moon at night (shading, shadow rays and cloud lighting follow it)
-#define KEY_DIR keyLightDir(normalize(scene.sunDir.xyz))
-#define KEY_COLOR (nightFactor(normalize(scene.sunDir.xyz)) > 0.5 ? moonColorAt(normalize(scene.sunDir.xyz), cameraWorld(scene).y) \
+#define KEY_DIR keyLightDir(SKY_LIGHT)
+#define KEY_COLOR (nightFactor(normalize(scene.sunDir.xyz)) > 0.5 ? moonColorAt(SKY_LIGHT, cameraWorld(scene).y) \
                                                                    : SUN_COLOR * scene.sunDir.w)
-#define KEY_ON (scene.sunDir.w > 0.0 || nightFactor(normalize(scene.sunDir.xyz)) > 0.5)
-#define SKY_AMBIENT skyAmbient(normalize(scene.sunDir.xyz), cameraWorld(scene).y)
+#define KEY_ON (nightFactor(normalize(scene.sunDir.xyz)) > 0.5 ? SKY_LIGHT.moonLight > 0.0 && SKY_LIGHT.moonDir.y > -0.02 \
+                                                               : scene.sunDir.w > 0.0)
+#define SKY_AMBIENT skyAmbient(SKY_LIGHT, cameraWorld(scene).y)
 // sky radiance in the lighting units of SKY_AMBIENT (diffuse ambient = albedo * radiance for a uniform sky)
-#define SKY_AMBIENT_RADIANCE(dir) (0.11 * skyColorNoDiscAt(dir, normalize(scene.sunDir.xyz), cameraWorld(scene).y))
+#define SKY_AMBIENT_RADIANCE(dir) (0.11 * skyColorNoDiscAt(dir, SKY_LIGHT, cameraWorld(scene).y))
 
 // aerial perspective: physical in-scattering / extinction over the path, plus a fade that hides the world's edge
-vec3 applyFog(vec3 color, vec3 relPos, vec3 sunDir, float viewDistance, float camHeight) {
+vec3 applyFog(vec3 color, vec3 relPos, SkyLight l, float viewDistance, float camHeight) {
     float dist = length(relPos);
     vec3 dir = relPos / max(dist, 1e-3);
     vec3 t;
-    vec3 inscatter = atmosphereInscatter(dir, sunDir, camHeight + relPos.y * 0.5, dist * AERIAL_PATH_SCALE, t);
+    vec3 inscatter = atmosphereInscatter(dir, l.sunDir, camHeight + relPos.y * 0.5, dist * AERIAL_PATH_SCALE, t);
     vec3 c = color * t + inscatter;
     float edge = smoothstep(viewDistance * 0.75, viewDistance * 1.05, dist);
-    return mix(c, skyColorNoDiscAt(dir, sunDir, camHeight), edge);
+    return mix(c, skyColorNoDiscAt(dir, l, camHeight), edge);
+}
+
+// share of applyFog that makes the halo around the sun (forward scattering of the aerosol). The fog takes all air as
+// sunlit; the light shaft pass subtracts this for the air in the shadow of a mountain (or the halo shines through it).
+vec3 sunHalo(vec3 relPos, vec3 sunDir, float viewDistance, float camHeight) {
+    float dist = length(relPos);
+    vec3 dir = relPos / max(dist, 1e-3);
+    vec3 pathT, skyT;
+    float h = camHeight + relPos.y * 0.5;
+    atmosphereInscatter(dir, sunDir, h, dist * AERIAL_PATH_SCALE, pathT);
+    atmosphereInscatter(dir, sunDir, camHeight, 1e9, skyT);
+    float betaM = BETA_M * exp(-max(h, 0.0) / H_M);
+    vec3 share = betaM * MIE_HALO * phaseMie(dot(dir, sunDir)) / (BETA_R * exp(-max(h, 0.0) / H_R) + vec3(betaM * 1.11));
+    vec3 sunT = exp(-columnDepth(h) * airMass(max(sunDir.y, 0.0) + 0.02));
+    float edge = smoothstep(viewDistance * 0.75, viewDistance * 1.05, dist);
+    return SKY_RADIANCE * sunT * share * (1.0 - mix(pathT, skyT, edge)) * smoothstep(-0.18, 0.03, sunDir.y);
 }
 
 // 0 near the surface, 1 at the mantle: drives the hot strata, lava and the reddish haze
@@ -252,46 +315,61 @@ float heatAt(float y) {
     return smoothstep(6000.0, 14700.0, -y);
 }
 
+// cave air is dark; only the lava sea lights the air of the mantle cavern
 vec3 caveHazeColor(float y) {
-    return mix(vec3(0.010, 0.0095, 0.009), vec3(0.09, 0.030, 0.010), heatAt(y));
+    return vec3(0.09, 0.030, 0.010) * smoothstep(14200.0, 14800.0, -y);
 }
 
 // sunlit water column colour, darkening with depth (y < 0)
-vec3 waterColor(float y, vec3 sunDir) {
-    return vec3(0.010, 0.055, 0.080) * mix(0.05, 1.0, daylight(sunDir)) * exp(min(y - SEA_LEVEL, 0.0) / 150.0);
+vec3 waterColor(float y, SkyLight l) {
+    return vec3(0.010, 0.055, 0.080) * skyLevel(l) * exp(min(y - SEA_LEVEL, 0.0) / 150.0);
+}
+
+// Optical depth of a fog layer between the camera and a point: density (1/m) up to the height base, thinning out above
+// it with a scale height of 30 m.
+float fogLayerDepth(vec3 relPos, float camHeight, float base, float density) {
+    const float H = 30.0;
+    float y0 = max(camHeight - base, 0.0), y1 = max(camHeight + relPos.y - base, 0.0);
+    float dy = y1 - y0;
+    float column = abs(dy) > 0.5 ? H * (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-0.5 * (y0 + y1) / H);
+    return density * length(relPos) * column;
 }
 
 // Fog for any surface seen from the camera: air, cave haze (camera underground) or water (camera submerged).
 vec3 sceneFog(vec3 color, vec3 relPos, ScenePush s) {
     vec3 cam = cameraWorld(s);
-    vec3 sunDir = normalize(s.sunDir.xyz);
+    SkyLight l = skyLight(s);
+    vec3 sunDir = l.sunDir;
     float dist = length(relPos);
     if ((cameraFlags(s) & CAMERA_IN_WATER) != 0u) {
-        return mix(color, waterColor(cam.y, sunDir), 1.0 - exp(-dist / 35.0));
+        return mix(color, waterColor(cam.y, l), 1.0 - exp(-dist / 35.0));
     }
-    vec3 air = applyFog(color, relPos, sunDir, s.params.x, cam.y);
-    // valley fog: an exponential layer (scale height 30 m) over the valleys around the viewer, in calm mornings
-    // after sunrise, or forced (RENDER_WEATHER_FOG); coloured like the horizon sky in the view direction
+    vec3 air = applyFog(color, relPos, l, viewDistance(s), cam.y);
+    // valley fog over the valleys around the viewer, in calm mornings after sunrise, or forced (RENDER_WEATHER_FOG),
+    // and the mist of the plateaus at all hours; coloured like the horizon sky in the view direction
     float morning = smoothstep(-0.02, 0.06, sunDir.y) * (1.0 - smoothstep(0.2, 0.45, sunDir.y)) * step(0.0, sunDir.x);
     float valleyFog = (cameraFlags(s) & 512u) != 0u ? 1.0 : morning * 0.45;
+    float layers = 0.0;
     if (valleyFog > 0.0) {
         // layer base: just below the ground under the camera (valleys around the viewer fill, ridges stay clear)
-        const float H = 30.0, RHO = 0.006;
         float base = max(cam.y + s.params.y - 15.0, 0.0); // params.y: camera depth below the surface (< 0 above)
-        float y0 = max(cam.y - base, 0.0), y1 = max(cam.y + relPos.y - base, 0.0);
-        float dy = y1 - y0;
-        float column = abs(dy) > 0.5 ? H * (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-0.5 * (y0 + y1) / H);
-        float tau = RHO * valleyFog * dist * column;
-        vec3 fogColor = skyColorNoDiscAt(normalize(vec3(relPos.x, 0.02, relPos.z) + vec3(1e-4)), sunDir, cam.y) * 0.9;
-        air = mix(air, fogColor, 1.0 - exp(-tau));
+        layers += fogLayerDepth(relPos, cam.y, base, 0.006 * valleyFog);
+    }
+    if (mistLevel(s) > 0.0) {
+        layers += fogLayerDepth(relPos, cam.y, mistLevel(s), 0.003);
+    }
+    if (layers > 0.0) {
+        vec3 fogColor = skyColorNoDiscAt(normalize(vec3(relPos.x, 0.02, relPos.z) + vec3(1e-4)), l, cam.y) * 0.9;
+        air = mix(air, fogColor, 1.0 - exp(-layers));
     }
     float underground = smoothstep(4.0, 20.0, s.params.y);
     if (underground <= 0.0) {
         return air;
     }
-    // caves: ~90% at 280 m; the mantle cavern is vast, so the haze thins there
-    float k = mix(1.0 / 120.0, 1.0 / 1500.0, smoothstep(14200.0, 14800.0, -cam.y));
-    vec3 cave = mix(color, caveHazeColor(cam.y), 1.0 - exp(-dist * k));
+    // caves: dusty air dims what lies further away, at most to a third (the world outside, seen through an opening)
+    float mantle = smoothstep(14200.0, 14800.0, -cam.y);
+    float tau = mix(min(dist, 400.0) / 400.0, dist / 1500.0, mantle);
+    vec3 cave = mix(color, caveHazeColor(cam.y), 1.0 - exp(-tau));
     return mix(air, cave, underground);
 }
 
@@ -302,15 +380,7 @@ vec3 submergedView(vec3 color, vec3 relPos, vec3 worldPos, ScenePush s) {
         return color;
     }
     float path = length(relPos) * (SEA_LEVEL - worldPos.y) / max(cam.y - worldPos.y, 1e-3);
-    return mix(color, waterColor(SEA_LEVEL, normalize(s.sunDir.xyz)), 1.0 - exp(-path / 18.0));
-}
-
-// Inside rock: near-black, surfaces show only as faint rims fading within ~100 m (orientation in the rock).
-vec3 inRockView(vec3 n, vec3 relPos, vec3 emission) {
-    float dist = length(relPos);
-    float rim = pow(1.0 - abs(dot(n, normalize(-relPos))), 2.0);
-    float fall = exp(-dist / 140.0);
-    return vec3(0.004) + vec3(0.30, 0.26, 0.20) * (0.05 + 0.95 * rim) * fall * 0.6 + emission * 0.25 * fall;
+    return mix(color, waterColor(SEA_LEVEL, skyLight(s)), 1.0 - exp(-path / 18.0));
 }
 
 #endif

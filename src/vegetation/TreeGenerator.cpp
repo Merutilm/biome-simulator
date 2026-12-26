@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Procedural trees. Branching: Space Colonization (Runions, Lane, Prusinkiewicz 2007) inside a crown envelope, or
 // rule-based models where it fits better (conifer whorls, palm, giant mushroom). Wood: pipe-model radii, tubes with
@@ -125,6 +126,19 @@ namespace merutilm::biome {
                         n.radius = std::pow(sum, 1.0f / exponent);
                     }
                 }
+            }
+
+            /**
+             * The pipe model only knows the number of tips, so tall trees with a small crown got a pole for a trunk.
+             * Raises the root to minRoot; the branches follow by a power law and nodes up to `fixed` (the leaf
+             * carriers) keep their radius, so the crown stays the same. Trunks that are thick enough do not change.
+             */
+            void thickenTrunk(const float minRoot, float fixed) {
+                const float root = nodes[0].radius;
+                if (root >= minRoot) return;
+                fixed = std::min(fixed, root * 0.5f);
+                const float power = std::log(minRoot / root) / std::log(root / fixed);
+                for (Node &n: nodes) n.radius *= std::pow(std::max(n.radius / fixed, 1.0f), power);
             }
         };
 
@@ -822,6 +836,70 @@ namespace merutilm::biome {
             for (const glm::uvec3 f: faces) mb.triangle(base + f.x, base + f.y, base + f.z);
         }
 
+        // ---------------- dripstones ----------------
+
+        /**
+         * Stalactite (root at y = 0, tip at -1), stalagmite (tip at +1) or column (0 .. 1), root radius 1: the instance
+         * scales the radius and the length. Rings around the axis, swollen and dented by noise.
+         */
+        void buildDripstone(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const uint32_t lod) {
+            const int sides = lod == 0 ? 14 : (lod == 1 ? 8 : 5);
+            const int rings = lod == 0 ? 14 : (lod == 1 ? 7 : 4);
+            const bool column = s.dripstone == DripstoneKind::COLUMN;
+            const auto noiseSeed = static_cast<uint32_t>(rng.uniform(0, 1e6f));
+            // u: 0 at the tip (column: at the foot), 1 at the root (column: at the ceiling)
+            const auto radius = [&](const float u) {
+                if (column) return 0.55f + 0.45f * std::pow(std::abs(2.0f * u - 1.0f), 1.5f);
+                const float flare = glm::smoothstep(0.8f, 1.0f, u);
+                return s.dripstone == DripstoneKind::STALACTITE ? 0.75f * std::pow(u, 0.75f) + 0.25f * flare * flare
+                                                                : 0.80f * std::pow(u, 0.42f) + 0.20f * flare * flare;
+            };
+            std::vector<glm::vec3> positions;
+            for (int i = 0; i <= rings; ++i) {
+                float u = static_cast<float>(i) / static_cast<float>(rings);
+                if (!column) u = std::pow(u, 1.4f); // finer toward the tip
+                const float y = column ? u : s.dripstone == DripstoneKind::STALACTITE ? u - 1.0f : 1.0f - u;
+                const float swell = 1.0f + 0.22f * calc::gradient_noise(glm::vec3(0.5f, u * 7.0f, 0.5f), noiseSeed);
+                const glm::vec2 bend = 0.25f * glm::vec2(calc::gradient_noise(glm::vec3(1.5f, u * 2.0f, 0.3f), noiseSeed),
+                                                         calc::gradient_noise(glm::vec3(4.5f, u * 2.0f, 0.3f), noiseSeed));
+                for (int k = 0; k < sides; ++k) {
+                    const float a = static_cast<float>(k) / static_cast<float>(sides) * 6.2831853f;
+                    const glm::vec2 d = {std::cos(a), std::sin(a)};
+                    const float dents = 1.0f + 0.30f * calc::gradient_noise(glm::vec3(d * 1.4f, u * 3.0f), noiseSeed + 1u);
+                    const glm::vec2 xz = d * (radius(u) * swell * dents) + bend * std::min(1.0f, 2.0f * radius(u));
+                    positions.push_back({xz.x, y, xz.y});
+                }
+            }
+            std::vector<glm::uvec3> faces;
+            for (int i = 0; i < rings; ++i) {
+                for (int k = 0; k < sides; ++k) {
+                    const auto a = static_cast<uint32_t>(i * sides + k), b = static_cast<uint32_t>(i * sides + (k + 1) % sides);
+                    const uint32_t c = a + static_cast<uint32_t>(sides), d = b + static_cast<uint32_t>(sides);
+                    // the tip of a stalactite is below its root, the other two run the other way or start at the foot
+                    if (s.dripstone == DripstoneKind::STALAGMITE) {
+                        faces.push_back({a, b, c});
+                        faces.push_back({b, d, c});
+                    } else {
+                        faces.push_back({a, c, b});
+                        faces.push_back({b, c, d});
+                    }
+                }
+            }
+            std::vector<glm::vec3> normals(positions.size(), glm::vec3(0));
+            for (const glm::uvec3 f: faces) {
+                const glm::vec3 n = glm::cross(positions[f.y] - positions[f.x], positions[f.z] - positions[f.x]);
+                for (const uint32_t v: {f.x, f.y, f.z}) normals[v] += n;
+            }
+            const auto base = static_cast<uint32_t>(mb.mesh.vertices.size());
+            for (size_t i = 0; i < positions.size(); ++i) {
+                const glm::vec3 n = glm::length(normals[i]) > 1e-9f ? normals[i] : glm::vec3(0, 1, 0);
+                const float band = 1.0f + 0.10f * calc::gradient_noise(glm::vec3(2.5f, positions[i].y * 9.0f, 0.5f), noiseSeed);
+                mb.vertex(positions[i], n, s.barkColor * band, VegetationMaterial::BARK);
+            }
+            for (const glm::uvec3 f: faces) mb.triangle(base + f.x, base + f.y, base + f.z);
+            mb.mesh.height = 1.0f; // hanging ones, too
+        }
+
         // ---------------- fallen log / driftwood ----------------
 
         /** A fallen trunk lying along x: tapered, slightly bent cylinder (bark), broken ends, 0-3 branch stubs. The
@@ -1000,6 +1078,7 @@ namespace merutilm::biome {
             birch.leafSize = 0.35f;
             birch.leavesPerTip = 16;
             birch.leafRadiusLimit = 0.025f;
+            birch.slenderness = 60;
             birch.targetTriangles = 30000;
             v.push_back(birch);
 
@@ -1016,6 +1095,7 @@ namespace merutilm::biome {
             spruce.leafSize = 0.18f;
             spruce.leavesPerTip = 5;
             spruce.leafRadiusLimit = 0.02f;
+            spruce.slenderness = 55;
             spruce.targetTriangles = 45000;
             v.push_back(spruce);
 
@@ -1027,6 +1107,7 @@ namespace merutilm::biome {
             acacia.crownShape = CrownShape::UMBRELLA;
             acacia.attractors = 800;
             acacia.segment = 0.35f;
+            acacia.slenderness = 35;
             acacia.tropism = {0, 0.05f, 0};
             acacia.barkColor = {0.30f, 0.25f, 0.20f};
             acacia.leafColor = {0.24f, 0.33f, 0.11f};
@@ -1150,6 +1231,7 @@ namespace merutilm::biome {
                                           {0.16f, 0.32f, 0.08f}, 0.7f, 45000);
             kapok.attractors = 1200;
             kapok.segment = 0.7f;
+            kapok.slenderness = 24;
             v.push_back(kapok); // 14
 
             TreeSpecies banyan = broadleaf("반얀나무", {16, 24}, 0.3f, 0.55f, CrownShape::ELLIPSOID, {0.40f, 0.36f, 0.30f},
@@ -1172,6 +1254,7 @@ namespace merutilm::biome {
             TreeSpecies baobab = broadleaf("바오밥", {10, 16}, 0.62f, 0.35f, CrownShape::UMBRELLA, {0.52f, 0.45f, 0.38f},
                                            {0.22f, 0.33f, 0.10f}, 0.35f, 22000);
             baobab.pipeExponent = 1.6f;
+            baobab.slenderness = 9;
             baobab.tipRadius = 0.03f;
             baobab.leavesPerTip = 4;
             v.push_back(baobab); // 17
@@ -1214,6 +1297,7 @@ namespace merutilm::biome {
                                            {0.30f, 0.42f, 0.12f}, 0.3f, 38000);
             willow.tropism = {0, -0.3f, 0};
             willow.leavesPerTip = 9;
+            willow.slenderness = 32;
             v.push_back(willow); // 22
 
             TreeSpecies cypress = spruce;
@@ -1221,6 +1305,7 @@ namespace merutilm::biome {
             cypress.height = {18, 28};
             cypress.crownBase = 0.3f;
             cypress.crownRadius = 0.22f;
+            cypress.slenderness = 35;
             cypress.barkColor = {0.40f, 0.30f, 0.24f};
             cypress.leafColor = {0.20f, 0.33f, 0.12f};
             v.push_back(cypress); // 23
@@ -1303,6 +1388,20 @@ namespace merutilm::biome {
             drift.beachOnly = true;
             drift.abundance = 2.5f;
             v.push_back(drift);
+            // dripstones: placed by placeDripstones in limestone caves, never by climate
+            TreeSpecies drip;
+            drip.archetype = TreeArchetype::DRIPSTONE;
+            drip.height = {1.0f, 1.0f};
+            drip.barkColor = {0.58f, 0.52f, 0.43f};
+            drip.cave = true;
+            drip.rock = true;
+            for (const auto &[name, kind]: {std::pair{"종유석", DripstoneKind::STALACTITE},
+                                            std::pair{"석순", DripstoneKind::STALAGMITE},
+                                            std::pair{"석주", DripstoneKind::COLUMN}}) {
+                drip.name = name;
+                drip.dripstone = kind;
+                v.push_back(drip);
+            }
             return v;
         }();
         return species;
@@ -1373,6 +1472,15 @@ namespace merutilm::biome {
         return std::move(mb.mesh);
     }
 
+    uint32_t dripstoneSpecies(const DripstoneKind kind) {
+        static const uint32_t first = [] {
+            const auto &species = defaultSpecies();
+            return static_cast<uint32_t>(std::ranges::find(species, TreeArchetype::DRIPSTONE, &TreeSpecies::archetype) -
+                                         species.begin());
+        }();
+        return first + static_cast<uint32_t>(kind);
+    }
+
     float speciesFitness(const TreeSpecies &species, const float temperature, const float humidity) {
         const auto ramp = [](const float v, const glm::vec3 r) {
             if (v <= r.x || v >= r.z) return 0.0f;
@@ -1393,6 +1501,11 @@ namespace merutilm::biome {
                 Skeleton sk = species.archetype == TreeArchetype::CONIFER ? conifer(species, rng, height)
                                                                           : spaceColonization(species, rng, height);
                 sk.computeRadii(species.tipRadius, species.pipeExponent);
+                if (species.stems == 1) {
+                    sk.thickenTrunk(height / (2.0f * species.slenderness), species.leafRadiusLimit);
+                    // wide trunks on a slope: the downhill side must reach the ground (plants stand on slopes up to 0.75)
+                    sk.nodes[0].position.y -= 0.75f * sk.nodes[0].radius;
+                }
                 buildWood(mb, sk, species, rng, lod);
                 buildLeaves(mb, sk, species, rng, species.archetype == TreeArchetype::CONIFER, lod);
                 break;
@@ -1405,6 +1518,7 @@ namespace merutilm::biome {
             case TreeArchetype::CACTUS: buildCactus(mb, species, rng, height, lod); break;
             case TreeArchetype::ROCK: buildRock(mb, species, rng, height, lod); break;
             case TreeArchetype::LOG: buildLog(mb, species, rng, height, lod); break;
+            case TreeArchetype::DRIPSTONE: buildDripstone(mb, species, rng, lod); break;
         }
         return std::move(mb.mesh);
     }

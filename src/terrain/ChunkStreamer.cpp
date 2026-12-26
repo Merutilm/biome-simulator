@@ -201,6 +201,7 @@ namespace merutilm::biome {
         resident.clear();
         desired.clear();
         queue.clear();
+        deferred.clear();
         columnRanges.clear();
         pool.clear();
         vertexPool.clear();
@@ -302,6 +303,7 @@ namespace merutilm::biome {
         // highest priority (low level, near) at the back: pop_back is O(1)
         std::ranges::sort(pending, [](const auto &a, const auto &b) { return a.first > b.first; });
         queue.clear();
+        deferred.clear(); // not resident: pending again if still desired
         queue.reserve(pending.size());
         for (const auto &key: pending | std::views::values) {
             queue.push_back(key);
@@ -321,7 +323,11 @@ namespace merutilm::biome {
             processBatch();
         } else {
             // only once everything desired is ready: avoids holes while rings move
-            releaseUndesired();
+            const bool freed = releaseUndesired();
+            if (freed && !deferred.empty()) {
+                queue.swap(deferred); // one more try with the freed space, nearest first again
+                std::ranges::reverse(queue);
+            }
         }
         stats.levels = static_cast<uint32_t>(levels);
         stats.queued = static_cast<uint32_t>(queue.size());
@@ -334,7 +340,7 @@ namespace merutilm::biome {
         stats.vertexPoolCapacity = vertexPool.getCapacity();
     }
 
-    void ChunkStreamer::releaseUndesired() {
+    bool ChunkStreamer::releaseUndesired() {
         bool waited = false;
         for (auto it = resident.begin(); it != resident.end();) {
             if (desired.contains(it->first)) {
@@ -361,6 +367,7 @@ namespace merutilm::biome {
             }
             it = resident.erase(it);
         }
+        return waited;
     }
 
     void ChunkStreamer::processBatch() {
@@ -464,6 +471,7 @@ namespace merutilm::biome {
 
         // CPU allocation
         std::vector<Chunk> chunks(batch.size());
+        std::vector<bool> placed(batch.size(), true); // false: no space, stays out of the resident set
         for (uint32_t b = 0; b < batch.size(); ++b) {
             const uint32_t vertices = counts[2 * b];
             const uint32_t triangles = counts[2 * b + 1];
@@ -479,7 +487,9 @@ namespace merutilm::biome {
             if (!offset || !vertexOffset || freeSlots.empty()) {
                 if (offset) pool.free(*offset, triangles);
                 if (vertexOffset) vertexPool.free(*vertexOffset, vertices);
-                std::printf("[streamer] pool or slot table full, chunk skipped\n");
+                std::printf("[streamer] pool or slot table full, chunk deferred\n");
+                placed[b] = false;
+                deferred.push_back(batch[b]);
                 continue;
             }
             chunks[b] = {.slot = freeSlots.back(), .poolOffset = *offset, .triangles = triangles,
@@ -553,10 +563,12 @@ namespace merutilm::biome {
                 ++stats.meshedPerLevel[batch[b].level];
                 ++stats.meshed;
             }
-            if (hasTransition(b)) {
-                ++stats.transitionChunks;
+            if (placed[b]) {
+                if (hasTransition(b)) {
+                    ++stats.transitionChunks;
+                }
+                resident.emplace(batch[b], chunks[b]);
             }
-            resident.emplace(batch[b], chunks[b]);
         }
         stats.lastBatchMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
         stats.lastBatchChunks = static_cast<uint32_t>(batch.size());
@@ -771,9 +783,7 @@ namespace merutilm::biome {
         const glm::vec4 planes[6] = {row(3) + row(0), row(3) - row(0), row(3) + row(1),
                                      row(3) - row(1), row(2),          row(3) - row(2)};
 
-        auto *commands = reinterpret_cast<VkDrawIndexedIndirectCommand *>(drawBuffer.mappedMemory +
-                                                                   drawOffset(frameIndex));
-        uint32_t count = 0;
+        visibleDraws.clear();
         for (const auto &[key, chunk]: resident) {
             if (chunk.slot == UINT32_MAX) {
                 continue;
@@ -792,13 +802,21 @@ namespace merutilm::biome {
             if (!inside) {
                 continue;
             }
-            commands[count++] = {.indexCount = chunk.triangles * 3,
-                                 .instanceCount = 1,
-                                 .firstIndex = chunk.poolOffset * 3,
-                                 .vertexOffset = static_cast<int32_t>(chunk.vertexOffset),
-                                 .firstInstance = chunk.slot};
+            // distance to the box: 0 for the chunk that contains the camera
+            const glm::vec3 outside = glm::max(glm::max(lo, -hi), glm::vec3(0.0f));
+            visibleDraws.push_back({.distance2 = glm::dot(outside, outside),
+                                    .command = {.indexCount = chunk.triangles * 3,
+                                                .instanceCount = 1,
+                                                .firstIndex = chunk.poolOffset * 3,
+                                                .vertexOffset = static_cast<int32_t>(chunk.vertexOffset),
+                                                .firstInstance = chunk.slot}});
         }
-        stats.visible = count;
-        return count;
+        // near to far: hidden terrain fails the depth test before its expensive fragment shader runs
+        std::ranges::sort(visibleDraws, {}, &VisibleDraw::distance2);
+        auto *commands = reinterpret_cast<VkDrawIndexedIndirectCommand *>(drawBuffer.mappedMemory +
+                                                                   drawOffset(frameIndex));
+        std::ranges::transform(visibleDraws, commands, &VisibleDraw::command);
+        stats.visible = static_cast<uint32_t>(visibleDraws.size());
+        return stats.visible;
     }
 } // namespace merutilm::biome

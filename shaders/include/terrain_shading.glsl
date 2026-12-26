@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Terrain surface shading, shared by terrain.frag and the water reflections (water.frag).
 // The includer declares `scene` (ScenePush push constant) and `tlas` (accelerationStructureEXT) before including,
@@ -21,6 +22,8 @@
 #include "materials.glsl"
 #include "clouds.glsl"
 #include "lighting.glsl"
+#include "cave.glsl"
+#include "headlamp.glsl"
 
 int biomeGroundLayer(uint biome) {
     switch (biome) {
@@ -51,36 +54,6 @@ vec3 strataAlbedo(vec3 p) {
     return mix(a, hot, smoothstep(10600.0, 11400.0, y));
 }
 
-// self-emission (HDR), underground (and on trench floors)
-vec3 emission(vec3 p, vec3 n, float depthBelowSurface, float t) {
-    float below = -p.y;
-    vec3 e = vec3(0.0);
-    float caveMask = smoothstep(12.0, 25.0, depthBelowSurface);
-
-    // crystal clusters (0.8 - 8 km): sparse spots, cyan to violet
-    float cluster = smoothstep(0.15, 0.35, gradientNoise(p / 120.0, 61u));
-    float spot = smoothstep(0.52, 0.62, gradientNoise(p / 5.0, 62u)) * cluster;
-    float band = smoothstep(800.0, 1500.0, below) * (1.0 - smoothstep(7000.0, 8000.0, below));
-    vec3 crystal = mix(vec3(0.25, 0.85, 1.0), vec3(0.70, 0.35, 1.0), gradientNoise(p / 60.0, 63u) * 0.5 + 0.5);
-    e += crystal * 3.0 * spot * band * caveMask;
-
-    // lava pools on cave floors below 4 km, more of them toward the mantle; trench floors get sparse vents
-    float floorFacing = smoothstep(0.70, 0.90, n.y);
-    float heat = heatAt(p.y);
-    float threshold = mix(0.62, 0.05, smoothstep(4000.0, 14500.0, below));
-    float pool = fbm(vec3(p.xz / 22.0, t * 0.03), 3, 64u);
-    float lavaMask = smoothstep(threshold, threshold + 0.06, pool) * floorFacing * step(4000.0, below);
-    float vents = step(9000.0, below) * (1.0 - caveMask) * smoothstep(0.55, 0.6, gradientNoise(p / 40.0, 65u));
-    vec3 lava = mix(vec3(1.0, 0.22, 0.03), vec3(1.0, 0.62, 0.15), fbm(vec3(p.xz / 6.0, t * 0.08), 2, 66u) * 0.5 + 0.5);
-    e += lava * 7.0 * max(lavaMask * caveMask, vents * floorFacing);
-
-    // glowing cracks in the hot rock (>10 km)
-    float crack = smoothstep(0.972, 0.992, 1.0 - abs(gradientNoise(p / 18.0, 67u)));
-    crack *= smoothstep(0.05, 0.35, gradientNoise(p / 45.0, 68u)); // broken up: patches of cracked rock
-    e += vec3(1.0, 0.25, 0.05) * 3.0 * crack * smoothstep(10000.0, 14700.0, below) * caveMask;
-    return e * (0.85 + 0.15 * heat);
-}
-
 // 1 lit, 0 shadowed. TLAS space = relative to the camera's LOD-0 chunk origin (relPos + cameraFrac): small numbers.
 float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
     float dist = length(relPos);
@@ -99,30 +72,36 @@ float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
 // Also returns whether the camera-in-rock view applies (then the colour is final).
 vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, out bool final) {
     final = false;
+    if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
+        final = true;
+        return vec3(0.0);
+    }
     vec3 inRelPos = relPos;
     vec3 p = relPos + cameraWorld(scene);
     uint seed = uint(scene.cameraChunk.w);
     float t = scene.cameraFrac.w;
     float mountain;
     InlandWater inland;
-    float depth = baseHeightWater(p.xz, seed, mountain, inland) - p.y; // below the local surface
+    float base = baseHeightWater(p.xz, seed, mountain, inland);
+    float depth = surfaceDepth(p, n, surfaceReach(length(relPos)), base, mountain, inland, seed);
     float underground = smoothstep(6.0, 18.0, depth);
     vec3 e = emission(p, n, depth, t);
 
-    if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
-        final = true;
-        return inRockView(n, inRelPos, e);
-    }
-
     vec3 geomN = n;
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
-    float detail = gradientNoise(p * 0.35, 5u) * 0.5 + 0.5;
     float relDistance = length(relPos);
 
     // ---- material weights: biome ground (two nearest biomes), slope rock, snow, litter / silt ----
-    BiomeSample bs = biomeSample(p.xz, p.y, n.y, seed);
-    vec3 tint0 = biomeGround(bs.primary, p, relDistance);
-    vec3 tint1 = biomeGround(bs.secondary, p, relDistance);
+    bool deep = underground >= 1.0; // bare strata: every surface material below has weight 0
+    BiomeSample bs = BiomeSample(BIOME_OCEAN, BIOME_OCEAN, 0.0, 0.0, 0.0);
+    vec3 tint0 = vec3(0.0);
+    vec3 tint1 = vec3(0.0);
+    if (!deep) {
+        bs = biomeSample(p.xz, p.y, n.y, seed);
+        GroundNoise noise = groundNoise(p, relDistance);
+        tint0 = biomeGround(bs.primary, noise, relDistance);
+        tint1 = biomeGround(bs.secondary, noise, relDistance);
+    }
     int layer0 = biomeGroundLayer(bs.primary);
     int layer1 = biomeGroundLayer(bs.secondary);
     float blend = bs.blend;
@@ -131,29 +110,36 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         blend = 0.0;
     }
     // far forests: where tree placement ends (~700 m) the ground stands in for the canopy
-    float cover = mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend);
+    float cover = deep ? 0.0 : mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend);
     float canopyFar = smoothstep(560.0, 820.0, relDistance) * cover * smoothstep(3.0, 6.0, p.y) * (1.0 - smoothstep(0.35, 0.6, slope));
-    vec3 canopy = canopyColor(bs.primary) * (0.75 + 0.5 * (gradientNoise(vec3(p.xz / 18.0, 4.2), 106u) * 0.5 + 0.5));
+    vec3 canopy = vec3(0.0);
+    if (canopyFar > 0.0) canopy = canopyColor(bs.primary) * (0.75 + 0.5 * (gradientNoise(vec3(p.xz / 18.0, 4.2), 106u) * 0.5 + 0.5));
 
-    // rock colour: banded / blotchy at the 2 - 20 m scale (beds, weathering), warmer or cooler per outcrop
-    float bands = gradientNoise(vec3(p.x * 0.02, p.y * 0.35, p.z * 0.02), 108u) * 0.5 + 0.5;
-    float outcrop = gradientNoise(p * 0.04, 109u) * 0.5 + 0.5;
-    vec3 rockTint = mix(vec3(0.30, 0.29, 0.28), vec3(0.47, 0.43, 0.38), detail * 0.6 + bands * 0.4);
-    rockTint *= mix(vec3(1.06, 0.98, 0.90), vec3(0.94, 0.98, 1.04), outcrop);
     vec3 silt = mix(vec3(0.24, 0.22, 0.18), vec3(0.12, 0.12, 0.13), smoothstep(200.0, 4000.0, -p.y));
     float siltW = 1.0 - smoothstep(-12.0, -4.0, p.y);
     tint0 = mix(tint0, silt, siltW);
     tint1 = mix(tint1, silt, siltW);
     float strataW = smoothstep(4.0, 10.0, depth);
-    if (strataW > 0.0) rockTint = mix(rockTint, strataAlbedo(p), strataW);
     float rockW = max(smoothstep(0.35, 0.55, slope) * smoothstep(-30.0, -10.0, p.y), strataW);
     // alpine: bare rock shows through the thin soil on any slope
     rockW = max(rockW, (bs.primary == BIOME_ALPINE ? 0.35 : 0.0) * smoothstep(0.1, 0.3, slope));
+    // rock colour: banded / blotchy at the 2 - 20 m scale (beds, weathering), warmer or cooler per outcrop
+    vec3 rockTint = vec3(0.0);
+    if (deep) {
+        rockTint = strataAlbedo(p);
+    } else if (rockW > 0.0) {
+        float detail = gradientNoise(p * 0.35, 5u) * 0.5 + 0.5;
+        float bands = gradientNoise(vec3(p.x * 0.02, p.y * 0.35, p.z * 0.02), 108u) * 0.5 + 0.5;
+        float outcrop = gradientNoise(p * 0.04, 109u) * 0.5 + 0.5;
+        rockTint = mix(vec3(0.30, 0.29, 0.28), vec3(0.47, 0.43, 0.38), detail * 0.6 + bands * 0.4);
+        rockTint *= mix(vec3(1.06, 0.98, 0.90), vec3(0.94, 0.98, 1.04), outcrop);
+        if (strataW > 0.0) rockTint = mix(rockTint, strataAlbedo(p), strataW);
+    }
     // snow: cold places, on anything but cliffs
     float snowCover = smoothstep(-6.0, -11.0, bs.temperature) * (1.0 - smoothstep(0.55, 0.75, slope)) * (1.0 - strataW);
     // leaf litter patches under broadleaf / mixed tree cover (near the camera, where trees stand)
-    float litter = (layer0 != MAT_LITTER ? cover : 0.0) *
-                   smoothstep(0.0, 0.35, gradientNoise(vec3(p.xz / 7.0, 9.1), 107u)) * (1.0 - siltW) * (1.0 - snowCover);
+    float litter = (layer0 != MAT_LITTER ? cover : 0.0) * (1.0 - siltW) * (1.0 - snowCover);
+    if (litter > 0.0) litter *= smoothstep(0.0, 0.35, gradientNoise(vec3(p.xz / 7.0, 9.1), 107u));
     ivec4 layers = ivec4(layer0, layer1, MAT_ROCK, snowCover > 0.0 ? MAT_SNOW : MAT_LITTER);
     float ground = (1.0 - rockW) * (1.0 - snowCover);
     vec4 weights = vec4(ground * (1.0 - blend) * (1.0 - 0.8 * litter), ground * blend * (1.0 - 0.8 * litter), rockW,
@@ -180,12 +166,31 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         roughness = mix(roughness, 0.95, moss);
     }
     n = surf.normal;
+    float cavity = 1.0;
+    if (textured && underground < 1.0) { // rock is rugged, soil uneven, beaches almost smooth, snow wind-blown
+        float steepness = mix(mix(0.22, 0.10, siltW), 0.55, rockW) * (1.0 - underground);
+        float snowy = snowCover * (1.0 - 0.5 * rockW);
+        if (snowy < 1.0) {
+            n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, steepness * (1.0 - snowy), relDistance, cavity);
+        }
+        if (snowy > 0.0) {
+            n = snowRelief(chunkPos, scene.cameraChunk.xyz, n, 0.32 * snowy * (1.0 - underground), relDistance, cavity);
+        }
+        albedo *= mix(1.0, cavity, 0.5);
+    }
+    if (underground > 0.0) {
+        if (textured) n = normalize(mix(n, caveRoughness(chunkPos, scene.cameraChunk.xyz, n, relDistance, cavity), underground));
+        float wetness = caveWetness(p, seed) * (1.0 - heatAt(p.y)) * underground; // the hot rock is dry
+        caveSurface(p, geomN, wetness, albedo, n, roughness);
+        cavity = mix(1.0, cavity, underground);
+        albedo *= mix(1.0, cavity, 0.5); // grooves stay darker under the headlamp, too
+    }
     // wet ground: swamps, shorelines, seabed near the surface
     float wet = max(bs.primary == BIOME_SWAMP ? 1.0 - bs.blend : 0.0, 1.0 - smoothstep(0.3, 1.5, p.y - SEA_LEVEL));
     if (inland.kind != WATER_NONE) wet = max(wet, 1.0 - smoothstep(0.15, 1.1, p.y - inland.level)); // river / lake banks
     // rain: open ground facing the sky turns wet (snowfall leaves it as it is)
-    float rain = precipitation(p.xz, t, seed) * step(0.5, climateTemperatureSea(p.xz, seed) - 0.0065 * max(p.y, 0.0));
-    float rainWet = rain * 0.7 * smoothstep(0.3, 0.8, geomN.y) * (1.0 - underground);
+    float rainWet = 0.7 * smoothstep(0.3, 0.8, geomN.y) * (1.0 - underground) * step(0.5, bs.temperature);
+    if (rainWet > 0.0) rainWet *= precipitation(p.xz, bs.humidity, t, seed);
     wet *= 1.0 - underground;
     albedo *= (1.0 - 0.35 * wet) * (1.0 - 0.3 * rainWet);
     roughness = mix(roughness, 0.25, wet * 0.8);
@@ -193,35 +198,36 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
 
     vec3 sunDir = KEY_DIR; // the moon at night
     float day = daylight(normalize(scene.sunDir.xyz));
-    float ndl = max(dot(n, sunDir), 0.0) * smoothstep(-0.05, 0.1, dot(geomN, sunDir));
+    float facing = smoothstep(-0.05, 0.1, dot(geomN, sunDir));
+    float ndl = max(dot(n, sunDir), 0.0) * facing;
     float visibility = 1.0;
-    // trace only where the sun could contribute (facing it, sky-lit, sun up)
-    if (ndl > 0.0 && KEY_ON && underground < 1.0 && p.y > SEA_LEVEL - 80.0 &&
+    // trace only where the sun could contribute (facing it, not deep under water, sun up)
+    if (ndl > 0.0 && KEY_ON && (underground > 0.0 || p.y > SEA_LEVEL - 80.0) &&
         (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u) {
         visibility = sunVisibility(inRelPos, geomN, sunDir);
     }
-    visibility *= cloudShadow(p, sunDir);
-    // sky light: blocked underground, absorbed by the water column above the seabed
+    if (visibility * ndl > 0.0) visibility *= cloudShadow(p, sunDir);
+    // absorbed by the water column above the seabed; caves are sealed from the sea
     // water absorbs red first: e-folding depths 8 / 30 / 55 m (r / g / b)
-    vec3 waterAbsorb = exp(min(p.y - SEA_LEVEL, 0.0) / vec3(8.0, 30.0, 55.0));
-    vec3 sky = (1.0 - underground) * waterAbsorb;
-    vec3 surfaceAmbient = ambientIrradiance(inRelPos, n, geomN, textured);
-    // weak: cave shapes just readable without emitters (design choice until DDGI)
-    vec3 caveAmbient = vec3(0.10, 0.095, 0.088) + vec3(0.20, 0.06, 0.015) * 0.35 * heatAt(p.y);
+    vec3 waterAbsorb = mix(exp(min(p.y - SEA_LEVEL, 0.0) / vec3(8.0, 30.0, 55.0)), vec3(1.0), underground);
+    vec3 surfaceAmbient = ambientIrradiance(inRelPos, n, geomN, underground) * waterAbsorb;
     // the mantle lava sea lights the cavern ceiling from below
     vec3 lavaBounce = vec3(1.0, 0.30, 0.08) * 0.6 * smoothstep(14300.0, 14900.0, -p.y) * (0.5 - 0.5 * n.y);
-    float ao = surf.ao * (textured ? rtAmbientOcclusion(inRelPos, geomN, relDistance) : 1.0);
-    vec3 ambient = (surfaceAmbient * sky + caveAmbient * underground * (0.6 + 0.4 * n.y)) * ao + lavaBounce;
-    vec3 sunLight = KEY_COLOR * sky * visibility;
+    float ao = surf.ao * cavity * (textured ? rtAmbientOcclusion(inRelPos, geomN, relDistance) : 1.0);
+    vec3 ambient = surfaceAmbient * ao + lavaBounce;
+    // without shadow rays nothing tells whether the light gets into a cave: only the depth does
+    float open = (cameraFlags(scene) & RENDER_NO_SHADOWS) != 0u ? 1.0 - underground : 1.0;
+    vec3 sunLight = KEY_COLOR * waterAbsorb * visibility * open;
     vec3 v = -relPos / max(relDistance, 1e-3);
     float f0 = snowCover > 0.5 ? 0.02 : 0.04;
     vec3 color = albedo * (sunLight * ndl + ambient) + e;
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) return vec3(0.5) * ambient; // indirect light only
-    color += sunLight * ggxSpecular(n, v, sunDir, roughness, vec3(f0)) * smoothstep(-0.05, 0.1, dot(geomN, sunDir));
+    color += sunLight * ggxSpecular(n, v, sunDir, roughness, vec3(f0)) * facing;
+    color += headlampLight(inRelPos, inRelPos, n, geomN, v, albedo, roughness, vec3(f0)) * waterAbsorb;
     // sky reflection on wet / smooth ground
     if (roughness < 0.6) {
         vec3 r = reflect(-v, n);
-        vec3 env = SKY_AMBIENT_RADIANCE(r) * sky * smoothstep(-0.2, 0.2, r.y);
+        vec3 env = reflectedAmbient(inRelPos, r, underground) * waterAbsorb;
         color += env * envBrdfApprox(vec3(f0), roughness, max(dot(n, v), 1e-3)) * ao * (1.0 - smoothstep(0.35, 0.6, roughness));
     }
 

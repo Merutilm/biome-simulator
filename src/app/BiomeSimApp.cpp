@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "BiomeSimApp.hpp"
@@ -9,6 +10,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 
@@ -20,6 +22,10 @@
 #include "../terrain/RegionSearch.hpp"
 
 namespace merutilm::biome {
+
+    namespace {
+        constexpr double DOUBLE_TAP_SECONDS = 0.35; // 7 game ticks, as in Minecraft
+    }
 
     BiomeSimApp::~BiomeSimApp() {
         engine->getCore().getLogicalDevice().waitDeviceIdle();
@@ -172,6 +178,8 @@ namespace merutilm::biome {
             std::printf("[dlss] %s\n", dlss.status().c_str());
         }
         createImGuiContext(renderer->imguiRenderContext);
+        // the focused menu would swallow every key: Esc could not close it, released movement keys would stay pressed
+        ImGui::GetIO().ConfigNavCaptureKeyboard = false;
         uiScale = static_cast<float>(rootWindowContext->getSwapchain().getSwapchainExtent().height) / 1080.0f;
         fonts = ui::setupUi(uiScale);
 
@@ -185,13 +193,17 @@ namespace merutilm::biome {
     void BiomeSimApp::applyStartupOverrides() {
         // capture / testing hooks: BIOME_SIM_UI=menu|debug, BIOME_SIM_HOUR=<0..24>, BIOME_SIM_VIEW=<m>
         if (const char *ui = std::getenv("BIOME_SIM_UI")) {
-            menuOpen = std::strncmp(ui, "menu", 4) == 0; // menu[:time|world|graphics|controls]
+            menuOpen = std::strncmp(ui, "menu", 4) == 0; // menu[:time|world|teleport|graphics|controls]
             if (const char *tabName = std::strchr(ui, ':')) optionsMenu.selectTab(tabName + 1);
             debugOverlay = std::strcmp(ui, "debug") == 0;
         }
         if (const char *hour = std::getenv("BIOME_SIM_HOUR")) {
             settings.time.hour = std::clamp(static_cast<float>(std::atof(hour)), 0.0f, 23.99f);
         }
+        if (const char *moon = std::getenv("BIOME_SIM_MOON")) { // moon age 0..1 (0 new, 0.5 full)
+            settings.time.moonAge = std::clamp(static_cast<float>(std::atof(moon)), 0.0f, 1.0f);
+        }
+        if (std::getenv("BIOME_SIM_HEADLAMP")) settings.graphics.headlamp = true;
         if (const char *shafts = std::getenv("BIOME_SIM_SHAFTS")) { // light shaft strength (0 = off)
             settings.graphics.lightShaftStrength = static_cast<float>(std::atof(shafts));
             settings.graphics.lightShafts = settings.graphics.lightShaftStrength != 0.0f;
@@ -224,43 +236,7 @@ namespace merutilm::biome {
         char name[32] = {};
         float eyeHeight = 1.8f, pitch = 1.0f;
         std::sscanf(spec, "%31[^,],%f,%f", name, &eyeHeight, &pitch);
-        // capture hook: BIOME_SIM_BIOME=river|lake,<eye>,<pitch>: nearest river / lake seen from its shore
-        // (lake-frozen / river-frozen: one where the water is frozen, air below -5 degC)
-        if (std::strncmp(name, "river", 5) == 0 || std::strncmp(name, "lake", 4) == 0) {
-            const auto kind = name[0] == 'r' ? calc::InlandWater::RIVER : calc::InlandWater::LAKE;
-            const float maxT = std::strstr(name, "frozen") ? -5.0f : 100.0f;
-            const auto spot = findWaterSpot(streamer->getSeed(), glm::vec2(camera.position.x, camera.position.z), kind,
-                                            eyeHeight, maxT);
-            if (!spot) {
-                std::printf("[biome] %s not found\n", name);
-                return;
-            }
-            camera.position = spot->eye;
-            if (renderer) { renderer->resetHistory(); renderer->resetGi(); }
-            camera.lookAt(spot->lookAt);
-            camera.pitch = glm::radians(pitch);
-            settings.controls.walk = false;
-            std::printf("[biome] %s at (%.1f, %.1f, %.1f)\n", name, spot->eye.x, spot->eye.y, spot->eye.z);
-            std::fflush(stdout);
-            return;
-        }
-        Biome target = Biome::COUNT;
-        for (size_t b = 0; b < BIOME_NAMES.size(); ++b) {
-            if (std::strcmp(BIOME_NAMES[b], name) == 0) target = static_cast<Biome>(b);
-        }
-        if (target == Biome::COUNT) {
-            std::printf("[biome] unknown biome '%s'\n", name);
-            return;
-        }
-        const uint32_t seed = streamer->getSeed();
-        const auto spot = findBiomeSpot(seed, glm::vec2(camera.position.x, camera.position.z), target, eyeHeight);
-        if (!spot) {
-            std::printf("[biome] %s not found\n", name);
-            return;
-        }
-        camera.position = spot->eye;
-        if (renderer) { renderer->resetHistory(); renderer->resetGi(); }
-        camera.lookAt(spot->lookAt);
+        if (!teleport(name, eyeHeight)) return;
         camera.pitch = glm::radians(pitch);
         settings.controls.walk = false;
         // capture hook: BIOME_SIM_AIM_SUN=<deg>: face the sun, pitch = sun elevation + deg (sun in view: flare / glare)
@@ -269,8 +245,51 @@ namespace merutilm::biome {
             camera.lookAt(camera.position + glm::dvec3(sun.x, 0.0, sun.z) * 100.0);
             camera.pitch = std::asin(std::clamp(sun.y, -1.0f, 1.0f)) + glm::radians(static_cast<float>(std::atof(aim)));
         }
-        std::printf("[biome] %s at (%.1f, %.1f, %.1f)\n", name, spot->eye.x, spot->eye.y, spot->eye.z);
+    }
+
+    bool BiomeSimApp::teleport(const char *place, const float eyeHeight) {
+        const uint32_t seed = streamer->getSeed();
+        const glm::vec2 near = {camera.position.x, camera.position.z};
+        std::optional<SpawnPoint> spot;
+        if (std::strncmp(place, "river", 5) == 0 || std::strncmp(place, "lake", 4) == 0) {
+            // -frozen: one where the water is frozen, air below -5 degC
+            const auto kind = place[0] == 'r' ? calc::InlandWater::RIVER : calc::InlandWater::LAKE;
+            spot = findWaterSpot(seed, near, kind, eyeHeight, std::strstr(place, "frozen") ? -5.0f : 100.0f);
+        } else {
+            const auto name = std::ranges::find_if(BIOME_NAMES, [&](const char *n) { return std::strcmp(n, place) == 0; });
+            if (name == BIOME_NAMES.end()) {
+                std::printf("[biome] unknown biome '%s'\n", place);
+                return false;
+            }
+            const auto target = static_cast<Biome>(name - BIOME_NAMES.begin());
+            if (target == Biome::OCEAN) { // no ground to stand on: at the sea surface, above a deep enough seabed
+                if (const auto xz = findSea(seed, near, 20.0f)) {
+                    const glm::dvec3 eye = {xz->x, Constants::SEA_LEVEL + eyeHeight, xz->y};
+                    spot = SpawnPoint{.eye = eye, .lookAt = eye + glm::dvec3(std::sin(camera.yaw), 0, std::cos(camera.yaw))};
+                }
+            } else {
+                spot = findBiomeSpot(seed, near, target, eyeHeight);
+            }
+        }
+        if (!spot) {
+            std::printf("[biome] %s not found\n", place);
+            std::fflush(stdout);
+            return false;
+        }
+        camera.position = spot->eye;
+        camera.lookAt(spot->lookAt);
+        if (renderer) { renderer->resetHistory(); renderer->resetGi(); }
+        std::printf("[biome] %s at (%.1f, %.1f, %.1f)\n", place, spot->eye.x, spot->eye.y, spot->eye.z);
         std::fflush(stdout);
+        return true;
+    }
+
+    void BiomeSimApp::teleportFromMenu(const char *place) {
+        teleportFailed = !teleport(place, settings.controls.eyeHeight);
+        if (teleportFailed) return;
+        verticalSpeed = 0;
+        airborne = false;
+        menuOpen = false;
     }
 
     void BiomeSimApp::respawn() {
@@ -304,7 +323,7 @@ namespace merutilm::biome {
                 }
             }
         }
-        // capture hook: BIOME_SIM_FEATURE=cenote | fissure:<y> | tube:<y>
+        // capture hook: BIOME_SIM_FEATURE=cenote | hall:<y> | fissure:<y> | tube:<y>
         if (const char *feature = std::getenv("BIOME_SIM_FEATURE")) {
             std::optional<SpawnPoint> spot;
             const glm::vec2 near = {spawn.eye.x, spawn.eye.z};
@@ -316,6 +335,8 @@ namespace merutilm::biome {
                 if (auto rim = findCenote(seed, near)) {
                     spot = SpawnPoint{rim->lookAt + glm::dvec3(0, 35, 0), rim->lookAt + glm::dvec3(10, 35, 0)};
                 }
+            } else if (std::sscanf(feature, "hall:%f", &y) == 1) {
+                spot = findCaveSpot(seed, y, near, 20.0f, 60.0f); // 20 m free to both sides
             } else if (std::sscanf(feature, "fissure:%f", &y) == 1) {
                 spot = findCaveSpot(seed, y, near, 1.2f, 40.0f,
                                     [seed](glm::vec3 p) { return calc::fissure_density(p, seed) < -0.4f; });
@@ -356,6 +377,7 @@ namespace merutilm::biome {
                           glm::dvec3(0, 100.0 * std::tan(glm::radians(std::atof(lookSun))), 0));
         }
         readyPrinted = false;
+        giStale = true;
         std::printf("[spawn] seed %u at (%.1f, %.1f, %.1f)\n", seed, spawn.eye.x, spawn.eye.y, spawn.eye.z);
         std::fflush(stdout);
     }
@@ -370,16 +392,21 @@ namespace merutilm::biome {
         events.keyboard.onKeyDown.add([this](const int key) {
             if (key == GLFW_KEY_ESCAPE) menuOpen = !menuOpen;
             if (key == GLFW_KEY_F3) debugOverlay = !debugOverlay;
-            if (key == GLFW_KEY_F && !menuOpen) settings.controls.walk = !settings.controls.walk;
-        });
-        events.mouseDrag.onMouseDrag.add([this](const int button, int, int, const int dx, const int dy) {
-            if (menuOpen || button != GLFW_MOUSE_BUTTON_LEFT || ImGui::GetIO().WantCaptureMouse) {
-                return;
+            if (menuOpen) return;
+            const double now = rootWindowContext->getWindow()->getTime();
+            // events are timed per frame: allow for one more at low frame rates
+            const double doubleTapSeconds = DOUBLE_TAP_SECONDS + smoothedFrameMs * 1e-3;
+            if (key == GLFW_KEY_F) toggleFlying();
+            if (key == GLFW_KEY_L) settings.graphics.headlamp = !settings.graphics.headlamp;
+            if (key == GLFW_KEY_SPACE) {
+                const bool doubleTap = now - lastSpaceTime < doubleTapSeconds;
+                if (doubleTap) toggleFlying();
+                lastSpaceTime = doubleTap ? -1 : now; // a third tap starts over
             }
-            constexpr float RADIANS_PER_PIXEL = 0.0025f;
-            const float k = RADIANS_PER_PIXEL * settings.controls.mouseSensitivity;
-            camera.yaw -= static_cast<float>(dx) * k;
-            camera.pitch = std::clamp(camera.pitch - static_cast<float>(dy) * k, -1.5f, 1.5f);
+            if (key == GLFW_KEY_W) {
+                sprintLatched = now - lastForwardTime < doubleTapSeconds;
+                lastForwardTime = now;
+            }
         });
         lastTime = window.getTime();
     }
@@ -397,6 +424,7 @@ namespace merutilm::biome {
         view.farPlane = settings.graphics.viewDistance * 1.5f;
         const glm::vec3 sun = sunDirection();
         const float intensity = 2.3f * glm::smoothstep(-0.05f, 0.20f, sun.y);
+        const uint32_t moonAge = static_cast<uint32_t>(settings.time.moonAge * MOON_AGE_STEPS) % MOON_AGE_STEPS;
         // integer chunk + fraction: the shaders subtract chunk coordinates in integers
         const glm::dvec3 chunk = glm::floor(camera.position / Constants::CHUNK_SIZE0);
         const glm::dvec3 frac = camera.position - chunk * Constants::CHUNK_SIZE0;
@@ -404,8 +432,10 @@ namespace merutilm::biome {
                          .cameraChunk = glm::ivec4(glm::ivec3(chunk), static_cast<int>(streamer->getSeed())),
                          .cameraFrac = glm::vec4(glm::vec3(frac), static_cast<float>(sceneTime)),
                          .sunDir = glm::vec4(sun, intensity),
-                         .params = glm::vec4(settings.graphics.viewDistance, static_cast<float>(cameraDepth),
+                         .params = glm::vec4(packViewAndMist(settings.graphics.viewDistance, mistLevel), static_cast<float>(cameraDepth),
                                              static_cast<float>(cameraFlags |
+                                                                (moonAge << MOON_AGE_SHIFT) |
+                                                                (settings.graphics.headlamp ? RENDER_HEADLAMP : 0u) |
                                                                 (settings.graphics.shadows ? 0u : RENDER_NO_SHADOWS) |
                                                                 (settings.graphics.waterReflections ? 0u : RENDER_NO_REFLECTIONS) |
                                                                 (settings.world.weather == SimSettings::World::Weather::STORM ? RENDER_WEATHER_STORM : 0u) |
@@ -423,6 +453,37 @@ namespace merutilm::biome {
             cameraFlags |= CAMERA_IN_ROCK; // LOD-0 density: what is drawn around the camera
         } else if (camera.position.y < Constants::SEA_LEVEL && cameraDepth < 0.0) {
             cameraFlags |= CAMERA_IN_WATER;
+        }
+    }
+
+    glm::vec2 BiomeSimApp::surroundingPoint(const int index) const {
+        const float angle = 6.2831853f * static_cast<float>(index % 8) / 8.0f;
+        const float distance = index == 16 ? 0.0f : index < 8 ? 900.0f : 2000.0f;
+        return glm::vec2(camera.position.x, camera.position.z) + glm::vec2(std::cos(angle), std::sin(angle)) * distance;
+    }
+
+    void BiomeSimApp::updateMist(const float dt) {
+        const bool jumped = exposureResetFrames > 0; // first frames, teleports
+        if (jumped || frameCount % 30 == 0) {
+            const uint32_t seed = streamer->getSeed();
+            const float plateau = calc::continent(surroundingPoint(SURROUNDING_POINTS - 1), seed).plateau;
+            const float amount = glm::smoothstep(500.0f, 2000.0f, plateau);
+            mistTarget = 0;
+            if (amount > 0.0f) {
+                std::array<float, SURROUNDING_POINTS> heights{};
+                for (int k = 0; k < SURROUNDING_POINTS; ++k) {
+                    float mountain;
+                    heights[k] = calc::base_height(surroundingPoint(k), seed, &mountain);
+                }
+                // the valley floors around; toward the edge of the plateau the mist sinks into the ground
+                std::ranges::nth_element(heights, heights.begin() + 3);
+                mistTarget = std::max(heights[3] - 10.0f - 250.0f * (1.0f - amount), 0.0f);
+            }
+        }
+        if (jumped || mistTarget == 0.0f || mistLevel == 0.0f) {
+            mistLevel = mistTarget;
+        } else {
+            mistLevel += (mistTarget - mistLevel) * (1.0f - std::exp(-dt / 4.0f));
         }
     }
 
@@ -459,50 +520,100 @@ namespace merutilm::biome {
         std::fflush(stdout);
     }
 
+    void BiomeSimApp::updateLook() {
+        GLFWwindow *handle = rootWindowContext->getWindow()->getWindow();
+        const bool capture = !menuOpen;
+        glm::dvec2 cursor;
+        if (capture != cursorCaptured) {
+            cursorCaptured = capture;
+            glfwSetInputMode(handle, GLFW_CURSOR, capture ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+            glfwGetCursorPos(handle, &lastCursor.x, &lastCursor.y); // no jump by the distance moved in the menu
+        }
+        glfwGetCursorPos(handle, &cursor.x, &cursor.y);
+        const glm::vec2 delta = cursor - lastCursor;
+        lastCursor = cursor;
+        if (!capture) return;
+        constexpr float RADIANS_PER_PIXEL = 0.0025f;
+        const float k = RADIANS_PER_PIXEL * settings.controls.mouseSensitivity;
+        camera.yaw -= delta.x * k;
+        camera.pitch = std::clamp(camera.pitch - delta.y * k, -1.5f, 1.5f);
+    }
+
+    void BiomeSimApp::toggleFlying() {
+        settings.controls.walk = !settings.controls.walk;
+        airborne = settings.controls.walk;
+        verticalSpeed = 0;
+    }
+
     void BiomeSimApp::moveCamera(const float dt) {
         vkh::PlatformWindow &window = *rootWindowContext->getWindow();
-        const float speed = settings.controls.moveSpeed * (window.isKeyPressed(GLFW_KEY_LEFT_SHIFT) ? 4.0f : 1.0f) * dt;
-        glm::vec3 f = camera.forward();
-        if (settings.controls.walk) {
-            f = glm::normalize(glm::vec3(f.x, 0.0f, f.z) + glm::vec3(0, 0, 1e-6f));
-        }
-        const glm::vec3 r = glm::normalize(glm::cross(f, glm::vec3(0, 1, 0)));
+        const bool forward = window.isKeyPressed(GLFW_KEY_W);
+        const bool descend = window.isKeyPressed(GLFW_KEY_LEFT_CONTROL); // sneak (walking) / descend (flying)
+        sprintLatched = sprintLatched && forward;
+        const bool sneak = settings.controls.walk && descend;
+        const bool sprint = forward && !sneak && (sprintLatched || window.isKeyPressed(GLFW_KEY_LEFT_SHIFT));
+        const float speed = settings.controls.moveSpeed * (sprint ? 4.0f : sneak ? 0.3f : 1.0f) * dt;
+        // horizontal in both modes: looking up or down does not change the height
+        const glm::dvec3 f = {std::sin(camera.yaw), 0.0, std::cos(camera.yaw)};
+        const glm::dvec3 r = glm::cross(f, glm::dvec3(0, 1, 0));
         glm::dvec3 delta = {0, 0, 0};
-        if (window.isKeyPressed(GLFW_KEY_W)) delta += glm::dvec3(f);
-        if (window.isKeyPressed(GLFW_KEY_S)) delta -= glm::dvec3(f);
-        if (window.isKeyPressed(GLFW_KEY_D)) delta += glm::dvec3(r);
-        if (window.isKeyPressed(GLFW_KEY_A)) delta -= glm::dvec3(r);
+        if (forward) delta += f;
+        if (window.isKeyPressed(GLFW_KEY_S)) delta -= f;
+        if (window.isKeyPressed(GLFW_KEY_D)) delta += r;
+        if (window.isKeyPressed(GLFW_KEY_A)) delta -= r;
+        if (glm::length(delta) > 1.0) delta = glm::normalize(delta); // diagonals are not faster
         if (!settings.controls.walk) {
-            if (window.isKeyPressed(GLFW_KEY_E)) delta.y += 1.0;
-            if (window.isKeyPressed(GLFW_KEY_Q)) delta.y -= 1.0;
+            if (window.isKeyPressed(GLFW_KEY_SPACE)) delta.y += 1.0;
+            if (descend) delta.y -= 1.0;
         }
         camera.position += delta * static_cast<double>(speed);
 
         updateCameraMedium();
-        if (settings.controls.walk) {
-            // no collision: walking only follows the ground. Underground: the cave floor below the feet (falling
-            // when there is none within reach); elsewhere the surface or the sea surface.
-            const double eye = settings.controls.eyeHeight;
-            if (cameraDepth > 3.0 && !(cameraFlags & CAMERA_IN_ROCK)) {
-                const float floor = calc::floor_below(static_cast<float>(camera.position.x),
-                                                      static_cast<float>(camera.position.y - eye + 1.0),
-                                                      static_cast<float>(camera.position.z), streamer->getSeed(), 300.0f);
-                if (std::isnan(floor)) {
-                    camera.position.y -= 40.0 * dt;
-                } else {
-                    camera.position.y += (floor + eye - camera.position.y) * std::min(1.0, dt * 12.0);
-                }
-            } else {
-                const double target = std::max(static_cast<double>(surfaceHeight), static_cast<double>(Constants::SEA_LEVEL)) + eye;
-                camera.position.y += (target - camera.position.y) * std::min(1.0, dt * 12.0);
-            }
-        }
+        if (settings.controls.walk) moveVertically(dt);
 
         const float turn = dt * settings.controls.mouseSensitivity;
         if (window.isKeyPressed(GLFW_KEY_LEFT)) camera.yaw += turn;
         if (window.isKeyPressed(GLFW_KEY_RIGHT)) camera.yaw -= turn;
         if (window.isKeyPressed(GLFW_KEY_UP)) camera.pitch = std::min(camera.pitch + turn, 1.5f);
         if (window.isKeyPressed(GLFW_KEY_DOWN)) camera.pitch = std::max(camera.pitch - turn, -1.5f);
+    }
+
+    double BiomeSimApp::groundBelow() const {
+        if (cameraDepth > 3.0 && !(cameraFlags & CAMERA_IN_ROCK)) {
+            return calc::floor_below(static_cast<float>(camera.position.x),
+                                     static_cast<float>(camera.position.y - settings.controls.eyeHeight + 1.0),
+                                     static_cast<float>(camera.position.z), streamer->getSeed(), 300.0f);
+        }
+        return std::max(static_cast<double>(surfaceHeight), static_cast<double>(Constants::SEA_LEVEL));
+    }
+
+    void BiomeSimApp::moveVertically(const float dt) {
+        constexpr double GRAVITY = 32.0;    // m/s^2, Minecraft
+        constexpr double JUMP_SPEED = 9.0;  // m/s: ~1.27 m high
+        constexpr double MAX_FALL_SPEED = 78.0;
+        constexpr double SNEAK_DROP = 0.35; // m, eye height while sneaking
+        const vkh::PlatformWindow &window = *rootWindowContext->getWindow();
+        const double eye = settings.controls.eyeHeight - (window.isKeyPressed(GLFW_KEY_LEFT_CONTROL) ? SNEAK_DROP : 0.0);
+        // no collision: walking only follows the ground
+        const double target = groundBelow() + eye;
+        if (!airborne && std::isnan(target)) {
+            airborne = true;
+            verticalSpeed = 0;
+        }
+        if (!airborne && window.isKeyPressed(GLFW_KEY_SPACE)) {
+            airborne = true;
+            verticalSpeed = JUMP_SPEED;
+        }
+        if (!airborne) {
+            camera.position.y += (target - camera.position.y) * std::min(1.0, dt * 12.0);
+            return;
+        }
+        camera.position.y += verticalSpeed * dt - 0.5 * GRAVITY * dt * dt;
+        verticalSpeed = std::max(verticalSpeed - GRAVITY * dt, -MAX_FALL_SPEED);
+        if (verticalSpeed <= 0 && camera.position.y <= target) { // false without a floor (NaN)
+            camera.position.y = target;
+            airborne = false;
+        }
     }
 
     void BiomeSimApp::update() {
@@ -522,31 +633,43 @@ namespace merutilm::biome {
         }
         if (regenerateRequested) {
             regenerateRequested = false;
+            teleportFailed = false;
             respawn();
+        }
+        if (teleportRequested != nullptr) {
+            teleportFromMenu(teleportRequested);
+            teleportRequested = nullptr;
         }
         if (renderScaleChanged) {
             renderScaleChanged = false;
             recreateContexts(rootWindowContext->getSwapchain().getSwapchainExtent());
         }
         if (!settings.time.paused) {
-            settings.time.hour = std::fmod(settings.time.hour + dt * settings.time.speed / 3600.0f, 24.0f);
+            constexpr float SYNODIC_MONTH = 29.53f * 24.0f; // hours, new moon to new moon
+            const float hours = dt * settings.time.speed / 3600.0f;
+            settings.time.hour = std::fmod(settings.time.hour + hours, 24.0f);
+            settings.time.moonAge = std::fmod(settings.time.moonAge + hours / SYNODIC_MONTH, 1.0f);
         }
+        updateLook();
         if (!menuOpen) {
             moveCamera(dt);
         }
         updateCameraMedium();
+        updateMist(dt);
 
         streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.viewDistance));
         streamer->update(camera.position);
-        vegetation->update(camera.position);
+        vegetation->update(camera.position, cameraDepth);
+        if (giStale && streamer->idle() && vegetation->settled()) {
+            renderer->resetGi();
+            giStale = false;
+        }
         if (frameCount % 30 == 0) {
             // inland water grid (swamps, rivers, lakes) only when some is near: 17 samples out to 2.4 km
             // (rivers are narrow: the ring samples test the valley weight, which reaches ~100 m beyond the banks)
             bool inlandNear = false;
-            for (int k = 0; k < 17 && !inlandNear; ++k) {
-                const float a = 6.2831853f * static_cast<float>(k % 8) / 8.0f;
-                const float d = k == 16 ? 0.0f : k < 8 ? 900.0f : 2000.0f;
-                const glm::vec2 xz = glm::vec2(camera.position.x, camera.position.z) + glm::vec2(std::cos(a), std::sin(a)) * d;
+            for (int k = 0; k < SURROUNDING_POINTS && !inlandNear; ++k) {
+                const glm::vec2 xz = surroundingPoint(k);
                 float mountain;
                 calc::InlandWater water;
                 const float base = calc::base_height_water(xz, streamer->getSeed(), &mountain, water);
@@ -685,9 +808,9 @@ namespace merutilm::biome {
             }
             const VegetationLibrary::Stats &vs = vegetation->getStats();
             const GrassSystem::Stats &gs = grass->getStats();
-            std::printf("[vegetation] cells %u + %u, instances %llu, drawn %u in %u draws (%.2f M tris), shadow casters %u, "
+            std::printf("[vegetation] cells %u + %u + %u, instances %llu, drawn %u in %u draws (%.2f M tris), shadow casters %u, "
                         "meshes %u (%.1f MiB, BLAS %.1f MiB)\n",
-                        vs.treeCells, vs.shrubCells, static_cast<unsigned long long>(vs.instances), vs.drawn, vs.draws,
+                        vs.treeCells, vs.shrubCells, vs.dripstoneCells, static_cast<unsigned long long>(vs.instances), vs.drawn, vs.draws,
                         static_cast<double>(vs.drawnTriangles) / 1e6, vs.shadowCasters, vs.meshes,
                         static_cast<double>(vs.meshBytes) / (1024.0 * 1024.0),
                         static_cast<double>(vs.blasBytes) / (1024.0 * 1024.0));
@@ -767,6 +890,7 @@ namespace merutilm::biome {
                                                               .positionZ = camera.position.z,
                                                               .triangles = streamer->getStats().triangles,
                                                               .validationPassed = streamer->getStats().validation.passed(),
+                                                              .teleportFailed = teleportFailed,
                                                               .outputExtent = output,
                                                               .internalExtent = internal,
                                                               .dlssAvailable = dlss.available(),
@@ -775,6 +899,7 @@ namespace merutilm::biome {
             if (actions.resume) menuOpen = false;
             if (actions.quit) quitRequested = true;
             if (actions.regenerate) regenerateRequested = true;
+            if (actions.teleport != nullptr) teleportRequested = actions.teleport;
             if (actions.treeLineup) {
                 showTreeLineup();
                 menuOpen = false;

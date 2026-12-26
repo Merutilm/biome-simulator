@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Sea surface: GRID_QUADS^2 quads centred on the camera, uniform 0.5 m cells near the camera growing quartically to
 // the view distance. The centre snaps to the 0.5 m lattice so near vertices stay fixed in the world (no swimming).
@@ -38,7 +39,7 @@ void main() {
     int quad = gl_VertexIndex / 6;
     ivec2 cell = ivec2(quad % GRID_QUADS, quad / GRID_QUADS) + CORNERS[gl_VertexIndex % 6];
     bool swamp = gl_InstanceIndex == 1;
-    float radius = swamp ? SWAMP_RADIUS : scene.params.x * 1.5;
+    float radius = swamp ? SWAMP_RADIUS : viewDistance(scene) * 1.5;
 
     vec3 cam = cameraWorld(scene);
     vec2 centre = floor(cam.xz / INNER_CELL) * INNER_CELL;

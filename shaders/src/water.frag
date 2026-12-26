@@ -5,6 +5,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Sea surface: Gerstner normal (vertex) + fine noise ripples, Schlick Fresnel (F0 = 0.02), sun glint, and ray-traced
 // reflections: the reflected ray is tested against the terrain TLAS; a hit is shaded like the terrain itself
@@ -34,21 +35,21 @@ layout (location = 0) out vec4 outColor;
 const float REFLECTION_DISTANCE = 6000.0;
 
 // reflected radiance along r from the water point (camera-relative position rel)
-vec3 reflectedRadiance(vec3 rel, vec3 r, vec3 sunDir) {
+vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
     vec3 origin = rel + scene.cameraFrac.xyz + vec3(0.0, 0.05, 0.0);
     rayQueryEXT query;
     rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, r, REFLECTION_DISTANCE);
     while (rayQueryProceedEXT(query)) {
     }
     if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
-        return skyColor(r, sunDir) + nightSky(r, sunDir, 0.0, scene.cameraFrac.w); // moon / stars on still water
+        return skyColor(r, sky) + nightSky(r, sky, 0.0, scene.cameraFrac.w); // moon / stars on still water
     }
     float t = rayQueryGetIntersectionTEXT(query, true);
     uint slot = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
     if (slot >= VEGETATION_INSTANCE_BIT) {
         // trees: flat foliage tone, lit by the sun if the hit faces it (no vegetation buffers bound here)
         vec3 hitRel = rel + r * t;
-        vec3 foliage = vec3(0.05, 0.10, 0.03) * (SUN_COLOR * scene.sunDir.w * 0.5 + SKY_AMBIENT);
+        vec3 foliage = ((slot & ROCK_INSTANCE_BIT) != 0u ? vec3(0.20, 0.19, 0.17) : vec3(0.05, 0.10, 0.03)) * (SUN_COLOR * scene.sunDir.w * 0.5 + SKY_AMBIENT);
         return sceneFog(foliage, r * (length(rel) + t), scene);
     }
     uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
@@ -80,13 +81,13 @@ vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow) {
     vec3 n = vec3(0.0, 1.0, 0.0);
     vec3 keyDir = KEY_DIR;
     float sun = KEY_ON ? max(keyDir.y, 0.0) * sunVisibility(rel, n, keyDir) * cloudShadow(p, keyDir) : 0.0;
-    vec3 lit = albedo * (KEY_COLOR * sun + ambientIrradiance(rel, n, n, false));
+    vec3 lit = albedo * (KEY_COLOR * sun + ambientIrradiance(rel, n, n, 0.0));
     vec3 v = normalize(-rel);
     float fresnel = 0.02 + 0.98 * pow(1.0 - max(v.y, 0.0), 5.0);
     vec3 r = reflect(-v, n);
-    lit = mix(lit, skyColor(r, sunDir), fresnel * (1.0 - snow) * 0.5);
+    lit = mix(lit, skyColor(r, SKY_LIGHT), fresnel * (1.0 - snow) * 0.5);
     float sparkle = pow(max(dot(normalize(v + sunDir), n), 0.0), 400.0) * 8.0 * (1.0 - snow) * sun;
-    return lit + SUN_COLOR * sparkle;
+    return lit + SUN_COLOR * sparkle + headlampLight(rel, rel, n, n, v, albedo, 0.4, vec3(0.02));
 }
 
 void main() {
@@ -96,9 +97,10 @@ void main() {
     if (river && inRiver < 0.5) discard; // coarse far grid cells: water ends halfway to a dry vertex
     vec3 p = inWorldPos;
     float t = scene.cameraFrac.w;
-    vec3 sunDir = normalize(scene.sunDir.xyz);
+    SkyLight sky = SKY_LIGHT;
+    vec3 sunDir = sky.sunDir;
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
-        outColor = vec4(inRockView(vec3(0, 1, 0), inRelPos, vec3(0.0)), 1.0);
+        outColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
     {
@@ -132,23 +134,23 @@ void main() {
     vec3 v = normalize(-inRelPos);
     float cosTheta = max(dot(n, v), 0.0);
     float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0);
-    vec3 deep = (swamp ? vec3(0.018, 0.022, 0.010) : river ? vec3(0.018, 0.055, 0.060) : vec3(0.02, 0.09, 0.13)) *
-                mix(0.08, 1.0, daylight(sunDir));
+    vec3 deep = (swamp ? vec3(0.018, 0.022, 0.010) : river ? vec3(0.018, 0.055, 0.060) : vec3(0.02, 0.09, 0.13)) * skyLevel(sky);
     vec3 color;
     if (!inland && (cameraFlags(scene) & CAMERA_IN_WATER) != 0u) {
         // seen from below: bright transmitted sky near the vertical, total internal reflection beyond ~49 degrees
         float up = abs(normalize(inRelPos).y);
-        color = mix(waterColor(SEA_LEVEL, sunDir), skyColor(vec3(0, 1, 0), sunDir) * 0.6, smoothstep(0.62, 0.8, up));
+        color = mix(waterColor(SEA_LEVEL, sky), skyColor(vec3(0, 1, 0), sky) * 0.6, smoothstep(0.62, 0.8, up));
         outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
         return;
     }
     vec3 r = reflect(-v, n);
     r.y = abs(r.y) + 1e-3; // wave normals can reflect below the horizon
     r = normalize(r);
-    vec3 reflection = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) != 0u ? skyColor(r, sunDir)
-                                                                          : reflectedRadiance(inRelPos, r, sunDir);
+    vec3 reflection = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) != 0u ? skyColor(r, sky)
+                                                                          : reflectedRadiance(inRelPos, r, sky);
     // sun glint (GGX-ish lobe) gated by the sun's visibility from the water
-    vec3 h = normalize(v + KEY_DIR); // the moon's glitter path at night
+    vec3 keyDir = KEY_DIR;
+    vec3 h = normalize(v + keyDir); // the moon's glitter path at night
     float glint = pow(max(dot(n, h), 0.0), 900.0) * 60.0;
     // shallows: water depth over the (base) terrain -> sediment turbidity, clearer water, shore foam
     uint seed = uint(scene.cameraChunk.w);
@@ -156,12 +158,12 @@ void main() {
     float ground = baseHeight(p.xz, seed, mountain); // carved bed for rivers and lakes
     float waterDepth = max(p.y - ground, 0.0);
     float shallow = 1.0 - smoothstep(0.0, 7.0, waterDepth);
-    vec3 sediment = (swamp ? vec3(0.035, 0.032, 0.018) : river ? vec3(0.06, 0.07, 0.05) : vec3(0.075, 0.085, 0.060)) *
-                    mix(0.08, 1.0, daylight(sunDir));
+    vec3 sediment = (swamp ? vec3(0.035, 0.032, 0.018) : river ? vec3(0.06, 0.07, 0.05) : vec3(0.075, 0.085, 0.060)) * skyLevel(sky);
     float stir = 0.6 + 0.4 * gradientNoise(vec3(p.xz * 0.05, t * 0.05), 79u);
     deep = mix(deep, sediment, shallow * stir * (swamp ? 0.5 : 0.85));
-    float sunVis = cloudShadow(p, sunDir);
-    color = mix(deep, reflection, fresnel) + KEY_COLOR * glint * fresnel * sunVis;
+    float keyVis = cloudShadow(p, keyDir); // clouds in front of the sun, at night of the moon
+    color = mix(deep, reflection, fresnel) + KEY_COLOR * glint * fresnel * keyVis;
+    color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02));
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
     if (!inland) {
@@ -170,6 +172,7 @@ void main() {
         float breakup = gradientNoise(vec3(p.xz * 0.9, t * 0.3), 81u) * 0.5 + 0.5;
         float foam = (1.0 - smoothstep(0.0, 1.4, waterDepth)) * smoothstep(0.2, 0.9, swash) * smoothstep(0.35, 0.75, breakup);
         foam = max(foam, (1.0 - smoothstep(0.0, 0.18, waterDepth)) * smoothstep(0.25, 0.6, breakup));
+        float sunVis = keyDir == sunDir ? keyVis : cloudShadow(p, sunDir);
         vec3 foamLight = SUN_COLOR * scene.sunDir.w * max(sunDir.y, 0.0) * sunVis + SKY_AMBIENT;
         color = mix(color, vec3(0.85, 0.88, 0.9) * foamLight, foam * 0.9);
         alpha = mix(alpha, 1.0, foam);

@@ -3,6 +3,7 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Far tree impostor: a procedural silhouette (conifer cone with tiers, broadleaf crown, wide flat canopy; clumps of
 // several crowns beyond band 0) with leafy noise edges, a pseudo-volumetric normal (sphere / cone around the
@@ -104,7 +105,7 @@ void main() {
         shadow *= cloudShadow(p, sunDir);
     }
     float selfShade = mix(0.45, 1.0, clamp(inUV.y * 1.2, 0.0, 1.0)); // inner / lower canopy is darker
-    vec3 ambient = skyAmbient(normalize(scene.sunDir.xyz), p.y) * (0.55 + 0.45 * worldN.y) * selfShade;
+    vec3 ambient = skyAmbient(SKY_LIGHT, p.y) * (0.55 + 0.45 * worldN.y) * selfShade;
     vec3 color = albedo * (KEY_COLOR * wrap * shadow * 0.9 * mix(0.6, 1.0, selfShade) + ambient);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
 }

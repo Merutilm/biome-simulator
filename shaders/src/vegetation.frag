@@ -3,6 +3,7 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Vegetation shading: two-sided leaves (normal flipped toward the viewer) with back-lit translucency, bark, glowing
 // mushroom spots. Sun shadows from the same TLAS as the terrain (trees shadow the ground, each other and themselves).
@@ -23,7 +24,10 @@ layout (location = 3) flat in uint inMaterial;
 layout (location = 4) in float inHeight;
 layout (location = 5) in vec2 inUv;
 layout (location = 6) flat in uint inKind;
+layout (location = 7) in vec3 inRestPos;
 layout (location = 0) out vec4 outColor;
+
+layout (early_fragment_tests) in; // the depth pass (leaf_depth.frag) already cut the leaf shapes out
 
 const uint MATERIAL_BARK = 0u;
 const uint MATERIAL_LEAF = 1u;
@@ -47,6 +51,8 @@ void main() {
     bool leaf = inMaterial == MATERIAL_LEAF;
     bool grass = (inKind & 8u) != 0u;
     bool rock = (inKind & 4u) != 0u;
+    bool dripstone = (inKind & 16u) != 0u; // stands or hangs in a cave: no sky light
+    float underground = dripstone ? 1.0 : 0.0;
     uint card = inKind & 3u;
     // leaves carry crown-bent shading normals (both faces shade alike, the canopy reads as a volume): no flip
     vec3 albedo = inAlbedo * inAlbedo; // stored as sqrt (gamma 2)
@@ -59,15 +65,13 @@ void main() {
     float near = 1.0 - smoothstep(25.0, 70.0, distance);
     float texDetail = 1.0 - smoothstep(150.0, 600.0, distance);
 
-    // leaf cards: alpha-tested cluster textures (coverage kept through the mips: threshold scaled by the lod)
+    // leaf cards: cluster textures (their shapes are cut out in leaf_depth.frag)
     vec4 leafTex = vec4(1.0);
     if (leaf && card < 3u) {
         int layer = MAT_LEAF_BROAD + int(card);
         leafTex = texture(matAlbedo, vec3(inUv, float(layer)));
-        float lod = textureQueryLod(matAlbedo, inUv).x;
         vec4 surf = texture(matSurface, vec3(inUv, float(layer)));
         n = perturbNormal(n, inRelPos, inUv, vec3(surf.xy * 2.0 - 1.0, 1.0) * vec3(0.8, 0.8, 1.0));
-        if (leafTex.a * (1.0 + 0.3 * max(lod, 0.0)) < 0.5) discard;
         albedo *= leafTex.rgb / max(materialMean(layer), vec3(0.02));
         roughness = surf.b;
         cavity = surf.a;
@@ -82,7 +86,13 @@ void main() {
         n = srf.normal;
         roughness = srf.roughness;
         cavity = srf.ao;
-        float moss = smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
+        if (!dripstone) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, 0.45, distance, cavity);
+        if (dripstone) {
+            n = caveRoughness(chunkPos, scene.cameraChunk.xyz, n, distance, cavity);
+            // water runs over all of them: never quite dry
+            caveSurface(pw, geomN, max(caveWetness(pw, uint(scene.cameraChunk.w)), 0.5), albedo, n, roughness);
+        }
+        float moss = dripstone ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
         albedo = mix(albedo, vec3(0.10, 0.16, 0.05), moss * 0.7);
     } else if (inMaterial == MATERIAL_BARK) {
         if (abs(n.y) < 0.75 && texDetail > 0.0) {
@@ -98,12 +108,18 @@ void main() {
             vec4 sz = texture(matSurface, vec3(uvZ, float(MAT_BARK)));
             vec3 tex = ax.rgb * wxz.x + az.rgb * wxz.y;
             albedo *= mix(vec3(1.0), tex / max(materialMean(MAT_BARK), vec3(0.02)), texDetail);
+            // the same bark again, 3.2 x wider and 4 x taller: deep furrows between the ridges of thick trunks
+            vec2 coarse = vec2(40.0, 10.0) / 64.0;
+            vec4 cx = texture(matSurface, vec3(vec2(chunkPos.z, chunkPos.y) * coarse, float(MAT_BARK)));
+            vec4 cz = texture(matSurface, vec3(vec2(chunkPos.x, chunkPos.y) * coarse, float(MAT_BARK)));
             // whiteout onto the two vertical projections
-            vec2 tx = (sx.xy * 2.0 - 1.0) * texDetail, tz = (sz.xy * 2.0 - 1.0) * texDetail;
+            vec2 tx = ((sx.xy * 2.0 - 1.0) * 1.5 + (cx.xy * 2.0 - 1.0) * 1.3) * texDetail;
+            vec2 tz = ((sz.xy * 2.0 - 1.0) * 1.5 + (cz.xy * 2.0 - 1.0) * 1.3) * texDetail;
             vec3 nx = vec3(tx + n.zy, abs(n.x) * sign(n.x));
             vec3 nz = vec3(tz + n.xy, abs(n.z) * sign(n.z));
             n = normalize(nx.zyx * wxz.x + nz.xyz * wxz.y);
-            cavity = mix(1.0, sx.a * wxz.x + sz.a * wxz.y, texDetail);
+            cavity = mix(1.0, sx.a * cx.a * wxz.x + sz.a * cz.a * wxz.y, texDetail);
+            albedo *= mix(1.0, cavity, 0.5);
             roughness = 0.9;
         } else if (abs(n.y) >= 0.75) {
             // horizontal bark-material surfaces (mushroom caps, gill undersides): soft mottling
@@ -129,27 +145,25 @@ void main() {
         albedo = mix(albedo, vec3(0.85, 0.95, 0.92), glow);
     }
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
-        outColor = vec4(inRockView(n, inRelPos, emission), 1.0);
+        outColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
 
     vec3 sunDir = KEY_DIR; // the moon at night
     vec3 p = pw;
-    uint seed = uint(scene.cameraChunk.w);
-    float mountain;
-    float depth = baseHeight(p.xz, seed, mountain) - p.y;
-    float underground = smoothstep(6.0, 18.0, depth);
     float visibility = 0.0;
     float ndl = dot(n, sunDir);
     float back = leaf ? max(-ndl, 0.0) : 0.0;
-    if ((max(ndl, 0.0) > 0.0 || back > 0.0) && KEY_ON && underground < 1.0 &&
+    if ((max(ndl, 0.0) > 0.0 || back > 0.0) && KEY_ON &&
         (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u) {
-        // leaves: offset along the face toward the sun so the leaf itself does not occlude its translucency
-        visibility = sunVisibility(inRelPos, dot(geomN, sunDir) >= 0.0 ? geomN : -geomN, sunDir);
+        // leaves: offset along the face toward the sun so the leaf itself does not occlude its translucency.
+        // From the rest position: the TLAS holds the plants without wind, a ray from the swaying surface would start
+        // in front of and behind its own leaves in turn (flickering self-shadows)
+        visibility = sunVisibility(inRestPos, dot(geomN, sunDir) >= 0.0 ? geomN : -geomN, sunDir);
     } else if ((cameraFlags(scene) & RENDER_NO_SHADOWS) != 0u) {
-        visibility = 1.0;
+        visibility = 1.0 - underground;
     }
-    visibility *= cloudShadow(p, sunDir);
+    if (visibility > 0.0) visibility *= cloudShadow(p, sunDir);
     vec3 sun = KEY_COLOR * visibility;
     // translucency: thin leaves / blades pass warm-green light through
     vec3 direct = sun * (max(ndl, 0.0) + back * (grass ? 0.3 : 0.45) * vec3(0.9, 1.1, 0.6) * (grass ? 1.0 : leafTex.a));
@@ -157,14 +171,18 @@ void main() {
     vec3 spec = sun * ggxSpecular(n, v, sunDir, roughness, vec3(leaf ? 0.05 : 0.04)) * (grass ? 0.35 : 1.0);
 
     // ambient: probe GI (or sky), canopy self-occlusion inside crowns, contact AO on wood / rock
-    float canopy = leaf && !grass ? mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)) : (grass ? mix(0.55, 1.0, smoothstep(0.0, 12.0, inHeight)) : 0.8);
-    vec3 sky = ambientIrradiance(inRelPos, n, geomN, true) * canopy * cavity;
+    float canopy = leaf && !grass ? mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)) : (grass ? mix(0.55, 1.0, smoothstep(0.0, 12.0, inHeight)) : dripstone ? 1.0 : 0.8);
+    vec3 sky = ambientIrradiance(inRelPos, n, geomN, underground) * canopy * cavity;
     // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
     if (leaf && !grass) sky *= 1.0 + 0.35 * leafTex.a;
-    if (!leaf && !grass) sky *= rtAmbientOcclusion(inRelPos, geomN, distance);
-    vec3 cave = vec3(0.10, 0.095, 0.088);
-    vec3 ambient = mix(sky, cave, underground);
+    if (!leaf && !grass) sky *= rtAmbientOcclusion(inRestPos, geomN, distance);
+    vec3 ambient = sky;
     vec3 color = albedo * (direct + ambient) + spec + emission;
+    if (dripstone && roughness < 0.6) {
+        color += reflectedAmbient(inRelPos, reflect(-v, n), underground) *
+                 envBrdfApprox(vec3(0.04), roughness, max(dot(n, v), 1e-3)) * cavity * (1.0 - smoothstep(0.35, 0.6, roughness));
+    }
+    color += headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04));
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) color = vec3(0.5) * ambient;
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
 }

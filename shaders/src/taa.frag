@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 // Composite + temporal upscaling (TAAU). The scene is rendered with a sub-pixel Halton jitter; here the light shafts /
 // forest air (quarter resolution) and the clouds (quarter resolution) are composited, then blended with the
@@ -97,8 +98,7 @@ void main() {
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             ivec2 c = clamp(pixel + ivec2(x, y), ivec2(0), inSize - 1);
-            vec3 col = texelFetch(sceneColor, c, 0).rgb;
-            col = (col * cloud.a + cloud.rgb) * shafts.a + shafts.rgb;
+            vec3 col = compositeAir(texelFetch(sceneColor, c, 0).rgb, cloud, shafts);
             vec2 d = vec2(pixel + ivec2(x, y)) - pIn;
             float d2 = dot(d, d);
             nearest = min(nearest, d2);

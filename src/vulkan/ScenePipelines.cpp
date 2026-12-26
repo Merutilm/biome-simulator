@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-26.
 //
 
 #include "ScenePipelines.hpp"
@@ -61,6 +62,28 @@ namespace merutilm::biome {
         scenePush = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                                         std::move(manager));
         pipelineLayoutManager.appendPushConstantManager(scenePush.get());
+    }
+
+    // ---------------- depth prepass ----------------
+
+    vkh::GraphicsPipelineConfigurator::RasterOptions GPCPrepassed::getRasterOptions() const {
+        const bool depth = pass == ScenePass::DEPTH;
+        RasterOptions options;
+        options.depthWrite = depth;
+        options.depthCompareOp = depth ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_EQUAL;
+        return options;
+    }
+
+    std::vector<VkGraphicsPipelineCreateInfo>
+    GPCPrepassed::generatePipelineInfo(const vkh::PipelineManager &pipelineManager, vkh::RenderPass *rp,
+                                       const uint32_t subpass,
+                                       vkh::GraphicsPipelineConfiguration &pipelineConfiguration) {
+        auto infos = GPCSceneBase::generatePipelineInfo(pipelineManager, rp, subpass, pipelineConfiguration);
+        if (pass == ScenePass::DEPTH) {
+            // the create infos point to these states
+            for (auto &state: pipelineConfiguration.colorBlendAttachmentStates) state.colorWriteMask = 0;
+        }
+        return infos;
     }
 
     // ---------------- terrain ----------------
@@ -157,7 +180,7 @@ namespace merutilm::biome {
         if (!enabled) return;
         pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
         cmdPushAll(cbh);
-        vkCmdDraw(cbh, 6, BANDS * SIDE * SIDE, 0, 0);
+        vkCmdDraw(cbh, 4, BANDS * SIDE * SIDE, 0, 0); // one strip per impostor
     }
 
     // ---------------- lava ----------------
