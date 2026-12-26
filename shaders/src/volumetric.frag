@@ -4,7 +4,7 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Light shafts ("god rays"): single scattering of sunlight in a thin exponential height fog (and a faint cave haze),
 // marched from the camera to the scene depth. Each step asks the TLAS whether the sun is visible, so shadowed air
@@ -88,7 +88,7 @@ vec3 rainbow(vec3 dir, float dist, vec3 cam, vec3 sunDir) {
     vec3 bow = exp(-first * first) + 0.3 * exp(-second * second);
     bow += 0.10 * smoothstep(41.5, 40.0, angle); // the sky inside the first bow is brighter
     vec2 at = cam.xz + normalize(dir.xz + vec2(1e-5)) * RAIN_DISTANCE;
-    float rain = precipitation(at, surfaceAt(at).humidity, scene.cameraFrac.w, uint(scene.cameraChunk.w));
+    float rain = rainAt(at).y;
     return SUN_COLOR * scene.sunDir.w * bow * rain * inRainbow * (1.0 - exp(-dist / RAIN_DISTANCE)) * 0.12;
 }
 

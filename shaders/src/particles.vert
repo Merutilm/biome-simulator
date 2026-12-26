@@ -4,16 +4,19 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Floating dust / pollen motes around the camera: PARTICLES world-anchored points wrapped into a BOX-sized cube that
 // follows the camera, drifting slowly. Each mote is lit only where the sun reaches it (one TLAS ray per mote), with
 // strong forward scattering: they sparkle inside light shafts and when looking toward the sun, and vanish in shade.
 // Denser in forests and humid air. Drawn as small additive screen-aligned quads (>= ~1.5 px, energy conserved).
 
+// It is marine snow under water and fireflies in warm humid nights (ENVIRONMENT_EFFECTS_DESIGN.md).
+
 // Instance 1: precipitation (rain streaks / snow flakes) in a box around the camera while it rains or snows there
 // (clouds.glsl precipitation, blizzard), hidden under cover (one upward TLAS ray: canopies, overhangs, caves).
 
+#include "terrain_common.glsl"
 #include "scene_common.glsl"
 #include "density.glsl"
 
@@ -23,6 +26,9 @@ layout (set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 #define SURFACE_BINDING 1
 #include "clouds.glsl"
 #include "climate.glsl"
+#include "underwater.glsl"
+#define HEADLAMP_BEAM_ONLY
+#include "headlamp.glsl"
 
 layout (location = 0) out vec2 outCorner;
 layout (location = 1) out vec3 outColor;
@@ -46,13 +52,18 @@ vec3 hash3(uint i) {
     return vec3(float(a >> 8), float(b >> 8), float(c >> 8)) / 16777216.0;
 }
 
+/** Place in a box around the camera that a point fixed in the world (start, then moving by drift) wraps into. */
+vec3 wrapped(vec3 start, vec3 drift, float box) {
+    vec3 chunk = mod(vec3(scene.cameraChunk.xyz) * 64.0, box);
+    return mod(start * box + drift - chunk - scene.cameraFrac.xyz + box * 0.5, box) - box * 0.5;
+}
+
 const uint PRECIP_PARTICLES = 12288u; // GPCParticles::PRECIP_PARTICLES
 const float PRECIP_BOX = 26.0;
 
 void precipitationParticle(uint id, vec2 corner) {
     if ((cameraFlags(scene) & (CAMERA_IN_ROCK | CAMERA_IN_WATER)) != 0u) return;
     vec3 cam = cameraWorld(scene);
-    uint seed = uint(scene.cameraChunk.w);
     float t = scene.cameraFrac.w;
     SurfaceSample column = surfaceAt(cam.xz);
     float temperature = column.temperature - 0.0065 * max(cam.y, 0.0);
@@ -63,7 +74,7 @@ void precipitationParticle(uint id, vec2 corner) {
         storm = blizzard(column.height, mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend), bs.temperature, cam.y, sunY);
     }
     bool driven = storm > 0.3; // flakes racing by instead of falling
-    float amount = max(precipitation(cam.xz, column.humidity, t, seed), storm);
+    float amount = max(rainAt(cam.xz).y, storm);
     vec3 h = hash3(id ^ 0x2545F491u);
     if (h.z > amount) return;
     bool snow = temperature < 0.5;
@@ -82,9 +93,7 @@ void precipitationParticle(uint id, vec2 corner) {
         streak = vel + cos(phase) * rate * reach; // its velocity at this moment
     }
     vec3 sway = driven ? drivenSway : snow ? vec3(sin(t * 1.3 + h.x * 40.0), 0.0, cos(t * 1.1 + h.y * 40.0)) * 0.35 : vec3(0.0);
-    vec3 camChunkMod = mod(vec3(scene.cameraChunk.xyz) * 64.0, PRECIP_BOX);
-    vec3 rel = mod(h * PRECIP_BOX + vel * t + sway - camChunkMod - scene.cameraFrac.xyz + PRECIP_BOX * 0.5, PRECIP_BOX) -
-               PRECIP_BOX * 0.5;
+    vec3 rel = wrapped(h, vel * t + sway, PRECIP_BOX);
     float d = length(rel);
     float fade = smoothstep(PRECIP_BOX * 0.5, PRECIP_BOX * 0.3, d) * (driven ? smoothstep(1.5, 5.0, d) : smoothstep(0.3, 1.2, d));
     if (fade <= 0.0) return;
@@ -131,6 +140,82 @@ void precipitationParticle(uint id, vec2 corner) {
     gl_Position = vec4(ndc * c0.w, c0.z, c0.w);
 }
 
+/** Round spot at rel. radius: in m; a spot smaller than a pixel is drawn larger and dimmer. */
+void drawSpot(vec3 rel, vec2 corner, float radius, vec3 radiance) {
+    vec4 clip = scene.viewProj * vec4(rel, 1.0);
+    if (clip.w <= 0.05) return;
+    float trueNdc = radius * abs(scene.viewProj[1][1]) / clip.w * 2.0;
+    float ndc = max(trueNdc, MIN_NDC);
+
+    // a larger quad than the mote: spread its light
+    outColor = radiance * (trueNdc * trueNdc) / (ndc * ndc);
+    float aspect = abs(scene.viewProj[1][1] / scene.viewProj[0][0]);
+    gl_Position = clip + vec4(corner.x * ndc / aspect, corner.y * ndc, 0.0, 0.0) * clip.w;
+}
+
+const float SNOW_BOX = 12.0;
+
+/** Marine snow: flakes of dead plankton sinking slowly, lit by what light is left at their depth and by the headlamp. */
+void marineSnow(uint id, vec2 corner) {
+    float t = scene.cameraFrac.w;
+    vec3 h = hash3(id);
+    vec3 g = hash3(id ^ 0x2545F491u);
+    vec3 sway = vec3(sin(t * 0.21 + g.x * 40.0), 0.5 * sin(t * 0.17 + g.y * 40.0), cos(t * 0.19 + g.z * 40.0)) * 0.3;
+    vec3 rel = wrapped(h, sway + vec3(0.03, -0.02 - 0.05 * g.x, 0.02) * t, SNOW_BOX);
+    float d = length(rel);
+    float depth = SEA_LEVEL - cameraWorld(scene).y - rel.y;
+    float fade = smoothstep(SNOW_BOX * 0.5, SNOW_BOX * 0.3, d) * smoothstep(0.2, 0.8, d) * smoothstep(0.1, 1.0, depth);
+    if (fade <= 0.0) return;
+    vec3 l;
+    float lampDistance;
+    vec3 light = (SKY_AMBIENT + KEY_COLOR * 0.15) * waterAbsorption(depth) + headlampBeam(rel, l, lampDistance) * exp(-lampDistance / vec3(9.0, 32.0, 45.0)) * 0.3;
+    float radius = mix(0.0012, 0.0050, g.y * g.y * g.y);
+    drawSpot(rel, corner, radius, light * exp(-d / vec3(9.0, 32.0, 45.0)) * fade * 2.0);
+}
+
+const uint FIREFLIES = 1500u;
+const float FIREFLY_BOX = 60.0;
+
+/** Fireflies: warm humid nights without rain, near the ground of forests, meadows and swamps, each blinking on its own. */
+void firefly(uint id, vec2 corner) {
+    if (id >= FIREFLIES) return;
+    float night = nightFactor(normalize(scene.sunDir.xyz));
+    vec3 cam = cameraWorld(scene);
+    float t = scene.cameraFrac.w;
+    vec3 h = hash3(id);
+    vec3 g = hash3(id ^ 0x1B873593u);
+
+    // light up quickly, die down slowly, stay dark for most of the time
+    float phase = fract(t / mix(3.0, 6.0, g.x) + g.y);
+    float glow = smoothstep(0.0, 0.04, phase) * (1.0 - smoothstep(0.06, 0.32, phase));
+    if (night * glow <= 0.0) return;
+    vec3 wander = vec3(sin(t * 0.31 + g.x * 40.0) + 0.4 * sin(t * 0.9 + g.y * 40.0), 0.0,
+                       cos(t * 0.27 + g.z * 40.0) + 0.4 * cos(t * 0.8 + g.x * 40.0));
+    vec3 rel = wrapped(h, wander, FIREFLY_BOX);
+    float d = length(rel.xz);
+    float fade = smoothstep(FIREFLY_BOX * 0.5, FIREFLY_BOX * 0.35, d) * smoothstep(1.5, 4.0, d);
+    if (fade <= 0.0) return;
+    vec2 xz = cam.xz + rel.xz;
+    SurfaceSample column = surfaceAt(xz);
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity);
+    float habitat = smoothstep(11.0, 16.0, bs.temperature) * smoothstep(0.40, 0.60, bs.humidity) * (1.0 - rainAt(xz).y);
+    if (g.z > habitat || column.height < 0.5) return;
+
+    // the ground under it: the texture has the height without the small relief
+    const float ABOVE = 14.0;
+    rayQueryEXT query;
+    vec3 origin = vec3(rel.x, column.height + ABOVE - cam.y, rel.z) + scene.cameraFrac.xyz;
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, TERRAIN_RAY_MASK, origin, 0.0, vec3(0.0, -1.0, 0.0), 2.0 * ABOVE);
+    while (rayQueryProceedEXT(query)) {
+    }
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return;
+    float ground = column.height + ABOVE - rayQueryGetIntersectionTEXT(query, true);
+    rel.y = ground + 0.5 + 2.0 * h.y * h.y + 0.25 * sin(t * 0.5 + g.y * 40.0) - cam.y;
+    
+    // the glare around the point of light: never smaller than a pixel or two
+    drawSpot(rel, corner, max(0.008, 0.0017 * length(rel)), vec3(0.62, 1.0, 0.16) * 1.2 * glow * night * fade);
+}
+
 void main() {
     const vec2 CORNERS[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
     uint id = uint(gl_VertexIndex) / 6u;
@@ -144,14 +229,21 @@ void main() {
     }
 
     vec3 sunDir = normalize(scene.sunDir.xyz);
-    if (scene.sunDir.w <= 0.0 || (cameraFlags(scene) & (CAMERA_IN_ROCK | CAMERA_IN_WATER)) != 0u) return;
+    if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) return;
+    if ((cameraFlags(scene) & CAMERA_IN_WATER) != 0u) {
+        marineSnow(id, corner);
+        return;
+    }
+    if (scene.sunDir.w <= 0.0) {
+        firefly(id, corner);
+        return;
+    }
     float t = scene.cameraFrac.w;
     vec3 h = hash3(id);
     vec3 drift = vec3(sin(t * 0.13 + float(id) * 1.7), 0.6 * sin(t * 0.09 + float(id) * 2.3) - 0.02 * t,
                       cos(t * 0.11 + float(id) * 0.7)) * 0.7 + vec3(0.8, 0.0, 0.6) * t * 0.12;
     // wrap around the camera in its chunk frame (small numbers): world-stable motes, always around the viewer
-    vec3 camChunkMod = mod(vec3(scene.cameraChunk.xyz) * 64.0, BOX);
-    vec3 rel = mod(h * BOX + drift - camChunkMod - scene.cameraFrac.xyz + BOX * 0.5, BOX) - BOX * 0.5;
+    vec3 rel = wrapped(h, drift, BOX);
     float d = length(rel);
     float fade = smoothstep(BOX * 0.5, BOX * 0.32, d) * smoothstep(0.25, 0.9, d);
     if (fade <= 0.0) return;
@@ -175,12 +267,5 @@ void main() {
     float phase = (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * mu, 1.5));
     vec3 radiance = SUN_COLOR * scene.sunDir.w * lit * phase * 18.0 + SKY_AMBIENT * 0.4 * open;
 
-    vec4 clip = scene.viewProj * vec4(rel, 1.0);
-    if (clip.w <= 0.05) return;
-    float trueNdc = WORLD_RADIUS * abs(scene.viewProj[1][1]) / clip.w * 2.0;
-    float ndc = max(trueNdc, MIN_NDC);
-    float energy = (trueNdc * trueNdc) / (ndc * ndc); // a larger quad than the mote: spread its light
-    outColor = radiance * fade * energy * (0.6 + 0.8 * h.y);
-    float aspect = abs(scene.viewProj[1][1] / scene.viewProj[0][0]);
-    gl_Position = clip + vec4(corner.x * ndc / aspect, corner.y * ndc, 0.0, 0.0) * clip.w;
+    drawSpot(rel, corner, WORLD_RADIUS, radiance * fade * (0.6 + 0.8 * h.y));
 }

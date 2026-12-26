@@ -6,7 +6,7 @@
 #extension GL_EXT_shader_16bit_storage : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Grass generation for one LOD-0 chunk (once, when the chunk enters the grass radius): one thread per terrain
 // triangle. Tufts per triangle ~ area x biome density (patchy), dropped on steep, wet or covered ground (an upward ray
@@ -36,7 +36,6 @@ layout (push_constant) uniform Push {
     uvec4 slot;        // x grass slot, y triangles, z tufts per slot
 } pc;
 
-const uint TERRAIN_RAY_MASK = 0x01u;
 const uint MAX_TUFTS_PER_TRIANGLE = 512u;
 
 uint hashU(uint x) {

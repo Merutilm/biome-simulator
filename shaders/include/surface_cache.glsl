@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // The 2D fields of the world (base height, water, climate) and the shadow of the clouds from textures that follow the
 // camera (SurfaceCache, surface_cache.comp, cloud_shadow.comp), instead of evaluating their noise per pixel.
@@ -15,6 +16,13 @@ const float SURFACE_REACH = 240.0; // texels around the camera that are always f
 const int CLOUD_SHADOW_LEVELS = 2;
 const float CLOUD_SHADOW_TEXEL[2] = float[](16.0, 128.0); // m, SurfaceCache::CLOUD_TEXEL
 const float CLOUD_SHADOW_REACH = 200.0;
+
+// SurfaceCache::RAIN_LAYER: the two layers behind the cloud shadow, wetness and rain around the camera
+const int RAIN_LAYER = 2;
+
+// m, SurfaceCache::RAIN_TEXEL
+const float RAIN_TEXEL = 64.0;
+const float RAIN_REACH = 200.0;
 
 #ifdef SURFACE_BINDING
 layout (set = 0, binding = SURFACE_BINDING) uniform sampler2DArray surfaceHeights; // layer 2 l: height, 2 l + 1: water level
@@ -65,6 +73,15 @@ float surfaceDepth(vec3 p, vec3 n, float reach, SurfaceSample s, inout InlandWat
 /** Reach for surfaceDepth: one and a half voxels of the LOD at this distance from the camera (2 m within 256 m). */
 float surfaceReach(float distance) {
     return max(3.0, distance / 64.0);
+}
+
+/** Rain around the camera (0 .. 1). x: how wet the last quarter of an hour left open ground, y: what falls now; 0 beyond 13 km. */
+vec2 rainAt(vec2 xz) {
+    vec2 d = abs(xz - cameraWorld(scene).xz);
+    if (max(d.x, d.y) > RAIN_REACH * RAIN_TEXEL) return vec2(0.0);
+    vec2 uv = fract((xz / RAIN_TEXEL + 0.5) / float(SURFACE_SIZE));
+    return vec2(textureLod(cloudShadowMap, vec3(uv, float(RAIN_LAYER)), 0.0).r,
+                textureLod(cloudShadowMap, vec3(uv, float(RAIN_LAYER + 1)), 0.0).r);
 }
 #endif // SURFACE_BINDING
 

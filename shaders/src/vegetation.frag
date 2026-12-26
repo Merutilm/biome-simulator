@@ -4,7 +4,7 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Vegetation shading: two-sided leaves (normal flipped toward the viewer) with back-lit translucency, bark, glowing
 // mushroom spots. Sun shadows from the same TLAS as the terrain (trees shadow the ground, each other and themselves).
@@ -151,6 +151,13 @@ void main() {
         float clump = gradientNoise(pw * 0.33, 204u) * 0.5 + 0.5;
         albedo *= mix(vec3(0.78, 0.86, 0.80), mix(vec3(1.18, 1.10, 0.85), vec3(1.12), blossom), clump);
         if (card == 3u) albedo *= 0.88 + 0.24 * (gradientNoise(pw * 5.0, 205u) * 0.5 + 0.5);
+    }
+    if (!dripstone) {
+        // a film of rain: darker, and the leaves shine
+        float wet = rainAt(pw.xz).x;
+        if (wet > 0.0) wet *= smoothstep(0.0, 1.0, surfaceAt(pw.xz).temperature - 0.0065 * max(pw.y, 0.0));
+        albedo *= 1.0 - (leaf ? 0.15 : 0.3) * wet;
+        roughness = mix(roughness, min(roughness, leaf ? 0.38 : 0.45), wet);
     }
     vec3 emission = inMaterial == MATERIAL_GLOW ? vec3(0.35, 0.95, 0.85) * 2.5 : vec3(0.0);
     if (inMaterial == MATERIAL_FLESH) {

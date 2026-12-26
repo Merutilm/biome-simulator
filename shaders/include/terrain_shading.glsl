@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Terrain surface shading, shared by terrain.frag and the water reflections (water.frag).
 // The includer declares `scene` (ScenePush push constant) and `tlas` (accelerationStructureEXT) before including,
@@ -25,6 +25,7 @@
 #include "cave.glsl"
 #include "headlamp.glsl"
 #include "underwater.glsl"
+#include "rain.glsl"
 
 int biomeGroundLayer(uint biome) {
     switch (biome) {
@@ -85,6 +86,19 @@ float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
     while (rayQueryProceedEXT(query)) {
     }
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+}
+
+/** What a puddle mirrors along dir: the sky, or the dark side of the plants and slopes around it in the haze of their distance. */
+vec3 mirroredWorld(vec3 relPos, vec3 n, vec3 dir) {
+    vec3 origin = relPos + scene.cameraFrac.xyz + n * (0.03 + length(relPos) * 2e-4);
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, dir, 6000.0);
+    while (rayQueryProceedEXT(query)) {
+    }
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return skyColorNoDiscAt(dir, SKY_LIGHT, 0.0);
+    const vec3 SHADE = vec3(0.036, 0.055, 0.025);
+    float t = rayQueryGetIntersectionTEXT(query, true);
+    return sceneFog(SHADE * (KEY_COLOR * 0.05 + SKY_AMBIENT), dir * t, scene);
 }
 
 /** Extreme altitude, 0 .. 1: storms sweep the snow off the ridges, what stays is packed hard or turned to ice. */
@@ -245,12 +259,31 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float wet = max(bs.primary == BIOME_SWAMP ? 1.0 - bs.blend : 0.0, 1.0 - smoothstep(0.3, 1.5, p.y - SEA_LEVEL));
     if (inland.kind != WATER_NONE) wet = max(wet, 1.0 - smoothstep(0.15, 1.1, p.y - inland.level)); // river / lake banks
     // rain: open ground facing the sky turns wet (snowfall leaves it as it is)
-    float rainWet = 0.7 * smoothstep(0.3, 0.8, geomN.y) * (1.0 - underground) * step(0.5, bs.temperature);
-    if (rainWet > 0.0) rainWet *= precipitation(p.xz, bs.humidity, t, seed);
+    vec2 rain = vec2(0.0);
+    if (underground < 1.0 && bs.temperature > 0.0) rain = rainAt(p.xz) * (1.0 - underground) * smoothstep(0.0, 1.0, bs.temperature);
+    float rainWet = 0.7 * smoothstep(0.3, 0.8, geomN.y) * rain.x;
+
+    // standing water in the hollows; sand lets it seep away
+    float pool = 0.0;
+    if (textured && rain.x > 0.0 && relDistance < 160.0) {
+        float seepage = mix(biomeGroundLayer(bs.primary) == MAT_SAND ? 1.0 : 0.0, biomeGroundLayer(bs.secondary) == MAT_SAND ? 1.0 : 0.0, bs.blend);
+        pool = puddle(p, geomN.y, rain.x * (1.0 - seepage)) * (1.0 - smoothstep(110.0, 160.0, relDistance));
+    }
     wet *= 1.0 - underground;
-    albedo *= (1.0 - 0.35 * wet) * (1.0 - 0.3 * rainWet);
+    albedo *= (1.0 - 0.35 * wet) * (1.0 - 0.5 * rainWet);
     roughness = mix(roughness, 0.25, wet * 0.8);
-    roughness = min(roughness, mix(1.0, 0.5, rainWet)); // damp, not mirror-like (no sky glare under the canopy)
+
+    // damp, not mirror-like (no sky glare under the canopy)
+    roughness = min(roughness, mix(1.0, 0.5, rainWet));
+    vec3 poolNormal = vec3(0.0, 1.0, 0.0);
+    if (pool > 0.0) {
+        vec2 ripples = relDistance < 25.0 && rain.y > 0.0 ? rainRipples(p.xz, t, rain.y) * (1.0 - smoothstep(15.0, 25.0, relDistance)) : vec2(0.0);
+        poolNormal = normalize(vec3(-ripples.x, 1.0, -ripples.y));
+        n = normalize(mix(n, poolNormal, pool));
+        albedo *= mix(1.0, 0.6, pool);
+        roughness = mix(roughness, 0.08, pool);
+        cavity = mix(cavity, 1.0, pool);
+    }
 
     vec3 sunDir = KEY_DIR; // the moon at night
     float day = daylight(normalize(scene.sunDir.xyz));
@@ -291,7 +324,13 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (roughness < 0.6) {
         vec3 r = reflect(-v, n);
         vec3 env = reflectedAmbient(inRelPos, r, underground) * waterAbsorb;
-        color += env * envBrdfApprox(vec3(f0), roughness, max(dot(n, v), 1e-3)) * ao * (1.0 - smoothstep(0.35, 0.6, roughness));
+        color += env * envBrdfApprox(vec3(f0), roughness, max(dot(n, v), 1e-3)) * ao * (1.0 - smoothstep(0.35, 0.6, roughness)) * (1.0 - pool);
+    }
+    if (pool > 0.0) {
+        vec3 r = reflect(-v, poolNormal);
+        r = normalize(vec3(r.x, abs(r.y) + 0.02, r.z));
+        float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(poolNormal, v), 0.0), 5.0);
+        color = mix(color, mirroredWorld(inRelPos, geomN, r), fresnel * pool);
     }
 
     if (depth < 12.0) {

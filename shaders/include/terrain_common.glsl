@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Shared layouts between C++ (src/terrain/TerrainLayout.hpp) and shaders.
 
@@ -18,6 +18,9 @@ const uint EXTRACT_EDGES = 4u;
 const int LATTICE_POINTS = CHUNK_CELLS + 1;
 const uint MAX_CHUNK_VERTICES = 65535u;
 const uint ROCK_INSTANCE_BIT = 0x400000u; // with VEGETATION_INSTANCE_BIT: boulders, dripstones
+
+// rays that must not hit plants (Constants::TERRAIN_RAY_MASK)
+const uint TERRAIN_RAY_MASK = 0x01u;
 const uint VEGETATION_INSTANCE_BIT = 0x800000u; // TLAS instanceCustomIndex of trees (Constants::VEGETATION_INSTANCE_BIT)
 // transition cell depth in voxels: the half-resolution face sits this far inside the chunk
 const float TRANSITION_WIDTH = 0.5;

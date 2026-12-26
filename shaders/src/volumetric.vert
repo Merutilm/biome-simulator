@@ -3,6 +3,7 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Fullscreen triangle of the light shaft pass: fullscreen_ray.vert plus the strength of the forest air and the blizzard around the camera
 // (the same for every pixel, so it is computed here and not per fragment).
@@ -33,7 +34,7 @@ void main() {
     outForest = treeCover * (0.6 + 0.6 * bs.humidity);
     outBlizzard = blizzard(column.height, treeCover, bs.temperature, cam.y, normalize(scene.sunDir.xyz).y);
     // the sun has to shine on the viewer (no full overcast) and stand low enough for the bow to rise above the horizon
-    float rain = precipitation(cam.xz, column.humidity, scene.cameraFrac.w, uint(scene.cameraChunk.w));
+    float rain = rainAt(cam.xz).y;
     float sunY = normalize(scene.sunDir.xyz).y;
     outRainbow = (1.0 - rain) * smoothstep(0.0, 0.08, sunY) * (1.0 - smoothstep(0.62, 0.68, sunY)) *
                  smoothstep(1.0, 4.0, bs.temperature) * (1.0 - smoothstep(CLOUD_BOTTOM * 0.8, CLOUD_BOTTOM, cam.y)) *

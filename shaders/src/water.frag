@@ -6,7 +6,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Sea surface: Gerstner normal (vertex) + fine noise ripples, Schlick Fresnel (F0 = 0.02), sun glint, and ray-traced
 // reflections: the reflected ray is tested against the terrain TLAS; a hit is shaded like the terrain itself
@@ -132,6 +132,12 @@ void main() {
     float fz = gradientNoise(qf + vec3(0, e, 0), 78u) - gradientNoise(qf - vec3(0, e, 0), 78u);
     float farFade = (1.0 - inWaveFade) * (1.0 - smoothstep(1500.0, 5000.0, length(inRelPos)));
     vec3 n = normalize(normalize(inNormal) + vec3(-hx, 0.0, -hz) * 0.12 * rippleFade + vec3(-fx, 0.0, -fz) * 0.18 * farFade);
+
+    if (length(inRelPos) < 40.0 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
+        float rain = rainAt(p.xz).y * (1.0 - smoothstep(25.0, 40.0, length(inRelPos)));
+        vec2 ripples = rain > 0.0 ? rainRipples(p.xz, t, rain) : vec2(0.0);
+        n = normalize(n - vec3(ripples.x, 0.0, ripples.y));
+    }
 
     vec3 v = normalize(-inRelPos);
     float cosTheta = max(dot(n, v), 0.0);

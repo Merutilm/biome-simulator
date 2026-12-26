@@ -3,9 +3,11 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Transmittance of the cloud layer toward the sun (at night the moon) for the points of the plane cloudShadowPlane
 // around the camera: what lies on one ray of the sun shares a texel. Both levels, a band of rows per call.
+// The two layers behind them hold the rain around the camera (rainAt).
 
 #include "scene_common.glsl"
 #include "density.glsl"
@@ -23,6 +25,16 @@ void main() {
     ivec2 slot = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, int(scene.viewProj[0].x));
     vec3 sunDir = KEY_DIR;
     int level = int(gl_GlobalInvocationID.z);
+    if (level >= RAIN_LAYER) {
+        ivec2 corner = ivec2(floor(cameraWorld(scene).xz / RAIN_TEXEL)) - SURFACE_SIZE / 2;
+        vec2 place = vec2(corner + ((slot - corner) & (SURFACE_SIZE - 1))) * RAIN_TEXEL;
+        float humidity = surfaceAt(place).humidity;
+        float t = scene.cameraFrac.w;
+        uint seed = uint(scene.cameraChunk.w);
+        float value = level == RAIN_LAYER ? rainWetness(place, humidity, t, seed) : precipitation(place, humidity, t, seed);
+        imageStore(outShadow, ivec3(slot, level), vec4(value));
+        return;
+    }
     float texel = CLOUD_SHADOW_TEXEL[level];
     // the world texel around the camera that belongs to this slot
     ivec2 origin = ivec2(floor(cloudShadowPlane(cameraWorld(scene), sunDir) / texel)) - SURFACE_SIZE / 2;

@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Cumulus layer (2.0 - 4.8 km above sea level), shared by the cloud raymarch (clouds.frag) and the cloud shadows in
 // the surface shaders. Coverage: humidity climate field + a drifting 22 km weather noise; shape: 2.6 km base fbm with
@@ -45,6 +45,21 @@ float cloudCoverage(vec2 xz, float t, uint seed) {
 float precipitation(vec2 xz, float humidity, float t, uint seed) {
     if ((cameraFlags(scene) & RENDER_WEATHER_STORM) != 0u) return 1.0;
     return smoothstep(0.47, 0.55, cloudCoverage(xz, humidity, t, seed));
+}
+
+/**
+ * How wet the rain of the last quarter of an hour left open ground, 0 .. 1: the showers are a function of the time,
+ * what fell before is evaluated again instead of being stored.
+ */
+float rainWetness(vec2 xz, float humidity, float t, uint seed) {
+    const int SAMPLES = 7;
+    const float DRYING = 900.0;
+    float wetness = 0.0;
+    for (int i = 0; i < SAMPLES; ++i) {
+        float age = float(i) / float(SAMPLES);
+        wetness = max(wetness, precipitation(xz, humidity, t - age * DRYING, seed) * (1.0 - age * age));
+    }
+    return wetness;
 }
 
 const vec3 BLIZZARD_WIND = vec3(28.0, -2.5, 12.0); // m/s

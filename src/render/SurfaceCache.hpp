@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -20,7 +21,7 @@ namespace merutilm::biome {
     /**
      * The 2D fields of the world (base height, water, climate) and the shadow of the clouds in textures around the
      * camera (surface_cache.glsl), SURFACE_CACHE_DESIGN.md. World-anchored, toroidally addressed: when the camera moves,
-     * only the texels that come into reach are computed. The shadow of the clouds drifts: a band of rows per frame.
+     * only the texels that come into reach are computed. The shadow of the clouds and the rain drift: a band of rows per frame.
      * Created before the scene pipelines (their descriptors sample it).
      */
     class SurfaceCache {
@@ -28,6 +29,9 @@ namespace merutilm::biome {
         static constexpr int SIZE = 512;  // SURFACE_SIZE
         static constexpr int LEVELS = 9;  // SURFACE_LEVELS: texels of 1, 2, 4 .. 256 m
         static constexpr int CLOUD_LEVELS = 2;
+
+        // layers behind the cloud shadow: wetness of the ground and rain, texels of RAIN_TEXEL (surface_cache.glsl)
+        static constexpr int RAIN_LAYERS = 2;
         static constexpr int CLOUD_ROWS = 32; // rows of the cloud shadow per frame
 
     private:
