@@ -463,26 +463,50 @@ float longLineDistance(vec2 xz, float scale, float slice, uint seed) {
     return abs(fbm(vec3(xz / scale, slice), 2, seed)) * scale * 0.7;
 }
 
-// one underwater volcano at most per square of this size (m)
-const float VOLCANO_CELL = 60000.0;
+/**
+ * Underwater volcanoes of one size class, above the sea floor: at most one per square of cell metres, anywhere in it.
+ * crowd: 0 .. 1, share of the squares that have one, tallest: height (m) of the highest. Few are large; they are
+ * stretched and lobed, some have a crater and some a flat top.
+ */
+float seamountLayer(vec2 xz, float cell, float crowd, float tallest, uint seed) {
+    float lobes = 1.0 + 0.7 * fbm(vec3(xz / (cell * 0.16), 7.5), 3, seed + 1u);
 
-// height of the underwater volcanoes above the sea floor: cones with a crater, the highest ones are islands
+    // no foot is wider than half a square: only the four nearest squares reach here
+    ivec2 first = ivec2(floor(xz / cell - 0.5));
+    float highest = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 4; ++i) {
+        ivec2 square = first + ivec2(i & 1, i >> 1);
+        uint h = hashLattice(ivec3(square.x, 11, square.y), seed);
+        uint k = hashLattice(ivec3(square.x, 12, square.y), seed);
+        vec2 centre = (vec2(square) + vec2(float(h & 1023u), float((h >> 10) & 1023u)) / 1023.0) * cell;
+        float chance = float((h >> 20) & 1023u) / 1023.0;
+        float size = float(k & 1023u) / 1023.0;
+        float angle = float((k >> 10) & 1023u) * 0.0030709;
+        float stretch = 1.0 + 0.9 * float((k >> 20) & 63u) / 63.0;
+        float top = 0.55 + 0.6 * float((k >> 26) & 63u) / 63.0;
+        vec2 o = xz - centre;
+        vec2 along = vec2(cos(angle), sin(angle));
+        vec2 q = vec2(dot(o, along), (o.y * along.x - o.x * along.y) * stretch);
+        float r = length(q) / (cell * (0.12 + 0.22 * size) * clamp(lobes, 0.45, 1.45));
+        if (chance < crowd && r < 1.0) {
+            // steeper toward the top, level at the foot
+            float cone = (1.0 - r) * (1.0 - r) * (1.0 + 0.4 * r);
+            float crater = top > 0.85 ? 0.08 * (1.0 - smoothstep(0.0, 0.09, r)) : 0.0;
+            // lower where the crowd thins out: a volcano on that line is not cut in half
+            float grown = smoothstep(0.0, 0.12, crowd - chance);
+            highest = max(highest, grown * tallest * (0.12 + 0.88 * size * size * size) * (min(cone, top) - crater));
+        }
+    }
+    return highest;
+}
+
+/** Height of the underwater volcanoes above the sea floor: in chains and swarms, few elsewhere; the highest are islands. */
 float seamount(vec2 xz, uint seed) {
-    ivec2 cell = ivec2(floor(xz / VOLCANO_CELL));
-    uint h = hashLattice(ivec3(cell.x, 11, cell.y), seed + 48u);
-    if ((h & 255u) >= 150u) return 0.0;
-    vec2 centre = (vec2(cell) + 0.35 + 0.3 * vec2(float((h >> 8) & 255u), float((h >> 16) & 255u)) / 255.0) * VOLCANO_CELL;
-    float size = float((h >> 24) & 255u) / 255.0;
-    float height = 800.0 + 6000.0 * size * size;
-    float radius = 6000.0 + 11000.0 * size;
-    float lobes = 1.0 + 0.25 * fbm(vec3(xz / 7000.0, 7.5), 3, seed + 49u);
-    float r = length(xz - centre) / (radius * lobes);
-    if (r >= 1.0) return 0.0;
-
-    // steeper toward the top, level at the foot; the summit is cut off by a crater
-    float cone = (1.0 - r) * (1.0 - r) * (1.0 + 0.4 * r);
-    float crater = 1.0 - smoothstep(0.0, 0.07, r);
-    return height * min(cone, 0.88) - 0.05 * height * crater;
+    float chain = 1.0 - smoothstep(20000.0, 110000.0, longLineDistance(xz, 900000.0, 11.5, seed + 48u));
+    float swarm = smoothstep(0.12, 0.4, fbm(vec3(xz / 260000.0, 12.5), 2, seed + 49u));
+    float crowd = max(chain, swarm);
+    return max(seamountLayer(xz, 70000.0, 0.10 + 0.65 * crowd, 7000.0, seed + 100u),
+               seamountLayer(xz, 19000.0, 0.09 + 0.6 * crowd, 1800.0, seed + 104u));
 }
 
 // Height of the deep sea floor: plains at 4.5 - 6 km, mid-ocean ridges (400 km wide, a rift along the crest) and trenches

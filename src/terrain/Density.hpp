@@ -469,28 +469,51 @@ namespace merutilm::biome::calc {
         return std::abs(fbm(glm::vec3(xz / scale, slice), 2, seed)) * scale * 0.7f;
     }
 
-    // one underwater volcano at most per square of this size (m)
-    inline constexpr float VOLCANO_CELL = 60000.0f;
+    /**
+     * Underwater volcanoes of one size class, above the sea floor: at most one per square of cell metres, anywhere in it.
+     * crowd: 0 .. 1, share of the squares that have one, tallest: height (m) of the highest. Few are large; they are
+     * stretched and lobed, some have a crater and some a flat top.
+     */
+    inline float seamount_layer(const glm::vec2 xz, const float cell, const float crowd, const float tallest, const uint32_t seed) {
+        const float lobes = 1.0f + 0.7f * fbm(glm::vec3(xz / (cell * 0.16f), 7.5f), 3, seed + 1u);
 
-    /** Height of the underwater volcanoes above the sea floor: cones with a crater, the highest ones are islands. */
+        // no foot is wider than half a square: only the four nearest squares reach here
+        const glm::ivec2 first = glm::ivec2(glm::floor(xz / cell - 0.5f));
+        float highest = 0.0f;
+        for (int i = 0; i < 4; ++i) {
+            const glm::ivec2 square = first + glm::ivec2(i & 1, i >> 1);
+            const uint32_t h = hash_lattice({square.x, 11, square.y}, seed);
+            const uint32_t k = hash_lattice({square.x, 12, square.y}, seed);
+            const glm::vec2 centre =
+                    (glm::vec2(square) + glm::vec2(static_cast<float>(h & 1023u), static_cast<float>((h >> 10) & 1023u)) / 1023.0f) * cell;
+            const float chance = static_cast<float>((h >> 20) & 1023u) / 1023.0f;
+            const float size = static_cast<float>(k & 1023u) / 1023.0f;
+            const float angle = static_cast<float>((k >> 10) & 1023u) * 0.0030709f;
+            const float stretch = 1.0f + 0.9f * static_cast<float>((k >> 20) & 63u) / 63.0f;
+            const float top = 0.55f + 0.6f * static_cast<float>((k >> 26) & 63u) / 63.0f;
+            const glm::vec2 o = xz - centre;
+            const glm::vec2 along = {std::cos(angle), std::sin(angle)};
+            const glm::vec2 q = {glm::dot(o, along), (o.y * along.x - o.x * along.y) * stretch};
+            const float r = glm::length(q) / (cell * (0.12f + 0.22f * size) * std::clamp(lobes, 0.45f, 1.45f));
+            if (chance < crowd && r < 1.0f) {
+                // steeper toward the top, level at the foot
+                const float cone = (1.0f - r) * (1.0f - r) * (1.0f + 0.4f * r);
+                const float crater = top > 0.85f ? 0.08f * (1.0f - glm::smoothstep(0.0f, 0.09f, r)) : 0.0f;
+                // lower where the crowd thins out: a volcano on that line is not cut in half
+                const float grown = glm::smoothstep(0.0f, 0.12f, crowd - chance);
+                highest = std::max(highest, grown * tallest * (0.12f + 0.88f * size * size * size) * (std::min(cone, top) - crater));
+            }
+        }
+        return highest;
+    }
+
+    /** Height of the underwater volcanoes above the sea floor: in chains and swarms, few elsewhere; the highest are islands. */
     inline float seamount(const glm::vec2 xz, const uint32_t seed) {
-        const glm::ivec2 cell = glm::ivec2(glm::floor(xz / VOLCANO_CELL));
-        const uint32_t h = hash_lattice({cell.x, 11, cell.y}, seed + 48u);
-        if ((h & 255u) >= 150u) return 0.0f;
-        const glm::vec2 centre = (glm::vec2(cell) + 0.35f +
-                                  0.3f * glm::vec2(static_cast<float>((h >> 8) & 255u), static_cast<float>((h >> 16) & 255u)) / 255.0f) *
-                                 VOLCANO_CELL;
-        const float size = static_cast<float>((h >> 24) & 255u) / 255.0f;
-        const float height = 800.0f + 6000.0f * size * size;
-        const float radius = 6000.0f + 11000.0f * size;
-        const float lobes = 1.0f + 0.25f * fbm(glm::vec3(xz / 7000.0f, 7.5f), 3, seed + 49u);
-        const float r = glm::length(xz - centre) / (radius * lobes);
-        if (r >= 1.0f) return 0.0f;
-
-        // steeper toward the top, level at the foot; the summit is cut off by a crater
-        const float cone = (1.0f - r) * (1.0f - r) * (1.0f + 0.4f * r);
-        const float crater = 1.0f - glm::smoothstep(0.0f, 0.07f, r);
-        return height * std::min(cone, 0.88f) - 0.05f * height * crater;
+        const float chain = 1.0f - glm::smoothstep(20000.0f, 110000.0f, long_line_distance(xz, 900000.0f, 11.5f, seed + 48u));
+        const float swarm = glm::smoothstep(0.12f, 0.4f, fbm(glm::vec3(xz / 260000.0f, 12.5f), 2, seed + 49u));
+        const float crowd = std::max(chain, swarm);
+        return std::max(seamount_layer(xz, 70000.0f, 0.10f + 0.65f * crowd, 7000.0f, seed + 100u),
+                        seamount_layer(xz, 19000.0f, 0.09f + 0.6f * crowd, 1800.0f, seed + 104u));
     }
 
     /**
