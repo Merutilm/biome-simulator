@@ -217,6 +217,7 @@ namespace merutilm::biome {
             std::lock_guard lock(mutex);
             stats.pendingJobs = static_cast<uint32_t>(jobs.size()) + busy + static_cast<uint32_t>(finished.size());
         }
+        stats.pendingMeshes = static_cast<uint32_t>(wantedMeshes.size());
         stats.instances = 0;
         stats.treeCells = static_cast<uint32_t>(cells[0].size());
         stats.shrubCells = static_cast<uint32_t>(cells[1].size());

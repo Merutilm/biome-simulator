@@ -96,6 +96,7 @@ namespace merutilm::biome {
 
         struct Stats {
             uint32_t treeCells = 0, shrubCells = 0, dripstoneCells = 0, pendingJobs = 0;
+            uint32_t pendingMeshes = 0;
             uint64_t instances = 0;
             uint32_t drawn = 0, draws = 0, shadowCasters = 0;
             uint64_t drawnTriangles = 0;

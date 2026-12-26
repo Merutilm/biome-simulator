@@ -191,8 +191,6 @@ namespace merutilm::biome {
         streamer = std::make_unique<ChunkStreamer>(*engine, *rootWindowContext);
         renderer->bindStreamer(*streamer);
         respawn();
-        if (std::getenv("BIOME_SIM_TREE_LINEUP")) showTreeLineup();
-        if (const char *biome = std::getenv("BIOME_SIM_BIOME")) moveToBiome(biome);
     }
 
     void BiomeSimApp::applyStartupOverrides() {
@@ -330,7 +328,17 @@ namespace merutilm::biome {
         const auto seed = static_cast<uint32_t>(settings.world.seed);
         streamer->reset(seed);
         createVegetation(); // new seed: new placement, meshes and grass
-        const SpawnPoint spawn = findSpawn(seed, settings.controls.eyeHeight);
+        spawnRows = 0;
+        spawnSearch = std::async(std::launch::async, [this, seed, eyeHeight = settings.controls.eyeHeight] {
+            return findSpawn(seed, eyeHeight, &spawnRows);
+        });
+        loading = true;
+        loadingProgress = 0;
+        renderer->setLoading(true);
+    }
+
+    void BiomeSimApp::finishRespawn(const SpawnPoint &spawn) {
+        const uint32_t seed = streamer->getSeed();
         camera.position = spawn.eye;
         if (renderer) { renderer->resetHistory(); renderer->resetGi(); }
         camera.lookAt(spawn.lookAt);
@@ -414,6 +422,10 @@ namespace merutilm::biome {
         giStale = true;
         std::printf("[spawn] seed %u at (%.1f, %.1f, %.1f)\n", seed, spawn.eye.x, spawn.eye.y, spawn.eye.z);
         std::fflush(stdout);
+        if (frameCount == 0) { // capture hooks for the first world
+            if (std::getenv("BIOME_SIM_TREE_LINEUP")) showTreeLineup();
+            if (const char *biome = std::getenv("BIOME_SIM_BIOME")) moveToBiome(biome);
+        }
     }
 
     void BiomeSimApp::addListeners() {
@@ -433,7 +445,7 @@ namespace merutilm::biome {
                 else menuOpen = !menuOpen;
             }
             if (key == GLFW_KEY_F3) debugOverlay = !debugOverlay;
-            if (key == GLFW_KEY_M && !menuOpen && pipelinesReady) toggleMap();
+            if (key == GLFW_KEY_M && !menuOpen && !loading) toggleMap();
             if (menuOpen || mapOpen) return;
             const double now = rootWindowContext->getWindow()->getTime();
             // events are timed per frame: allow for one more at low frame rates
@@ -658,22 +670,59 @@ namespace merutilm::biome {
         }
     }
 
-    bool BiomeSimApp::updateLoading() {
-        if (pipelinesReady) return true;
+    std::array<ui::LoadingStage, 4> BiomeSimApp::loadingStages() {
         const auto [finished, submitted] = engine->getCore().getPipelineCompiler().getProgress();
-        pipelinesReady = finished == submitted;
-        renderer->setLoading(!pipelinesReady);
+        const StreamerStats &terrain = streamer->getStats();
+        const VegetationLibrary::Stats &plants = vegetation->getStats();
+        const bool world = pipelinesReady && !spawnSearch.valid();
+        const uint32_t planted = plants.treeCells + plants.shrubCells + plants.dripstoneCells + plants.meshes;
+        return {{{.name = "셰이더 준비", .finished = finished, .total = submitted, .share = 0.3f},
+                 {.name = "시작 지점 찾기", .finished = spawnRows, .total = SPAWN_SEARCH_ROWS, .share = 0.1f},
+                 {.name = "지형 만들기",
+                  .finished = terrain.resident,
+                  .total = world ? terrain.resident + terrain.queued : 0,
+                  .share = 0.3f},
+                 {.name = "나무와 풀 심기",
+                  .finished = planted,
+                  .total = world ? planted + plants.pendingJobs + plants.pendingMeshes : 0,
+                  .share = 0.3f}}};
+    }
+
+    bool BiomeSimApp::loadWorld() {
+        // then the progress is drawn; not the time of the window, which stands still within a frame
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(30);
+        updateCameraMedium();
+        streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.viewDistance));
+        do {
+            streamer->update(camera.position);
+        } while (!streamer->idle() && std::chrono::steady_clock::now() < end);
+        vegetation->update(camera.position, cameraDepth);
+        return streamer->idle() && vegetation->settled();
+    }
+
+    bool BiomeSimApp::updateLoading() {
+        if (!loading) return true;
+        const double now = rootWindowContext->getWindow()->getTime();
         if (!pipelinesReady) {
-            if (!resizePending) renderer->render(); // the old swapchain cannot be presented after a resize
-            return false;
+            const auto [finished, submitted] = engine->getCore().getPipelineCompiler().getProgress();
+            pipelinesReady = finished == submitted;
+            if (pipelinesReady) std::printf("[loading] %u pipelines ready after %.1f s\n", submitted, now);
         }
-        std::printf("[loading] %u pipelines ready after %.1f s\n", submitted, rootWindowContext->getWindow()->getTime());
-        std::fflush(stdout);
-        if (resizePending) {
+        if (pipelinesReady && resizePending) {
             resizePending = false;
             recreateContexts(rootWindowContext->getWindow()->calcCurrentExtent());
         }
-        return true;
+        if (spawnSearch.valid() && spawnSearch.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            finishRespawn(spawnSearch.get());
+        }
+        if (pipelinesReady && !spawnSearch.valid() && loadWorld()) {
+            std::printf("[loading] world ready after %.1f s\n", now);
+            loading = false;
+        }
+        std::fflush(stdout);
+        renderer->setLoading(loading);
+        if (loading && !resizePending) renderer->render(); // the old swapchain cannot be presented after a resize
+        return !loading;
     }
 
     void BiomeSimApp::update() {
@@ -696,6 +745,7 @@ namespace merutilm::biome {
             regenerateRequested = false;
             teleportFailed = false;
             respawn();
+            return; // to the loading screen
         }
         if (teleportRequested != nullptr) {
             teleportFromMenu(teleportRequested);
@@ -910,9 +960,11 @@ namespace merutilm::biome {
     }
 
     void BiomeSimApp::renderImGui() {
-        if (!pipelinesReady) {
-            const auto [finished, submitted] = engine->getCore().getPipelineCompiler().getProgress();
-            ui::drawLoadingScreen(finished, submitted, fonts, uiScale);
+        if (loading) {
+            const std::array<ui::LoadingStage, 4> stages = loadingStages();
+            // more plants turn up while they are placed: never show less than before
+            loadingProgress = std::max(loadingProgress, ui::loadingFraction(stages));
+            ui::drawLoadingScreen(loadingProgress, stages, fonts, uiScale);
             return;
         }
         if (mapOpen) {

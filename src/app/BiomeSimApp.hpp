@@ -4,10 +4,15 @@
 //
 
 #pragma once
+#include <array>
+#include <atomic>
+#include <future>
 #include <vulkan-helper/Application.hpp>
 #include "BiomeRenderer.hpp"
 #include "FlyCamera.hpp"
 #include "SimSettings.hpp"
+#include "../terrain/RegionSearch.hpp"
+#include "../ui/LoadingScreen.hpp"
 #include "../ui/MapScreen.hpp"
 #include "../ui/OptionsMenu.hpp"
 
@@ -38,7 +43,11 @@ namespace merutilm::biome {
         bool teleportFailed = false;             // shown in the menu
         bool renderScaleChanged = false;
         bool readyPrinted = false;
-        bool pipelinesReady = false; // see updateLoading
+        bool loading = true;         // the loading screen is shown, see updateLoading
+        bool pipelinesReady = false;
+        float loadingProgress = 0;   // 0 .. 1, never goes back while loading
+        std::atomic<uint32_t> spawnRows = 0;       // of findSpawn
+        std::future<SpawnPoint> spawnSearch = {};  // valid while it runs; destroyed (waited for) before spawnRows
         bool resizePending = false;  // the window was resized before that
         bool giStale = false;        // the probes were filled before the terrain around the spawn was complete
         double lastTime = 0;
@@ -91,12 +100,23 @@ namespace merutilm::biome {
         void update();
 
         /**
-         * Until the pipelines are created, draws the loading screen instead of the frame and returns false. A resize in
-         * that time is done at the end: the render passes cannot be replaced while pipelines are created with them.
+         * Until the pipelines are created and the terrain and the plants around the spawn are there, draws the loading screen
+         * instead of the frame and returns false. A resize while pipelines are created is done afterwards: the render passes
+         * cannot be replaced while they are in use.
          */
         bool updateLoading();
 
+        /** Terrain and plants around the camera for some 30 ms; true once nothing is missing. */
+        bool loadWorld();
+
+        /** What the loading screen shows. */
+        [[nodiscard]] std::array<ui::LoadingStage, 4> loadingStages();
+
+        /** Starts over in the world of the seed in the settings: the search for the spawn runs in the background. */
         void respawn();
+
+        /** Moves the camera to the spawn once it is found. */
+        void finishRespawn(const SpawnPoint &spawn);
 
         /** Captures the cursor while the menu and the map are closed and turns the camera with the mouse. */
         void updateLook();

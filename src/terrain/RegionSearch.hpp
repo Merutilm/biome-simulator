@@ -4,8 +4,12 @@
 //
 
 #pragma once
+#include <algorithm>
+#include <atomic>
 #include <functional>
 #include <optional>
+#include <thread>
+#include <vector>
 #include "Density.hpp"
 #include "Climate.hpp"
 #include "TerrainLayout.hpp"
@@ -17,18 +21,25 @@ namespace merutilm::biome {
         glm::dvec3 lookAt;
     };
 
+    inline constexpr int SPAWN_SEARCH_ROWS = 121;
+
     /**
      * Picks a spawn for the seed: the 320 m tile (within +-19 km) that mixes sea, lowland and mountains best, then a
-     * lowland point in it, looking at the tile's highest point. CPU reference only (base height), ~1 s.
+     * lowland point in it, looking at the tile's highest point. CPU reference only (base height), about 6 s of work shared by
+     * several threads.
+     * rowsDone: counts the rows of tiles searched so far, up to SPAWN_SEARCH_ROWS
      */
-    inline SpawnPoint findSpawn(const uint32_t seed, const float eyeHeight) {
+    inline SpawnPoint findSpawn(const uint32_t seed, const float eyeHeight, std::atomic<uint32_t> *rowsDone = nullptr) {
         constexpr float TILE = 320.0f;
-        constexpr int RADIUS = 60;
+        constexpr int RADIUS = SPAWN_SEARCH_ROWS / 2;
         constexpr int SAMPLES = 16;
         constexpr float STEP = TILE / SAMPLES;
-        float bestScore = 0;
-        glm::vec2 bestTile = {0, 0};
-        for (int tz = -RADIUS; tz <= RADIUS; ++tz) {
+        struct Best {
+            float score = 0;
+            glm::vec2 tile = {0, 0};
+        };
+        const auto searchRow = [seed](const int tz) {
+            Best best;
             for (int tx = -RADIUS; tx <= RADIUS; ++tx) {
                 const glm::vec2 origin = glm::vec2(tx, tz) * TILE;
                 int sea = 0, high = 0, mid = 0;
@@ -45,12 +56,26 @@ namespace merutilm::biome {
                 const float fs = sea / N, fh = high / N, fm = mid / N;
                 const bool coast = fs > 0.08f && fs < 0.3f;
                 const bool mountains = fh > 0.15f && fh < 0.45f;
-                if (const float score = coast && mountains ? fm + fh : 0.0f; score > bestScore) {
-                    bestScore = score;
-                    bestTile = origin;
+                if (const float score = coast && mountains ? fm + fh : 0.0f; score > best.score) {
+                    best = {score, origin};
                 }
             }
+            return best;
+        };
+        std::vector<Best> rows(SPAWN_SEARCH_ROWS);
+        {
+            std::atomic<int> next = 0;
+            std::vector<std::jthread> threads;
+            for (unsigned i = 0; i < std::clamp(std::thread::hardware_concurrency(), 1u, 8u); ++i) {
+                threads.emplace_back([&] {
+                    for (int row = next++; row < SPAWN_SEARCH_ROWS; row = next++) {
+                        rows[row] = searchRow(row - RADIUS);
+                        if (rowsDone != nullptr) ++*rowsDone;
+                    }
+                });
+            }
         }
+        const glm::vec2 bestTile = std::ranges::max_element(rows, {}, &Best::score)->tile; // the first one of equals
 
         // inside the tile: lowland point nearest to the tile centre, and the highest point to look at
         glm::vec2 stand = bestTile + TILE * 0.5f;
