@@ -165,6 +165,7 @@ namespace merutilm::biome::ui {
         place("강", "river", WATER);
         place("호수", "lake", WATER);
         place("유적", "ruin", STONE);
+        place("동굴 입구", "cave", STONE);
         place("최고봉", "peak", STONE);
         gap(ui);
         if (status.teleportFailed) {

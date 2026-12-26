@@ -73,7 +73,17 @@ float surfaceDepth(vec3 p, vec3 n, float reach, SurfaceSample s, inout InlandWat
     SurfaceSample front = surfaceAt(p.xz + n.xz * (reach / max(length(n.xz), 0.05)));
     float noise = terrainNoise(p, s.mountain, s.water.weight, swampWeight(s.height, swampShare(s.zone)), seed) / 0.12;
     if (abs(front.height - p.y) < depth) water = front.water;
-    return min(depth, front.height - p.y) + noise;
+    depth = min(depth, front.height - p.y);
+
+    // under an overhang the ground in front of the cliff lies farther away than the reach
+    const float OVERHANG = 18.0;
+    if (depth > 4.0 && depth < 200.0) {
+        for (int k = 0; k < 4; ++k) {
+            vec2 side = OVERHANG * (k < 2 ? vec2(float(2 * k - 1), 0.0) : vec2(0.0, float(2 * k - 5)));
+            depth = min(depth, surfaceAt(p.xz + side).height - p.y);
+        }
+    }
+    return depth + noise;
 }
 
 /** Reach for surfaceDepth: one and a half voxels of the LOD at this distance from the camera (2 m within 256 m). */

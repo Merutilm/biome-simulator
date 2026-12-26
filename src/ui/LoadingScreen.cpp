@@ -52,7 +52,6 @@ namespace merutilm::biome::ui {
         const ImU32 light = ImGui::GetColorU32(ImVec4(1.0f, 0.88f, 0.74f, 1.0f));
         draw.AddLine({left, horizon}, {right, horizon}, ImGui::GetColorU32(Palette::LINE), ui.scale);
         draw.AddLine({left, horizon}, {sun, horizon}, light, 2.0f * ui.scale);
-        draw.AddCircleFilled({sun, horizon}, 9.0f * ui.scale, light);
 
         const auto write = [&](const ImVec2 at, const bool rightAligned, const float height, const ImVec4 &color, const char *text) {
             const float pixels = height * ui.scale;

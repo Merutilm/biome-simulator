@@ -36,7 +36,10 @@ namespace merutilm::biome {
                     for (int x = 0; x < NX; ++x) {
                         const glm::vec3 foot = origin + glm::vec3(x, 0, z) * VOXEL;
                         const calc::TerrainColumn column = calc::terrain_column({foot.x, foot.z}, seed);
-                        heights[z * NX + x] = column.height;
+
+                        // below an overhanging cliff is outside, and so is the first part of an entrance
+                        const bool outside = column.cliff.rise > 0.0f && column.cliff.line.distance < calc::CLIFF_REACH;
+                        heights[z * NX + x] = outside ? column.cliff.low : column.height;
                         for (int y = 0; y < NY; ++y) {
                             values[(z * NX + x) * NY + y] = calc::terrain_density(column, foot.y + y * VOXEL, seed);
                         }

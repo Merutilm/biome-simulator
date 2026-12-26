@@ -269,6 +269,8 @@ namespace merutilm::biome {
             }
         } else if (std::strcmp(place, "peak") == 0) {
             spot = findHighestPeak(seed, near, eyeHeight);
+        } else if (std::strcmp(place, "cave") == 0) {
+            spot = findCaveMouth(seed, near, eyeHeight);
         } else {
             const auto name = std::ranges::find_if(BIOME_NAMES, [&](const char *n) { return std::strcmp(n, place) == 0; });
             if (name == BIOME_NAMES.end()) {
@@ -509,6 +511,17 @@ namespace merutilm::biome {
         const auto p = glm::vec3(camera.position);
         surfaceHeight = calc::surface_height(p.x, p.z, seed);
         cameraDepth = static_cast<double>(surfaceHeight) - camera.position.y;
+
+        // below an overhanging cliff the open ground lies beside the camera, as in surfaceDepth of surface_cache.glsl
+        if (cameraDepth > 4.0 && cameraDepth < 200.0) {
+            constexpr float OVERHANG = 18.0f;
+            constexpr std::array SIDES = {glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1)};
+            for (const glm::vec2 side: SIDES) {
+                float mountain;
+                const float beside = calc::base_height(glm::vec2(p.x, p.z) + side * OVERHANG, seed, &mountain);
+                cameraDepth = std::min(cameraDepth, static_cast<double>(beside) - camera.position.y);
+            }
+        }
         cameraFlags = 0;
         if (calc::terrain_density(p, seed) > 0.0f) {
             cameraFlags |= CAMERA_IN_ROCK; // LOD-0 density: what is drawn around the camera
@@ -638,10 +651,23 @@ namespace merutilm::biome {
             if (window.isKeyPressed(GLFW_KEY_SPACE)) delta.y += 1.0;
             if (descend) delta.y -= 1.0;
         }
-        camera.position += delta * static_cast<double>(speed);
+        const glm::dvec3 before = camera.position;
+        const bool wasInRock = (cameraFlags & CAMERA_IN_ROCK) != 0u;
+        delta *= static_cast<double>(speed);
+        camera.position += settings.controls.walk ? stopAtWalls(delta) : delta;
 
         updateCameraMedium();
-        if (settings.controls.walk) moveVertically(dt);
+        if (settings.controls.walk) {
+            moveVertically(dt);
+
+            // under a low ceiling: from inside of the rock the way would lead up to the surface
+            const auto inRock = [this] { return calc::terrain_density(glm::vec3(camera.position), streamer->getSeed()) > 0.0f; };
+            if (!wasInRock && inRock()) {
+                camera.position.y = before.y;
+                verticalSpeed = 0;
+                if (inRock()) camera.position = before;
+            }
+        }
 
         const float turn = dt * settings.controls.mouseSensitivity;
         if (window.isKeyPressed(GLFW_KEY_LEFT)) camera.yaw += turn;
@@ -650,8 +676,40 @@ namespace merutilm::biome {
         if (window.isKeyPressed(GLFW_KEY_DOWN)) camera.pitch = std::max(camera.pitch - turn, -1.5f);
     }
 
+    glm::dvec3 BiomeSimApp::stopAtWalls(const glm::dvec3 &move) const {
+        // steps up to this height are walked over, more at high speed: a slope is no wall
+        constexpr double STEP_UP = 1.0;
+        if (cameraFlags & CAMERA_IN_ROCK) return move;
+        double feet = camera.position.y - settings.controls.eyeHeight;
+        const double ground = groundBelow();
+        if (!airborne && !std::isnan(ground)) feet = std::max(feet, ground);
+        const double chest = feet + STEP_UP + 1.5 * glm::length(move);
+
+        // the camera itself follows the ground a little later
+        const double head = std::max({chest, feet + settings.controls.eyeHeight, camera.position.y}) + 0.25;
+        const auto open = [&](const glm::dvec3 &step, const double low, const double high) {
+            const auto x = static_cast<float>(camera.position.x + step.x), z = static_cast<float>(camera.position.z + step.z);
+            const uint32_t seed = streamer->getSeed();
+            const calc::TerrainColumn column = calc::terrain_column({x, z}, seed);
+            return !calc::is_solid(column, static_cast<float>(low), seed) && !calc::is_solid(column, static_cast<float>(high), seed);
+        };
+
+        // no room to stand here already: one can still crawl out
+        const bool cramped = !open({0.0, 0.0, 0.0}, chest, head);
+        const auto free = [&](const glm::dvec3 &step) {
+            return cramped ? open(step, camera.position.y, camera.position.y) : open(step, chest, head);
+        };
+        if (free(move)) return move;
+
+        // along the wall
+        for (const glm::dvec3 &step: {glm::dvec3(move.x, move.y, 0.0), glm::dvec3(0.0, move.y, move.z)}) {
+            if (free(step)) return step;
+        }
+        return {0.0, move.y, 0.0};
+    }
+
     double BiomeSimApp::groundBelow() const {
-        if (cameraDepth > 3.0 && !(cameraFlags & CAMERA_IN_ROCK)) {
+        if (static_cast<double>(surfaceHeight) - camera.position.y > 3.0 && !(cameraFlags & CAMERA_IN_ROCK)) {
             return calc::floor_below(static_cast<float>(camera.position.x),
                                      static_cast<float>(camera.position.y - settings.controls.eyeHeight + 1.0),
                                      static_cast<float>(camera.position.z), streamer->getSeed(), 300.0f);
@@ -664,11 +722,14 @@ namespace merutilm::biome {
         constexpr double JUMP_SPEED = 9.0;  // m/s: ~1.27 m high
         constexpr double MAX_FALL_SPEED = 78.0;
         constexpr double SNEAK_DROP = 0.35; // m, eye height while sneaking
+
+        // m: one falls from higher ledges and is lowered on lower ones
+        constexpr double LEDGE = 2.5;
         const vkh::PlatformWindow &window = *rootWindowContext->getWindow();
         const double eye = settings.controls.eyeHeight - (window.isKeyPressed(GLFW_KEY_LEFT_CONTROL) ? SNEAK_DROP : 0.0);
-        // no collision: walking only follows the ground
+        // walking follows the ground, stopAtWalls keeps it out of the rock
         const double target = groundBelow() + eye;
-        if (!airborne && std::isnan(target)) {
+        if (!airborne && (std::isnan(target) || camera.position.y - target > LEDGE)) {
             airborne = true;
             verticalSpeed = 0;
         }

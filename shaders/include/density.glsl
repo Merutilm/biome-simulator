@@ -621,7 +621,7 @@ float oceanFloor(vec2 xz, float inner, uint seed) {
     return seamount(xz, seed) * (1.0 - groove) * inner - depth;
 }
 
-float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater water) {
+float baseHeightSmooth(vec2 xz, uint seed, out float mountain, out InlandWater water) {
     Continent at = continent(xz, seed);
     float level;
     float h = rawLand(xz, at, seed, mountain, level);
@@ -636,6 +636,174 @@ float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater wa
     float sea = mix(h, -220.0, shelf);
     float deep = shelf * at.deep;
     return deep > 0.0 ? mix(sea, oceanFloor(xz, smoothstep(0.6, 1.0, deep), seed), deep) : sea;
+}
+
+// cliffs: metres around their line where the wall can stand
+const float CLIFF_REACH = 24.0;
+
+/** Line of the cliffs at a point. */
+struct CliffLine {
+    // m to the line, > 0 on the raised side; exact near the line only
+    float distance;
+
+    // the noise whose zero is the line, grows into the raised land
+    float noise;
+
+    // horizontal, away from the line into the raised land
+    vec2 inward;
+};
+
+/** A step of the land with a wall that may lean out (terrainNoise only moves the surface by a few metres). */
+struct Cliff {
+    // m, ground at the foot, as if there were no cliff
+    float low;
+
+    // m the land is raised behind the line
+    float rise;
+    bool canyon;
+    CliffLine line;
+};
+
+/** canyon: two walls that face each other, 120 .. 240 m apart; else a single line. */
+CliffLine cliffLine(vec2 xz, bool canyon, uint seed) {
+    const float SCALE = 7000.0, E = 8.0;
+    float offset = canyon ? 34.5 : 33.5;
+
+    // the point and two neighbours, a loop for the shader compiler: one copy of the noise
+    vec3 at = vec3(0.0);
+    [[dont_unroll]] for (int k = 0; k < 3; ++k) {
+        at[k] = fbm(vec3((xz + vec2(k == 1 ? E : 0.0, k == 2 ? E : 0.0)) / SCALE, offset), 5, seed + 160u);
+    }
+    float n = at.x;
+    vec2 g = (at.yz - n) / E;
+    float steepness = max(length(g), 2e-5);
+    if (!canyon) return CliffLine(n / steepness, n, g / steepness);
+    float width = 90.0 + 60.0 * gradientNoise(vec3(xz / 900.0, 35.5), seed + 161u);
+    return CliffLine(abs(n) / steepness - width, abs(n), g / (n < 0.0 ? -steepness : steepness));
+}
+
+/** Cliffs along coasts, canyons in dry parts of the inland, walls in the mountains. low: height without them. */
+Cliff cliffAt(vec2 xz, float low, float mountain, float waterWeight, uint seed) {
+    Cliff cliff = Cliff(low, 0.0, false, CliffLine(-1e9, 0.0, vec2(1.0, 0.0)));
+
+    // no cliff between the two bands: they use different lines
+    float coast = smoothstep(-30.0, -12.0, low) * (1.0 - smoothstep(45.0, 90.0, low));
+    float inland = smoothstep(110.0, 180.0, low);
+    if (coast + inland <= 0.0 || waterWeight >= 1.0) return cliff;
+    float region = gradientNoise(vec3(xz / 11000.0, 36.5), seed + 162u);
+    float share = coast * smoothstep(-0.15, 0.05, region) +
+                        inland * smoothstep(0.12, 0.24, region + 0.25 * smoothstep(0.3, 0.6, mountain));
+    if (share <= 0.0) return cliff;
+    cliff.canyon = inland > 0.0;
+    cliff.line = cliffLine(xz, cliff.canyon, seed);
+    float height = 85.0 + 75.0 * gradientNoise(vec3(xz / 2600.0, 37.5), seed + 163u);
+
+    // the raised land falls back to the plain gently
+    cliff.rise = height * share * (1.0 - waterWeight) * (1.0 - smoothstep(0.08, 0.45, cliff.line.noise));
+    return cliff;
+}
+
+/** Height of the terrain without its 3D noise. cliff: for the wall, which the height only has as a steep ramp. */
+float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater water, out Cliff cliff) {
+    float low = baseHeightSmooth(xz, seed, mountain, water);
+    cliff = cliffAt(xz, low, mountain, water.kind == WATER_NONE ? 0.0 : water.weight, seed);
+    return low + cliff.rise * smoothstep(-4.0, 4.0, cliff.line.distance);
+}
+
+/**
+ * How far (m) the wall stands out at p: hard beds and lumps lean over the softer rock between them, the foot is
+ * undercut.
+ */
+float cliffBulge(Cliff cliff, vec3 p, uint seed) {
+    float lumps = 17.0 * gradientNoise(vec3(p.x / 55.0, p.y / 24.0, p.z / 55.0), seed + 164u);
+    float bed = fract(p.y / 17.0 + 0.9 * gradientNoise(p / 90.0, seed + 165u));
+    float ledges = 5.0 * (smoothstep(0.1, 0.35, bed) - smoothstep(0.75, 1.0, bed) - 0.55);
+    float foot = (p.y - cliff.low - 4.0) / 6.0;
+    return (lumps + ledges - 6.0 * exp(-foot * foot)) * smoothstep(8.0, 45.0, cliff.rise);
+}
+
+const float MOUTH_CELL = 1100.0;
+
+// m from the wall to the hall at the end, and how much lower its floor lies
+const float MOUTH_LENGTH = 150.0;
+const float MOUTH_DROP = 46.0;
+
+/** Cave entrance at the foot of a cliff, seen from a column. */
+struct CaveMouth {
+    // m from the entrance into the rock and across, on the winding way; along is far below 0 without an entrance
+    float along;
+    float across;
+
+    // 0 .. 1, closes the ones below low cliffs and at the sea
+    float open;
+};
+
+/** Entrance of a cell of MOUTH_CELL: a point on the line of the cliffs near a random point; false without one within 450 m. */
+bool mouthInCell(ivec2 cell, bool canyon, uint seed, out vec2 entrance, out vec2 inward) {
+    uint h = hashLattice(ivec3(cell.x, 17, cell.y), seed + 166u);
+    vec2 start = (vec2(cell) + 0.2 + 0.6 * vec2(float(h & 255u), float((h >> 8) & 255u)) / 255.0) *
+                            MOUTH_CELL;
+    entrance = start;
+    float left = 1e9;
+    for (int i = 0; i < 5; ++i) {
+        CliffLine line = cliffLine(entrance, canyon, seed);
+        left = line.distance;
+        inward = line.inward;
+
+        // no cliff near this cell
+        if (i == 0 && abs(left) > 700.0) return false;
+        entrance -= inward * clamp(left, -250.0, 250.0);
+    }
+    return abs(left) < 0.5 && distance(entrance, start) < 450.0;
+}
+
+CaveMouth caveMouth(vec2 xz, Cliff cliff, uint seed) {
+    CaveMouth mouth = CaveMouth(-1e9, 0.0, 0.0);
+    if (cliff.rise < 12.0 || cliff.low < 1.0 || cliff.line.distance < -40.0 || cliff.line.distance > 280.0) return mouth;
+    ivec2 cell = ivec2(floor(xz / MOUTH_CELL));
+    float nearest = 300.0;
+    for (int k = 0; k < 9; ++k) {
+        vec2 entrance, inward;
+        ivec2 other = cell + ivec2(k % 3 - 1, k / 3 - 1);
+
+        // the start lies in the middle 60 % of its cell
+        vec2 lo = (vec2(other) + 0.2) * MOUTH_CELL - 750.0, hi = (vec2(other) + 0.8) * MOUTH_CELL + 750.0;
+        bool inside = xz.x > lo.x && xz.y > lo.y && xz.x < hi.x && xz.y < hi.y;
+        if (inside && mouthInCell(other, cliff.canyon, seed, entrance, inward)) {
+            vec2 q = xz - entrance;
+            float along = dot(q, inward);
+            float apart = length(q - inward * clamp(along, 0.0, MOUTH_LENGTH));
+            if (apart < nearest) {
+                nearest = apart;
+                mouth.along = along;
+                mouth.across = dot(q, vec2(-inward.y, inward.x));
+            }
+        }
+    }
+    mouth.across += 22.0 * gradientNoise(vec3(mouth.along / 70.0, 0.5, 0.5), seed + 167u) *
+                    smoothstep(5.0, 60.0, mouth.along);
+    mouth.open = smoothstep(12.0, 32.0, cliff.rise) * smoothstep(1.0, 3.0, cliff.low);
+    return mouth;
+}
+
+/** The way in: open below 0. A wide mouth, a winding passage down with a level floor, a hall where the caves begin. */
+float mouthDensity(CaveMouth mouth, Cliff cliff, vec3 p, uint seed) {
+    if (mouth.open <= 0.0 || mouth.along < -30.0 || mouth.along > MOUTH_LENGTH + 40.0 || abs(mouth.across) > 50.0) return 1000.0;
+    float down = clamp((mouth.along - 12.0) / (MOUTH_LENGTH - 12.0), 0.0, 1.0);
+    float hall = smoothstep(MOUTH_LENGTH - 45.0, MOUTH_LENGTH, mouth.along);
+    float radius = (mix(9.5, 5.5, smoothstep(0.0, 55.0, mouth.along)) + 9.0 * hall) * mouth.open;
+    float level = cliff.low + 0.5 - MOUTH_DROP * down;
+    float beyond = max(mouth.along - MOUTH_LENGTH, max(-16.0 - mouth.along, 0.0));
+
+    // the walls hardly bulge in: the way stays open
+    float rough = min(3.2 * gradientNoise(p / 11.0, seed + 168u) + 5.0 * gradientNoise(p / 30.0, seed + 169u), 1.2);
+    float tube = length(vec3(mouth.across, (p.y - level - radius * 0.45) * 1.15, beyond)) - radius + rough;
+    return max(tube, level + 0.12 * rough - p.y) * 0.45;
+}
+
+float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater water) {
+    Cliff cliff;
+    return baseHeightWater(xz, seed, mountain, water, cliff);
 }
 
 float baseHeight(vec2 xz, uint seed, out float mountain) {
@@ -788,29 +956,41 @@ struct TerrainColumn {
     float waterWeight;
     float swamp;
     float mantleCeiling;
+    Cliff cliff;
+    CaveMouth mouth;
 };
 
 TerrainColumn terrainColumn(vec2 xz, uint seed) {
     TerrainColumn column;
     InlandWater water;
-    column.height = baseHeightWater(xz, seed, column.mountain, water);
+    column.height = baseHeightWater(xz, seed, column.mountain, water, column.cliff);
     column.waterWeight = water.weight;
     column.swamp = swampWeight(xz, column.height, seed);
     column.mantleCeiling = min(mantleCeiling(xz, seed), column.height - 250.0);
+    column.mouth = caveMouth(xz, column.cliff, seed);
     return column;
 }
 
 /** column: of p.xz, voxel: size of the voxels of the finest level that uses the point, decides which hollows exist there. */
 float terrainDensity(TerrainColumn column, vec3 p, uint seed, float voxel) {
     float h = column.height;
-    float d = (h - p.y) * 0.12 + terrainNoise(p, column.mountain, column.waterWeight, column.swamp, seed);
+    float noise = terrainNoise(p, column.mountain, column.waterWeight, column.swamp, seed);
+    float d = (h - p.y) * 0.12 + noise;
+    Cliff cliff = column.cliff;
+    CaveMouth mouth = column.mouth;
+    bool atWall = cliff.rise > 0.0 && abs(cliff.line.distance) < CLIFF_REACH;
+    if (atWall) {
+        float wall = (cliff.line.distance + cliffBulge(cliff, p, seed)) * 0.4;
+        float foot = (cliff.low - p.y) * 0.12 + noise;
+        d = max(foot, min(foot + cliff.rise * 0.12, wall));
+    }
 
     float depth = h - p.y;
     // mantle cavern at every LOD (unlike the caves): open between the floor and the ceiling
     d = min(d, max(p.y - column.mantleCeiling, MANTLE_FLOOR - p.y) * 0.12);
 
     // cenote pits are collapses: they open to the surface (karst only exists on land, so no sea seal either)
-    if (pitsForVoxel(voxel)) d = min(d, pitDensity(p, h, seed));
+    if (pitsForVoxel(voxel)) d = min(d, min(pitDensity(p, h, seed), mouthDensity(mouth, cliff, p, seed)));
 
     float caveWeight = caveWeightForVoxel(voxel);
     if (caveWeight <= 0.0) {
@@ -819,13 +999,24 @@ float terrainDensity(TerrainColumn column, vec3 p, uint seed, float voxel) {
     // noise caves + fault fissures + lava tubes, all local pure functions
     // cave regions: about 60% of the rock has no noise caves (keeps the LOD-0 triangle budget underground)
     float region = smoothstep(-0.1, 0.2, gradientNoise(p / 420.0, seed + 13u));
+    float wider = 0.0;
+    if (mouth.open > 0.0) {
+        // caves around the hall behind an entrance, also where the rock has none, and wide enough to join it
+        vec3 q = vec3(mouth.along - MOUTH_LENGTH, p.y - cliff.low + MOUTH_DROP, mouth.across);
+        float around = mouth.open * (1.0 - smoothstep(50.0, 120.0, length(q)));
+        region = max(region, around);
+        wider = 1.2 * around;
+    }
     // the penalty grows without bound toward the region's edge: skipping the caves beyond it leaves no step
-    float shape = region > 0.0 ? caveShape(p, depth, seed) + 3.0 * (1.0 / region - 1.0) : 1000.0;
+    float shape = region > 0.0 ? caveShape(p, depth, seed) + 3.0 * (1.0 / region - 1.0) - wider : 1000.0;
     float cave = min(shape, min(fissureDensity(p, seed), lavaTubeDensity(p, seed)));
     // under the sea the first ~100 m stay sealed (smoothstep needs edge0 < edge1, else undefined)
     cave += (1.0 - smoothstep(-2.0, 6.0, h)) * 8.0 * (1.0 - smoothstep(60.0, 120.0, depth));
     // seal the first meters below the surface; only strong cave values (big caverns) break through
     cave += max(0.0, 9.0 - depth) * 0.45;
+
+    // the wall of a cliff stays closed too: only its entrances open to the outside
+    if (atWall) cave += max(0.0, min(CLIFF_REACH - cliff.line.distance, p.y - cliff.low + 9.0)) * 0.45;
     // nothing hollow under the lava sea (the chunks below the mantle floor are never generated)
     cave += max(0.0, MANTLE_LAVA_LEVEL - p.y) * 0.5;
     return min(d, mix(d + 1.0, cave, caveWeight));

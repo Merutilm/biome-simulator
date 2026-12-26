@@ -58,6 +58,10 @@ namespace merutilm::biome {
             const calc::TerrainColumn column = calc::terrain_column(xz, seed);
             const float base = column.height;
             if (base < 0.5f) return std::nullopt; // sea floor
+
+            // cave entrances stay in sight
+            const calc::CaveMouth &mouth = column.mouth;
+            if (mouth.open > 0.0f && mouth.along > -40.0f && mouth.along < 20.0f && std::abs(mouth.across) < 13.0f) return std::nullopt;
             float mountain; // of the last neighbour, 2 m away: close enough for mountainOnly
             const float bx = calc::base_height(xz + glm::vec2(2, 0), seed, &mountain) - base;
             const float bz = calc::base_height(xz + glm::vec2(0, 2), seed, &mountain) - base;

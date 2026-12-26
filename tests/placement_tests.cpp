@@ -27,9 +27,10 @@ namespace {
 
     /** surface_height by its definition: the first solid sample from above, on the plain density. */
     float plainSurface(const float x, const float z, const uint32_t seed) {
-        float mountain;
-        const float h = calc::base_height({x, z}, seed, &mountain);
-        float y = h + 34.0f;
+        const calc::TerrainColumn column = calc::terrain_column({x, z}, seed);
+        const bool wall = std::abs(column.cliff.line.distance) < calc::CLIFF_REACH;
+        const float h = wall ? column.cliff.low : column.height;
+        float y = h + 34.0f + (wall ? column.cliff.rise : 0.0f);
         while (y > h - 80.0f && calc::terrain_density({x, y, z}, seed) <= 0.0f) y -= 1.0f;
         float lo = y, hi = y + 1.0f;
         for (int i = 0; i < 12; ++i) {
@@ -88,6 +89,45 @@ namespace {
         }
         check(deep > 0, "halls exist at depth");
         check(shallow == 0, "halls stay closed near the surface");
+    }
+
+    /** The entrances of the teleport menu: a way of 150 m into the rock, below a wall that leans out in many places. */
+    void testCliffs() {
+        bool found = true, open = true;
+        int steep = 0, leaning = 0;
+        for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
+            const auto spot = findCaveMouth(seed, {0.0f, 0.0f}, 1.7f);
+            found = found && spot;
+            if (!spot) continue;
+            const glm::vec2 entrance = {spot->lookAt.x, spot->lookAt.z};
+            const glm::vec2 inward = glm::normalize(entrance - glm::vec2(spot->eye.x, spot->eye.z));
+            const glm::vec2 side = {-inward.y, inward.x};
+            for (float along = 0.0f; along <= calc::MOUTH_LENGTH; along += 5.0f) {
+                float best = 1e9f;
+                for (float across = -26.0f; across <= 26.0f; across += 2.0f) {
+                    const calc::TerrainColumn column = calc::terrain_column(entrance + inward * along + side * across, seed);
+                    const float down = std::max(along - 12.0f, 0.0f) / (calc::MOUTH_LENGTH - 12.0f);
+                    best = std::min(best, calc::hollow_density(column, column.cliff.low - calc::MOUTH_DROP * down + 3.0f, seed));
+                }
+                open = open && best < -0.5f;
+            }
+
+            // rock above air, higher than the foot
+            for (float across = -200.0f; across <= 200.0f; across += 5.0f) {
+                for (float along = -20.0f; along <= 20.0f; along += 2.0f) {
+                    const calc::TerrainColumn column = calc::terrain_column(entrance + inward * along + side * across, seed);
+                    for (float y = column.cliff.low + 6.0f; y < column.cliff.low + column.cliff.rise - 6.0f; y += 2.0f) {
+                        const bool above = calc::rock_density(column, y + 2.0f, seed) > 0.0f, here = calc::rock_density(column, y, seed) > 0.0f;
+                        steep += above != here;
+                        leaning += above && !here;
+                    }
+                }
+            }
+        }
+        std::printf("       %d of %d crossings of the walls lean out\n", leaning, steep);
+        check(found, "every seed has a cave entrance");
+        check(open, "the way into the caves is open");
+        check(leaning > 100, "cliffs lean out beyond 90 degrees");
     }
 
     /** Count and mean height: change only when the placement itself changes (update the numbers then). */
@@ -152,6 +192,7 @@ int main() {
     testSurface();
     testContinent();
     testHalls();
+    testCliffs();
     testPlacement();
     testRuins();
     std::printf("%d failed\n", failures);

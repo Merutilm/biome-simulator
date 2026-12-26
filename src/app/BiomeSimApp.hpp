@@ -145,6 +145,9 @@ namespace merutilm::biome {
         /** Walk mode: ground following, jump and fall. */
         void moveVertically(float dt);
 
+        /** The part of a horizontal step on foot that does not lead into a wall of rock: all, one axis or none of it. */
+        [[nodiscard]] glm::dvec3 stopAtWalls(const glm::dvec3 &move) const;
+
         /** Ground under the feet: cave floor, surface or sea surface (y); NaN without a floor within reach. */
         [[nodiscard]] double groundBelow() const;
 

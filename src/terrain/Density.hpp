@@ -625,7 +625,7 @@ namespace merutilm::biome::calc {
         return seamount(xz, seed) * (1.0f - groove) * inner - depth;
     }
 
-    inline float base_height_water(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water) {
+    inline float base_height_smooth(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water) {
         const Continent at = continent(xz, seed);
         float level;
         float land = raw_land(xz, at, seed, mountain, &level);
@@ -640,6 +640,170 @@ namespace merutilm::biome::calc {
         const float sea = glm::mix(land, -220.0f, shelf);
         const float deep = shelf * at.deep;
         return deep > 0.0f ? glm::mix(sea, ocean_floor(xz, glm::smoothstep(0.6f, 1.0f, deep), seed), deep) : sea;
+    }
+
+    // cliffs: metres around their line where the wall can stand
+    inline constexpr float CLIFF_REACH = 24.0f;
+
+    /** Line of the cliffs at a point. */
+    struct CliffLine {
+        // m to the line, > 0 on the raised side; exact near the line only
+        float distance = -1e9f;
+
+        // the noise whose zero is the line, grows into the raised land
+        float noise = 0.0f;
+
+        // horizontal, away from the line into the raised land
+        glm::vec2 inward = {1.0f, 0.0f};
+    };
+
+    /** A step of the land with a wall that may lean out (terrain_noise only moves the surface by a few metres). */
+    struct Cliff {
+        // m, ground at the foot, as if there were no cliff
+        float low = 0.0f;
+
+        // m the land is raised behind the line
+        float rise = 0.0f;
+        bool canyon = false;
+        CliffLine line = {};
+    };
+
+    /** canyon: two walls that face each other, 120 .. 240 m apart; else a single line. */
+    inline CliffLine cliff_line(const glm::vec2 xz, const bool canyon, const uint32_t seed) {
+        constexpr float SCALE = 7000.0f, E = 8.0f;
+        const float offset = canyon ? 34.5f : 33.5f;
+        const float n = fbm(glm::vec3(xz / SCALE, offset), 5, seed + 160u);
+        const float nx = fbm(glm::vec3((xz + glm::vec2(E, 0.0f)) / SCALE, offset), 5, seed + 160u);
+        const float nz = fbm(glm::vec3((xz + glm::vec2(0.0f, E)) / SCALE, offset), 5, seed + 160u);
+        const glm::vec2 g = glm::vec2(nx - n, nz - n) / E;
+        const float steepness = std::max(glm::length(g), 2e-5f);
+        if (!canyon) return {n / steepness, n, g / steepness};
+        const float width = 90.0f + 60.0f * gradient_noise(glm::vec3(xz / 900.0f, 35.5f), seed + 161u);
+        return {std::abs(n) / steepness - width, std::abs(n), g / (n < 0.0f ? -steepness : steepness)};
+    }
+
+    /** Cliffs along coasts, canyons in dry parts of the inland, walls in the mountains. low: height without them. */
+    inline Cliff cliff_at(const glm::vec2 xz, const float low, const float mountain, const float waterWeight, const uint32_t seed) {
+        Cliff cliff = {.low = low};
+
+        // no cliff between the two bands: they use different lines
+        const float coast = glm::smoothstep(-30.0f, -12.0f, low) * (1.0f - glm::smoothstep(45.0f, 90.0f, low));
+        const float inland = glm::smoothstep(110.0f, 180.0f, low);
+        if (coast + inland <= 0.0f || waterWeight >= 1.0f) return cliff;
+        const float region = gradient_noise(glm::vec3(xz / 11000.0f, 36.5f), seed + 162u);
+        const float share = coast * glm::smoothstep(-0.15f, 0.05f, region) +
+                            inland * glm::smoothstep(0.12f, 0.24f, region + 0.25f * glm::smoothstep(0.3f, 0.6f, mountain));
+        if (share <= 0.0f) return cliff;
+        cliff.canyon = inland > 0.0f;
+        cliff.line = cliff_line(xz, cliff.canyon, seed);
+        const float height = 85.0f + 75.0f * gradient_noise(glm::vec3(xz / 2600.0f, 37.5f), seed + 163u);
+
+        // the raised land falls back to the plain gently
+        cliff.rise = height * share * (1.0f - waterWeight) * (1.0f - glm::smoothstep(0.08f, 0.45f, cliff.line.noise));
+        return cliff;
+    }
+
+    /** Height of the terrain without its 3D noise. cliff: for the wall, which the height only has as a steep ramp. */
+    inline float base_height_water(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water, Cliff &cliff) {
+        const float low = base_height_smooth(xz, seed, mountain, water);
+        cliff = cliff_at(xz, low, *mountain, water.kind == InlandWater::NONE ? 0.0f : water.weight, seed);
+        return low + cliff.rise * glm::smoothstep(-4.0f, 4.0f, cliff.line.distance);
+    }
+
+    inline float base_height_water(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water) {
+        Cliff cliff;
+        return base_height_water(xz, seed, mountain, water, cliff);
+    }
+
+    /**
+     * How far (m) the wall stands out at p: hard beds and lumps lean over the softer rock between them, the foot is
+     * undercut.
+     */
+    inline float cliff_bulge(const Cliff &cliff, const glm::vec3 p, const uint32_t seed) {
+        const float lumps = 17.0f * gradient_noise(glm::vec3(p.x / 55.0f, p.y / 24.0f, p.z / 55.0f), seed + 164u);
+        const float bed = glm::fract(p.y / 17.0f + 0.9f * gradient_noise(p / 90.0f, seed + 165u));
+        const float ledges = 5.0f * (glm::smoothstep(0.1f, 0.35f, bed) - glm::smoothstep(0.75f, 1.0f, bed) - 0.55f);
+        const float foot = (p.y - cliff.low - 4.0f) / 6.0f;
+        return (lumps + ledges - 6.0f * std::exp(-foot * foot)) * glm::smoothstep(8.0f, 45.0f, cliff.rise);
+    }
+
+    inline constexpr float MOUTH_CELL = 1100.0f;
+
+    // m from the wall to the hall at the end, and how much lower its floor lies
+    inline constexpr float MOUTH_LENGTH = 150.0f;
+    inline constexpr float MOUTH_DROP = 46.0f;
+
+    /** Cave entrance at the foot of a cliff, seen from a column. */
+    struct CaveMouth {
+        // m from the entrance into the rock and across, on the winding way; along is far below 0 without an entrance
+        float along = -1e9f;
+        float across = 0.0f;
+
+        // 0 .. 1, closes the ones below low cliffs and at the sea
+        float open = 0.0f;
+    };
+
+    /** Entrance of a cell of MOUTH_CELL: a point on the line of the cliffs near a random point; false without one within 450 m. */
+    inline bool mouth_in_cell(const glm::ivec2 cell, const bool canyon, const uint32_t seed, glm::vec2 &entrance, glm::vec2 &inward) {
+        const uint32_t h = hash_lattice({cell.x, 17, cell.y}, seed + 166u);
+        const glm::vec2 start = (glm::vec2(cell) + 0.2f + 0.6f * glm::vec2(static_cast<float>(h & 255u), static_cast<float>((h >> 8) & 255u)) / 255.0f) *
+                                MOUTH_CELL;
+        entrance = start;
+        float left = 1e9f;
+        for (int i = 0; i < 5; ++i) {
+            const CliffLine line = cliff_line(entrance, canyon, seed);
+            left = line.distance;
+            inward = line.inward;
+
+            // no cliff near this cell
+            if (i == 0 && std::abs(left) > 700.0f) return false;
+            entrance -= inward * glm::clamp(left, -250.0f, 250.0f);
+        }
+        return std::abs(left) < 0.5f && glm::distance(entrance, start) < 450.0f;
+    }
+
+    inline CaveMouth cave_mouth(const glm::vec2 xz, const Cliff &cliff, const uint32_t seed) {
+        CaveMouth mouth;
+        if (cliff.rise < 12.0f || cliff.low < 1.0f || cliff.line.distance < -40.0f || cliff.line.distance > 280.0f) return mouth;
+        const glm::ivec2 cell = glm::ivec2(glm::floor(xz / MOUTH_CELL));
+        float nearest = 300.0f;
+        for (int k = 0; k < 9; ++k) {
+            glm::vec2 entrance, inward;
+            const glm::ivec2 other = cell + glm::ivec2(k % 3 - 1, k / 3 - 1);
+
+            // the start lies in the middle 60 % of its cell
+            const glm::vec2 lo = (glm::vec2(other) + 0.2f) * MOUTH_CELL - 750.0f, hi = (glm::vec2(other) + 0.8f) * MOUTH_CELL + 750.0f;
+            const bool near = xz.x > lo.x && xz.y > lo.y && xz.x < hi.x && xz.y < hi.y;
+            if (near && mouth_in_cell(other, cliff.canyon, seed, entrance, inward)) {
+                const glm::vec2 q = xz - entrance;
+                const float along = glm::dot(q, inward);
+                const float distance = glm::length(q - inward * glm::clamp(along, 0.0f, MOUTH_LENGTH));
+                if (distance < nearest) {
+                    nearest = distance;
+                    mouth.along = along;
+                    mouth.across = glm::dot(q, glm::vec2(-inward.y, inward.x));
+                }
+            }
+        }
+        mouth.across += 22.0f * gradient_noise(glm::vec3(mouth.along / 70.0f, 0.5f, 0.5f), seed + 167u) *
+                        glm::smoothstep(5.0f, 60.0f, mouth.along);
+        mouth.open = glm::smoothstep(12.0f, 32.0f, cliff.rise) * glm::smoothstep(1.0f, 3.0f, cliff.low);
+        return mouth;
+    }
+
+    /** The way in: open below 0. A wide mouth, a winding passage down with a level floor, a hall where the caves begin. */
+    inline float mouth_density(const CaveMouth &mouth, const Cliff &cliff, const glm::vec3 p, const uint32_t seed) {
+        if (mouth.open <= 0.0f || mouth.along < -30.0f || mouth.along > MOUTH_LENGTH + 40.0f || std::abs(mouth.across) > 50.0f) return 1000.0f;
+        const float down = glm::clamp((mouth.along - 12.0f) / (MOUTH_LENGTH - 12.0f), 0.0f, 1.0f);
+        const float hall = glm::smoothstep(MOUTH_LENGTH - 45.0f, MOUTH_LENGTH, mouth.along);
+        const float radius = (glm::mix(9.5f, 5.5f, glm::smoothstep(0.0f, 55.0f, mouth.along)) + 9.0f * hall) * mouth.open;
+        const float floor = cliff.low + 0.5f - MOUTH_DROP * down;
+        const float beyond = std::max(mouth.along - MOUTH_LENGTH, std::max(-16.0f - mouth.along, 0.0f));
+
+        // the walls hardly bulge in: the way stays open
+        const float rough = std::min(3.2f * gradient_noise(p / 11.0f, seed + 168u) + 5.0f * gradient_noise(p / 30.0f, seed + 169u), 1.2f);
+        const float round = glm::length(glm::vec3(mouth.across, (p.y - floor - radius * 0.45f) * 1.15f, beyond)) - radius + rough;
+        return std::max(round, floor + 0.12f * rough - p.y) * 0.45f;
     }
 
     inline float base_height(const glm::vec2 xz, const uint32_t seed, float *mountain) {
@@ -722,13 +886,16 @@ namespace merutilm::biome::calc {
         InlandWater water = {};
         float swamp = 0;
         float mantleCeiling = 0;
+        Cliff cliff = {};
+        CaveMouth mouth = {};
     };
 
     inline TerrainColumn terrain_column(const glm::vec2 xz, const uint32_t seed) {
         TerrainColumn column = {.xz = xz};
-        column.height = base_height_water(xz, seed, &column.mountain, column.water);
+        column.height = base_height_water(xz, seed, &column.mountain, column.water, column.cliff);
         column.swamp = swamp_weight(xz, column.height, seed);
         column.mantleCeiling = std::min(mantle_ceiling(xz, seed), column.height - 250.0f);
+        column.mouth = cave_mouth(xz, column.cliff, seed);
         return column;
     }
 
@@ -811,7 +978,14 @@ namespace merutilm::biome::calc {
 
     /** Density without the caves (the mantle cavern included). */
     inline float rock_density(const TerrainColumn &column, const float y, const uint32_t seed) {
-        const float d = (column.height - y) * 0.12f + terrain_noise(column, y, seed);
+        const Cliff &cliff = column.cliff;
+        const float noise = terrain_noise(column, y, seed);
+        float d = (column.height - y) * 0.12f + noise;
+        if (cliff.rise > 0.0f && std::abs(cliff.line.distance) < CLIFF_REACH) {
+            const float wall = (cliff.line.distance + cliff_bulge(cliff, {column.xz.x, y, column.xz.y}, seed)) * 0.4f;
+            const float foot = (cliff.low - y) * 0.12f + noise;
+            d = std::max(foot, std::min(foot + cliff.rise * 0.12f, wall));
+        }
         return std::min(d, std::max(y - column.mantleCeiling, Constants::MANTLE_FLOOR - y) * 0.12f);
     }
 
@@ -821,21 +995,42 @@ namespace merutilm::biome::calc {
         const glm::vec3 p = {column.xz.x, y, column.xz.y};
         const float h = column.height;
         const float depth = h - y;
-        const float region = glm::smoothstep(-0.1f, 0.2f, gradient_noise(p / 420.0f, seed + 13u));
+        const Cliff &cliff = column.cliff;
+        const CaveMouth &mouth = column.mouth;
+        float region = glm::smoothstep(-0.1f, 0.2f, gradient_noise(p / 420.0f, seed + 13u));
+        float wider = 0.0f;
+        if (mouth.open > 0.0f) {
+            // caves around the hall behind an entrance, also where the rock has none, and wide enough to join it
+            const glm::vec3 q = {mouth.along - MOUTH_LENGTH, y - cliff.low + MOUTH_DROP, mouth.across};
+            const float around = mouth.open * (1.0f - glm::smoothstep(50.0f, 120.0f, glm::length(q)));
+            region = std::max(region, around);
+            wider = 1.2f * around;
+        }
         // the penalty grows without bound toward the region's edge: skipping the caves beyond it leaves no step
-        const float shape = region > 0.0f ? cave_shape(p, depth, seed) + 3.0f * (1.0f / region - 1.0f) : 1000.0f;
+        const float shape = region > 0.0f ? cave_shape(p, depth, seed) + 3.0f * (1.0f / region - 1.0f) - wider : 1000.0f;
         float cave = std::min(shape, std::min(fissure_density(p, seed), lava_tube_density(p, seed)));
         cave += (1.0f - glm::smoothstep(-2.0f, 6.0f, h)) * 8.0f * (1.0f - glm::smoothstep(60.0f, 120.0f, depth));
         cave += std::max(0.0f, 9.0f - depth) * 0.45f;
+
+        // the wall of a cliff stays closed too: only its entrances open to the outside
+        if (cliff.rise > 0.0f && std::abs(cliff.line.distance) < CLIFF_REACH) {
+            cave += std::max(0.0f, std::min(CLIFF_REACH - cliff.line.distance, y - cliff.low + 9.0f)) * 0.45f;
+        }
         cave += std::max(0.0f, Constants::MANTLE_LAVA_LEVEL - y) * 0.5f;
         return std::min(d, glm::mix(d + 1.0f, cave, caveWeight));
+    }
+
+    /** Hollows that open to the surface, meshed up to pits_for_voxel: cenotes and cave entrances. */
+    inline float hollow_density(const TerrainColumn &column, const float y, const uint32_t seed) {
+        const glm::vec3 p = {column.xz.x, y, column.xz.y};
+        return std::min(pit_density(p, column.height, seed), mouth_density(column.mouth, column.cliff, p, seed));
     }
 
     /** terrain_density on a precomputed column. voxel: of the finest level that uses the point, decides which hollows exist. */
     inline float terrain_density(const TerrainColumn &column, const float y, const uint32_t seed,
                                  const float voxel = Constants::BASE_VOXEL) {
         float d = rock_density(column, y, seed);
-        if (pits_for_voxel(voxel)) d = std::min(d, pit_density({column.xz.x, y, column.xz.y}, column.height, seed));
+        if (pits_for_voxel(voxel)) d = std::min(d, hollow_density(column, y, seed));
         const float caveWeight = cave_weight_for_voxel(voxel);
         return caveWeight <= 0.0f ? d : carve_caves(column, y, d, seed, caveWeight);
     }
@@ -847,7 +1042,7 @@ namespace merutilm::biome::calc {
     /** terrain_density > 0 with full caves; open air needs no cave evaluation, as caves only remove rock. */
     inline bool is_solid(const TerrainColumn &column, const float y, const uint32_t seed) {
         const float d = rock_density(column, y, seed);
-        return d > 0.0f && pit_density({column.xz.x, y, column.xz.y}, column.height, seed) > 0.0f && carve_caves(column, y, d, seed) > 0.0f;
+        return d > 0.0f && hollow_density(column, y, seed) > 0.0f && carve_caves(column, y, d, seed) > 0.0f;
     }
 
     /**
@@ -875,8 +1070,11 @@ namespace merutilm::biome::calc {
      * search starts above the surface and stops at the first solid sample).
      */
     inline float surface_height(const TerrainColumn &column, const uint32_t seed) {
-        const float h = column.height;
-        float hi = h + 34.0f; // above any possible surface (noise margin 31 m)
+        const bool wall = column.cliff.rise > 0.0f && std::abs(column.cliff.line.distance) < CLIFF_REACH;
+        const float h = wall ? column.cliff.low : column.height;
+
+        // above any possible surface (noise margin 31 m), also on the ledges that lean over the foot of a cliff
+        float hi = h + 34.0f + (wall ? column.cliff.rise : 0.0f);
         float step = 1.0f;
         float y = hi;
         while (y > h - 80.0f && !is_solid(column, y, seed)) {

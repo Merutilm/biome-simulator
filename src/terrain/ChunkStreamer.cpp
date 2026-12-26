@@ -234,15 +234,26 @@ namespace merutilm::biome {
         constexpr int N = 8;
         const double size = chunkSize(level);
         const float spacing = static_cast<float>(size / N);
-        float lo = 1e9f, hi = -1e9f;
+        float lo = 1e9f, hi = -1e9f, mouthBottom = 1e9f;
         for (int z = 0; z <= N; ++z) {
             for (int x = 0; x <= N; ++x) {
                 float mountain;
-                const float h = calc::base_height({static_cast<float>(cx * size + x * spacing),
-                                                   static_cast<float>(cz * size + z * spacing)},
-                                                  seed, &mountain);
+                calc::InlandWater water;
+                calc::Cliff cliff;
+                const float h = calc::base_height_water({static_cast<float>(cx * size + x * spacing),
+                                                         static_cast<float>(cz * size + z * spacing)},
+                                                        seed, &mountain, water, cliff);
                 lo = std::min(lo, h);
                 hi = std::max(hi, h);
+                if (cliff.rise <= 0.0f) continue;
+
+                // the wall may stand between the samples
+                if (std::abs(cliff.line.distance) < spacing * 1.5f + calc::CLIFF_REACH) {
+                    lo = std::min(lo, cliff.low);
+                    hi = std::max(hi, cliff.low + cliff.rise);
+                }
+                const bool entrance = cliff.line.distance > -spacing && cliff.line.distance < calc::MOUTH_LENGTH + 40.0f + spacing;
+                if (entrance) mouthBottom = std::min(mouthBottom, cliff.low - calc::MOUTH_DROP - 10.0f);
             }
         }
         // ridges between samples can rise above the sampled maximum
@@ -250,6 +261,7 @@ namespace merutilm::biome {
 
         // the levels with pits, and the next one: it closes them around the region of its finer level
         if (calc::pits_for_voxel(voxelSize(level) * 0.5f)) {
+            range.pitBottom = std::min(range.pitBottom, mouthBottom);
             const auto cell = [](const double x) { return floorDiv(x, calc::KARST_CELL); };
             for (int z = cell(cz * size); z <= cell((cz + 1) * size); ++z) {
                 for (int x = cell(cx * size); x <= cell((cx + 1) * size); ++x) {

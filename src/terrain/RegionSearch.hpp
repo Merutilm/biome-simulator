@@ -218,6 +218,48 @@ namespace merutilm::biome {
         return spacing < WIDE ? findWaterSpot(seed, near, kind, eyeHeight, maxTemperature, WIDE) : std::nullopt;
     }
 
+    /**
+     * In front of the nearest cave entrance at the foot of a cliff that can be walked into (55 km around at most),
+     * looking into it.
+     */
+    inline std::optional<SpawnPoint> findCaveMouth(const uint32_t seed, const glm::vec2 near, const float eyeHeight) {
+        constexpr int RINGS = 50;
+        constexpr float IN_FRONT = 30.0f, INSIDE = 22.0f;
+        const glm::ivec2 first = glm::ivec2(glm::floor(near / calc::MOUTH_CELL));
+        const auto mouthAt = [&](const glm::ivec2 cell, const bool canyon) -> std::optional<SpawnPoint> {
+            glm::vec2 entrance, inward;
+            if (!calc::mouth_in_cell(cell, canyon, seed, entrance, inward)) return std::nullopt;
+            const calc::TerrainColumn behind = calc::terrain_column(entrance + inward * INSIDE, seed);
+            const calc::Cliff &cliff = behind.cliff;
+            if (cliff.canyon != canyon || cliff.rise < 35.0f || behind.mouth.open < 1.0f) return std::nullopt;
+
+            // open behind the wall, with rock above
+            const float floor = cliff.low - calc::MOUTH_DROP * (INSIDE - 12.0f) / calc::MOUTH_LENGTH;
+            if (calc::is_solid(behind, floor + 4.0f, seed) || !calc::is_solid(behind, cliff.low + 20.0f, seed)) return std::nullopt;
+            const glm::vec2 stand = entrance - inward * IN_FRONT;
+            const calc::TerrainColumn front = calc::terrain_column(stand, seed);
+            const float ground = calc::surface_height(front, seed);
+            const bool dry = ground > 1.0f && (front.water.kind == calc::InlandWater::NONE || ground > front.water.level + 0.3f);
+            if (!dry || std::abs(ground - cliff.low) > 8.0f) return std::nullopt;
+            return SpawnPoint{.eye = {stand.x, ground + eyeHeight, stand.y}, .lookAt = {entrance.x, cliff.low + 5.0f, entrance.y}};
+        };
+        std::optional<SpawnPoint> best;
+        for (int ring = 0; ring <= RINGS && !best; ++ring) {
+            for (int z = -ring; z <= ring; ++z) {
+                // the inner rows of a ring have two cells
+                const int step = ring == 0 || std::abs(z) == ring ? 1 : 2 * ring;
+                for (int x = -ring; x <= ring; x += step) {
+                    for (const bool canyon: {false, true}) {
+                        const auto spot = mouthAt(first + glm::ivec2(x, z), canyon);
+                        const auto distance = [near](const SpawnPoint &at) { return glm::distance(glm::dvec2(at.eye.x, at.eye.z), glm::dvec2(near)); };
+                        if (spot && (!best || distance(*spot) < distance(*best))) best = spot;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
     /** Debug / capture helper: nearest doline (300 m cells) with a cenote pit in clear karst, viewed from above its rim. */
     inline std::optional<SpawnPoint> findCenote(const uint32_t seed, const glm::vec2 near) {
         for (int ring = 0; ring <= 120; ++ring) {
