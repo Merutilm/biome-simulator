@@ -313,10 +313,43 @@ namespace merutilm::biome {
             return c;
         }
 
+        /**
+         * Foot of a trunk: it widens toward the ground and runs out into a few roots, between them the bark folds in.
+         * Factor on the radius at height y above the ground (trunk radius root) in the direction angle.
+         */
+        struct RootFlare {
+            float root;
+            float phase;
+            bool lobes;
+
+            [[nodiscard]] float reach() const { return 0.15f + 2.0f * root; }
+
+            [[nodiscard]] float factor(const float y, const float angle) const {
+                const float low = y > 0.0f ? std::exp(-y / reach()) : 1.0f - 0.4f * y / reach();
+                const float wave = 0.5f + 0.5f * std::cos(5.0f * angle + phase + 1.3f * std::sin(angle + 2.0f * phase));
+
+                // 0.4: the mean over the angle
+                return 1.0f + 0.25f * low + 0.75f * low * std::sqrt(low) * (lobes ? std::pow(wave, 1.5f) : 0.4f);
+            }
+
+            /** Normal of the flared tube, radial and around: unit vectors at the angle, axis: up the trunk. */
+            [[nodiscard]] glm::vec3 normal(const float y, const float angle, const float radius, const glm::vec3 radial,
+                                           const glm::vec3 around, const glm::vec3 axis) const {
+                constexpr float E = 0.02f;
+                const float f = factor(y, angle);
+                const float turn = (factor(y, angle + E) - factor(y, angle - E)) / (2.0f * E) / f;
+                const float rise = (factor(y + E * root, angle) - factor(y - E * root, angle)) / (2.0f * E * root) * radius;
+                return glm::normalize(radial - around * turn - axis * rise);
+            }
+        };
+
         /** Tubes along chains: each node continues with its thickest child; other children start new chains. */
         void buildWood(MeshBuilder &mb, const Skeleton &sk, const TreeSpecies &s, Rng &rng, const uint32_t lod = 0) {
             static constexpr float MIN_START_RADIUS[TREE_LODS] = {0.0f, 0.018f, 0.036f, 0.06f, 0.12f};
             static constexpr size_t STRIDES[TREE_LODS] = {1, 2, 3, 4, 8};
+
+            // heights in RootFlare::reach
+            static constexpr std::array FOOT_RINGS = {0.0f, 0.12f, 0.28f, 0.48f, 0.75f, 1.1f, 1.6f, 2.4f};
             const float minStartRadius = MIN_START_RADIUS[lod];
             const size_t stride = STRIDES[lod];
             std::vector<int> starts = {0};
@@ -338,12 +371,40 @@ namespace merutilm::biome {
                 if (chain.size() < 2) continue;
                 const float startRadius = sk.nodes[chain[1]].radius;
                 if (si > 0 && startRadius < minStartRadius) continue; // the trunk chain always stays
-                const int sides = lod == 0 ? std::clamp(3 + static_cast<int>(startRadius * 60.0f), 3, 12)
+
+                // only trees stand on roots (stems == 1), the crown of a palm hangs on a plain pole
+                const bool flared = si == 0 && s.stems == 1 && s.archetype != TreeArchetype::PALM && lod < 4;
+                const RootFlare flare = {startRadius, 40.0f * startRadius, lod < 2};
+                const int sides = flared && lod < 2 ? (lod == 0 ? 20 : 10)
+                                : lod == 0 ? std::clamp(3 + static_cast<int>(startRadius * 60.0f), 3, 12)
                                 : lod == 1 ? std::clamp(3 + static_cast<int>(startRadius * 25.0f), 3, 6)
                                            : (lod <= 3 && startRadius > 0.15f ? 5 : 3);
                 glm::vec3 dir = glm::normalize(sk.nodes[chain[1]].position - sk.nodes[chain[0]].position);
                 glm::vec3 side = anyPerpendicular(dir);
                 int previousRing = -1;
+                const auto addRing = [&](const glm::vec3 position, const float radius, const glm::vec3 color) {
+                    const glm::vec3 up = glm::cross(dir, side);
+                    const int ring = static_cast<int>(mb.mesh.vertices.size());
+                    for (int j = 0; j < sides; ++j) {
+                        const float a = 2 * PI * static_cast<float>(j) / static_cast<float>(sides);
+                        const glm::vec3 n = side * std::cos(a) + up * std::sin(a);
+                        const bool foot = flared && position.y < 4.0f * flare.reach();
+                        const float wide = foot ? flare.factor(position.y, a) : 1.0f;
+                        const glm::vec3 around = up * std::cos(a) - side * std::sin(a);
+                        mb.vertex(position + n * (radius * wide), foot ? flare.normal(position.y, a, radius, n, around, dir) : n,
+                                  color, VegetationMaterial::BARK);
+                    }
+                    for (int j = 0; previousRing >= 0 && j < sides; ++j) {
+                        const uint32_t a0 = previousRing + j, a1 = previousRing + (j + 1) % sides;
+                        const uint32_t b0 = ring + j, b1 = ring + (j + 1) % sides;
+                        mb.triangle(a0, b0, b1);
+                        mb.triangle(a0, b1, a1);
+                    }
+                    previousRing = ring;
+                };
+                glm::vec3 last = sk.nodes[chain[0]].position;
+                float lastRadius = startRadius;
+                size_t step = 0;
                 for (size_t k = 0; k < chain.size(); ++k) {
                     if (k != 0 && k + 1 != chain.size() && k % stride != 0) continue;
                     const Node &node = sk.nodes[chain[k]];
@@ -352,25 +413,20 @@ namespace merutilm::biome {
                     // parallel transport of the side vector
                     side = glm::normalize(side - newDir * glm::dot(side, newDir));
                     dir = newDir;
-                    const glm::vec3 up = glm::cross(dir, side);
+
                     // the first ring sits inside the parent, with the child's radius
                     const float radius = k == 0 ? sk.nodes[chain[1]].radius : node.radius;
-                    const int ring = static_cast<int>(mb.mesh.vertices.size());
                     const glm::vec3 color = barkColor(s, node.position, rng);
-                    for (int j = 0; j < sides; ++j) {
-                        const float a = 2 * PI * static_cast<float>(j) / static_cast<float>(sides);
-                        const glm::vec3 n = side * std::cos(a) + up * std::sin(a);
-                        mb.vertex(node.position + n * radius, n, color, VegetationMaterial::BARK);
+
+                    // the curve of the foot needs more rings than the nodes give
+                    for (; flared && lod < 3 && step < FOOT_RINGS.size() && FOOT_RINGS[step] * flare.reach() < node.position.y; step += lod == 0 ? 1 : 2) {
+                        const float y = FOOT_RINGS[step] * flare.reach();
+                        const float t = (y - last.y) / std::max(node.position.y - last.y, 1e-4f);
+                        if (t > 0.0f) addRing(glm::mix(last, node.position, t), glm::mix(lastRadius, radius, t), color);
                     }
-                    if (previousRing >= 0) {
-                        for (int j = 0; j < sides; ++j) {
-                            const uint32_t a0 = previousRing + j, a1 = previousRing + (j + 1) % sides;
-                            const uint32_t b0 = ring + j, b1 = ring + (j + 1) % sides;
-                            mb.triangle(a0, b0, b1);
-                            mb.triangle(a0, b1, a1);
-                        }
-                    }
-                    previousRing = ring;
+                    addRing(node.position, radius, color);
+                    last = node.position;
+                    lastRadius = radius;
                 }
             }
         }
@@ -1013,21 +1069,28 @@ namespace merutilm::biome {
          * scales the radius and the length. Rings around the axis, swollen and dented by noise.
          */
         void buildDripstone(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const uint32_t lod) {
-            const int sides = lod == 0 ? 14 : (lod == 1 ? 8 : 5);
-            const int rings = lod == 0 ? 14 : (lod == 1 ? 7 : 4);
+            const int sides = lod == 0 ? 16 : (lod == 1 ? 8 : 5);
+            const int rings = lod == 0 ? 20 : (lod == 1 ? 9 : 4);
             const bool column = s.dripstone == DripstoneKind::COLUMN;
             const auto noiseSeed = static_cast<uint32_t>(rng.uniform(0, 1e6f));
             // u: 0 at the tip (column: at the foot), 1 at the root (column: at the ceiling)
             const auto radius = [&](const float u) {
                 if (column) return 0.55f + 0.45f * std::pow(std::abs(2.0f * u - 1.0f), 1.5f);
                 const float flare = glm::smoothstep(0.8f, 1.0f, u);
-                return s.dripstone == DripstoneKind::STALACTITE ? 0.75f * std::pow(u, 0.75f) + 0.25f * flare * flare
-                                                                : 0.80f * std::pow(u, 0.42f) + 0.20f * flare * flare;
+
+                // rounded ends: the drop at the tip of a stalactite is as wide as a straw, the splashes below build a dome
+                if (s.dripstone == DripstoneKind::STALACTITE) {
+                    return std::max(0.75f * std::pow(u, 0.75f), 0.055f * std::sqrt(std::min(u / 0.006f, 1.0f))) + 0.25f * flare * flare;
+                }
+                return 0.20f * std::sqrt(1.0f - std::pow(1.0f - std::min(u / 0.03f, 1.0f), 2.0f)) + 0.60f * std::pow(u, 0.62f) +
+                       0.20f * flare * flare;
             };
             std::vector<glm::vec3> positions;
             for (int i = 0; i <= rings; ++i) {
                 float u = static_cast<float>(i) / static_cast<float>(rings);
-                if (!column) u = std::pow(u, 1.4f); // finer toward the tip
+
+                // finer toward the tip
+                if (!column) u = std::pow(u, 2.4f);
                 const float y = column ? u : s.dripstone == DripstoneKind::STALACTITE ? u - 1.0f : 1.0f - u;
                 const float swell = 1.0f + 0.22f * calc::gradient_noise(glm::vec3(0.5f, u * 7.0f, 0.5f), noiseSeed);
                 const glm::vec2 bend = 0.25f * glm::vec2(calc::gradient_noise(glm::vec3(1.5f, u * 2.0f, 0.3f), noiseSeed),
@@ -1759,10 +1822,13 @@ namespace merutilm::biome {
             TreeSpecies &redwood = variant("가문비나무", "세쿼이아", {0.09f, 0.20f, 0.08f}, {0.36f, 0.19f, 0.12f});
             redwood.height = {42, 62};
             redwood.crownBase = 0.36f;
-            redwood.crownRadius = 0.11f;
+            redwood.crownRadius = 0.15f;
             redwood.segment = 0.62f;
-            redwood.leafSize = 0.34f;
-            redwood.slenderness = 15;
+            redwood.leafSize = 0.55f;
+            redwood.slenderness = 21;
+
+            // foliage close to the trunk, too: the inner branches of a tree of this size are thick
+            redwood.leafRadiusLimit = 0.05f;
             TreeSpecies &mossOak = variant("참나무", "이끼 낀 참나무", {0.15f, 0.31f, 0.07f}, {0.14f, 0.20f, 0.06f});
             mossOak.height = {11, 16};
             mossOak.crownRadius = 0.5f;
@@ -2032,8 +2098,9 @@ namespace merutilm::biome {
                 sk.computeRadii(species.tipRadius, species.pipeExponent);
                 if (species.stems == 1) {
                     sk.thickenTrunk(height / (2.0f * species.slenderness), species.leafRadiusLimit);
-                    // wide trunks on a slope: the downhill side must reach the ground (plants stand on slopes up to 0.75)
-                    sk.nodes[0].position.y -= 0.75f * sk.nodes[0].radius;
+
+                    // wide trunks on a slope: the downhill side of the roots must reach the ground (plants stand on slopes up to 0.75)
+                    sk.nodes[0].position.y -= 1.5f * sk.nodes[0].radius;
                 }
                 buildWood(mb, sk, species, rng, lod);
                 buildLeaves(mb, sk, species, rng, species.archetype == TreeArchetype::CONIFER, lod);
