@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Procedural trees. Branching: Space Colonization (Runions, Lane, Prusinkiewicz 2007) inside a crown envelope, or
 // rule-based models where it fits better (conifer whorls, palm, giant mushroom). Wood: pipe-model radii, tubes with
@@ -158,10 +158,40 @@ namespace merutilm::biome {
                 case CrownShape::ELLIPSOID: return r * r + (2 * y - 1) * (2 * y - 1) <= 1;
                 case CrownShape::UMBRELLA: // flat-topped wide cap in the upper part
                     return y > 0.55f && r * r + std::pow((y - 0.8f) / 0.25f, 2.0f) <= 1;
-                case CrownShape::COLUMN: return r <= 0.55f * std::sqrt(std::max(0.0f, 1 - std::pow(2 * y - 1, 4.0f)));
+
+                // widest in the lower third, the top runs out into a rounded tip
+                case CrownShape::COLUMN: return r <= 0.72f * std::pow(std::sin(PI * std::pow(y, 0.65f)), 0.8f);
                 case CrownShape::DOME: return r * r + y * y <= 1; // shrub: widest at the ground
+                case CrownShape::TIERS: break;
             }
             return false;
+        }
+
+        /** Flat pad of foliage at the end of a bough. */
+        struct Pad {
+            glm::vec3 centre;
+            float radius;
+            float depth;
+        };
+
+        /** The pads of a crown of TIERS from the lowest to the one on the top, wound around the trunk with gaps between them. */
+        std::vector<Pad> crownPads(const TreeSpecies &s, Rng &rng, const float height) {
+            const int count = 7 + static_cast<int>(rng.uniform(0, 3));
+            const float radius = height * s.crownRadius;
+            float angle = rng.uniform(0, 2 * PI);
+            std::vector<Pad> pads;
+            for (int i = 0; i < count; ++i) {
+                const float u = static_cast<float>(i) / static_cast<float>(count - 1);
+                const float size = radius * glm::mix(0.60f, 0.58f, u) * rng.uniform(0.8f, 1.15f);
+                const float depth = 0.36f * size;
+                const float out = i + 1 == count ? 0.0f : (radius - size) * glm::mix(1.0f, 0.55f, u) * rng.uniform(0.75f, 1.05f);
+                const float y = glm::mix(height * s.crownBase + depth, height - depth, std::clamp(u + rng.uniform(-0.04f, 0.04f), 0.0f, 1.0f));
+                pads.push_back({{out * std::cos(angle), y, out * std::sin(angle)}, size, depth});
+
+                // near the golden angle: no pad lies right above another
+                angle += 2.4f + rng.uniform(-0.45f, 0.45f);
+            }
+            return pads;
         }
 
         Skeleton spaceColonization(const TreeSpecies &s, Rng &rng, const float height) {
@@ -172,7 +202,15 @@ namespace merutilm::biome {
 
             std::vector<glm::vec3> attractors;
             const float extent = height * s.crownRadius;
-            while (static_cast<int>(attractors.size()) < s.attractors) {
+            const bool tiers = s.crownShape == CrownShape::TIERS;
+            const std::vector<Pad> pads = tiers ? crownPads(s, rng, height) : std::vector<Pad>{};
+            for (const Pad &pad: pads) {
+                for (int i = 0; i < s.attractors / static_cast<int>(pads.size()); ++i) {
+                    attractors.push_back(pad.centre + rng.unitVector() * std::cbrt(rng.uniform(0, 1)) *
+                                                              glm::vec3(pad.radius, pad.depth, pad.radius));
+                }
+            }
+            while (!tiers && static_cast<int>(attractors.size()) < s.attractors) {
                 const glm::vec3 p = {rng.uniform(-extent, extent), rng.uniform(height * s.crownBase, height),
                                      rng.uniform(-extent, extent)};
                 if (insideCrown(s, p, height)) attractors.push_back(p);
@@ -201,7 +239,15 @@ namespace merutilm::biome {
                 }
                 tip = static_cast<int>(sk.nodes.size()) - 1;
             }
-            while (!nearAttractor(sk.nodes[tip].position) && sk.nodes[tip].position.y < height) {
+
+            // the boughs of the pads leave a trunk that winds a little and reaches the uppermost one
+            const float swing = rng.uniform(0.25f, 0.6f), turn = rng.uniform(0, 2 * PI);
+            while (tiers && sk.nodes[tip].position.y < pads.back().centre.y - pads.back().depth) {
+                const float along = 7.0f * sk.nodes[tip].position.y / height;
+                const glm::vec3 bend = 0.35f * swing * glm::vec3(std::cos(along + turn), 0, std::sin(0.8f * along + turn));
+                tip = sk.add(sk.nodes[tip].position + glm::normalize(lean + bend + rng.unitVector() * 0.05f) * segment, tip);
+            }
+            while (!tiers && !nearAttractor(sk.nodes[tip].position) && sk.nodes[tip].position.y < height) {
                 const glm::vec3 dir = glm::normalize(lean + rng.unitVector() * 0.05f);
                 tip = sk.add(sk.nodes[tip].position + dir * segment, tip);
             }
@@ -1522,11 +1568,13 @@ namespace merutilm::biome {
             beech.segment = 0.5f;
             v.push_back(beech); // 8
 
-            TreeSpecies pine = broadleaf("소나무", {16, 24}, 0.62f, 0.3f, CrownShape::UMBRELLA, {0.42f, 0.26f, 0.18f},
-                                         {0.13f, 0.25f, 0.09f}, 0.3f, 34000);
+            TreeSpecies pine = broadleaf("소나무", {16, 24}, 0.40f, 0.29f, CrownShape::TIERS, {0.42f, 0.26f, 0.18f},
+                                         {0.13f, 0.25f, 0.09f}, 0.42f, 34000);
             pine.needleLeaves = true;
-            pine.leavesPerTip = 8;
-            pine.tropism = {0, 0.3f, 0};
+            pine.leavesPerTip = 9;
+            pine.tropism = {0, 0.1f, 0};
+            pine.attractors = 2200;
+            pine.slenderness = 34;
             v.push_back(pine); // 9
 
             TreeSpecies fir = spruce;
@@ -1570,7 +1618,7 @@ namespace merutilm::biome {
             krummholz.understory = true;
             v.push_back(krummholz); // 13
 
-            TreeSpecies kapok = broadleaf("케이폭", {30, 42}, 0.68f, 0.3f, CrownShape::UMBRELLA, {0.50f, 0.48f, 0.42f},
+            TreeSpecies kapok = broadleaf("케이폭", {30, 42}, 0.45f, 0.3f, CrownShape::UMBRELLA, {0.50f, 0.48f, 0.42f},
                                           {0.16f, 0.32f, 0.08f}, 0.7f, 45000);
             kapok.attractors = 1200;
             kapok.segment = 0.7f;

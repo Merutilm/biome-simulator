@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Climate and biomes: GPU mirror of src/terrain/Climate.hpp (keep in sync), plus per-biome ground and grass data.
 // Requires density.glsl (fbm), which includes the table of the biomes (biome_table.glsl).
@@ -256,7 +256,7 @@ float greenness(vec3 color) { return smoothstep(0.0, 0.3, (color.g - color.r) / 
 
 /**
  * Light that grass of a colour reflects. The colours of the tufts and the meadows name a hue: green blades reflect some
- * 10 % of the green light like the leaves of the trees (LEAF_REFLECTANCE in vegetation.frag), straw about 30 %.
+ * 10 % of the green light like the leaves of the trees (LEAF_REFLECTANCE in vegetation_common.glsl), straw about 30 %.
  */
 vec3 grassReflectance(vec3 color) { return color * mix(0.65, 0.5, greenness(color)); }
 

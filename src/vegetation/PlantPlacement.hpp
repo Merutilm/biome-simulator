@@ -1,11 +1,14 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <vector>
 #include <glm/glm.hpp>
+#include "../terrain/BiomeTable.hpp"
 
 namespace merutilm::biome {
 
@@ -23,4 +26,7 @@ namespace merutilm::biome {
 
     /** Pure, thread-safe: the trees, or the understory (shrubs), of one cell, chosen by the climate of each spot. */
     std::vector<Plant> placePlants(uint32_t seed, glm::ivec2 cell, bool understory);
+
+    /** The species of a tree on the land of a biome away from coasts, by lot (random: 0 .. 1); climate: climate::species_climate. */
+    std::optional<size_t> treeSpeciesAt(Biome biome, glm::vec2 climate, float random);
 } // namespace merutilm::biome

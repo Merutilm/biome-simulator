@@ -13,6 +13,7 @@
 #include "terrain/RegionSearch.hpp"
 #include "terrain/SeaWaves.hpp"
 #include "vegetation/CavePlacement.hpp"
+#include "vegetation/FarTrees.hpp"
 #include "vegetation/PlantPlacement.hpp"
 #include "vegetation/RuinPlacement.hpp"
 #include "vegetation/TreeGenerator.hpp"
@@ -568,6 +569,43 @@ namespace {
         check(rooted, "dripstone roots lie in the rock");
     }
 
+    /** The impostors in the distance must be of the same species as the trees near the camera, in the same shares. */
+    void testFarTrees() {
+        constexpr uint32_t SEED = 1337;
+        constexpr int AROUND = 6;
+        const FarTrees far = FarTrees::create();
+        const auto count = defaultSpecies().size();
+        for (const glm::vec2 centre: {glm::vec2(132214, 64475), glm::vec2(2265, 4200)}) {
+            std::vector<float> placed(FarTrees::SPECIES), drawn(FarTrees::SPECIES);
+            float trees = 0, lots = 0;
+            for (int i = 0; i < (2 * AROUND + 1) * (2 * AROUND + 1); ++i) {
+                const glm::ivec2 cell = glm::ivec2(glm::floor(centre / static_cast<float>(PLANT_CELL))) +
+                                        glm::ivec2(i % (2 * AROUND + 1), i / (2 * AROUND + 1)) - AROUND;
+                for (const Plant &plant: placePlants(SEED, cell, false)) {
+                    ++placed[plant.species];
+                    ++trees;
+                }
+                const glm::vec2 at = (glm::vec2(cell) + 0.5f) * static_cast<float>(PLANT_CELL);
+                const calc::TerrainColumn column = calc::terrain_column(at, SEED);
+                const BiomeSample s = climate::sample(climate::climate_column(at, SEED), column.height, 0.98f, column.water);
+                const auto nearest = [](const float x, const uint32_t size) {
+                    return static_cast<uint32_t>(std::clamp(std::lround(x), 0l, static_cast<long>(size) - 1));
+                };
+                const uint32_t t = nearest((s.temperature - FarTrees::COLDEST) / FarTrees::TEMPERATURE_STEP, FarTrees::TEMPERATURES);
+                const uint32_t h = nearest(s.humidity * (FarTrees::HUMIDITIES - 1), FarTrees::HUMIDITIES);
+                for (uint32_t lot = 0; lot < FarTrees::LOTS; ++lot) {
+                    drawn[far.speciesOf(s.primary, t, h, lot)] += 1.0f - s.blend;
+                    drawn[far.speciesOf(s.secondary, t, h, lot)] += s.blend;
+                    ++lots;
+                }
+            }
+            float largest = 0;
+            for (size_t i = 0; i < count; ++i) largest = std::max(largest, std::abs(placed[i] / trees - drawn[i] / lots));
+            std::printf("     shares of the species near and far differ by up to %.3f of %.0f trees\n", largest, trees);
+            check(largest < 0.08f, "far trees are of the species that grow there");
+        }
+    }
+
     /** Every stone of the ruins stands in the ground, lies on it, or rests on the standing ones; no tree among them. */
     void testRuins() {
         int sites = 0;
@@ -605,7 +643,7 @@ namespace {
 /** Without arguments all tests, otherwise only those of one part: number of the part (from 0), number of parts. */
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement};
+                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);

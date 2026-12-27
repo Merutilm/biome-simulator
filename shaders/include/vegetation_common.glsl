@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Vegetation vertex / instance layouts shared by vegetation.vert and grass.vert.
 
@@ -49,6 +49,14 @@ float leafBlue(vec3 albedo) {
     // 0.62: 0.38 x the green
     return albedo.g * mix(mix(0.62, 1.18, pink), 1.04, snowy);
 }
+
+// the leaf colours of the species name a hue: a leaf reflects some 5, 10 and 3 % of red, green and blue light. Petals
+// and snow stay brighter. The crowns then match canopyColor (climate.glsl) of the forests further away
+const vec3 LEAF_REFLECTANCE = vec3(0.49, 0.49, 0.50);
+const vec3 BLOSSOM_REFLECTANCE = vec3(0.72);
+
+/** Whether leaves are blossom or under snow (leafBlue), 0 .. 1; albedo: sqrt-stored. */
+float blossomShare(vec3 albedo) { return smoothstep(0.75, 1.0, albedo.b / max(albedo.g, 0.02)); }
 
 mat3 yawRotation(float yaw) {
     float c = cos(yaw), s = sin(yaw);

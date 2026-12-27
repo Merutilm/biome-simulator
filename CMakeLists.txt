@@ -48,6 +48,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/terrain/Drainage.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/Waterfalls.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/CavePlacement.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/FarTrees.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/PlantPlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/RuinPlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/TreeGenerator.cpp)

@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -43,7 +43,9 @@ namespace merutilm::biome {
         STALACTITE, STALAGMITE, COLUMN, ICICLE, ICE_STALAGMITE, ICE_COLUMN,
         CRYSTAL, HANGING_CRYSTAL, BASALT_COLUMNS, MUSHROOM, BOULDER, COUNT
     };
-    enum class CrownShape { ELLIPSOID, UMBRELLA, COLUMN, DOME };
+
+    /** TIERS: flat pads of foliage at different heights around a trunk that goes on to the top (old pines). */
+    enum class CrownShape { ELLIPSOID, UMBRELLA, COLUMN, DOME, TIERS };
 
     /** Parameters of one species (the global species pool of design §3.4 is a list of these). */
     struct TreeSpecies {

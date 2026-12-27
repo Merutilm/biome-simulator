@@ -19,6 +19,7 @@ layout (set = 0, binding = 2) uniform accelerationStructureEXT tlas;
 #define SURFACE_BINDING 8
 
 #include "terrain_shading.glsl"
+#include "vegetation_common.glsl"
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec3 inNormal;
@@ -36,11 +37,6 @@ const uint MATERIAL_BARK = 0u;
 const uint MATERIAL_LEAF = 1u;
 const uint MATERIAL_GLOW = 2u;
 const uint MATERIAL_FLESH = 3u; // mushroom: smooth fibrous flesh, glow keyed from the interpolated colour
-
-// the leaf colours of the species name a hue: a leaf reflects some 5, 10 and 3 % of red, green and blue light. Petals
-// and snow stay brighter. The crowns then match canopyColor (climate.glsl) of the forests further away
-const vec3 LEAF_REFLECTANCE = vec3(0.49, 0.49, 0.50);
-const vec3 BLOSSOM_REFLECTANCE = vec3(0.72);
 
 // tangent-space normal onto the surface, frame from screen derivatives (cotangent frame, Schueler 2013)
 vec3 perturbNormal(vec3 n, vec3 p, vec2 uv, vec3 tn) {
@@ -79,7 +75,7 @@ void main() {
     // leaf cards: cluster textures (their shapes are cut out in leaf_depth.frag)
     vec4 leafTex = vec4(1.0);
     // blossom, snow (leafBlue in vegetation_common.glsl): they have none of the green of the texture
-    float blossom = leaf && !grass ? smoothstep(0.75, 1.0, inAlbedo.b / max(inAlbedo.g, 0.02)) : 0.0;
+    float blossom = leaf && !grass ? blossomShare(inAlbedo) : 0.0;
     if (leaf && !grass && !inCave) albedo *= mix(LEAF_REFLECTANCE, BLOSSOM_REFLECTANCE, blossom);
 
     // not the seagrass, which is dark already

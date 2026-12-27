@@ -35,8 +35,17 @@ void main() {
             outColor = vec4(inLight, inSheet.w * smoothstep(0.0, 0.45, spots + 0.45 - 0.9 * r2) * (1.0 - r2));
             return;
         }
-        float ragged = 0.75 + 0.6 * gradientNoise(vec3(inCorner * 1.7 + inSheet.xy, t * 0.35), 94u);
-        outColor = vec4(inLight, inSheet.w * (1.0 - r2) * (1.0 - r2) * ragged);
+
+        // billows that eat into the round spot, each puff turned another way
+        float turn = inSheet.x + 0.05 * t * sin(inSheet.y);
+        vec2 at = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * inCorner + inSheet.xy;
+        float big = gradientNoise(vec3(at * 1.3, t * 0.22), 94u);
+        float small = gradientNoise(vec3(at * 3.1 + 0.6 * big, t * 0.45), 123u);
+        float wisps = gradientNoise(vec3(at * 7.3 + 0.8 * small, t * 0.8), 124u);
+        float body = 1.0 - r2;
+        float dense = smoothstep(0.0, 0.9, 1.1 * body - 0.3 + 1.1 * big + 0.6 * small + 0.3 * wisps) * smoothstep(0.0, 0.5, body);
+        dense *= smoothstep(-0.2, 2.2, inRelPos.y - inSheet.z);
+        outColor = vec4(inLight * (1.0 + 0.35 * small + 0.2 * wisps), inSheet.w * dense);
         return;
     }
 

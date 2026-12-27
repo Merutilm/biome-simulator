@@ -3,10 +3,10 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Far tree impostors (they take the place of the real trees between 520 and 700 m, out to 5.4 km): camera-facing quads placed on
-// world-anchored grids, no buffers. Band k covers [BAND_INNER * 2^k, BAND_INNER * 2^(k+1)) with cells of
+// world-anchored grids. The species is drawn by lot like that of the real trees (FarTrees.hpp). Band k covers [BAND_INNER * 2^k, BAND_INNER * 2^(k+1)) with cells of
 // CELL0 * 2^k (constant on screen); one impostor per cell where the biome's tree density says so, standing for
 // density * cell^2 trees (a single tree in band 0, a clump beyond). Neighbouring bands cross-fade by shrinking.
 // Per vertex: cheap rejections first (band ring, frustum at two heights), then height / water / biome.
@@ -14,19 +14,43 @@
 #include "scene_common.glsl"
 #include "density.glsl"
 #include "climate.glsl"
+#include "vegetation_common.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
 #define SURFACE_BINDING 1
 #include "surface_cache.glsl"
 
+/** FarTrees::Shape */
+struct FarTree {
+    vec4 size;  // x, y: least and greatest height (m), z: radius of the crown / height, w: where the crown starts / height
+    vec4 color; // rgb: colour of the leaves, w: form
+};
+
+// FarTrees.hpp
+const int FAR_TEMPERATURES = 16;
+const float FAR_COLDEST = -30.0;
+const float FAR_TEMPERATURE_STEP = 5.0;
+const int FAR_HUMIDITIES = 8;
+const int FAR_LOTS = 32;
+const int FAR_SPECIES = 128;
+
+layout (std430, set = 0, binding = 4) readonly buffer FarTreeTables {
+    FarTree farTrees[FAR_SPECIES];
+    uint farLots[];
+};
+
 layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec2 outUV;       // x: -1 .. 1 across, y: 0 (ground) .. 1 (top)
-layout (location = 2) flat out uvec4 outInfo; // x: form (0 broadleaf, 1 conifer, 2 wide canopy), y: hash, z: biome, w: clump trees
+layout (location = 2) flat out uvec3 outInfo; // x: form (FarTrees::Form), y: hash, z: trees of the clump
 layout (location = 3) flat out vec3 outRight;
 layout (location = 4) flat out vec3 outToCam;
 
+// rgb: albedo of the leaves, w: where the crown starts, 0 (ground) .. 1 (top)
+layout (location = 5) flat out vec4 outCrown;
+
 const int BANDS = 3;              // GPCFarTrees::BANDS
 const int SIDE = 272;             // GPCFarTrees::SIDE: cells per side of a band's square (2 * outer / cell)
+const int BLOCK = 16;             // GPCFarTrees::BLOCK: the instances follow one another in blocks of BLOCK^2 cells
 const float BAND_INNER = 680.0;
 
 // between these the impostors take the place of the trees one by one (also in VegetationLibrary.hpp)
@@ -47,9 +71,18 @@ void cull() {
     gl_Position = vec4(0.0, 0.0, -2.0, 1.0); // outside the clip volume: the whole quad is dropped
     outRelPos = vec3(0.0);
     outUV = vec2(0.0);
-    outInfo = uvec4(0u);
+    outInfo = uvec3(0u);
     outRight = vec3(0.0);
     outToCam = vec3(0.0);
+    outCrown = vec4(0.0);
+}
+
+/** The species that a lot (0 .. 1) draws in a biome; the climates between those of the table mix by the other two random numbers. */
+FarTree farTreeAt(uint biome, float temperature, float humidity, float lot, vec2 random) {
+    int t = clamp(int(floor((temperature - FAR_COLDEST) / FAR_TEMPERATURE_STEP + random.x)), 0, FAR_TEMPERATURES - 1);
+    int h = clamp(int(floor(humidity * float(FAR_HUMIDITIES - 1) + random.y)), 0, FAR_HUMIDITIES - 1);
+    int i = ((int(biome) * FAR_TEMPERATURES + t) * FAR_HUMIDITIES + h) * FAR_LOTS + min(int(lot * float(FAR_LOTS)), FAR_LOTS - 1);
+    return farTrees[farLots[i >> 2] >> (8 * (i & 3)) & 0xFFu];
 }
 
 bool outsideX(vec4 a, vec4 b) {
@@ -64,7 +97,8 @@ void main() {
     float outer = inner * 2.0;
     vec3 cam = cameraWorld(scene);
     ivec2 camCell = ivec2(floor(cam.xz / cell));
-    ivec2 coord = camCell + ivec2(local % SIDE, local / SIDE) - SIDE / 2;
+    int block = local / (BLOCK * BLOCK), within = local % (BLOCK * BLOCK);
+    ivec2 coord = camCell + ivec2(block % (SIDE / BLOCK), block / (SIDE / BLOCK)) * BLOCK + ivec2(within % BLOCK, within / BLOCK) - SIDE / 2;
     uint seed = uint(scene.cameraChunk.w);
     uint h = hashLattice(ivec3(coord.x, 31 + band, coord.y), seed + 130u);
     vec2 jitter = vec2(float(h & 1023u), float((h >> 10) & 1023u)) / 1023.0;
@@ -87,28 +121,27 @@ void main() {
     float trees = density * cell * cell;
     if (float((h >> 20) & 1023u) / 1023.0 >= min(trees, 1.0) || column.mountain > 0.75) { cull(); return; }
 
-    uint biome = bs.blend > 0.5 ? bs.secondary : bs.primary;
     float temperature = column.temperature - 0.0065 * max(ground, 0.0);
 
     // above the tree line, like the species near the camera
     if (temperature < -14.0) { cull(); return; }
     uint hs = hashU(h ^ 0x5bd1e995u);
-    bool giant = biome == BIOME_REDWOOD;
-    bool conifers = biome == BIOME_CONIFEROUS || biome == BIOME_TUNDRA || biome == BIOME_ALPINE || biome == BIOME_SNOWY_TAIGA ||
-                    biome == BIOME_TEMPERATE_RAINFOREST || giant;
-    bool leafy = biome == BIOME_BIRCH || biome == BIOME_GINKGO || biome == BIOME_MOSS_FOREST;
-    bool wide = biome == BIOME_SAVANNA || biome == BIOME_RAINFOREST || biome == BIOME_BAOBAB || biome == BIOME_RED_SAVANNA;
-    uint form = (conifers || (temperature < 6.0 && !leafy && (hs & 3u) != 0u)) ? 1u : wide && (hs & 1u) == 0u ? 2u : 0u;
+    uint more = hashU(hs ^ 0x2545F491u);
+    vec4 random = vec4(uvec4(hs, hs >> 10, more, more >> 10) & 1023u) / 1023.0;
+    uint biome = random.x < bs.blend ? bs.secondary : bs.primary;
+    FarTree tree = farTreeAt(biome, temperature, column.humidity, random.y, random.zw);
+    uint form = uint(tree.color.w);
+    if (form == 0u) { cull(); return; }
     float clump = clamp(trees, 1.0, 24.0);
-    float height = (form == 1u ? 20.0 : form == 2u ? 15.0 : 16.0) * (0.75 + 0.5 * float((hs >> 4) & 255u) / 255.0);
-    if (biome == BIOME_TUNDRA || biome == BIOME_ALPINE || biome == BIOME_PEAT_BOG || biome == BIOME_MOSS_TUNDRA) height *= 0.45;
-    if (biome == BIOME_MEDITERRANEAN || biome == BIOME_CACTUS_DESERT || biome == BIOME_MANGROVE) height *= 0.45;
-    if (giant) height *= 2.6;
-    float width = (form == 1u ? 0.32 : form == 2u ? 0.75 : 0.55) * height * sqrt(clump);
+
+    // the scale of an instance: PlantPlacement.cpp
+    float height = mix(tree.size.x, tree.size.y, float(hashU(more) & 1023u) / 1023.0) * (0.82 + 0.36 * float((more >> 20) & 1023u) / 1023.0);
+    float single = 2.0 * tree.size.z * height;
+    float width = single * sqrt(clump);
 
     // the clumps overlap
     if (band > 0) width *= 1.25;
-    width = min(width, cell * 1.5);
+    width = min(width, max(cell * 1.5, single));
     // band cross-fade: shrink towards both edges of the band (the neighbour grows over the same 10 %)
     float fade = smoothstep(inner * 0.95, inner * 1.05, dist) * (1.0 - smoothstep(outer * 0.95, outer * 1.05, dist));
     if (band == 0) {
@@ -125,7 +158,10 @@ void main() {
     vec3 rel = base + right * c.x * width * 0.5 * fade + vec3(0.0, c.y * (height * fade + 2.5), 0.0);
     outRelPos = rel;
     outUV = c;
-    outInfo = uvec4(form, hs, biome, uint(clump));
+    outInfo = uvec3(form, hs, uint(clump + 0.5));
+    vec3 leaves = sqrt(tree.color.rgb);
+    leaves.b = leafBlue(leaves);
+    outCrown = vec4(leaves * leaves * mix(LEAF_REFLECTANCE, BLOSSOM_REFLECTANCE, blossomShare(leaves)), tree.size.w);
     outRight = right;
     outToCam = toCam;
     gl_Position = scene.viewProj * vec4(rel, 1.0);

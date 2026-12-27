@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -73,6 +73,8 @@ namespace merutilm::biome {
         void renderContextRefreshed() override {}
 
         void setScene(const ScenePush &push) const { scenePush->getHostObject().set<ScenePush>(PUSH_SCENE, push); }
+
+        [[nodiscard]] const ScenePush &getScene() const { return scenePush->getHostObject().get<ScenePush>(PUSH_SCENE); }
 
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) override;
@@ -305,8 +307,8 @@ namespace merutilm::biome {
 
     /**
      * Far tree impostors (far_trees.vert / .frag): camera-facing quads on world-anchored grids beyond the real trees,
-     * BANDS bands of SIDE^2 cells, no buffers (everything from the density / climate functions). Binding 0: TLAS
-     * (terrain shadow rays).
+     * BANDS bands of SIDE^2 cells in blocks of BLOCK^2, of which only those in the picture are drawn; everything from the density
+     * and climate functions. Bindings: 0 TLAS (terrain shadow rays), 1-3 SurfaceCache, 4 FarTreeBuffer.
      */
     class GPCFarTrees final : public GPCSceneBase {
         bool enabled = true;
@@ -315,15 +317,31 @@ namespace merutilm::biome {
         static constexpr uint32_t SET_INPUTS = 0;
         static constexpr uint32_t BANDS = 3;   // far_trees.vert
         static constexpr uint32_t SIDE = 272;  // far_trees.vert
+        static constexpr uint32_t BLOCK = 16;  // far_trees.vert
+
+        // m, far_trees.vert
+        static constexpr float BAND_INNER = 680.0f;
+        static constexpr float CELL0 = 10.0f;
+        static constexpr float IMPOSTORS_FROM = 520.0f;
+
+        /** Instances of blocks that follow one another. */
+        struct Run {
+            uint32_t first;
+            uint32_t count;
+        };
 
         explicit GPCFarTrees(vkh::Engine &engine, vkh::WindowContext &wc) :
             GPCSceneBase(engine, wc, "far_trees.vert", "far_trees.frag") {}
 
         void setEnabled(const bool on) { enabled = on; }
 
-        void bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas);
+        /** farTrees: FarTreeBuffer */
+        void bindBuffers(const vkh::BufferContext &farTrees, const std::vector<VkAccelerationStructureKHR> &tlas);
 
         void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
+
+        /** The blocks of the bands that may be in the picture. */
+        static std::vector<Run> visibleRuns(const ScenePush &scene);
 
     protected:
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;

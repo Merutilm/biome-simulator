@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "PlantPlacement.hpp"
@@ -126,6 +126,11 @@ namespace merutilm::biome {
                          .variant = static_cast<uint8_t>(hash32(h2 ^ 0x99u) & 3u)};
         }
     } // namespace
+
+    std::optional<size_t> treeSpeciesAt(const Biome biome, const glm::vec2 climate, const float random) {
+        constexpr float INLAND = 50.0f;
+        return chooseSpecies(biome, climate, INLAND, 0.0f, false, random);
+    }
 
     std::vector<Plant> placePlants(const uint32_t seed, const glm::ivec2 cell, const bool understory) {
         float maxDensity = 0;

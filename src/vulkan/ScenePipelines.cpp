@@ -1,10 +1,11 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "ScenePipelines.hpp"
 
+#include <algorithm>
 #include <array>
 #include "PostComputePipelines.hpp"
 #include <vulkan-helper/engine/repo/GlobalSamplerRepo.hpp>
@@ -13,6 +14,7 @@
 #include "render/GiVolume.hpp"
 #include "render/MaterialTextures.hpp"
 #include "render/SurfaceCache.hpp"
+#include "terrain/TerrainLayout.hpp"
 
 namespace merutilm::biome {
 
@@ -180,11 +182,14 @@ namespace merutilm::biome {
         manager.appendAccelerationStructure(0, VK_SHADER_STAGE_FRAGMENT_BIT,
                                             std::make_unique<vkh::ExternAccelerationStructure>());
         SurfaceCache::get().appendInputs(manager, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+        manager.appendExternSSBO(4, VK_SHADER_STAGE_VERTEX_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
     }
 
-    void GPCFarTrees::bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas) {
+    void GPCFarTrees::bindBuffers(const vkh::BufferContext &farTrees, const std::vector<VkAccelerationStructureKHR> &tlas) {
         vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        descriptor.get<vkh::ExternShaderStorage>(0, 4).context = farTrees;
         descriptor.get<vkh::ExternAccelerationStructure>(0, 0).handles = tlas;
         writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             descriptor.queue(queue, frameIndex, {}, {});
@@ -195,7 +200,54 @@ namespace merutilm::biome {
         if (!enabled) return;
         pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
         cmdPushAll(cbh);
-        vkCmdDraw(cbh, 4, BANDS * SIDE * SIDE, 0, 0); // one strip per impostor
+
+        // one strip per impostor
+        for (const Run &run: visibleRuns(getScene())) vkCmdDraw(cbh, 4, run.count, 0, run.first);
+    }
+
+    std::vector<GPCFarTrees::Run> GPCFarTrees::visibleRuns(const ScenePush &scene) {
+        constexpr int BLOCKS = SIDE / BLOCK;
+        constexpr float LOWEST = -300.0f, HIGHEST = 16000.0f;
+        const glm::dvec3 camera = glm::dvec3(glm::ivec3(scene.cameraChunk)) * static_cast<double>(Constants::CHUNK_SIZE0) +
+                                  glm::dvec3(scene.cameraFrac);
+
+        // whether a box (m, relative to the camera) lies outside one of the sides of the picture
+        const auto outside = [&](const glm::vec2 low, const glm::vec2 high) {
+            std::array<int, 5> beyond = {};
+            for (int i = 0; i < 8; ++i) {
+                const float height = (i & 4 ? HIGHEST : LOWEST) - static_cast<float>(camera.y);
+                const glm::vec4 p = scene.viewProj * glm::vec4(i & 1 ? high.x : low.x, height, i & 2 ? high.y : low.y, 1.0f);
+                beyond[0] += p.x > p.w;
+                beyond[1] += p.x < -p.w;
+                beyond[2] += p.y > p.w;
+                beyond[3] += p.y < -p.w;
+                beyond[4] += p.w < 0.0f;
+            }
+            return std::ranges::find(beyond, 8) != beyond.end();
+        };
+        std::vector<Run> runs;
+        for (uint32_t band = 0; band < BANDS; ++band) {
+            const float cell = CELL0 * static_cast<float>(1u << band);
+            const float inner = band == 0 ? IMPOSTORS_FROM : BAND_INNER * static_cast<float>(1u << band) * 0.95f;
+            const float outer = 2.0f * BAND_INNER * static_cast<float>(1u << band) * 1.05f;
+            const glm::vec2 offset = glm::vec2(glm::floor(glm::dvec2(camera.x, camera.z) / static_cast<double>(cell)) * static_cast<double>(cell) -
+                                               glm::dvec2(camera.x, camera.z));
+            for (int i = 0; i < BLOCKS * BLOCKS; ++i) {
+                // the trees reach beyond their cells, and the shader finds the cell of the camera with less precision
+                const float margin = 2.0f * cell;
+                const glm::vec2 corner = offset + glm::vec2(i % BLOCKS * static_cast<int>(BLOCK) - static_cast<int>(SIDE) / 2,
+                                                            i / BLOCKS * static_cast<int>(BLOCK) - static_cast<int>(SIDE) / 2) * cell;
+                const glm::vec2 low = corner - margin, high = corner + static_cast<float>(BLOCK) * cell + margin;
+                const float nearest = glm::length(glm::max(glm::max(low, -high), 0.0f));
+                const float farthest = glm::length(glm::max(-low, high));
+                const uint32_t first = band * SIDE * SIDE + static_cast<uint32_t>(i) * BLOCK * BLOCK;
+                if (nearest < outer && farthest > inner && !outside(low, high)) {
+                    if (!runs.empty() && runs.back().first + runs.back().count == first) runs.back().count += BLOCK * BLOCK;
+                    else runs.push_back({first, BLOCK * BLOCK});
+                }
+            }
+        }
+        return runs;
     }
 
     // ---------------- lava ----------------

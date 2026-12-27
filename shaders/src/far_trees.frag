@@ -4,10 +4,10 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
-// Far tree impostor: a procedural silhouette (conifer cone with tiers, broadleaf crown, wide flat canopy; clumps of
-// several crowns beyond band 0) with leafy noise edges, a pseudo-volumetric normal (sphere / cone around the
+// Far tree impostor: a procedural silhouette by the form of the species (round crown, cone with tiers, flat cap, column, pads
+// of an old pine; several crowns for a clump) with leafy noise edges, a pseudo-volumetric normal (sphere / cone around the
 // trunk axis, facing the camera), wrapped sun light with a ray-traced terrain shadow (mountain shadows in the
 // evening), cloud shadow, sky ambient darkening towards the bottom, aerial perspective like everything else.
 
@@ -23,17 +23,24 @@ layout (set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec2 inUV;
-layout (location = 2) flat in uvec4 inInfo;
+layout (location = 2) flat in uvec3 inInfo;
 layout (location = 3) flat in vec3 inRight;
 layout (location = 4) flat in vec3 inToCam;
+layout (location = 5) flat in vec4 inCrown;
 layout (location = 0) out vec4 outColor;
+
+// FarTrees::Form
+const uint FORM_CONE = 2u;
+const uint FORM_CAP = 3u;
+const uint FORM_COLUMN = 4u;
+const uint FORM_TIERS = 5u;
 
 float rand(uint h, uint k) { return float((h >> k) & 255u) / 255.0; }
 
 // signed coverage (> 0 inside) and the local normal (x across, y up, z towards the camera)
 float crown(vec2 uv, uint form, vec2 centre, vec2 size, out vec3 n) {
     vec2 q = (uv - centre) / size;
-    if (form == 1u) { // conifer: cone with drooping tiers, apex at the top
+    if (form == FORM_CONE) { // conifer: cone with drooping tiers, apex at the top
         float v = clamp((uv.y - centre.y + size.y) / (2.0 * size.y), 0.0, 1.0); // 0 bottom .. 1 apex
         float tier = fract(v * 7.0);
         float r = (1.0 - v) * (0.85 + 0.25 * tier);
@@ -41,14 +48,20 @@ float crown(vec2 uv, uint form, vec2 centre, vec2 size, out vec3 n) {
         n = normalize(vec3(q.x / max(r, 0.05), 0.45 + 0.3 * tier, sqrt(max(1.0 - (q.x * q.x) / max(r * r, 1e-3), 0.0))));
         return min(cover, min(v, 1.0 - v + 0.02) * 4.0);
     }
+    if (form == FORM_COLUMN) { // CrownShape::COLUMN in TreeGenerator.cpp
+        float v = clamp(0.5 * q.y + 0.5, 0.0, 1.0);
+        float r = pow(max(sin(3.14159 * pow(v, 0.65)), 0.0), 0.8);
+        n = normalize(vec3(q.x / max(r, 0.05), 0.5 * q.y + 0.25, sqrt(max(1.0 - (q.x * q.x) / max(r * r, 1e-3), 0.0))));
+        return min(r - abs(q.x), 4.0 * min(v, 1.0 - v));
+    }
     float r2 = dot(q, q);
     n = normalize(vec3(q.x, q.y + 0.25, sqrt(max(1.0 - r2, 0.0))));
     return 1.0 - sqrt(r2);
 }
 
 void main() {
-    uint form = inInfo.x, h = inInfo.y, biome = inInfo.z;
-    float clump = float(inInfo.w);
+    uint form = inInfo.x, h = inInfo.y;
+    float clump = float(inInfo.z);
     vec2 uv = vec2(inUV.x, inUV.y);
     // leafy breakup: the silhouette edge is noise-eroded (scale relative to the impostor)
     float leaf = gradientNoise(vec3(uv * vec2(7.0, 9.0), float(h & 63u)), 140u) * 0.5 +
@@ -57,31 +70,38 @@ void main() {
     vec3 n = vec3(0.0, 0.0, 1.0);
     float cover = -1.0;
     float trunk = -1.0;
-    if (form == 1u) {
-        vec3 nc;
-        cover = crown(uv, 1u, vec2(0.0, 0.58), vec2(1.0, 0.44), nc);
-        n = nc;
-        trunk = 0.06 - abs(uv.x);
-        if (uv.y > 0.2) trunk = -1.0;
-    } else {
-        // 1 crown, or up to 4 overlapping crowns for a clump
-        int crowns = clump > 12.0 ? 9 : clump > 2.5 ? 5 : clump > 1.5 ? 2 : 1;
-        for (int i = 0; i < crowns; ++i) {
-            uint hi = h * (uint(i) * 2654435761u + 1u);
-            vec2 centre = crowns == 1 ? vec2(0.0, form == 2u ? 0.78 : 0.62)
-                                      : vec2((rand(hi, 3u) - 0.5) * 1.1, (form == 2u ? 0.7 : 0.5) + rand(hi, 11u) * 0.3);
-            vec2 size = form == 2u ? vec2(0.95, 0.2) : vec2(0.9, 0.36);
-            if (crowns > 1) size *= vec2(crowns > 5 ? 0.38 : 0.52, 0.85) * (0.8 + 0.4 * rand(hi, 19u));
-            vec3 nc;
-            float c = crown(uv, form, centre, size, nc);
-            if (c > cover) {
-                cover = c;
-                n = nc;
-            }
+    bool several = clump > 1.5;
+    int crowns = clump > 12.0 ? 9 : clump > 2.5 ? 5 : several ? 2 : form == FORM_TIERS ? 6 : 1;
+
+    // the crowns of a clump stand before one another down to the lower ones
+    float base = clump > 2.5 ? 0.6 * inCrown.w : inCrown.w;
+    [[dont_unroll]] for (int i = 0; i < crowns; ++i) {
+        uint hi = h * (uint(i) * 2654435761u + 1u);
+        vec2 centre = vec2(0.0, 0.5 + 0.5 * base), size = vec2(1.0, 0.5 - 0.5 * base);
+        if (several) {
+            float wide = (crowns > 5 ? 0.38 : crowns > 2 ? 0.5 : 0.66) * (0.8 + 0.4 * rand(hi, 19u));
+            float top = 1.0 - 0.3 * rand(hi, 11u);
+            float deep = 0.5 * (inCrown.w < base + 0.01 ? top - base * top : 1.0 - inCrown.w);
+            centre = vec2((2.0 * rand(hi, 3u) - 1.0) * (1.0 - wide), top - deep - (base < inCrown.w ? rand(hi, 5u) * (inCrown.w - base) : 0.0));
+            size = vec2(wide, deep);
+        } else if (form == FORM_TIERS) {
+            // crownPads in TreeGenerator.cpp: to both sides in turns, the last one on the top
+            float u = float(i) / float(crowns - 1);
+            float side = i + 1 == crowns ? 0.0 : (i & 1) == 0 ? 1.0 : -1.0;
+            size = vec2(0.55 + 0.1 * rand(hi, 19u), 0.11 * (1.0 - base) + 0.02);
+            centre = vec2(side * (1.0 - size.x) * (1.0 - 0.45 * u) * (0.4 + 0.6 * rand(hi, 3u)), mix(base + size.y, 1.0 - size.y, u));
         }
-        trunk = (form == 2u ? 0.04 : 0.07) - abs(uv.x);
-        if (uv.y > (form == 2u ? 0.66 : 0.4)) trunk = -1.0;
-        if (crowns > 1) trunk = -1.0;
+        vec3 nc;
+        float c = crown(uv, form, centre, size, nc);
+
+        // pads grow on one trunk, the other crowns have one each
+        float foot = form == FORM_TIERS && !several ? 0.0 : centre.x;
+        float reach = form == FORM_TIERS && !several ? 0.92 : centre.y;
+        if (uv.y < reach) trunk = max(trunk, (form == FORM_CAP ? 0.045 : 0.06) * (several ? size.x : 1.0) - abs(uv.x - foot));
+        if (c > cover) {
+            cover = c;
+            n = nc;
+        }
     }
     cover += (leaf - 0.1) * 0.35;
     bool isTrunk = cover <= 0.0 && trunk > 0.0;
@@ -94,12 +114,7 @@ void main() {
     // the card stands upright, the crown on it is a volume: from above one sees its sunlit top, not its side
     vec3 view = normalize(-inRelPos);
     vec3 worldN = isTrunk ? inToCam : normalize(inRight * n.x + cross(view, inRight) * n.y + view * n.z);
-    vec3 canopy = canopyColor(biome);
-    if (biome == BIOME_AUTUMN) { // red, orange and yellow trees side by side, about canopyColor on average
-        float hue = rand(h, 8u);
-        canopy = hue < 0.4 ? vec3(0.23, 0.05, 0.02) : hue < 0.75 ? vec3(0.25, 0.10, 0.025) : vec3(0.23, 0.18, 0.035);
-    }
-    vec3 albedo = isTrunk ? vec3(0.06, 0.045, 0.03) : canopy * (0.8 + 0.4 * rand(h, 7u));
+    vec3 albedo = isTrunk ? vec3(0.06, 0.045, 0.03) : inCrown.rgb * (0.75 + 0.35 * rand(h, 7u));
     if (!isTrunk) albedo *= 0.85 + 0.3 * leaf; // leaf clusters
 
     // sun: wrapped Lambert (foliage transmits), ray-traced terrain shadow, cloud shadow

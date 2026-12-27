@@ -15,6 +15,7 @@
 #include "../render/GiVolume.hpp"
 #include "../render/MaterialTextures.hpp"
 #include "../render/DrainageBuffer.hpp"
+#include "../render/FarTreeBuffer.hpp"
 #include "../render/FallingWater.hpp"
 #include "../render/SurfaceCache.hpp"
 #include "../render/WorldMap.hpp"
@@ -116,6 +117,7 @@ namespace merutilm::biome {
         std::unique_ptr<SurfaceCache> surfaceCache = nullptr;
         std::unique_ptr<FallingWater> fallingWater = nullptr;
         std::unique_ptr<DrainageBuffer> waterNet = nullptr;
+        std::unique_ptr<FarTreeBuffer> farTreeBuffer = nullptr;
         float sea = 0;
         CPCSurfaceFill *surfaceFill = nullptr;
         CPCCloudShadow *cloudShadow = nullptr;

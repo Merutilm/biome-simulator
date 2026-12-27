@@ -22,7 +22,7 @@ layout (set = 0, binding = 1) uniform accelerationStructureEXT tlas;
 #include "clouds.glsl"
 
 layout (location = 0) out vec3 outRelPos;
-layout (location = 1) out vec4 outSheet;       // x: across (m), y: s since the lip, z: 0 lip .. 1 foot, w: how solid
+layout (location = 1) out vec4 outSheet;       // sheet: x: across (m), y: s since the lip, z: 0 lip .. 1 foot, w: how solid; puffs: xy: random, z: water level, w: alpha
 layout (location = 2) out vec3 outLight;
 layout (location = 3) flat out float outKind;  // 0 sheet, 1 mist, 2 drops
 
@@ -81,6 +81,9 @@ void puff(int id, FallingPlace place, vec2 corner) {
     float across = (2.0 * a - 1.0) * place.lip.w;
     vec3 world;
     float radius, alpha;
+
+    // height of the water below, the mist ends there without an edge
+    float surface = place.direction.z;
     bool drops = id >= MIST;
 
     // a thin stream throws up little: the mist would hide it
@@ -96,6 +99,7 @@ void puff(int id, FallingPlace place, vec2 corner) {
         float life = since / flight;
         if (life < 0.0 || life > 1.0) return;
         float base = 0.12 * min(0.8 * depth, 1.0 + 6.0 * sea);
+        surface = 0.0;
         world = vec3(xz.x, base + speed * since - 4.905 * since * since, xz.y);
         world.xz -= into * (0.8 + (0.8 + 3.5 * e * e) * since) - side * (e - 0.5) * 7.0 * since;
         radius = (drops ? mix(0.5, 1.6, life) : mix(1.2, 4.2, life)) * (1.0 + 0.8 * sea);
@@ -130,12 +134,16 @@ void puff(int id, FallingPlace place, vec2 corner) {
     if (alpha <= 0.002) return;
     vec3 right = normalize(vec3(scene.viewProj[0][0], scene.viewProj[1][0], scene.viewProj[2][0]));
     vec3 up = normalize(vec3(scene.viewProj[0][1], scene.viewProj[1][1], scene.viewProj[2][1]));
-    outLight = sceneFog(waterLight(rel + vec3(0.0, 0.5, 0.0)) * 0.9, rel, scene);
+
+    // the side toward the sun or the moon is brighter
+    vec3 keyDir = KEY_DIR;
+    float facing = KEY_ON && !drops ? dot(corner, vec2(dot(right, keyDir), dot(up, keyDir))) : 0.0;
+    outLight = sceneFog(waterLight(rel + vec3(0.0, 0.5, 0.0)) * (0.9 + 0.25 * facing), rel, scene);
     rel += (right * corner.x + up * corner.y) * radius;
     outRelPos = rel;
     outKind = drops ? 2.0 : 1.0;
     outCorner = corner;
-    outSheet = vec4(a * 40.0, b * 40.0, 0.0, alpha);
+    outSheet = vec4(a * 40.0, b * 40.0, surface - cameraWorld(scene).y, alpha);
     gl_Position = scene.viewProj * vec4(rel, 1.0);
 }
 

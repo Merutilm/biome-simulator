@@ -50,6 +50,7 @@ namespace merutilm::biome {
         surfaceCache = std::make_unique<SurfaceCache>(engine);
         fallingWater = std::make_unique<FallingWater>(engine);
         waterNet = std::make_unique<DrainageBuffer>(engine, wc, 5);
+        farTreeBuffer = std::make_unique<FarTreeBuffer>(engine, wc);
         worldMap = std::make_unique<WorldMap>(engine, wc);
         // RendererImGui's constructor already attached the ImGui render context; these are the scene contexts.
         sceneContext = vkh::RenderContextUtils::attachRenderContext<RenderGraphScene>(
@@ -223,7 +224,7 @@ namespace merutilm::biome {
         sceneGraph->particles->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->fallingWater->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->fallingLeaves->bindTlas(streamer->getAccel().tlasHandles());
-        sceneGraph->farTrees->bindTlas(streamer->getAccel().tlasHandles());
+        sceneGraph->farTrees->bindBuffers(farTreeBuffer->getBuffer(), streamer->getAccel().tlasHandles());
         sceneGraph->water->bindBuffers(streamer->getVertexBuffer(), streamer->getIndexBuffer(), streamer->getTableBuffer(),
                                        streamer->getAccel().tlasHandles());
         giPass->bindBuffers(streamer->getVertexBuffer(), streamer->getIndexBuffer(), streamer->getTableBuffer(),
