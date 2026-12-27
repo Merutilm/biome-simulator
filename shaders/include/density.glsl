@@ -8,6 +8,8 @@
 #ifndef DENSITY_GLSL
 #define DENSITY_GLSL
 
+#include "biome_table.glsl"
+
 uint finishHash(uint h) {
     h ^= h >> 16;
     h *= 0x7feb352du;
@@ -156,7 +158,7 @@ const float CLIMATE_SCALE = 120000.0;
 
 // m, distance of the centres of the biome zones; two zones blend over the second distance at their border
 const float ZONE_CELL = 29000.0;
-const float ZONE_BORDER = 600.0;
+const float ZONE_BORDER = 1000.0;
 
 // Temperature brought to sea level (callers subtract 6.5 deg C per km of height). Plateaus heat the air above them:
 // half of the lapse over their height is given back. level: the height of the land without mountains and hills.
@@ -181,17 +183,19 @@ float climateGeology(vec2 xz, uint seed) {
 struct ZoneWeights {
     vec2 centres[3];
     vec3 weights; // of the nearest: 1; more than 0 only near a border
+
+    // m, how much farther away than the nearest centre
+    vec3 beyond;
 };
 
 // the biomes of the zones at one point (climate.glsl: zoneAt), as kept in the surface cache
 struct BiomeZone {
-    uint first;  // biome, + ZONE_SWAMPY: its low ground is a swamp
+    // biome, + ZONE_YOUNG, + ZONE_SWAMPY (biome_table.glsl)
+    uint first;
     uint second;
     float blend; // weight of the second (0 .. 0.5)
     float level; // height of the land without mountains and hills (m)
 };
-const uint ZONE_SWAMPY = 128u;
-
 const float ZONE_ROW = 0.8660254;
 
 // centre of a zone (column, row) in the turned coordinates of zonePlace
@@ -237,30 +241,63 @@ ZoneWeights zoneWeights(vec2 xz, uint seed) {
             zones.centres[2] = centre;
         }
     }
-    zones.weights = 1.0 - smoothstep(vec3(0.0), vec3(ZONE_BORDER), nearest - nearest.x);
+    zones.beyond = nearest - nearest.x;
+    zones.weights = 1.0 - smoothstep(vec3(0.0), vec3(ZONE_BORDER), zones.beyond);
     for (int i = 0; i < 3; ++i) zones.centres[i] = zoneUnturn(zones.centres[i]);
     return zones;
 }
 
-// whether the low ground of a zone with this climate at its centre is a swamp: very humid, not cold
-bool swampZone(float temperatureSea, float humidity) { return humidity > 0.76 && temperatureSea > 9.0; }
-
-// share of swamp zones at xz, 0 .. 1
-float swampShare(vec2 xz, uint seed) {
-    ZoneWeights zones = zoneWeights(xz, seed);
-    float swamp = 0.0, total = 0.0;
-    [[dont_unroll]] for (int i = 0; i < 3; ++i) {
-        if (zones.weights[i] > 0.0) {
-            total += zones.weights[i];
-            float unusedLevel;
-            if (swampZone(climateTemperatureSea(zones.centres[i], seed, unusedLevel), climateHumidity(zones.centres[i], seed))) {
-                swamp += zones.weights[i];
-            }
-        }
-    }
-    return swamp / total;
+// the biome of the zone with this centre, with its flags (biome_table.glsl)
+uint zoneBiome(vec2 centre, uint seed) {
+    float level;
+    float t = climateTemperatureSea(centre, seed, level);
+    return zoneBiomeOf(t, level, climateHumidity(centre, seed), climateGeology(centre, seed));
 }
 
+// what the zones do to the shape of the ground at one point
+struct ZoneGround {
+    // of the zone the point lies in
+    uint biome;
+
+    // 0 .. 1, how much of the biome's own relief is there: none at the border of the zone
+    float fade;
+
+    // shares of the swampy zones and of the calm ones (calmBiome)
+    float swamp;
+    float calm;
+};
+const ZoneGround NO_ZONE = ZoneGround(BIOME_GRASSLAND, 0.0, 0.0, 0.0);
+
+ZoneGround zoneGround(vec2 xz, uint seed) {
+    // the difference of the distances to two centres changes by about 2 m per m walked: 1.5 km
+    const float RELIEF_FADE = 3000.0;
+    ZoneWeights zones = zoneWeights(xz, seed);
+    ZoneGround ground = ZoneGround(BIOME_GRASSLAND, 1.0, 0.0, 0.0);
+    float total = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 3; ++i) {
+        bool nearby = i == 0 || (shapedBiome(ground.biome) && zones.beyond[i] < RELIEF_FADE);
+        if (nearby || zones.weights[i] > 0.0) {
+            uint zone = zoneBiome(zones.centres[i], seed);
+            uint biome = zone % ZONE_YOUNG;
+            if (i == 0) ground.biome = biome;
+            else if (biome != ground.biome) ground.fade *= smoothstep(0.0, RELIEF_FADE, zones.beyond[i]);
+            total += zones.weights[i];
+            if ((zone & ZONE_SWAMPY) != 0u) ground.swamp += zones.weights[i];
+            if (calmBiome(biome)) ground.calm += zones.weights[i];
+        }
+    }
+    ground.swamp /= total;
+    ground.calm /= total;
+    if (!shapedBiome(ground.biome)) ground.fade = 0.0;
+    return ground;
+}
+
+// share of the calm zones (calmBiome) at a point of the surface cache
+float calmShare(BiomeZone zone) {
+    return (calmBiome(zone.first % ZONE_YOUNG) ? 1.0 - zone.blend : 0.0) + (calmBiome(zone.second % ZONE_YOUNG) ? zone.blend : 0.0);
+}
+
+// share of the swampy zones
 float swampShare(BiomeZone zone) {
     return (zone.first >= ZONE_SWAMPY ? 1.0 - zone.blend : 0.0) + (zone.second >= ZONE_SWAMPY ? zone.blend : 0.0);
 }
@@ -269,11 +306,6 @@ float swampShare(BiomeZone zone) {
 const float SWAMP_WATER_OFFSET = 0.15;
 float swampWeight(float base, float share) {
     return share * (1.0 - smoothstep(21.0, 28.0, base)) * smoothstep(-0.5, 1.0, base);
-}
-
-float swampWeight(vec2 xz, float base, uint seed) {
-    if (base > 28.0 || base < -0.5) return 0.0; // most of the world: no zone to look up
-    return swampWeight(base, swampShare(xz, seed));
 }
 
 // Ridged multifractal (Musgrave), each octave weighted by the previous one. ~0 .. 1. roundness 0: sharp crests; the
@@ -445,7 +477,9 @@ struct InlandWater {
     float level;  // water surface height
     float weight; // > 0: draw the water surface here (the carved ground hides it where it is above the level)
     uint kind;
-    float reach; // 0 .. 1, at and near a river: the cliffs keep away from it
+
+    // 0 .. 1, at and near a river or a lake: the cliffs and the relief of the zones keep away from it
+    float reach;
 };
 
 // distance (m, roughly; its sign tells the side) to the centre line of the nearest river: every ~18 km one, winding in bends of 2 km
@@ -630,6 +664,9 @@ float carveWater(vec2 xz, float land, float level, Continent at, uint seed, out 
         float radius = 150.0 + 400.0 * float((hc >> 24) & 15u) / 15.0;
         vec2 o = xz - centre;
         float r = length(o) / radius;
+
+        // open ground around the lake, for the cliffs and the relief of the zones
+        water.reach = max(water.reach, 1.0 - smoothstep(1.3, 3.0, r));
         if (r < 1.7) {
             float shore = 1.0 + 0.22 * gradientNoise(vec3(xz / 160.0, 25.5), seed + 96u) +
                           0.1 * gradientNoise(vec3(xz / 45.0, 26.5), seed + 97u);
@@ -746,12 +783,116 @@ float oceanFloor(vec2 xz, float inner, uint seed) {
     return seamount(xz, seed) * (1.0 - groove) * inner - depth;
 }
 
-float baseHeightSmooth(vec2 xz, uint seed, out float mountain, out InlandWater water, out Cliff fall) {
+// Volcanoes of the volcanic zones: at most one per square of the lakes, in those without a lake; 600 - 1300 m high with a
+// crater, ravines run down their flanks.
+float volcanoRelief(vec2 xz, uint seed) {
+    ivec2 own = ivec2(floor(xz / LAKE_CELL));
+    float uneven = 1.0 + 0.12 * gradientNoise(vec3(xz / 1300.0, 40.5), seed + 180u);
+    float highest = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 9; ++i) {
+        ivec2 cell = own + ivec2(i % 3 - 1, i / 3 - 1);
+        bool lake = (hashLattice(ivec3(cell.x, 9, cell.y), seed + 95u) & 255u) < 128u;
+        uint h = hashLattice(ivec3(cell.x, 14, cell.y), seed + 180u);
+        vec2 shift = vec2(float(h & 255u), float((h >> 8) & 255u)) / 255.0;
+        float radius = 2600.0 + 2300.0 * float((h >> 16) & 255u) / 255.0;
+        vec2 o = xz - (vec2(cell) + 0.4 + 0.2 * shift) * LAKE_CELL;
+        float away = length(o);
+        float r = away * uneven / radius;
+        if (!lake && (h >> 30) != 0u && r < 1.0) {
+            const float CRATER = 0.075;
+            vec2 side = o / max(away, 1.0) * 5.5;
+            float ravine = abs(gradientNoise(vec3(side, 41.5 + 3.0 * r), h));
+            float cone = 1.0 - max(r, CRATER);
+            float crater = 0.15 * (1.0 - smoothstep(0.0, CRATER, r));
+            float flank = 0.35 * (ravine - 0.2) * smoothstep(CRATER, 0.35, r) * cone;
+            highest = max(highest, 0.27 * radius * (cone * sqrt(cone) - crater + flank));
+        }
+    }
+    return highest;
+}
+
+// Dunes: winding crests across the wind, gentle on its side and steep in its lee, with small ones on their backs.
+float duneRelief(vec2 xz, uint seed) {
+    float along = 0.8 * xz.x + 0.6 * xz.y, across = 0.8 * xz.y - 0.6 * xz.x;
+    float bend = 0.55 * gradientNoise(vec3(xz / 1900.0, 42.5), seed + 181u);
+    float crest = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 2; ++i) {
+        // moved downwind the more the higher it is
+        float n = gradientNoise(vec3((along - 95.0 * crest) / 430.0 + bend, across / 1300.0, 43.5), seed + 181u);
+        crest = max(1.0 - 1.8 * abs(n), 0.0);
+        crest *= crest;
+    }
+    float size = 0.5 + 0.5 * smoothstep(-0.35, 0.35, gradientNoise(vec3(xz / 3700.0, 44.5), seed + 181u));
+    float ripple = max(1.0 - 2.0 * abs(gradientNoise(vec3(along / 62.0, across / 170.0, 45.5), seed + 181u)), 0.0);
+    return 72.0 * size * crest + 4.0 * ripple * ripple;
+}
+
+// Terraces: wide level steps of 22 m with short slopes between them.
+float terraceRelief(vec2 xz, uint seed) {
+    float n = 3.2 + 7.0 * fbm(vec3(xz / 3200.0, 46.5), 2, seed + 182u) + 0.16 * gradientNoise(vec3(xz / 240.0, 47.5), seed + 182u);
+    float steps = max(n, 0.0);
+    return 22.0 * (floor(steps) + smoothstep(0.70, 1.0, fract(steps)));
+}
+
+// Canyons: a high plain cut down to the old ground by winding gorges, three walls with benches between them.
+float canyonRelief(vec2 xz, uint seed) {
+    float n = abs(fbm(vec3(xz / 3600.0, 48.5), 3, seed + 183u) + 0.022 * gradientNoise(vec3(xz / 330.0, 49.5), seed + 183u));
+    return 230.0 * (0.36 * smoothstep(0.034, 0.045, n) + 0.30 * smoothstep(0.070, 0.081, n) + 0.34 * smoothstep(0.118, 0.131, n));
+}
+
+// Karst: groups of limestone towers, 70 - 230 m high, with walls that stand almost upright.
+float karstRelief(vec2 xz, uint seed) {
+    const float CELL = 340.0;
+    float crowd = smoothstep(-0.25, 0.1, gradientNoise(vec3(xz / 2300.0, 50.5), seed + 184u));
+    vec2 lobes = vec2(gradientNoise(vec3(xz / 75.0, 51.5), seed + 184u), gradientNoise(vec3(xz / 75.0, 52.5), seed + 184u));
+    vec2 place = xz + 26.0 * lobes;
+    ivec2 own = ivec2(floor(place / CELL));
+    float highest = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 9; ++i) {
+        ivec2 cell = own + ivec2(i % 3 - 1, i / 3 - 1);
+        uint h = hashLattice(ivec3(cell.x, 15, cell.y), seed + 184u);
+        vec2 shift = vec2(float(h & 255u), float((h >> 8) & 255u)) / 255.0;
+        float size = float((h >> 16) & 255u) / 255.0;
+        float r = distance(place, (vec2(cell) + shift) * CELL) / (52.0 + 75.0 * size);
+        bool stands = (h >> 24) < 170u;
+        if (stands && r < 1.0) highest = max(highest, (70.0 + 160.0 * size) * (1.0 - 0.18 * r * r) * (1.0 - smoothstep(0.55, 1.0, r)));
+    }
+    return highest * crowd;
+}
+
+// The ground with the relief of its zone, but for the volcanoes. flatHeight: of the land there without any hills
+float zoneRelief(vec2 xz, float height, float flatHeight, float reach, ZoneGround ground, uint seed) {
+    // not on beaches, at rivers and lakes, high in the mountains; salt fills basins only
+    float limit = ground.biome == BIOME_SALT_FLAT ? 300.0 : 1000.0;
+    float share = ground.fade * (1.0 - reach) * smoothstep(4.0, 25.0, height) * (1.0 - smoothstep(limit, limit + 500.0, height - flatHeight));
+    if (share <= 0.0) return height;
+    switch (ground.biome) {
+        case BIOME_DUNES: return height + share * duneRelief(xz, seed);
+        case BIOME_TERRACE_STEPPE: return height + share * terraceRelief(xz, seed);
+        case BIOME_CANYON: return height + share * canyonRelief(xz, seed);
+        case BIOME_KARST: return height + share * karstRelief(xz, seed);
+        case BIOME_SALT_FLAT: return mix(height, flatHeight, 0.985 * share);
+        default: return height;
+    }
+}
+
+float baseHeightSmooth(vec2 xz, uint seed, out float mountain, out InlandWater water, out Cliff fall, out ZoneGround ground) {
     Continent at = continent(xz, seed);
     float level;
     float h = rawLand(xz, at, seed, mountain, level);
+    ground = NO_ZONE;
+    bool dry = h > -31.0;
+    if (dry) {
+        ground = zoneGround(xz, seed);
+
+        // before the rivers: they end where the ground rises
+        if (ground.biome == BIOME_VOLCANIC && ground.fade > 0.0) h += ground.fade * smoothstep(4.0, 25.0, h) * volcanoRelief(xz, seed);
+    }
     h = carveWater(xz, h, level, at, seed, water, fall) + at.plateau;
     water.level += at.plateau;
+    if (dry && ground.fade > 0.0) {
+        h = zoneRelief(xz, h, steepenShore(level + plateauSwell(xz, at.plateau, seed)) + at.plateau, water.reach, ground, seed);
+    }
 
     // shelf: shallow sea around the continents, then the slope down to the deep sea floor
     float shelf = smoothstep(-0.1, 0.2, -at.ocean);
@@ -805,11 +946,14 @@ Cliff cliffAt(vec2 xz, float low, float mountain, float waterWeight, uint seed) 
 }
 
 /** Height of the terrain without its 3D noise. cliff: for the wall, which the height only has as a steep ramp. */
-float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater water, out Cliff cliff) {
+float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater water, out Cliff cliff, out ZoneGround ground) {
     Cliff fall;
-    float low = baseHeightSmooth(xz, seed, mountain, water, fall);
+    float low = baseHeightSmooth(xz, seed, mountain, water, fall, ground);
     fall.low = low;
     cliff = fall.rise > 0.0 ? fall : cliffAt(xz, low, mountain, max(water.reach, water.kind == WATER_NONE ? 0.0 : water.weight), seed);
+
+    // no rock stands in the sand and the salt
+    if (!cliff.fall) cliff.rise *= 1.0 - ground.calm;
     return low + cliff.rise * smoothstep(-4.0, 4.0, cliff.line.distance);
 }
 
@@ -909,7 +1053,8 @@ float mouthDensity(CaveMouth mouth, Cliff cliff, vec3 p, uint seed) {
 
 float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater water) {
     Cliff cliff;
-    return baseHeightWater(xz, seed, mountain, water, cliff);
+    ZoneGround ground;
+    return baseHeightWater(xz, seed, mountain, water, cliff, ground);
 }
 
 float baseHeight(vec2 xz, uint seed, out float mountain) {
@@ -986,9 +1131,9 @@ float lavaTubeDensity(vec3 p, uint seed) {
 }
 
 // 3D noise part of the density: moves the surface up to +-31 m away from the base height
-float terrainNoise(vec3 p, float mountain, float waterWeight, float swamp, uint seed) {
+float terrainNoise(vec3 p, float mountain, float waterWeight, float swamp, float calm, uint seed) {
     // flatter in swamps and on river / lake beds and shores (the water level must meet the ground cleanly)
-    float noise = fbm(p / 35.0, 3, seed + 4u) * (1.2 + mountain * 1.2) * mix(1.0, 0.14, swamp) *
+    float noise = fbm(p / 35.0, 3, seed + 4u) * (1.2 + mountain * 1.2) * mix(1.0, 0.14, max(swamp, calm)) *
                   mix(1.0, 0.3, waterWeight);
     if (swamp > 0.0) noise += swamp * gradientNoise(p / 6.0, seed + 5u) * 0.07; // hummocks ~0.6 m
     return noise;
@@ -1061,6 +1206,9 @@ struct TerrainColumn {
     float mountain;
     float waterWeight;
     float swamp;
+
+    // 0 .. 1, ground without lumps (calmBiome)
+    float calm;
     float mantleCeiling;
     Cliff cliff;
     CaveMouth mouth;
@@ -1069,9 +1217,11 @@ struct TerrainColumn {
 TerrainColumn terrainColumn(vec2 xz, uint seed) {
     TerrainColumn column;
     InlandWater water;
-    column.height = baseHeightWater(xz, seed, column.mountain, water, column.cliff);
+    ZoneGround ground;
+    column.height = baseHeightWater(xz, seed, column.mountain, water, column.cliff, ground);
     column.waterWeight = water.weight;
-    column.swamp = swampWeight(xz, column.height, seed);
+    column.swamp = swampWeight(column.height, ground.swamp);
+    column.calm = ground.calm;
     column.mantleCeiling = min(mantleCeiling(xz, seed), column.height - 250.0);
     column.mouth = caveMouth(xz, column.cliff, seed);
     return column;
@@ -1080,7 +1230,7 @@ TerrainColumn terrainColumn(vec2 xz, uint seed) {
 /** column: of p.xz, voxel: size of the voxels of the finest level that uses the point, decides which hollows exist there. */
 float terrainDensity(TerrainColumn column, vec3 p, uint seed, float voxel) {
     float h = column.height;
-    float noise = terrainNoise(p, column.mountain, column.waterWeight, column.swamp, seed);
+    float noise = terrainNoise(p, column.mountain, column.waterWeight, column.swamp, column.calm, seed);
     float d = (h - p.y) * 0.12 + noise;
     Cliff cliff = column.cliff;
     CaveMouth mouth = column.mouth;

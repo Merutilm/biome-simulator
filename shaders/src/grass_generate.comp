@@ -91,7 +91,7 @@ void main() {
         if (waterDepth > 0.45) return;
         reedsOnly = waterDepth > -0.05;
     }
-    BiomeSample bs = biomeSample(world.y, n.y, temperatureSea, climateHumidity(world.xz, seed), zone);
+    BiomeSample bs = biomeSample(world.y, n.y, temperatureSea, climateHumidity(world.xz, seed), zone, inland);
     float meadow = fbm(vec3(world.xz / 40.0, 9.3), 2, seed + 120u) * 0.5 + 0.5;
     float density = mix(GRASS_DENSITY[bs.primary], GRASS_DENSITY[bs.secondary], bs.blend) *
                     smoothstep(0.62, 0.8, n.y) * mix(0.55, 1.15, meadow);

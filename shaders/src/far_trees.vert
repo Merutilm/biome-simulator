@@ -29,10 +29,6 @@ const int BANDS = 3;              // GPCFarTrees::BANDS
 const int SIDE = 272;             // GPCFarTrees::SIDE: cells per side of a band's square (2 * outer / cell)
 const float BAND_INNER = 680.0;
 const float CELL0 = 10.0;
-// trees per m^2 per biome (src/terrain/Climate.hpp BIOME_VEGETATION.trees)
-const float TREE_DENSITY[18] = float[18](0.0, 1.0 / 700.0, 1.0 / 55.0, 1.0 / 650.0, 1.0 / 1400.0, 1.0 / 85.0,
-                                         1.0 / 2200.0, 1.0 / 150.0, 1.0 / 70.0, 1.0 / 900.0, 1.0 / 1600.0, 0.0, 0.0,
-                                         1.0 / 80.0, 1.0 / 140.0, 1.0 / 1500.0, 1.0 / 26.0, 1.0 / 2000.0);
 
 uint hashU(uint x) {
     x ^= x >> 16;
@@ -82,21 +78,28 @@ void main() {
     InlandWater water = column.water;
     float ground = column.height;
     if (ground < 0.8 || (water.kind != WATER_NONE && water.weight > 0.3 && ground < water.level + 0.6)) { cull(); return; }
-    BiomeSample bs = biomeSample(ground, 0.9, column.temperature, column.humidity, column.zone);
+    BiomeSample bs = biomeSample(ground, 0.9, column.temperature, column.humidity, column.zone, column.water);
     float density = mix(TREE_DENSITY[bs.primary], TREE_DENSITY[bs.secondary], bs.blend);
     float trees = density * cell * cell;
     if (float((h >> 20) & 1023u) / 1023.0 >= min(trees, 1.0) || column.mountain > 0.75) { cull(); return; }
 
     uint biome = bs.blend > 0.5 ? bs.secondary : bs.primary;
     float temperature = column.temperature - 0.0065 * max(ground, 0.0);
-    if (temperature < -12.0) { cull(); return; } // above the tree line, like the species near the camera
+
+    // above the tree line, like the species near the camera
+    if (temperature < -14.0) { cull(); return; }
     uint hs = hashU(h ^ 0x5bd1e995u);
-    uint form = (biome == BIOME_CONIFEROUS || biome == BIOME_TUNDRA || biome == BIOME_ALPINE ||
-                 (temperature < 6.0 && (hs & 3u) != 0u)) ? 1u
-              : (biome == BIOME_SAVANNA || biome == BIOME_RAINFOREST) && (hs & 1u) == 0u ? 2u : 0u;
+    bool giant = biome == BIOME_REDWOOD;
+    bool conifers = biome == BIOME_CONIFEROUS || biome == BIOME_TUNDRA || biome == BIOME_ALPINE || biome == BIOME_SNOWY_TAIGA ||
+                    biome == BIOME_TEMPERATE_RAINFOREST || giant;
+    bool leafy = biome == BIOME_BIRCH || biome == BIOME_GINKGO || biome == BIOME_MOSS_FOREST;
+    bool wide = biome == BIOME_SAVANNA || biome == BIOME_RAINFOREST || biome == BIOME_BAOBAB || biome == BIOME_RED_SAVANNA;
+    uint form = (conifers || (temperature < 6.0 && !leafy && (hs & 3u) != 0u)) ? 1u : wide && (hs & 1u) == 0u ? 2u : 0u;
     float clump = clamp(trees, 1.0, 9.0);
     float height = (form == 1u ? 20.0 : form == 2u ? 15.0 : 16.0) * (0.75 + 0.5 * float((hs >> 4) & 255u) / 255.0);
-    if (biome == BIOME_TUNDRA || biome == BIOME_ALPINE) height *= 0.45;
+    if (biome == BIOME_TUNDRA || biome == BIOME_ALPINE || biome == BIOME_PEAT_BOG || biome == BIOME_MOSS_TUNDRA) height *= 0.45;
+    if (biome == BIOME_MEDITERRANEAN || biome == BIOME_CACTUS_DESERT || biome == BIOME_MANGROVE) height *= 0.45;
+    if (giant) height *= 2.6;
     float width = (form == 1u ? 0.32 : form == 2u ? 0.75 : 0.55) * height * sqrt(clump);
     width = min(width, cell * 1.1);
     // band cross-fade: shrink towards both edges of the band (the neighbour grows over the same 10 %)

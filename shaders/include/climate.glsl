@@ -3,29 +3,10 @@
 // Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Climate and biomes: GPU mirror of src/terrain/Climate.hpp (keep in sync), plus per-biome ground and grass data.
-// Requires density.glsl (fbm).
+// Requires density.glsl (fbm), which includes the table of the biomes (biome_table.glsl).
 
 #ifndef CLIMATE_GLSL
 #define CLIMATE_GLSL
-
-const uint BIOME_OCEAN = 0u;
-const uint BIOME_COAST = 1u;
-const uint BIOME_RAINFOREST = 2u;
-const uint BIOME_SAVANNA = 3u;
-const uint BIOME_DESERT = 4u;
-const uint BIOME_TEMPERATE = 5u;
-const uint BIOME_GRASSLAND = 6u;
-const uint BIOME_SWAMP = 7u;
-const uint BIOME_CONIFEROUS = 8u;
-const uint BIOME_TUNDRA = 9u;
-const uint BIOME_ALPINE = 10u;
-const uint BIOME_SNOW = 11u;
-const uint BIOME_EXTREME = 12u;
-const uint BIOME_AUTUMN = 13u;
-const uint BIOME_CHERRY = 14u;
-const uint BIOME_BADLANDS = 15u;
-const uint BIOME_BAMBOO = 16u;
-const uint BIOME_LAVENDER = 17u;
 
 struct BiomeSample {
     uint primary;
@@ -34,54 +15,6 @@ struct BiomeSample {
     float temperature;
     float humidity;
 };
-
-// temperature (deg C), humidity, geology and biome (climate::CLIMATE_POINTS)
-const vec4 CLIMATE_POINTS[13] = vec4[13](
-    vec4(27.0, 0.85, 0.0, float(BIOME_RAINFOREST)),
-    vec4(26.0, 0.42, 0.0, float(BIOME_SAVANNA)),
-    vec4(28.0, 0.10, -0.2, float(BIOME_DESERT)),
-    vec4(13.0, 0.70, 0.0, float(BIOME_TEMPERATE)),
-    vec4(14.0, 0.32, 0.0, float(BIOME_GRASSLAND)),
-    vec4(2.0, 0.62, 0.0, float(BIOME_CONIFEROUS)),
-    vec4(-6.0, 0.35, 0.0, float(BIOME_TUNDRA)),
-    vec4(-15.0, 0.5, 0.0, float(BIOME_SNOW)),
-    vec4(7.0, 0.48, 0.3, float(BIOME_AUTUMN)),
-    vec4(17.0, 0.53, 0.2, float(BIOME_CHERRY)),
-    vec4(20.0, 0.12, 0.5, float(BIOME_BADLANDS)),
-    vec4(21.0, 0.70, 0.2, float(BIOME_BAMBOO)),
-    vec4(20.0, 0.32, -0.4, float(BIOME_LAVENDER))
-);
-
-// the two biomes nearest to a climate. blend: weight of the second (0 .. 0.5)
-struct BiomePair {
-    uint first;
-    uint second;
-    float blend;
-};
-
-BiomePair biomeOf(float temperature, float humidity, float geology) {
-    float d0 = 1e9, d1 = 1e9;
-    BiomePair pair = BiomePair(BIOME_GRASSLAND, BIOME_GRASSLAND, 0.0);
-    [[dont_unroll]] for (int i = 0; i < CLIMATE_POINTS.length(); ++i) {
-        vec4 c = CLIMATE_POINTS[i];
-        float d = length((vec3(temperature, humidity, geology) - c.xyz) * vec3(1.0 / 20.0, 1.0 / 0.35, 0.4));
-        if (d < d0) {
-            d1 = d0; pair.second = pair.first; d0 = d; pair.first = uint(c.w);
-        } else if (d < d1) {
-            d1 = d; pair.second = uint(c.w);
-        }
-    }
-    pair.blend = 0.5 * (1.0 - smoothstep(0.0, 0.22, d1 - d0));
-    return pair;
-}
-
-// The biome of a whole zone, from the climate at its centre on the ground without mountains (+ ZONE_SWAMPY).
-uint zoneBiome(vec2 centre, uint seed) {
-    float level;
-    float t = climateTemperatureSea(centre, seed, level);
-    float h = climateHumidity(centre, seed);
-    return biomeOf(t - 0.0065 * level, h, climateGeology(centre, seed)).first + (swampZone(t, h) ? ZONE_SWAMPY : 0u);
-}
 
 /** The biomes of the zones at one point. level: as from climateTemperatureSea there. */
 BiomeZone zoneAt(vec2 xz, float level, uint seed) {
@@ -117,15 +50,48 @@ void overlayBiome(inout BiomeSample s, uint biome, float weight) {
     }
 }
 
-/**
- * The biome of the zone; in the mountains, 400 - 900 m above the land around them, the biome of the climate at that
- * height. The rules (ocean, coast, alpine, swamp, extreme) follow the ground: the strongest is laid over it.
- */
-BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum, BiomeZone zone) {
-    float tEff = temperatureSea - 0.0065 * max(height, 0.0);
-    BiomeSample s = BiomeSample(zone.first % ZONE_SWAMPY, zone.second % ZONE_SWAMPY, zone.blend, tEff, hum);
+uint zoneKind(uint zone) { return zone % ZONE_YOUNG; }
 
-    float mountain = smoothstep(400.0, 900.0, height - zone.level);
+/** Share of the zones with a flag (ZONE_YOUNG or ZONE_SWAMPY). */
+float flagShare(BiomeZone zone, uint flag) {
+    return ((zone.first & flag) != 0u ? 1.0 - zone.blend : 0.0) + ((zone.second & flag) != 0u ? zone.blend : 0.0);
+}
+
+/** The kind of the coast: ice shelves, mangroves, coral sand or black sand; they change over about 1 km. */
+BiomeSample coastSample(float temperatureSea, float hum, BiomeZone zone) {
+    BiomeSample s = BiomeSample(BIOME_COAST, BIOME_COAST, 0.0, temperatureSea, hum);
+    float warm = smoothstep(21.8, 22.2, temperatureSea);
+    float wet = smoothstep(0.59, 0.61, hum);
+    overlayBiome(s, BIOME_MANGROVE, warm * wet);
+    overlayBiome(s, BIOME_CORAL_COAST, warm * (1.0 - wet));
+    overlayBiome(s, BIOME_BLACK_BEACH, flagShare(zone, ZONE_YOUNG));
+    overlayBiome(s, BIOME_ICE_SHELF, smoothstep(-6.8, -7.2, temperatureSea));
+    return s;
+}
+
+/** The kind of the banks of rivers and lakes; secondary: with its share. BIOME_COAST: nothing special there. */
+BiomeSample shoreSample(float temperature, float hum, BiomeZone zone) {
+    BiomeSample s = BiomeSample(BIOME_COAST, BIOME_COAST, 0.0, temperature, hum);
+    overlayBiome(s, BIOME_REEDS, smoothstep(4.8, 5.2, temperature) * smoothstep(22.2, 21.8, temperature) * smoothstep(0.44, 0.46, hum));
+    overlayBiome(s, BIOME_OASIS, smoothstep(20.8, 21.2, temperature) * smoothstep(0.19, 0.17, hum));
+    overlayBiome(s, BIOME_HOT_SPRINGS, (zoneKind(zone.first) == BIOME_VOLCANIC ? 1.0 - zone.blend : 0.0) +
+                                       (zoneKind(zone.second) == BIOME_VOLCANIC ? zone.blend : 0.0));
+    return s;
+}
+
+bool rockyZone(uint biome) { return biome == BIOME_VOLCANIC || biome == BIOME_KARST || biome == BIOME_CANYON; }
+
+/**
+ * water: river or lake there. The biome of the zone; in the mountains, 400 - 900 m above the land around them (higher in the
+ * zones of volcanoes and rocks), the biome of the climate at that height. The rules (ocean, coasts, banks, alpine, swamp,
+ * extreme) follow the ground: the strongest is laid over it.
+ */
+BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum, BiomeZone zone, InlandWater water) {
+    float tEff = temperatureSea - 0.0065 * max(height, 0.0);
+    BiomeSample s = BiomeSample(zoneKind(zone.first), zoneKind(zone.second), zone.blend, tEff, hum);
+
+    float raised = 1300.0 * ((rockyZone(s.primary) ? 1.0 - s.blend : 0.0) + (rockyZone(s.secondary) ? s.blend : 0.0));
+    float mountain = smoothstep(400.0, 900.0, height - zone.level - raised);
     if (mountain > 0.0) {
         BiomePair belt = biomeOf(tEff, hum, 0.0);
         overlayBiome(s, belt.first, mountain);
@@ -137,40 +103,76 @@ BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum
 
     uint rule = BIOME_OCEAN;
     float w = 0.0;
-    float c = 1.0 - smoothstep(1.5, 3.5, height);
-    if (c > w) { w = c; rule = BIOME_COAST; }
+    BiomeSample edge = BiomeSample(BIOME_COAST, BIOME_COAST, 0.0, tEff, hum);
+    if (height < 8.0) edge = coastSample(temperatureSea, hum, zone);
+
+    // mangroves reach farther inland than sand
+    float tidal = edge.primary == BIOME_MANGROVE ? 4.0 * (1.0 - edge.blend) : 0.0;
+    float c = 1.0 - smoothstep(1.5 + tidal, 3.5 + tidal, height);
+    if (c > w) { w = c; rule = edge.primary; }
     c = 1.0 - smoothstep(-3.0, -1.0, height);
     if (c > w) { w = c; rule = BIOME_OCEAN; }
     c = smoothstep(0.62, 0.5, upY) * smoothstep(15.0, 30.0, height);
     if (c > w) { w = c; rule = BIOME_ALPINE; }
     c = swampWeight(height, swampShare(zone));
-    if (c > w) { w = c; rule = BIOME_SWAMP; }
+    bool peat = zoneKind((zone.first & ZONE_SWAMPY) != 0u ? zone.first : zone.second) == BIOME_PEAT_BOG;
+    if (c > w) { w = c; rule = peat ? BIOME_PEAT_BOG : BIOME_SWAMP; }
+    if (water.weight > 0.15 && height > 3.0) {
+        BiomeSample bank = shoreSample(tEff, hum, zone);
+        c = smoothstep(0.15, 0.5, water.weight) * (1.0 - smoothstep(8.0, 14.0, height - water.level)) * (1.0 - bank.blend);
+        if (bank.primary != BIOME_COAST && c > w) { w = c; rule = bank.primary; }
+    }
     c = smoothstep(7800.0, 8200.0, height);
     if (c > w) { w = c; rule = BIOME_EXTREME; }
     overlayBiome(s, rule, w);
+
+    // along the coast one kind of beach turns into the other
+    if (rule == edge.primary && w >= 0.5 && edge.blend > s.blend) {
+        s.secondary = edge.secondary;
+        s.blend = edge.blend;
+    }
     return s;
 }
 
-BiomeSample biomeSample(vec2 xz, float height, float upY, uint seed) {
+BiomeSample biomeSample(vec2 xz, float height, float upY, InlandWater water, uint seed) {
     float level;
     float temperatureSea = climateTemperatureSea(xz, seed, level);
-    return biomeSample(height, upY, temperatureSea, climateHumidity(xz, seed), zoneAt(xz, level, seed));
+    return biomeSample(height, upY, temperatureSea, climateHumidity(xz, seed), zoneAt(xz, level, seed), water);
 }
 
 // ---------------- grass (per biome) ----------------
 // tufts per m^2 at full density (generation density; the cull pass thins with distance)
-const float GRASS_DENSITY[18] = float[18](0.0, 4.0, 30.0, 30.0, 0.6, 14.0, 40.0, 16.0, 9.0, 30.0, 7.0, 0.0, 0.0, 9.0, 26.0, 0.8, 2.5, 34.0);
+const float GRASS_DENSITY[50] = float[50](
+    0.0, 4.0, 30.0, 30.0, 0.6, 14.0, 40.0, 16.0, 9.0, 30.0, 7.0, 0.0, 0.0, 9.0, 26.0, 0.8, 2.5, 34.0, 0.0, 0.3, 16.0, 2.0,
+    18.0, 12.0, 20.0, 7.0, 42.0, 34.0, 14.0, 30.0, 0.0, 0.2, 0.0, 1.4, 12.0, 26.0, 17.0, 14.0, 24.0, 24.0, 0.5, 18.0, 2.0,
+    0.0, 2.0, 2.0, 0.8, 34.0, 26.0, 0.4);
 // typical tuft height (m)
-const float GRASS_HEIGHT[18] = float[18](0.0, 0.32, 0.75, 0.7, 0.28, 0.38, 0.55, 0.8, 0.3, 0.24, 0.2, 0.0, 0.0, 0.36, 0.34, 0.26, 0.4, 0.62);
+const float GRASS_HEIGHT[50] = float[50](
+    0.0, 0.32, 0.75, 0.7, 0.28, 0.38, 0.55, 0.8, 0.3, 0.24, 0.2, 0.0, 0.0, 0.36, 0.34, 0.26, 0.4, 0.62, 0.0, 0.14, 0.2, 0.2,
+    0.4, 0.5, 0.5, 0.3, 0.42, 0.32, 0.3, 0.45, 0.0, 0.2, 0.0, 0.3, 0.32, 0.55, 0.6, 0.45, 0.6, 0.34, 0.25, 0.5, 0.3, 0.0,
+    0.3, 0.3, 0.3, 1.3, 0.5, 0.2);
 // tree cover seen from afar (0 .. 1): the ground turns into canopy where tree placement ends
-const float TREE_COVER[18] = float[18](0.0, 0.08, 1.0, 0.12, 0.02, 0.9, 0.03, 0.55, 0.9, 0.06, 0.03, 0.0, 0.0, 0.85, 0.55, 0.01, 0.95, 0.03);
+const float TREE_COVER[50] = float[50](
+    0.0, 0.08, 1.0, 0.12, 0.02, 0.9, 0.03, 0.55, 0.9, 0.06, 0.03, 0.0, 0.0, 0.85, 0.55, 0.01, 0.95, 0.03, 0.0, 0.0, 0.02,
+    0.8, 0.8, 0.95, 0.95, 0.9, 0.02, 0.02, 0.85, 0.02, 0.0, 0.0, 0.0, 0.05, 0.25, 0.1, 0.12, 0.8, 1.0, 0.03, 0.0, 0.6, 0.01,
+    0.0, 0.7, 0.1, 0.0, 0.05, 0.3, 0.0);
+// trees per m^2 (src/terrain/BiomeTable.hpp BIOME_VEGETATION.trees), for the impostors in the distance
+const float TREE_DENSITY[50] = float[50](
+    0.0, 1.0 / 700.0, 1.0 / 55.0, 1.0 / 650.0, 1.0 / 1400.0, 1.0 / 85.0, 1.0 / 2200.0, 1.0 / 150.0, 1.0 / 70.0, 1.0 / 900.0,
+    1.0 / 1600.0, 0.0, 0.0, 1.0 / 80.0, 1.0 / 140.0, 1.0 / 1500.0, 1.0 / 26.0, 1.0 / 2000.0, 0.0, 0.0, 1.0 / 2500.0,
+    1.0 / 75.0, 1.0 / 70.0, 1.0 / 190.0, 1.0 / 75.0, 1.0 / 95.0, 1.0 / 2600.0, 1.0 / 2600.0, 1.0 / 95.0, 1.0 / 2800.0, 0.0,
+    0.0, 0.0, 1.0 / 190.0, 1.0 / 260.0, 1.0 / 520.0, 1.0 / 520.0, 1.0 / 80.0, 1.0 / 55.0, 1.0 / 1500.0, 0.0, 1.0 / 130.0,
+    1.0 / 1800.0, 0.0, 1.0 / 38.0, 1.0 / 420.0, 0.0, 1.0 / 1500.0, 1.0 / 95.0, 0.0);
 
 const uint GRASS_SEA = 11u; // tuft variant, also in grass.vert
 const uint GRASS_LAVENDER = 12u;
+const uint GRASS_HEATHER = 13u;
+const uint GRASS_COTTON = 14u;
 
 /**
  * Grass tuft variants (GrassField / generateGrassTuft): 0-3 meadow (fresh, deep, dry, olive), 4 savanna (tall,
- * golden), 5 tundra (short, brown-olive), 6 reed, 7 fern, 8-10 flowering, 11 seagrass, 12 lavender. r: uniform random in [0, 1).
+ * golden), 5 tundra (short, brown-olive), 6 reed, 7 fern, 8-10 flowering, 11 seagrass, 12 lavender,
+ * 13 heather, 14 cotton grass. r: uniform random in [0, 1).
  */
 uint grassVariant(uint biome, float r) {
     switch (biome) {
@@ -187,7 +189,35 @@ uint grassVariant(uint biome, float r) {
         case BIOME_CONIFEROUS: return r < 0.45 ? 7u : (r < 0.8 ? 1u : 3u);
         case BIOME_TUNDRA: return r < 0.75 ? 5u : 3u;
         case BIOME_ALPINE: return r < 0.6 ? 5u : 3u;
-        case BIOME_COAST: return r < 0.6 ? 4u : 3u;
+        case BIOME_COAST:
+        case BIOME_CORAL_COAST:
+        case BIOME_BLACK_BEACH: return r < 0.6 ? 4u : 3u;
+        case BIOME_MOSS_TUNDRA: return r < 0.55 ? 5u : (r < 0.8 ? 3u : GRASS_COTTON);
+        case BIOME_PEAT_BOG: return r < 0.40 ? GRASS_COTTON : (r < 0.75 ? 5u : 3u);
+        case BIOME_HEATH: return r < 0.72 ? GRASS_HEATHER : (r < 0.88 ? 5u : 3u);
+        case BIOME_BIRCH: return r < 0.25 ? 7u : (r < 0.7 ? 0u : 3u);
+        case BIOME_REDWOOD:
+        case BIOME_TEMPERATE_RAINFOREST:
+        case BIOME_CLOUD_FOREST: return r < 0.8 ? 7u : 1u;
+        case BIOME_MOSS_FOREST: return r < 0.6 ? 7u : 0u;
+        case BIOME_KARST: return r < 0.45 ? 7u : 1u;
+        case BIOME_FLOWER_MEADOW: return r < 0.5 ? uint(r * 80.0) % 4u : 8u + uint(r * 60.0) % 3u;
+        case BIOME_GINKGO: return r < 0.6 ? 2u : 3u;
+        case BIOME_TERRACE_STEPPE: return r < 0.6 ? 2u : (r < 0.8 ? 4u : 3u);
+        case BIOME_BAOBAB:
+        case BIOME_RED_SAVANNA: return r < 0.85 ? 4u : 2u;
+        case BIOME_CACTUS_DESERT:
+        case BIOME_CANYON:
+        case BIOME_GRAVEL_DESERT: return 4u;
+        case BIOME_MEDITERRANEAN: return r < 0.7 ? 2u : (r < 0.85 ? 3u : GRASS_LAVENDER);
+        case BIOME_DRY_FOREST: return r < 0.7 ? 2u : 4u;
+        case BIOME_POLAR_DESERT:
+        case BIOME_SNOWY_TAIGA:
+        case BIOME_VOLCANIC:
+        case BIOME_HOT_SPRINGS: return 5u;
+        case BIOME_MANGROVE: return 1u;
+        case BIOME_REEDS: return r < 0.85 ? 6u : 1u;
+        case BIOME_OASIS: return r < 0.35 ? 6u : (r < 0.8 ? 0u : 1u);
         default: return uint(r * 40.0) % 4u;
     }
 }
@@ -199,15 +229,27 @@ vec3 canopyColor(uint biome) {
     if (biome == BIOME_AUTUMN) return vec3(0.23, 0.095, 0.025);
     if (biome == BIOME_CHERRY) return vec3(0.46, 0.33, 0.35);
     if (biome == BIOME_BAMBOO) return vec3(0.12, 0.17, 0.045);
+    if (biome == BIOME_SNOWY_TAIGA) return vec3(0.28, 0.31, 0.32);
+    if (biome == BIOME_BIRCH) return vec3(0.12, 0.17, 0.05);
+    if (biome == BIOME_REDWOOD || biome == BIOME_TEMPERATE_RAINFOREST) return vec3(0.045, 0.085, 0.035);
+    if (biome == BIOME_MOSS_FOREST) return vec3(0.075, 0.13, 0.03);
+    if (biome == BIOME_GINKGO) return vec3(0.33, 0.24, 0.03);
+    if (biome == BIOME_MEDITERRANEAN) return vec3(0.10, 0.12, 0.06);
+    if (biome == BIOME_DRY_FOREST) return vec3(0.13, 0.14, 0.05);
+    if (biome == BIOME_CLOUD_FOREST || biome == BIOME_KARST) return vec3(0.05, 0.11, 0.045);
+    if (biome == BIOME_MANGROVE) return vec3(0.055, 0.115, 0.035);
     return vec3(0.07, 0.12, 0.04);
 }
 
-/** Share of the badlands at a point; the cliffs there count as alpine rock, with the climate's biome in second place. */
-float badlandsWeight(BiomeSample s) {
-    if (s.primary == BIOME_BADLANDS) return 1.0 - s.blend;
-    if (s.secondary != BIOME_BADLANDS) return 0.0;
+/** Share of a biome in the rock at a point; the cliffs count as alpine, with the biome of the zone in second place. */
+float groundShare(BiomeSample s, uint biome) {
+    if (s.primary == biome) return 1.0 - s.blend;
+    if (s.secondary != biome) return 0.0;
     return s.primary == BIOME_ALPINE ? 1.0 : s.blend;
 }
+
+/** Share of the ground with the red beds. */
+float badlandsWeight(BiomeSample s) { return max(groundShare(s, BIOME_BADLANDS), groundShare(s, BIOME_CANYON)); }
 
 /** Noise terms of biomeGround at one point: the same for every biome. */
 struct GroundNoise {
@@ -256,6 +298,47 @@ vec3 biomeGround(uint biome, GroundNoise noise, float relDistance) {
                     mix(vec3(0.24, 0.17, 0.36), vec3(0.20, 0.21, 0.17), 0.35 * clumps + 0.4 * dry), smoothstep(60.0, 150.0, relDistance));
             break;
         case BIOME_SNOW: a = vec3(0.90, 0.92, 0.96); break;
+        case BIOME_GLACIER:
+        case BIOME_ICE_SHELF: a = mix(vec3(0.84, 0.89, 0.94), vec3(0.72, 0.83, 0.91), dry); break;
+        case BIOME_POLAR_DESERT: a = mix(vec3(0.33, 0.31, 0.29), vec3(0.24, 0.23, 0.22), clumps); break;
+        case BIOME_MOSS_TUNDRA: a = mix(vec3(0.20, 0.24, 0.07), vec3(0.32, 0.27, 0.11), dry * 0.7 + clumps * 0.3); break;
+        case BIOME_SNOWY_TAIGA: a = mix(vec3(0.15, 0.13, 0.09), vec3(0.20, 0.17, 0.12), dry); break;
+        case BIOME_BIRCH: a = mix(vec3(0.24, 0.25, 0.09), vec3(0.33, 0.26, 0.11), dry * 0.6 + clumps * 0.3); break;
+        case BIOME_REDWOOD: a = mix(vec3(0.23, 0.13, 0.07), vec3(0.16, 0.12, 0.07), clumps); break;
+        case BIOME_TEMPERATE_RAINFOREST: a = mix(vec3(0.10, 0.18, 0.05), vec3(0.16, 0.15, 0.07), dry * 0.5); break;
+        case BIOME_MOSS_FOREST: a = mix(vec3(0.17, 0.26, 0.05), vec3(0.11, 0.18, 0.05), clumps); break;
+        case BIOME_FLOWER_MEADOW: a = mix(vec3(0.21, 0.33, 0.10), vec3(0.33, 0.33, 0.14), dry * 0.5); break;
+
+        // from afar the flowers of the heather
+        case BIOME_HEATH:
+            a = mix(mix(vec3(0.20, 0.17, 0.10), vec3(0.26, 0.24, 0.12), clumps),
+                    mix(vec3(0.27, 0.13, 0.21), vec3(0.20, 0.19, 0.10), 0.3 * clumps + 0.5 * dry), smoothstep(60.0, 150.0, relDistance));
+            break;
+        case BIOME_GINKGO: a = mix(vec3(0.58, 0.46, 0.09), vec3(0.34, 0.29, 0.10), clumps * 0.5 + dry * 0.5); break;
+        case BIOME_TERRACE_STEPPE: a = mix(vec3(0.34, 0.33, 0.15), vec3(0.44, 0.37, 0.20), dry * 0.6 + clumps * 0.3); break;
+        case BIOME_DUNES: a = mix(vec3(0.68, 0.47, 0.25), vec3(0.62, 0.41, 0.21), dry * 0.6 + clumps * 0.2); break;
+        case BIOME_GRAVEL_DESERT: a = mix(vec3(0.36, 0.30, 0.24), vec3(0.28, 0.23, 0.19), dry * 0.7 + clumps * 0.3); break;
+        case BIOME_SALT_FLAT: a = mix(vec3(0.82, 0.81, 0.78), vec3(0.72, 0.69, 0.63), dry * 0.6); break;
+        case BIOME_CACTUS_DESERT: a = mix(vec3(0.50, 0.36, 0.22), vec3(0.42, 0.32, 0.20), clumps * 0.5 + dry * 0.5); break;
+        case BIOME_MEDITERRANEAN: a = mix(vec3(0.38, 0.33, 0.20), vec3(0.28, 0.28, 0.14), clumps * 0.6 + dry * 0.4); break;
+        case BIOME_BAOBAB: a = mix(vec3(0.46, 0.33, 0.17), vec3(0.40, 0.33, 0.16), clumps); break;
+        case BIOME_RED_SAVANNA: a = mix(vec3(0.44, 0.17, 0.08), vec3(0.38, 0.21, 0.10), clumps * 0.6 + dry * 0.4); break;
+        case BIOME_DRY_FOREST: a = mix(vec3(0.32, 0.23, 0.12), vec3(0.26, 0.23, 0.10), dry); break;
+        case BIOME_CLOUD_FOREST: a = mix(vec3(0.09, 0.15, 0.06), vec3(0.13, 0.12, 0.07), dry * 0.6); break;
+        case BIOME_PEAT_BOG: a = mix(vec3(0.15, 0.11, 0.06), vec3(0.22, 0.20, 0.08), clumps * 0.6 + dry * 0.4); break;
+
+        // rust and sulphur between the black rock
+        case BIOME_VOLCANIC: a = mix(mix(vec3(0.095, 0.088, 0.088), vec3(0.17, 0.11, 0.085), dry), vec3(0.36, 0.31, 0.11), 0.4 * smoothstep(0.78, 0.92, clumps)); break;
+        case BIOME_KARST: a = mix(vec3(0.17, 0.25, 0.08), vec3(0.26, 0.24, 0.13), dry * 0.6); break;
+        case BIOME_CANYON: a = mix(vec3(0.54, 0.29, 0.16), vec3(0.60, 0.40, 0.25), clumps * 0.4 + dry * 0.6); break;
+        case BIOME_MANGROVE: a = mix(vec3(0.17, 0.14, 0.10), vec3(0.11, 0.10, 0.08), clumps); break;
+        case BIOME_CORAL_COAST: a = mix(vec3(0.80, 0.75, 0.66), vec3(0.74, 0.68, 0.57), clumps); break;
+        case BIOME_BLACK_BEACH: a = mix(vec3(0.070, 0.068, 0.072), vec3(0.11, 0.105, 0.105), clumps); break;
+        case BIOME_REEDS: a = mix(vec3(0.20, 0.20, 0.10), vec3(0.28, 0.25, 0.13), clumps); break;
+        case BIOME_OASIS: a = mix(vec3(0.20, 0.27, 0.09), vec3(0.40, 0.33, 0.18), dry * 0.7); break;
+
+        // pale sinter with rims of yellow and orange
+        case BIOME_HOT_SPRINGS: a = mix(vec3(0.72, 0.68, 0.60), vec3(0.62, 0.36, 0.12), smoothstep(0.45, 0.8, clumps) * (1.0 - 0.6 * dry)); break;
         default: a = vec3(0.35, 0.33, 0.30); break;
     }
     a *= (0.86 + 0.28 * clumps) * speck;

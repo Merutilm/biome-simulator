@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <glm/glm.hpp>
+#include "BiomeTable.hpp"
 #include "TerrainLayout.hpp"
 
 namespace merutilm::biome::calc {
@@ -109,7 +110,7 @@ namespace merutilm::biome::calc {
 
     // m, distance of the centres of the biome zones; two zones blend over the second distance at their border
     inline constexpr float ZONE_CELL = 29000.0f;
-    inline constexpr float ZONE_BORDER = 600.0f;
+    inline constexpr float ZONE_BORDER = 1000.0f;
 
     /** Continental scale at one point: oceans and plateaus about 1000 km wide. */
     struct Continent {
@@ -191,6 +192,9 @@ namespace merutilm::biome::calc {
     struct ZoneWeights {
         glm::vec2 centres[3];
         float weights[3]; // of the nearest: 1; more than 0 only near a border
+
+        // m, how much farther away than the nearest centre
+        float beyond[3];
     };
 
     /** Rows of zone centres, every second one shifted by half a zone: hexagons, not squares. */
@@ -240,39 +244,60 @@ namespace merutilm::biome::calc {
             }
         }
         for (int i = 0; i < 3; ++i) {
-            zones.weights[i] = 1.0f - glm::smoothstep(0.0f, ZONE_BORDER, nearest[i] - nearest.x);
+            zones.beyond[i] = nearest[i] - nearest.x;
+            zones.weights[i] = 1.0f - glm::smoothstep(0.0f, ZONE_BORDER, zones.beyond[i]);
             zones.centres[i] = zone_unturn(zones.centres[i]);
         }
         return zones;
     }
 
-    /** Whether the low ground of a zone with this climate at its centre is a swamp: very humid, not cold. */
-    inline bool swamp_zone(const float temperatureSea, const float humidity) { return humidity > 0.76f && temperatureSea > 9.0f; }
+    /** The biome of the zone with this centre. */
+    inline climate::ZoneBiome zone_biome(const glm::vec2 centre, const uint32_t seed) {
+        float level;
+        const float t = climate_temperature_sea(centre, seed, &level);
+        return climate::zone_biome_of(t, level, climate_humidity(centre, seed), climate_geology(centre, seed));
+    }
 
-    /** Share of swamp zones at xz, 0 .. 1. */
-    inline float swamp_share(const glm::vec2 xz, const uint32_t seed) {
+    /** What the zones do to the shape of the ground at one point. */
+    struct ZoneGround {
+        // of the zone the point lies in
+        Biome biome = Biome::GRASSLAND;
+
+        // 0 .. 1, how much of the biome's own relief is there: none at the border of the zone
+        float fade = 0.0f;
+
+        // shares of the swampy zones and of the calm ones (climate::calm)
+        float swamp = 0.0f;
+        float calm = 0.0f;
+    };
+
+    inline ZoneGround zone_ground(const glm::vec2 xz, const uint32_t seed) {
+        // the difference of the distances to two centres changes by about 2 m per m walked: 1.5 km
+        constexpr float RELIEF_FADE = 3000.0f;
         const ZoneWeights zones = zone_weights(xz, seed);
-        float swamp = 0.0f, total = 0.0f;
+        ZoneGround ground = {.fade = 1.0f};
+        float total = 0.0f;
         for (int i = 0; i < 3; ++i) {
-            if (zones.weights[i] > 0.0f) {
+            const bool nearby = i == 0 || (climate::shaped(ground.biome) && zones.beyond[i] < RELIEF_FADE);
+            if (nearby || zones.weights[i] > 0.0f) {
+                const climate::ZoneBiome zone = zone_biome(zones.centres[i], seed);
+                if (i == 0) ground.biome = zone.biome;
+                else if (zone.biome != ground.biome) ground.fade *= glm::smoothstep(0.0f, RELIEF_FADE, zones.beyond[i]);
                 total += zones.weights[i];
-                if (swamp_zone(climate_temperature_sea(zones.centres[i], seed), climate_humidity(zones.centres[i], seed))) {
-                    swamp += zones.weights[i];
-                }
+                if (zone.swampy) ground.swamp += zones.weights[i];
+                if (climate::calm(zone.biome)) ground.calm += zones.weights[i];
             }
         }
-        return swamp / total;
+        ground.swamp /= total;
+        ground.calm /= total;
+        if (!climate::shaped(ground.biome)) ground.fade = 0.0f;
+        return ground;
     }
 
     /** Swamps: the low ground of the swamp zones, near the base level. Shared by the terrain (flat hummocky relief with
-     *  standing water at base + SWAMP_WATER_OFFSET) and the biome classification. share: swamp_share */
+     *  standing water at base + SWAMP_WATER_OFFSET) and the biome classification. share: of the swampy zones */
     inline float swamp_weight(const float base, const float share) {
         return share * (1.0f - glm::smoothstep(21.0f, 28.0f, base)) * glm::smoothstep(-0.5f, 1.0f, base);
-    }
-
-    inline float swamp_weight(const glm::vec2 xz, const float base, const uint32_t seed) {
-        if (base > 28.0f || base < -0.5f) return 0.0f; // most of the world: no zone to look up
-        return swamp_weight(base, swamp_share(xz, seed));
     }
     inline constexpr float SWAMP_WATER_OFFSET = 0.15f;
 
@@ -452,7 +477,7 @@ namespace merutilm::biome::calc {
         float weight = 0.0f;  // > 0: water surface drawn here (hidden where the carved ground is above the level)
         Kind kind = NONE;
 
-        // 0 .. 1, at and near a river: the cliffs keep away from it
+        // 0 .. 1, at and near a river or a lake: the cliffs and the relief of the zones keep away from it
         float reach = 0.0f;
     };
 
@@ -569,6 +594,15 @@ namespace merutilm::biome::calc {
         return glm::mix(river.land, h, glm::smoothstep(1.5f, 12.0f, river.halfWidth));
     }
 
+    /** The lake that may lie in a square of LAKE_CELL; false: none there. */
+    inline bool lake_in_cell(const glm::ivec2 cell, const uint32_t seed, glm::vec2 &centre, float &radius) {
+        const uint32_t h = hash_lattice({cell.x, 9, cell.y}, seed + 95u);
+        centre = (glm::vec2(cell) + 0.32f + 0.36f * glm::vec2(static_cast<float>((h >> 8) & 255u), static_cast<float>((h >> 16) & 255u)) / 255.0f) *
+                 LAKE_CELL;
+        radius = 150.0f + 400.0f * static_cast<float>((h >> 24) & 15u) / 15.0f;
+        return (h & 255u) < 128u;
+    }
+
     /**
      * Rivers from the foothills to the coast and dammed basin lakes carved into the land; see density.glsl. None on the
      * slopes of the plateaus: the water would lie tilted.
@@ -637,14 +671,13 @@ namespace merutilm::biome::calc {
             }
         }
         const glm::ivec2 cell = glm::ivec2(glm::floor(xz / LAKE_CELL));
-        const uint32_t hc = hash_lattice({cell.x, 9, cell.y}, seed + 95u);
-        if ((hc & 255u) < 128u) {
-            const glm::vec2 centre =
-                    (glm::vec2(cell) + 0.32f +
-                     0.36f * glm::vec2(static_cast<float>((hc >> 8) & 255u), static_cast<float>((hc >> 16) & 255u)) / 255.0f) *
-                    LAKE_CELL;
-            const float radius = 150.0f + 400.0f * static_cast<float>((hc >> 24) & 15u) / 15.0f;
+        glm::vec2 centre;
+        float radius;
+        if (lake_in_cell(cell, seed, centre, radius)) {
             float r = glm::length(xz - centre) / radius;
+
+            // open ground around the lake, for the cliffs and the relief of the zones
+            water.reach = std::max(water.reach, 1.0f - glm::smoothstep(1.3f, 3.0f, r));
             if (r < 1.7f) {
                 const float shore = 1.0f + 0.22f * gradient_noise(glm::vec3(xz / 160.0f, 25.5f), seed + 96u) +
                                     0.1f * gradient_noise(glm::vec3(xz / 45.0f, 26.5f), seed + 97u);
@@ -759,12 +792,132 @@ namespace merutilm::biome::calc {
         return seamount(xz, seed) * (1.0f - groove) * inner - depth;
     }
 
-    inline float base_height_smooth(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water, Cliff &fall) {
+    /**
+     * Volcanoes of the volcanic zones: at most one per square of the lakes, in those without a lake; 600 - 1300 m high with
+     * a crater, ravines run down their flanks.
+     */
+    inline float volcano_relief(const glm::vec2 xz, const uint32_t seed) {
+        const glm::ivec2 own = glm::ivec2(glm::floor(xz / LAKE_CELL));
+        const float uneven = 1.0f + 0.12f * gradient_noise(glm::vec3(xz / 1300.0f, 40.5f), seed + 180u);
+        float highest = 0.0f;
+        for (int i = 0; i < 9; ++i) {
+            const glm::ivec2 cell = own + glm::ivec2(i % 3 - 1, i / 3 - 1);
+            const bool lake = (hash_lattice({cell.x, 9, cell.y}, seed + 95u) & 255u) < 128u;
+            const uint32_t h = hash_lattice({cell.x, 14, cell.y}, seed + 180u);
+            const glm::vec2 shift = glm::vec2(static_cast<float>(h & 255u), static_cast<float>((h >> 8) & 255u)) / 255.0f;
+            const float radius = 2600.0f + 2300.0f * static_cast<float>((h >> 16) & 255u) / 255.0f;
+            const glm::vec2 o = xz - (glm::vec2(cell) + 0.4f + 0.2f * shift) * LAKE_CELL;
+            const float distance = glm::length(o);
+            const float r = distance * uneven / radius;
+            if (!lake && (h >> 30) != 0u && r < 1.0f) {
+                constexpr float CRATER = 0.075f;
+                const glm::vec2 side = o / std::max(distance, 1.0f) * 5.5f;
+                const float ravine = std::abs(gradient_noise(glm::vec3(side, 41.5f + 3.0f * r), h));
+                const float cone = 1.0f - std::max(r, CRATER);
+                const float crater = 0.15f * (1.0f - glm::smoothstep(0.0f, CRATER, r));
+                const float flank = 0.35f * (ravine - 0.2f) * glm::smoothstep(CRATER, 0.35f, r) * cone;
+                highest = std::max(highest, 0.27f * radius * (cone * std::sqrt(cone) - crater + flank));
+            }
+        }
+        return highest;
+    }
+
+    /** Dunes: winding crests across the wind, gentle on its side and steep in its lee, with small ones on their backs. */
+    inline float dune_relief(const glm::vec2 xz, const uint32_t seed) {
+        const float along = 0.8f * xz.x + 0.6f * xz.y, across = 0.8f * xz.y - 0.6f * xz.x;
+        const float bend = 0.55f * gradient_noise(glm::vec3(xz / 1900.0f, 42.5f), seed + 181u);
+        float crest = 0.0f;
+        for (int i = 0; i < 2; ++i) {
+            // moved downwind the more the higher it is
+            const float n = gradient_noise({(along - 95.0f * crest) / 430.0f + bend, across / 1300.0f, 43.5f}, seed + 181u);
+            crest = std::max(1.0f - 1.8f * std::abs(n), 0.0f);
+            crest *= crest;
+        }
+        const float size = 0.5f + 0.5f * glm::smoothstep(-0.35f, 0.35f, gradient_noise(glm::vec3(xz / 3700.0f, 44.5f), seed + 181u));
+        const float ripple = std::max(1.0f - 2.0f * std::abs(gradient_noise({along / 62.0f, across / 170.0f, 45.5f}, seed + 181u)), 0.0f);
+        return 72.0f * size * crest + 4.0f * ripple * ripple;
+    }
+
+    /** Terraces: wide level steps of 22 m with short slopes between them. */
+    inline float terrace_relief(const glm::vec2 xz, const uint32_t seed) {
+        const float n = 3.2f + 7.0f * fbm(glm::vec3(xz / 3200.0f, 46.5f), 2, seed + 182u) + 0.16f * gradient_noise(glm::vec3(xz / 240.0f, 47.5f), seed + 182u);
+        const float steps = std::max(n, 0.0f);
+        return 22.0f * (std::floor(steps) + glm::smoothstep(0.70f, 1.0f, glm::fract(steps)));
+    }
+
+    /** Canyons: a high plain cut down to the old ground by winding gorges, three walls with benches between them. */
+    inline float canyon_relief(const glm::vec2 xz, const uint32_t seed) {
+        const float n = std::abs(fbm(glm::vec3(xz / 3600.0f, 48.5f), 3, seed + 183u) + 0.022f * gradient_noise(glm::vec3(xz / 330.0f, 49.5f), seed + 183u));
+        return 230.0f * (0.36f * glm::smoothstep(0.034f, 0.045f, n) + 0.30f * glm::smoothstep(0.070f, 0.081f, n) +
+                         0.34f * glm::smoothstep(0.118f, 0.131f, n));
+    }
+
+    /** Karst: groups of limestone towers, 70 - 230 m high, with walls that stand almost upright. */
+    inline float karst_relief(const glm::vec2 xz, const uint32_t seed) {
+        constexpr float CELL = 340.0f;
+        const float crowd = glm::smoothstep(-0.25f, 0.1f, gradient_noise(glm::vec3(xz / 2300.0f, 50.5f), seed + 184u));
+        const glm::vec2 lobes = {gradient_noise(glm::vec3(xz / 75.0f, 51.5f), seed + 184u), gradient_noise(glm::vec3(xz / 75.0f, 52.5f), seed + 184u)};
+        const glm::vec2 place = xz + 26.0f * lobes;
+        const glm::ivec2 own = glm::ivec2(glm::floor(place / CELL));
+        float highest = 0.0f;
+        for (int i = 0; i < 9; ++i) {
+            const glm::ivec2 cell = own + glm::ivec2(i % 3 - 1, i / 3 - 1);
+            const uint32_t h = hash_lattice({cell.x, 15, cell.y}, seed + 184u);
+            const glm::vec2 shift = glm::vec2(static_cast<float>(h & 255u), static_cast<float>((h >> 8) & 255u)) / 255.0f;
+            const float size = static_cast<float>((h >> 16) & 255u) / 255.0f;
+            const float r = glm::distance(place, (glm::vec2(cell) + shift) * CELL) / (52.0f + 75.0f * size);
+            const bool stands = (h >> 24) < 170u;
+            if (stands && r < 1.0f) highest = std::max(highest, (70.0f + 160.0f * size) * (1.0f - 0.18f * r * r) * (1.0f - glm::smoothstep(0.55f, 1.0f, r)));
+        }
+        return highest * crowd;
+    }
+
+    /** m, how much the relief of a zone may rise or fall between two points at this distance (m). */
+    inline float largest_step(const Biome biome, const float distance) {
+        switch (biome) {
+            case Biome::KARST: return std::min(6.0f * distance, 230.0f);
+            case Biome::CANYON: return std::min(3.0f * distance, 230.0f);
+            case Biome::DUNES: return std::min(0.8f * distance, 76.0f);
+            case Biome::TERRACE_STEPPE: return std::min(1.2f * distance, 44.0f);
+            case Biome::VOLCANIC: return std::min(1.2f * distance, 700.0f);
+            default: return 0.0f;
+        }
+    }
+
+    /** The ground with the relief of its zone, but for the volcanoes. flat: height of the land there without any hills. */
+    inline float zone_relief(const glm::vec2 xz, const float height, const float flat, const float reach, const ZoneGround &ground, const uint32_t seed) {
+        // not on beaches, at rivers and lakes, high in the mountains; salt fills basins only
+        const float limit = ground.biome == Biome::SALT_FLAT ? 300.0f : 1000.0f;
+        const float share = ground.fade * (1.0f - reach) * glm::smoothstep(4.0f, 25.0f, height) *
+                            (1.0f - glm::smoothstep(limit, limit + 500.0f, height - flat));
+        if (share <= 0.0f) return height;
+        switch (ground.biome) {
+            case Biome::DUNES: return height + share * dune_relief(xz, seed);
+            case Biome::TERRACE_STEPPE: return height + share * terrace_relief(xz, seed);
+            case Biome::CANYON: return height + share * canyon_relief(xz, seed);
+            case Biome::KARST: return height + share * karst_relief(xz, seed);
+            case Biome::SALT_FLAT: return glm::mix(height, flat, 0.985f * share);
+            default: return height;
+        }
+    }
+
+    inline float base_height_smooth(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water, Cliff &fall, ZoneGround &ground) {
         const Continent at = continent(xz, seed);
         float level;
         float land = raw_land(xz, at, seed, mountain, &level);
+        ground = {};
+        const bool dry = land > -31.0f;
+        if (dry) {
+            ground = zone_ground(xz, seed);
+
+            // before the rivers: they end where the ground rises
+            if (ground.biome == Biome::VOLCANIC && ground.fade > 0.0f) land += ground.fade * glm::smoothstep(4.0f, 25.0f, land) * volcano_relief(xz, seed);
+        }
         land = carve_water(xz, land, level, at, seed, water, fall) + at.plateau;
         water.level += at.plateau;
+        if (dry && ground.fade > 0.0f) {
+            land = zone_relief(xz, land, steepen_shore(level + plateau_swell(xz, at.plateau, seed)) + at.plateau, water.reach, ground, seed);
+        }
 
         // shelf: shallow sea around the continents, then the slope down to the deep sea floor
         const float shelf = glm::smoothstep(-0.1f, 0.2f, -at.ocean);
@@ -813,17 +966,21 @@ namespace merutilm::biome::calc {
     }
 
     /** Height of the terrain without its 3D noise. cliff: for the wall, which the height only has as a steep ramp. */
-    inline float base_height_water(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water, Cliff &cliff) {
+    inline float base_height_water(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water, Cliff &cliff, ZoneGround &ground) {
         Cliff fall;
-        const float low = base_height_smooth(xz, seed, mountain, water, fall);
+        const float low = base_height_smooth(xz, seed, mountain, water, fall, ground);
         fall.low = low;
         cliff = fall.rise > 0.0f ? fall : cliff_at(xz, low, *mountain, std::max(water.reach, water.kind == InlandWater::NONE ? 0.0f : water.weight), seed);
+
+        // no rock stands in the sand and the salt
+        if (!cliff.fall) cliff.rise *= 1.0f - ground.calm;
         return low + cliff.rise * glm::smoothstep(-4.0f, 4.0f, cliff.line.distance);
     }
 
     inline float base_height_water(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water) {
         Cliff cliff;
-        return base_height_water(xz, seed, mountain, water, cliff);
+        ZoneGround ground;
+        return base_height_water(xz, seed, mountain, water, cliff, ground);
     }
 
     /**
@@ -999,6 +1156,9 @@ namespace merutilm::biome::calc {
         float mountain = 0;
         InlandWater water = {};
         float swamp = 0;
+
+        // 0 .. 1, ground without lumps (climate::calm)
+        float calm = 0;
         float mantleCeiling = 0;
         Cliff cliff = {};
         CaveMouth mouth = {};
@@ -1006,8 +1166,10 @@ namespace merutilm::biome::calc {
 
     inline TerrainColumn terrain_column(const glm::vec2 xz, const uint32_t seed) {
         TerrainColumn column = {.xz = xz};
-        column.height = base_height_water(xz, seed, &column.mountain, column.water, column.cliff);
-        column.swamp = swamp_weight(xz, column.height, seed);
+        ZoneGround ground;
+        column.height = base_height_water(xz, seed, &column.mountain, column.water, column.cliff, ground);
+        column.swamp = swamp_weight(column.height, ground.swamp);
+        column.calm = ground.calm;
         column.mantleCeiling = std::min(mantle_ceiling(xz, seed), column.height - 250.0f);
         column.mouth = cave_mouth(xz, column.cliff, seed);
         return column;
@@ -1016,7 +1178,7 @@ namespace merutilm::biome::calc {
     /** 3D noise part of the density: moves the surface up to +-31 m away from the base height. */
     inline float terrain_noise(const TerrainColumn &column, const float y, const uint32_t seed) {
         const glm::vec3 p = {column.xz.x, y, column.xz.y};
-        float noise = fbm(p / 35.0f, 3, seed + 4u) * (1.2f + column.mountain * 1.2f) * glm::mix(1.0f, 0.14f, column.swamp) *
+        float noise = fbm(p / 35.0f, 3, seed + 4u) * (1.2f + column.mountain * 1.2f) * glm::mix(1.0f, 0.14f, std::max(column.swamp, column.calm)) *
                       glm::mix(1.0f, 0.3f, column.water.weight);
         if (column.swamp > 0.0f) noise += column.swamp * gradient_noise(p / 6.0f, seed + 5u) * 0.07f; // hummocks ~0.6 m
         return noise;

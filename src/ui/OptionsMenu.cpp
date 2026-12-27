@@ -147,10 +147,10 @@ namespace merutilm::biome::ui {
     }
 
     void OptionsMenu::drawTeleport(const UiContext &ui, const MenuStatus &status, MenuActions &actions) {
-        constexpr int COLUMNS = 2;
+        constexpr int COLUMNS = 3;
         constexpr glm::vec3 WATER = {0.36f, 0.60f, 0.70f}, STONE = {0.66f, 0.63f, 0.57f};
         const float column = ImGui::GetContentRegionAvail().x / COLUMNS;
-        const ImVec2 start = ImGui::GetCursorPos();
+        ImVec2 start = ImGui::GetCursorPos();
         const float line = 46.0f * ui.scale;
         int count = 0;
         const auto place = [&](const char *label, const char *name, const glm::vec3 &color) {
@@ -164,7 +164,27 @@ namespace merutilm::biome::ui {
             ImGui::SetCursorPos({at.x + 28.0f * ui.scale, at.y});
             if (textButton(ui, label)) actions.teleport = name;
         };
-        for (size_t b = 0; b < BIOME_NAMES.size(); ++b) place(BIOME_NAMES_KO[b], BIOME_NAMES[b], BIOME_COLORS[b]);
+        const auto group = [&](const char *title) {
+            if (count > 0) gap(ui);
+            heading(ui, title);
+            start = ImGui::GetCursorPos();
+            count = 0;
+        };
+
+        // the zones first, then what follows the ground: coasts, banks, mountains
+        const auto followsGround = [](const Biome b) {
+            return b == Biome::OCEAN || b == Biome::ALPINE || b == Biome::SNOW || b == Biome::EXTREME || climate::is_coast(b) || climate::is_shore(b);
+        };
+        const auto placeBiomes = [&](const bool ground) {
+            for (size_t b = 0; b < BIOME_NAMES.size(); ++b) {
+                if (followsGround(static_cast<Biome>(b)) == ground) place(BIOME_NAMES_KO[b], BIOME_NAMES[b], BIOME_COLORS[b]);
+            }
+        };
+        group("바이옴");
+        placeBiomes(false);
+        group("바다, 물가, 산");
+        placeBiomes(true);
+        group("장소");
         place("강", "river", WATER);
         place("호수", "lake", WATER);
         place("폭포", "waterfall", WATER);

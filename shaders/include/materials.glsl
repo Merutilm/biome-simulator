@@ -29,6 +29,11 @@ const int MAT_BARK = 6;
 const int MAT_LEAF_BROAD = 7;
 const int MAT_LEAF_SMALL = 8;
 const int MAT_NEEDLES = 9;
+const int MAT_SALT = 10;
+const int MAT_LAVA_ROCK = 11;
+const int MAT_MOSS = 12;
+const int MAT_GRAVEL = 13;
+const int MAT_CRACKED = 14;
 
 // tiles per 64 m chunk (tile size = 64 / value; integer so chunk shifts move whole tiles)
 float materialTilesPerChunk(int layer) {
@@ -39,6 +44,9 @@ float materialTilesPerChunk(int layer) {
         case MAT_SAND: return 20.0;   // 3.2 m
         case MAT_SNOW: return 16.0;   // 4 m
         case MAT_LITTER: return 40.0; // 1.6 m
+        case MAT_SALT: return 20.0;
+        case MAT_LAVA_ROCK: return 16.0;
+        case MAT_CRACKED: return 24.0;
         default: return 32.0;
     }
 }

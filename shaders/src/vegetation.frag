@@ -76,7 +76,7 @@ void main() {
         vec4 surf = texture(matSurface, vec3(inUv, float(layer)));
         n = perturbNormal(n, inRelPos, inUv, vec3(surf.xy * 2.0 - 1.0, 1.0) * vec3(0.8, 0.8, 1.0));
         vec3 detail = leafTex.rgb / max(materialMean(layer), vec3(0.02));
-        // blossom (leafBlue in vegetation_common.glsl): the petals have none of the green of the texture
+        // blossom, snow (leafBlue in vegetation_common.glsl): they have none of the green of the texture
         blossom = smoothstep(0.75, 1.0, inAlbedo.b / max(inAlbedo.g, 0.02));
         albedo *= mix(detail, vec3(dot(detail, vec3(0.2126, 0.7152, 0.0722))), blossom);
         roughness = surf.b;
@@ -107,7 +107,8 @@ void main() {
             // water runs over all of them: never quite dry
             caveSurface(pw, geomN, max(caveWetness(pw, uint(scene.cameraChunk.w)), 0.5), albedo, n, roughness);
         }
-        float moss = dripstone ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
+        // none on ice
+        float moss = dripstone || inAlbedo.b > 0.8 ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
         albedo = mix(albedo, vec3(0.10, 0.16, 0.05), moss * 0.7);
     } else if (inMaterial == MATERIAL_BARK) {
         if (abs(n.y) < 0.75 && texDetail > 0.0) {

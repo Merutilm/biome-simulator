@@ -27,16 +27,31 @@ namespace merutilm::biome {
 
         float unit(const uint32_t h) { return static_cast<float>(h >> 8) * (1.0f / 16777216.0f); }
 
-        /** Species drawn by lot (random: 0 .. 1) with the fitness for climate (temperature, humidity) as weight; empty when nothing grows here. */
-        std::optional<size_t> chooseSpecies(const glm::vec2 climate, const float base, const float mountain,
+        /** m, ground height: corals and icebergs below it, plants of the land above it. */
+        constexpr float SEA_PLANTS_TOP = -1.8f;
+
+        /** Plants of the sea at a depth, per m^2: corals on sunlit bottoms, icebergs over deep ones. */
+        float marineDensity(const Biome coast, const float depth, const bool understory) {
+            if (coast == Biome::CORAL_COAST && understory) return glm::smoothstep(1.8f, 3.0f, depth) * glm::smoothstep(16.0f, 9.0f, depth) / 14.0f;
+            if (coast == Biome::ICE_SHELF && !understory) return glm::smoothstep(5.0f, 25.0f, depth) / 16000.0f;
+            return 0.0f;
+        }
+
+        /**
+         * Species drawn by lot (random: 0 .. 1): from the flora of the biome, or without one with the fitness for climate
+         * (temperature, humidity) as weight; empty when nothing grows here. base: ground height, below 0 only what lives in the sea.
+         */
+        std::optional<size_t> chooseSpecies(const Biome biome, const glm::vec2 climate, const float base, const float mountain,
                                             const bool understory, const float random) {
             const auto &species = defaultSpecies();
+            const std::vector<FloraEntry> &flora = floraOf(biome);
             std::vector<float> weights(species.size());
+            for (const FloraEntry &entry: flora) weights[entry.species] = entry.weight;
             float total = 0;
             for (size_t s = 0; s < species.size(); ++s) {
-                weights[s] = species[s].understory == understory
-                                     ? speciesFitness(species[s], climate.x, climate.y)
-                                     : 0.0f;
+                if (flora.empty()) weights[s] = speciesFitness(species[s], climate.x, climate.y);
+                const bool marine = species[s].seaFloor || species[s].afloat;
+                if (species[s].understory != understory || marine != (base < SEA_PLANTS_TOP)) weights[s] = 0.0f;
                 if (species[s].beachOnly && (base < 0.5f || base > 3.5f)) weights[s] = 0.0f;
                 if (species[s].mountainOnly && mountain < 0.3f) weights[s] = 0.0f;
                 total += weights[s];
@@ -57,8 +72,13 @@ namespace merutilm::biome {
             const glm::vec2 xz = {static_cast<float>(x), static_cast<float>(z)};
             const calc::TerrainColumn column = calc::terrain_column(xz, seed);
             const float base = column.height;
-            if (base < 0.5f) return std::nullopt; // sea floor
+            const bool marine = base < SEA_PLANTS_TOP;
 
+            // the bottom of most seas is bare
+            if (marine) {
+                const Biome coast = climate::coast_sample(local).primary;
+                if (marineDensity(coast, -base, understory) <= 0.0f) return std::nullopt;
+            }
             // cave entrances stay in sight
             const calc::CaveMouth &mouth = column.mouth;
             if (mouth.open > 0.0f && mouth.along > -40.0f && mouth.along < 20.0f && std::abs(mouth.across) < 13.0f) return std::nullopt;
@@ -66,19 +86,27 @@ namespace merutilm::biome {
             const float bx = calc::base_height(xz + glm::vec2(2, 0), seed, &mountain) - base;
             const float bz = calc::base_height(xz + glm::vec2(0, 2), seed, &mountain) - base;
             const float upY = 2.0f / std::sqrt(4.0f + bx * bx + bz * bz);
-            const BiomeSample climate = climate::sample(local, base, upY);
+            const BiomeSample climate = marine ? climate::coast_sample(local) : climate::sample(local, base, upY, column.water);
+
+            // only mangroves stand in the sea
+            const Biome biome = climate::drawn_biome(climate, unit(hash32(h ^ 0x3C3C3Cu)));
+            const float lowest = biome == Biome::MANGROVE ? -0.9f : 0.8f;
+            if (!marine && base < lowest - 0.3f) return std::nullopt;
             const BiomeVegetation v0 = BIOME_VEGETATION[static_cast<size_t>(climate.primary)];
             const BiomeVegetation v1 = BIOME_VEGETATION[static_cast<size_t>(climate.secondary)];
-            const float density = glm::mix(understory ? v0.understory : v0.trees, understory ? v1.understory : v1.trees,
-                                           climate.blend);
+            const float density = marine ? marineDensity(biome, -base, understory)
+                                         : glm::mix(understory ? v0.understory : v0.trees, understory ? v1.understory : v1.trees, climate.blend);
             if (unit(hash32(h ^ 0x1234567u)) * maxDensity >= density) return std::nullopt;
             const std::optional<size_t> chosen =
-                    chooseSpecies(climate::species_climate(climate, unit(hash32(h ^ 0x3C3C3Cu))), base, mountain, understory, unit(hash32(h ^ 0x77777u)));
+                    chooseSpecies(biome, climate::species_climate(climate, biome), base, mountain, understory, unit(hash32(h ^ 0x77777u)));
             if (!chosen) return std::nullopt;
             const TreeSpecies &species = defaultSpecies()[*chosen];
 
-            const float y = calc::surface_height(column, seed);
-            if (y < 0.8f) return std::nullopt; // water / wet beach
+            // icebergs lie two metres deep in the water
+            const float y = species.afloat ? -2.0f : calc::surface_height(column, seed);
+
+            // water / wet beach
+            if (!marine && y < lowest) return std::nullopt;
             // rivers and lakes: nothing in the water or on the wet margin
             if (column.water.kind != calc::InlandWater::NONE && y < column.water.level + 0.6f) return std::nullopt;
             // standing swamp water: only bald cypress grows in it
@@ -87,7 +115,7 @@ namespace merutilm::biome {
             const float sx = calc::surface_height(xz.x + 1.5f, xz.y, seed) - y;
             const float sz = calc::surface_height(xz.x, xz.y + 1.5f, seed) - y;
             const float maxSlope = species.mountainOnly ? 1.5f : understory ? 1.0f : 0.75f;
-            if (std::sqrt(sx * sx + sz * sz) / 1.5f > maxSlope) return std::nullopt;
+            if (!species.afloat && std::sqrt(sx * sx + sz * sz) / 1.5f > maxSlope) return std::nullopt;
 
             const uint32_t h2 = hash32(h ^ 0xABCDEFu);
             return Plant{.position = {x, y - 0.25, z},

@@ -70,7 +70,7 @@ void precipitationParticle(uint id, vec2 corner) {
     float sunY = normalize(scene.sunDir.xyz).y;
     float storm = blizzard(cam.y + scene.params.y, 0.0, temperature, cam.y, sunY);
     if (storm > 0.0) { // cold night in the mountains: are there trees?
-        BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone);
+        BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone, column.water);
         storm = blizzard(column.height, mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend), bs.temperature, cam.y, sunY);
     }
     bool driven = storm > 0.3; // flakes racing by instead of falling
@@ -204,7 +204,7 @@ void firefly(uint id, vec2 corner) {
     if (fade <= 0.0) return;
     vec2 xz = cam.xz + rel.xz;
     SurfaceSample column = surfaceAt(xz);
-    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone);
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone, column.water);
     float habitat = smoothstep(11.0, 16.0, bs.temperature) * smoothstep(0.40, 0.60, bs.humidity) * (1.0 - rainAt(xz).y);
     if (g.z > habitat || column.height < 0.5) return;
 
@@ -257,7 +257,7 @@ void main() {
 
     vec3 cam = cameraWorld(scene);
     SurfaceSample column = surfaceAt(cam.xz);
-    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone);
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone, column.water);
     float abundance = 0.15 + 0.85 * mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend) * (0.5 + bs.humidity);
     if (hash3(id ^ 0x5bd1e995u).x > abundance) return;
 

@@ -93,6 +93,67 @@ namespace {
         check(shallow == 0, "halls stay closed near the surface");
     }
 
+    /** Every biome can be reached from the origin, and stands at the place that was found for it. */
+    void testBiomes() {
+        constexpr uint32_t SEED = 3806370;
+        const auto count = static_cast<uint32_t>(Biome::COUNT);
+        std::vector<char> found(count, 1), matching(count, 1);
+        {
+            // the sea and the extreme heights have searches of their own
+            std::atomic<uint32_t> next = static_cast<uint32_t>(Biome::COAST);
+            std::vector<std::jthread> threads;
+            for (unsigned t = 0; t < std::clamp(std::thread::hardware_concurrency(), 1u, 8u); ++t) {
+                threads.emplace_back([&] {
+                    for (uint32_t b = next++; b < count; b = next++) {
+                        const auto target = static_cast<Biome>(b);
+                        const auto spot = target == Biome::EXTREME ? std::nullopt : findBiomeSpot(SEED, {0.0f, 0.0f}, target, 1.7f);
+                        found[b] = spot.has_value() || target == Biome::EXTREME;
+                        if (!spot || target == Biome::ALPINE) continue;
+                        const glm::vec2 xz = {spot->eye.x, spot->eye.z};
+                        const calc::TerrainColumn column = calc::terrain_column(xz, SEED);
+                        const BiomeSample there = climate::sample(climate::climate_column(xz, SEED), column.height, 1.0f, column.water);
+                        matching[b] = there.primary == target || there.secondary == target;
+                    }
+                });
+            }
+        }
+        for (uint32_t b = 0; b < count; ++b) {
+            if (!found[b] || !matching[b]) std::printf("       %s: %s\n", BIOME_NAMES[b], found[b] ? "another biome there" : "not found");
+        }
+        check(std::ranges::count(found, 0) == 0, "every biome is found");
+        check(std::ranges::count(matching, 0) == 0, "the biomes stand where they were found");
+    }
+
+    /** The border between two zones is about 1 km wide, and the ground has no steps where the relief of a zone begins. */
+    void testBorders() {
+        std::vector<float> widths;
+        float largest = 0.0f;
+        for (int line = 0; line < 12; ++line) {
+            const float z = static_cast<float>(line) * 23000.0f - 130000.0f;
+            constexpr float STEP = 20.0f;
+            int mixed = 0;
+            for (int i = 0; i < 8000; ++i) {
+                const glm::vec2 xz = {static_cast<float>(i) * STEP - 80000.0f, z};
+                const climate::Zone zone = climate::zone_at(xz, 1337);
+                if (zone.blend > 0.0f) {
+                    ++mixed;
+                } else {
+                    if (mixed > 0) widths.push_back(static_cast<float>(mixed) * STEP);
+                    mixed = 0;
+                }
+                if (i % 8 == 0) {
+                    const calc::ZoneGround here = calc::zone_ground(xz, 1337), next = calc::zone_ground(xz + glm::vec2(4.0f, 0.0f), 1337);
+                    largest = std::max(largest, std::abs(here.fade - next.fade));
+                }
+            }
+        }
+        std::ranges::sort(widths);
+        const float median = widths.empty() ? 0.0f : widths[widths.size() / 2];
+        std::printf("       %zu borders, median width %.0f m\n", widths.size(), median);
+        check(median > 700.0f && median < 1700.0f, "a border is about 1 km wide");
+        check(largest < 0.02f, "the relief of the zones begins gently");
+    }
+
     /** One storm in three periods, no jumps, and waves of about 15 m that shallow water breaks. */
     void testWeather() {
         using Weather = SimSettings::World::Weather;
@@ -224,8 +285,8 @@ namespace {
     }
 
     void testPlacement() {
-        checkPlacement(placePlants(1337, {591, 230}, false), 19, 17.057, "trees of a swamp cell");
-        checkPlacement(placePlants(1337, {-131, -532}, true), 79, 18.670, "shrubs of the spawn cell");
+        checkPlacement(placePlants(1337, {591, 230}, false), 19, 17.306, "trees of a swamp cell at a border");
+        checkPlacement(placePlants(1337, {-131, -532}, true), 24, 17.522, "shrubs of a peat cell");
         const auto stones = placeDripstones(1337, {24, -6, -286});
         checkPlacement(stones, 418, -360.790, "dripstones of a limestone cell");
         bool rooted = true;
@@ -276,6 +337,8 @@ int main() {
     testHalls();
     testCliffs();
     testWaterfalls();
+    testBiomes();
+    testBorders();
     testWeather();
     testPlacement();
     testRuins();

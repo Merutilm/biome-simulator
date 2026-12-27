@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #include "MaterialBake.hpp"
@@ -356,6 +357,77 @@ namespace merutilm::biome {
             });
         }
 
+        /** Salt crust: plates of about half a metre with pressed-up rims. */
+        void bakeSalt(Canvas &c) {
+            c.forEach([&](const int i, const float u, const float v) {
+                const Cell plate = worley(u + 0.05f * fbm(u, v, 5, 3, 91u), v + 0.05f * fbm(u, v, 5, 3, 92u), 5, 93u);
+                const float edge = plate.f2 - plate.f1;
+                const float rim = 1.0f - smooth(0.0f, 0.09f, edge);
+                const float grain = gnoise(u, v, 180, 94u);
+                c.height[i] = 0.42f + 0.05f * fbm(u, v, 9, 4, 95u) + 0.4f * rim * (0.6f + 0.4f * gnoise(u, v, 40, 96u)) + 0.02f * grain;
+                const float dust = smooth(0.1f, 0.5f, fbm(u, v, 4, 4, 97u));
+                c.albedo[i] = mix3(glm::vec3(0.84f, 0.83f, 0.80f), glm::vec3(0.72f, 0.67f, 0.58f), 0.5f * dust * (1.0f - rim)) * (0.95f + 0.06f * grain);
+                c.rough[i] = 0.62f + 0.15f * dust;
+            });
+        }
+
+        /** Cooled lava: ropes and blisters, full of small holes. */
+        void bakeLavaRock(Canvas &c) {
+            c.forEach([&](const int i, const float u, const float v) {
+                const float bend = fbm(u, v, 3, 4, 101u);
+                const float phase = (u + 0.22f * bend) * 14.0f + 2.0f * fbm(u, v, 5, 3, 102u);
+                const float rope = 0.5f + 0.5f * std::sin(phase * 2.0f * PI);
+                const Cell hole = worley(u, v, 46, 103u);
+                const float pit = 1.0f - smooth(0.10f, 0.34f, hole.f1);
+                const Cell block = worley(u + 0.06f * bend, v, 4, 104u);
+                const float crack = 1.0f - smooth(0.0f, 0.05f, block.f2 - block.f1);
+                c.height[i] = std::clamp(0.45f + 0.22f * rope * smooth(-0.3f, 0.3f, bend) + 0.18f * fbm(u, v, 7, 5, 105u) - 0.22f * pit - 0.3f * crack, 0.0f, 1.0f);
+                c.albedo[i] = mix3(glm::vec3(0.070f, 0.066f, 0.066f), glm::vec3(0.155f, 0.135f, 0.125f), c.height[i]) * (1.0f - 0.45f * std::max(pit, crack));
+                c.rough[i] = 0.8f;
+            });
+        }
+
+        /** Cushions of moss: fine stems, higher in the middle of each cushion. */
+        void bakeMoss(Canvas &c) {
+            c.forEach([&](const int i, const float u, const float v) {
+                const Cell cushion = worley(u + 0.04f * fbm(u, v, 6, 3, 111u), v + 0.04f * fbm(u, v, 6, 3, 112u), 7, 113u);
+                const float dome = 1.0f - smooth(0.0f, 0.9f, cushion.f1);
+                const float stems = 0.5f + 0.5f * gnoise(u, v, 110, 114u);
+                const float fine = 0.5f + 0.5f * gnoise(u, v, 220, 115u);
+                c.height[i] = 0.2f + 0.5f * dome + 0.16f * stems + 0.08f * fine;
+                const float hue = static_cast<float>(cushion.id & 0xFF) / 255.0f;
+                const glm::vec3 green = mix3(glm::vec3(0.12f, 0.20f, 0.04f), glm::vec3(0.27f, 0.32f, 0.07f), hue);
+                c.albedo[i] = green * (0.45f + 0.5f * dome + 0.45f * stems * fine);
+                c.rough[i] = 0.95f;
+            });
+        }
+
+        /** Desert pavement: stones packed over sand. */
+        void bakeGravel(Canvas &c) {
+            c.forEach([&](const int i, const float u, const float v) {
+                const float f = fbm(u, v, 8, 4, 121u);
+                c.height[i] = 0.2f + 0.08f * f;
+                c.albedo[i] = mix3(glm::vec3(0.34f, 0.28f, 0.21f), glm::vec3(0.44f, 0.37f, 0.28f), 0.5f + 0.5f * f);
+                c.rough[i] = 0.92f;
+            });
+            stampPebbles(c, 2600, 0.006f, 0.016f, 122u, glm::vec3(0.20f, 0.17f, 0.15f), glm::vec3(0.44f, 0.38f, 0.31f), 0.26f);
+            stampPebbles(c, 420, 0.016f, 0.036f, 123u, glm::vec3(0.17f, 0.15f, 0.14f), glm::vec3(0.42f, 0.36f, 0.30f), 0.32f);
+        }
+
+        /** Dried mud: plates with curled edges between deep cracks. */
+        void bakeCracked(Canvas &c) {
+            c.forEach([&](const int i, const float u, const float v) {
+                const Cell plate = worley(u + 0.03f * fbm(u, v, 8, 3, 131u), v + 0.03f * fbm(u, v, 8, 3, 132u), 8, 133u);
+                const float edge = plate.f2 - plate.f1;
+                const float crack = 1.0f - smooth(0.03f, 0.10f, edge);
+                const float curl = smooth(0.42f, 0.10f, edge);
+                c.height[i] = 0.55f + 0.16f * curl + 0.05f * fbm(u, v, 14, 4, 134u) - 0.55f * crack;
+                const float shade = static_cast<float>(plate.id & 0xFF) / 255.0f;
+                c.albedo[i] = mix3(glm::vec3(0.36f, 0.27f, 0.19f), glm::vec3(0.46f, 0.36f, 0.26f), shade) * (0.94f + 0.08f * gnoise(u, v, 150, 135u)) * (1.0f - 0.7f * crack);
+                c.rough[i] = 0.9f;
+            });
+        }
+
         void bakeLitter(Canvas &c) {
             c.forEach([&](const int i, const float u, const float v) {
                 const float f = fbm(u, v, 6, 5, 61u);
@@ -545,7 +617,7 @@ namespace merutilm::biome {
         bake.surface.resize(layerBytes * bake.layers);
         const auto bakeLayer = [&](const uint32_t layer) {
             const int s = static_cast<int>(size);
-            const bool leaf = layer >= MaterialLayer::LEAF_BROAD;
+            const bool leaf = layer >= MaterialLayer::LEAF_BROAD && layer <= MaterialLayer::NEEDLES;
             Canvas c(s, !leaf);
             float strength = 6.0f;
             switch (layer) {
@@ -556,6 +628,11 @@ namespace merutilm::biome {
                 case MaterialLayer::SNOW: bakeSnow(c); strength = 3.0f; break;
                 case MaterialLayer::LITTER: bakeLitter(c); strength = 9.0f; break;
                 case MaterialLayer::BARK: bakeBark(c); strength = 9.0f; break;
+                case MaterialLayer::SALT: bakeSalt(c); strength = 6.0f; break;
+                case MaterialLayer::LAVA_ROCK: bakeLavaRock(c); strength = 10.0f; break;
+                case MaterialLayer::MOSS: bakeMoss(c); strength = 8.0f; break;
+                case MaterialLayer::GRAVEL: bakeGravel(c); strength = 9.0f; break;
+                case MaterialLayer::CRACKED: bakeCracked(c); strength = 9.0f; break;
                 default: bakeLeafCard(c, layer - MaterialLayer::LEAF_BROAD); strength = 4.0f; break;
             }
             strength *= static_cast<float>(size) / 512.0f;

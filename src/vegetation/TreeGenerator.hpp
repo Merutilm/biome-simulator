@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "../terrain/BiomeTable.hpp"
 #include <glm/glm.hpp>
 
 namespace merutilm::biome {
@@ -77,6 +78,10 @@ namespace merutilm::biome {
         bool beachOnly = false;               // only on the beach (0.8 .. 3 m above the sea): driftwood
         bool mountainOnly = false;            // only on mountain flanks (scree), steeper ground allowed
         bool cave = false;                    // cave biomes only (never on the surface)
+
+        // grows on the bottom of shallow water / drifts in deep water: only where a flora names it
+        bool seaFloor = false;
+        bool afloat = false;
         float abundance = 1.0f;               // placement weight multiplier (on top of the climate fitness)
         bool rock = false;                    // boulders: rock material (triplanar rock texture), any climate
         bool structure = false;               // part of a ruin, placed by placeRuins only
@@ -89,6 +94,16 @@ namespace merutilm::biome {
 
     /** Index of the species of a dripstone kind in defaultSpecies(). */
     uint32_t dripstoneSpecies(DripstoneKind kind);
+
+    /** A species of a biome that has its own list instead of what the climate brings. */
+    struct FloraEntry {
+        // index in defaultSpecies()
+        uint32_t species;
+        float weight;
+    };
+
+    /** The species of a biome; empty: those that fit the climate grow there. */
+    const std::vector<FloraEntry> &floraOf(Biome biome);
 
     /** Climate fitness in [0, 1]: product of the triangular temperature and humidity responses. */
     float speciesFitness(const TreeSpecies &species, float temperature, float humidity);
@@ -105,7 +120,8 @@ namespace merutilm::biome {
     VegetationMesh generateTree(const TreeSpecies &species, uint32_t worldSeed, uint32_t speciesIndex, uint32_t variant,
                                 uint32_t lod = 0);
 
-    static constexpr uint32_t GRASS_VARIANTS = 13; // 0-3 meadow, 4 savanna, 5 tundra, 6 reed, 7 fern, 8-10 flowering, 11 seagrass, 12 lavender
+    // 0-3 meadow, 4 savanna, 5 tundra, 6 reed, 7 fern, 8-10 flowering, 11 seagrass, 12 lavender, 13 heather, 14 cotton grass
+    static constexpr uint32_t GRASS_VARIANTS = 15;
 
     /** Grass tuft: 5 blades x 3 triangles (bent quad + tip), unit height (scaled per instance). */
     VegetationMesh generateGrassTuft(uint32_t worldSeed, uint32_t variant);

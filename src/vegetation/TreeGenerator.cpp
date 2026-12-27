@@ -14,6 +14,8 @@
 #include <cmath>
 #include <numbers>
 #include <random>
+#include <stdexcept>
+#include <string>
 #include <unordered_map>
 
 namespace merutilm::biome {
@@ -1627,9 +1629,130 @@ namespace merutilm::biome {
             bamboo.humidity = {0.54f, 0.70f, 0.86f};
             bamboo.abundance = 40;
             v.push_back(bamboo);
+
+            // the species below grow only where a flora names them (BIOME_FLORA)
+            constexpr glm::vec3 NOWHERE = {90, 91, 92}, ANY = {-1.0f, 0.5f, 2.0f};
+            const auto variant = [&](const char *model, const char *name, const glm::vec3 leaf, const glm::vec3 bark) -> TreeSpecies & {
+                coloured(model, name, leaf, NOWHERE, ANY, 1.0f);
+                v.back().barkColor = bark;
+                return v.back();
+            };
+            variant("가문비나무", "눈 덮인 가문비", {0.60f, 0.60f, 0.60f}, {0.25f, 0.18f, 0.13f});
+            variant("단풍나무", "은행나무", {0.66f, 0.52f, 0.05f}, {0.36f, 0.31f, 0.25f}).crownRadius = 0.32f;
+            TreeSpecies &redwood = variant("가문비나무", "세쿼이아", {0.09f, 0.20f, 0.08f}, {0.36f, 0.19f, 0.12f});
+            redwood.height = {42, 62};
+            redwood.crownBase = 0.36f;
+            redwood.crownRadius = 0.11f;
+            redwood.segment = 0.62f;
+            redwood.leafSize = 0.34f;
+            redwood.slenderness = 15;
+            TreeSpecies &mossOak = variant("참나무", "이끼 낀 참나무", {0.15f, 0.31f, 0.07f}, {0.14f, 0.20f, 0.06f});
+            mossOak.height = {11, 16};
+            mossOak.crownRadius = 0.5f;
+            mossOak.slenderness = 28;
+            TreeSpecies &mangrove = variant("반얀나무", "맹그로브", {0.13f, 0.31f, 0.08f}, {0.34f, 0.27f, 0.21f});
+            mangrove.height = {5, 9};
+            mangrove.crownBase = 0.4f;
+            mangrove.crownRadius = 0.5f;
+            mangrove.stems = 7;
+            mangrove.segment = 0.3f;
+            mangrove.leafSize = 0.3f;
+            mangrove.targetTriangles = 20000;
+            TreeSpecies &olive = variant("참나무", "올리브나무", {0.30f, 0.36f, 0.20f}, {0.36f, 0.32f, 0.27f});
+            olive.height = {4, 7};
+            olive.crownRadius = 0.55f;
+            olive.leafSize = 0.2f;
+            olive.leavesPerTip = 12;
+            olive.slenderness = 18;
+            olive.targetTriangles = 20000;
+            TreeSpecies &cypressTree = variant("가문비나무", "사이프러스", {0.09f, 0.19f, 0.08f}, {0.33f, 0.27f, 0.21f});
+            cypressTree.height = {10, 17};
+            cypressTree.crownBase = 0.03f;
+            cypressTree.crownRadius = 0.085f;
+            cypressTree.targetTriangles = 24000;
+            TreeSpecies &dryTree = variant("참나무", "건기 활엽수", {0.40f, 0.36f, 0.11f}, {0.42f, 0.36f, 0.28f});
+            dryTree.height = {9, 14};
+            dryTree.leavesPerTip = 4;
+            variant("사와로 선인장", "어린 선인장", {0, 0, 0}, {0.27f, 0.36f, 0.17f}).height = {0.8f, 2.4f};
+            v.back().understory = true;
+            variant("바위", "화산암", {0, 0, 0}, {0.10f, 0.09f, 0.09f});
+            variant("바위", "석회암", {0, 0, 0}, {0.52f, 0.51f, 0.47f});
+            TreeSpecies &coral = variant("덤불 (관목)", "가지 산호", {0, 0, 0}, {0.78f, 0.30f, 0.26f});
+            coral.height = {0.5f, 1.3f};
+            coral.leafless = true;
+            coral.stems = 8;
+            coral.tipRadius = 0.022f;
+            coral.attractors = 260;
+            coral.seaFloor = true;
+            TreeSpecies &paleCoral = variant("가지 산호", "흰 산호", {0, 0, 0}, {0.74f, 0.66f, 0.42f});
+            paleCoral.height = {0.4f, 0.9f};
+            variant("바위", "뇌산호", {0, 0, 0}, {0.55f, 0.42f, 0.22f}).seaFloor = true;
+            TreeSpecies &iceberg = variant("큰 바위", "빙산", {0, 0, 0}, {0.80f, 0.88f, 0.93f});
+            iceberg.height = {7, 26};
+            iceberg.afloat = true;
             return v;
         }();
         return species;
+    }
+
+    const std::vector<FloraEntry> &floraOf(const Biome biome) {
+        struct Flora {
+            Biome biome;
+            const char *species;
+            float weight;
+        };
+        static constexpr Flora BIOME_FLORA[] = {
+                {Biome::POLAR_DESERT, "바위", 1},
+                {Biome::MOSS_TUNDRA, "난쟁이 자작", 3}, {Biome::MOSS_TUNDRA, "바위", 1}, {Biome::MOSS_TUNDRA, "낙엽송", 1},
+                {Biome::SNOWY_TAIGA, "눈 덮인 가문비", 6}, {Biome::SNOWY_TAIGA, "가문비나무", 1}, {Biome::SNOWY_TAIGA, "눈잣나무", 1},
+                {Biome::SNOWY_TAIGA, "바위", 0.5f}, {Biome::SNOWY_TAIGA, "쓰러진 통나무", 0.4f},
+                {Biome::BIRCH, "자작나무", 8}, {Biome::BIRCH, "소나무", 0.6f}, {Biome::BIRCH, "덤불 (관목)", 1}, {Biome::BIRCH, "바위", 0.4f},
+                {Biome::BIRCH, "쓰러진 통나무", 0.3f},
+                {Biome::REDWOOD, "세쿼이아", 6}, {Biome::REDWOOD, "전나무", 0.8f}, {Biome::REDWOOD, "덤불 (관목)", 2},
+                {Biome::REDWOOD, "쓰러진 통나무", 1.2f}, {Biome::REDWOOD, "나무고사리", 0.6f},
+                {Biome::TEMPERATE_RAINFOREST, "전나무", 3}, {Biome::TEMPERATE_RAINFOREST, "가문비나무", 2}, {Biome::TEMPERATE_RAINFOREST, "이끼 낀 참나무", 2},
+                {Biome::TEMPERATE_RAINFOREST, "나무고사리", 1.2f}, {Biome::TEMPERATE_RAINFOREST, "덤불 (관목)", 2}, {Biome::TEMPERATE_RAINFOREST, "쓰러진 통나무", 1},
+                {Biome::MOSS_FOREST, "이끼 낀 참나무", 5}, {Biome::MOSS_FOREST, "자작나무", 0.6f}, {Biome::MOSS_FOREST, "바위", 3},
+                {Biome::MOSS_FOREST, "쓰러진 통나무", 1}, {Biome::MOSS_FOREST, "덤불 (관목)", 0.6f},
+                {Biome::HEATH, "소나무", 1}, {Biome::HEATH, "바위", 1}, {Biome::HEATH, "난쟁이 자작", 1.5f},
+                {Biome::GINKGO, "은행나무", 9}, {Biome::GINKGO, "너도밤나무", 0.5f}, {Biome::GINKGO, "덤불 (관목)", 1}, {Biome::GINKGO, "바위", 0.4f},
+                {Biome::DUNES, "바위", 1},
+                {Biome::GRAVEL_DESERT, "바위", 4}, {Biome::GRAVEL_DESERT, "마른 덤불", 1},
+                {Biome::CACTUS_DESERT, "사와로 선인장", 6}, {Biome::CACTUS_DESERT, "유카", 2}, {Biome::CACTUS_DESERT, "어린 선인장", 4},
+                {Biome::CACTUS_DESERT, "마른 덤불", 3}, {Biome::CACTUS_DESERT, "바위", 1},
+                {Biome::MEDITERRANEAN, "올리브나무", 4}, {Biome::MEDITERRANEAN, "사이프러스", 2}, {Biome::MEDITERRANEAN, "소나무", 1},
+                {Biome::MEDITERRANEAN, "덤불 (관목)", 3}, {Biome::MEDITERRANEAN, "마른 덤불", 1.5f}, {Biome::MEDITERRANEAN, "석회암", 1.5f},
+                {Biome::BAOBAB, "바오밥", 6}, {Biome::BAOBAB, "아카시아", 1}, {Biome::BAOBAB, "마른 덤불", 2}, {Biome::BAOBAB, "덤불 (관목)", 1},
+                {Biome::RED_SAVANNA, "아카시아", 5}, {Biome::RED_SAVANNA, "고사목", 0.6f}, {Biome::RED_SAVANNA, "마른 덤불", 3}, {Biome::RED_SAVANNA, "바위", 0.6f},
+                {Biome::DRY_FOREST, "건기 활엽수", 5}, {Biome::DRY_FOREST, "고사목", 1.4f}, {Biome::DRY_FOREST, "아카시아", 1},
+                {Biome::DRY_FOREST, "마른 덤불", 3}, {Biome::DRY_FOREST, "덤불 (관목)", 1},
+                {Biome::CLOUD_FOREST, "이끼 낀 참나무", 4}, {Biome::CLOUD_FOREST, "반얀나무", 1.5f}, {Biome::CLOUD_FOREST, "나무고사리", 5},
+                {Biome::CLOUD_FOREST, "덤불 (관목)", 2}, {Biome::CLOUD_FOREST, "쓰러진 통나무", 0.8f},
+                {Biome::PEAT_BOG, "소나무", 1}, {Biome::PEAT_BOG, "고사목", 1}, {Biome::PEAT_BOG, "난쟁이 자작", 3},
+                {Biome::VOLCANIC, "화산암", 6}, {Biome::VOLCANIC, "마른 덤불", 0.4f},
+                {Biome::KARST, "반얀나무", 2}, {Biome::KARST, "이끼 낀 참나무", 1}, {Biome::KARST, "야자수", 0.7f}, {Biome::KARST, "덤불 (관목)", 3},
+                {Biome::KARST, "나무고사리", 1.5f}, {Biome::KARST, "석회암", 1},
+                {Biome::CANYON, "고사목", 1}, {Biome::CANYON, "유카", 1}, {Biome::CANYON, "마른 덤불", 2}, {Biome::CANYON, "바위", 2},
+                {Biome::ICE_SHELF, "빙산", 1},
+                {Biome::MANGROVE, "맹그로브", 1}, {Biome::MANGROVE, "덤불 (관목)", 0.4f}, {Biome::MANGROVE, "유목", 0.4f},
+                {Biome::CORAL_COAST, "야자수", 1}, {Biome::CORAL_COAST, "유목", 1}, {Biome::CORAL_COAST, "덤불 (관목)", 0.5f},
+                {Biome::CORAL_COAST, "가지 산호", 3}, {Biome::CORAL_COAST, "흰 산호", 2}, {Biome::CORAL_COAST, "뇌산호", 3},
+                {Biome::BLACK_BEACH, "화산암", 3}, {Biome::BLACK_BEACH, "유목", 0.5f},
+                {Biome::REEDS, "버드나무", 1}, {Biome::REEDS, "쓰러진 통나무", 1},
+                {Biome::OASIS, "야자수", 1}, {Biome::OASIS, "덤불 (관목)", 2}, {Biome::OASIS, "유카", 0.3f},
+                {Biome::HOT_SPRINGS, "석회암", 1}, {Biome::HOT_SPRINGS, "화산암", 1},
+        };
+        static const std::vector<std::vector<FloraEntry>> floras = [] {
+            std::vector<std::vector<FloraEntry>> all(static_cast<size_t>(Biome::COUNT));
+            const auto &species = defaultSpecies();
+            for (const Flora &f: BIOME_FLORA) {
+                const auto found = std::ranges::find(species, std::string(f.species), &TreeSpecies::name);
+                if (found == species.end()) throw std::logic_error(std::string("no species ") + f.species);
+                all[static_cast<size_t>(f.biome)].push_back({static_cast<uint32_t>(found - species.begin()), f.weight});
+            }
+            return all;
+        }();
+        return floras[static_cast<size_t>(biome)];
     }
 
     VegetationMesh generateGrassTuft(const uint32_t worldSeed, const uint32_t variant) {
@@ -1639,8 +1762,9 @@ namespace merutilm::biome {
             float baseWidth, midWidth, midHeight, topHeight;
             glm::vec3 tip, base;
         };
-        // 0-3 meadow (fresh, deep, dry, olive), 4 savanna, 5 tundra, 6 reed, 7 fern, 8 seagrass (variant 11), 9 lavender (variant 12)
-        static constexpr Style STYLES[10] = {
+        // 0-3 meadow (fresh, deep, dry, olive), 4 savanna, 5 tundra, 6 reed, 7 fern, 8 seagrass (variant 11), 9 lavender (variant 12),
+        // 10 heather (variant 13), 11 cotton grass (variant 14)
+        static constexpr Style STYLES[12] = {
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.36f, 0.56f, 0.14f}, {0.13f, 0.25f, 0.06f}},
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.22f, 0.42f, 0.10f}, {0.08f, 0.19f, 0.04f}},
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.55f, 0.54f, 0.22f}, {0.19f, 0.24f, 0.09f}},
@@ -1651,13 +1775,23 @@ namespace merutilm::biome {
                 {{0.13f, 0.17f}, {0.75f, 1.00f}, {0.8f, 1.0f}, 0.3f, 1.0f, 0.55f, 0.32f, {0.22f, 0.42f, 0.10f}, {0.09f, 0.19f, 0.05f}},
                 {{0.013f, 0.020f}, {0.05f, 0.35f}, {0.5f, 1.0f}, 1.0f, 1.1f, 0.6f, 1.0f, {0.17f, 0.27f, 0.07f}, {0.05f, 0.09f, 0.03f}},
                 {{0.010f, 0.014f}, {0.10f, 0.45f}, {0.75f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.34f, 0.40f, 0.24f}, {0.15f, 0.20f, 0.10f}},
+                {{0.020f, 0.028f}, {0.30f, 0.80f}, {0.55f, 1.0f}, 1.0f, 0.9f, 0.6f, 1.0f, {0.26f, 0.27f, 0.13f}, {0.15f, 0.11f, 0.07f}},
+                {{0.010f, 0.014f}, {0.06f, 0.30f}, {0.65f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.42f, 0.44f, 0.22f}, {0.20f, 0.20f, 0.10f}},
         };
         // 8-10: flowering meadow tuft: 3 blades, the two tallest carry a 3-petal head (yellow, white, violet)
         const bool flowering = variant >= 8 && variant <= 10;
         const Style &st = STYLES[flowering ? 0 : variant >= 11 ? variant - 3 : variant];
         MeshBuilder mb;
-        const bool lavender = variant == 12;
-        const int BLADES = flowering || lavender ? 3 : 5;
+        // stems with a head of flowers at the end: lavender, heather, cotton grass
+        struct Spike {
+            glm::vec3 color;
+            float low, high, width;
+        };
+        static constexpr Spike SPIKES[3] = {{{0.33f, 0.24f, 0.56f}, 0.24f, 0.10f, 0.034f},
+                                            {{0.42f, 0.25f, 0.36f}, 0.42f, 0.04f, 0.040f},
+                                            {{0.88f, 0.87f, 0.83f}, 0.05f, 0.13f, 0.075f}};
+        const bool spiked = variant >= 12;
+        const int BLADES = flowering || spiked ? 3 : 5;
         for (int b = 0; b < BLADES; ++b) {
             const float yaw = (static_cast<float>(b) + rng.uniform(-0.35f, 0.35f)) * 6.2831853f / BLADES;
             const glm::vec3 out = {std::cos(yaw), 0, std::sin(yaw)};
@@ -1683,16 +1817,17 @@ namespace merutilm::biome {
             mb.triangle(v0, v1, v2);
             mb.triangle(v0, v2, v3);
             mb.triangle(v3, v2, v4);
-            if (lavender) {
+            if (spiked) {
                 // the spike of flowers: two crossed triangles around the end of the stem
-                const glm::vec3 violet = glm::vec3(0.33f, 0.24f, 0.56f) * rng.uniform(0.8f, 1.2f);
+                const Spike &spike = SPIKES[variant - 12];
+                const glm::vec3 petals = spike.color * rng.uniform(0.8f, 1.2f);
                 const glm::vec3 axis = glm::normalize(top - mid);
-                const glm::vec3 low = top - axis * 0.24f, high = top + axis * 0.10f;
+                const glm::vec3 low = top - axis * spike.low, high = top + axis * spike.high;
                 for (const glm::vec3 across: {side, glm::normalize(glm::cross(side, axis))}) {
                     const glm::vec3 spikeNormal = glm::normalize(glm::vec3(0, 0.7f, 0) + out * 0.5f);
-                    mb.triangle(mb.vertex(low - across * 0.034f, spikeNormal, violet * 0.75f, VegetationMaterial::FLESH),
-                                mb.vertex(low + across * 0.034f, spikeNormal, violet * 0.75f, VegetationMaterial::FLESH),
-                                mb.vertex(high, spikeNormal, violet * 1.15f, VegetationMaterial::FLESH));
+                    mb.triangle(mb.vertex(low - across * spike.width, spikeNormal, petals * 0.75f, VegetationMaterial::FLESH),
+                                mb.vertex(low + across * spike.width, spikeNormal, petals * 0.75f, VegetationMaterial::FLESH),
+                                mb.vertex(high, spikeNormal, petals * 1.15f, VegetationMaterial::FLESH));
                 }
             }
             if (flowering && b < 2) {

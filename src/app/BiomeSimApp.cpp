@@ -894,8 +894,10 @@ namespace merutilm::biome {
                 const glm::vec2 xz = surroundingPoint(k);
                 float mountain;
                 calc::InlandWater water;
-                const float base = calc::base_height_water(xz, streamer->getSeed(), &mountain, water);
-                inlandNear = calc::swamp_weight(xz, base, streamer->getSeed()) > 0.3f || water.kind != calc::InlandWater::NONE ||
+                calc::Cliff cliff;
+                calc::ZoneGround ground;
+                const float base = calc::base_height_water(xz, streamer->getSeed(), &mountain, water, cliff, ground);
+                inlandNear = calc::swamp_weight(base, ground.swamp) > 0.3f || water.kind != calc::InlandWater::NONE ||
                              calc::river_distance(xz, streamer->getSeed()) < 1200.0f;
             }
             renderer->setSwampVisible(inlandNear);

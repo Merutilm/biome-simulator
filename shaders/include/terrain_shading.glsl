@@ -27,22 +27,54 @@
 #include "underwater.glsl"
 #include "rain.glsl"
 
+bool icyBiome(uint biome) { return biome == BIOME_GLACIER || biome == BIOME_ICE_SHELF; }
+
 int biomeGroundLayer(uint biome) {
     switch (biome) {
         case BIOME_OCEAN:
         case BIOME_COAST:
+        case BIOME_CORAL_COAST:
+        case BIOME_BLACK_BEACH:
+        case BIOME_DUNES:
         case BIOME_DESERT: return MAT_SAND;
         case BIOME_RAINFOREST:
         case BIOME_CONIFEROUS:
         case BIOME_AUTUMN:
+        case BIOME_REDWOOD:
+        case BIOME_BIRCH:
+        case BIOME_GINKGO:
+        case BIOME_DRY_FOREST:
+        case BIOME_CLOUD_FOREST:
+        case BIOME_SNOWY_TAIGA:
         case BIOME_BAMBOO: return MAT_LITTER;
+        case BIOME_FLOWER_MEADOW:
+        case BIOME_HEATH:
+        case BIOME_TERRACE_STEPPE:
+        case BIOME_MEDITERRANEAN:
+        case BIOME_KARST:
+        case BIOME_REEDS:
+        case BIOME_OASIS:
         case BIOME_SAVANNA:
         case BIOME_TEMPERATE:
         case BIOME_GRASSLAND:
         case BIOME_CHERRY:
         case BIOME_LAVENDER:
         case BIOME_TUNDRA: return MAT_GRASS_GROUND;
+        case BIOME_GLACIER:
+        case BIOME_ICE_SHELF:
         case BIOME_SNOW: return MAT_SNOW;
+        case BIOME_SALT_FLAT:
+        case BIOME_HOT_SPRINGS: return MAT_SALT;
+        case BIOME_VOLCANIC: return MAT_LAVA_ROCK;
+        case BIOME_MOSS_TUNDRA:
+        case BIOME_MOSS_FOREST:
+        case BIOME_TEMPERATE_RAINFOREST:
+        case BIOME_PEAT_BOG: return MAT_MOSS;
+        case BIOME_POLAR_DESERT:
+        case BIOME_GRAVEL_DESERT: return MAT_GRAVEL;
+        case BIOME_BAOBAB:
+        case BIOME_RED_SAVANNA:
+        case BIOME_CACTUS_DESERT: return MAT_CRACKED;
         default: return MAT_SOIL;
     }
 }
@@ -147,7 +179,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     vec3 tint0 = vec3(0.0);
     vec3 tint1 = vec3(0.0);
     if (!deep) {
-        bs = biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone);
+        bs = biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone, column.water);
         GroundNoise noise = groundNoise(p, relDistance);
         tint0 = biomeGround(bs.primary, noise, relDistance);
         tint1 = biomeGround(bs.secondary, noise, relDistance);
@@ -191,17 +223,43 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
             red = mix(red, vec3(0.72, 0.56, 0.42), smoothstep(0.66, 0.72, hue));
             rockTint = mix(rockTint, red * (0.85 + 0.3 * detail), badlands);
         }
+
+        // black lava, pale limestone
+        float lava = groundShare(bs, BIOME_VOLCANIC), limestone = groundShare(bs, BIOME_KARST);
+        rockTint = mix(rockTint, mix(vec3(0.085, 0.078, 0.078), vec3(0.17, 0.12, 0.10), detail * 0.5 + outcrop * 0.5), lava);
+        rockTint = mix(rockTint, mix(vec3(0.42, 0.42, 0.39), vec3(0.62, 0.60, 0.55), detail * 0.4 + bands * 0.6), limestone);
         if (strataW > 0.0) rockTint = mix(rockTint, strataAlbedo(p), strataW);
     }
     // snow: cold places, on anything but cliffs
     float extreme = extremeAltitude(p.y);
     float snowCover = smoothstep(-6.0, -11.0, bs.temperature) * (1.0 - strataW);
     float ice = 0.0; // share of blue ice in the snow
+
+    // the trees of the taiga keep the snow, the ground of the volcanoes is warm
+    if (!deep) {
+        float warmth = smoothstep(0.35, 0.65, gradientNoise(vec3(p.xz / 26.0, 9.8), 162u) * 0.5 + 0.5 + 0.25 * slope);
+        snowCover = max(snowCover, 0.92 * groundShare(bs, BIOME_SNOWY_TAIGA) * (1.0 - strataW));
+        snowCover *= 1.0 - groundShare(bs, BIOME_VOLCANIC) * mix(0.75, 1.0, warmth);
+    }
+
+    // too dry for more than patches in the polar deserts
+    if (snowCover > 0.0) {
+        float bare = (bs.primary == BIOME_POLAR_DESERT ? 1.0 - bs.blend : 0.0) + (bs.secondary == BIOME_POLAR_DESERT ? bs.blend : 0.0);
+        if (bare > 0.0) snowCover *= 1.0 - bare * smoothstep(-0.30, 0.05, gradientNoise(vec3(p.xz / 34.0, 8.3), 158u) + 0.4 * gradientNoise(vec3(p.xz / 7.0, 8.7), 159u));
+    }
     if (snowCover > 0.0) {
         // the wind leaves the snow in the hollows of the extreme heights, the rest is rock and ice
         float swept = extreme * (0.5 + 0.5 * gradientNoise(p / vec3(70.0, 35.0, 40.0), 152u) + 0.25 * gradientNoise(p / 9.0, 153u));
         snowCover *= 1.0 - smoothstep(0.55, 0.75, slope + 0.55 * max(swept - 0.25, 0.0));
         ice = extreme * smoothstep(0.45, 0.62, gradientNoise(p / vec3(55.0, 90.0, 35.0), 154u) * 0.5 + 0.5 + 0.25 * slope);
+
+        // glaciers and ice shelves: blue ice where the wind keeps the snow away and along the crevasses
+        float glacier = (icyBiome(bs.primary) ? 1.0 - bs.blend : 0.0) + (icyBiome(bs.secondary) ? bs.blend : 0.0);
+        if (glacier > 0.0) {
+            float crevasse = 1.0 - smoothstep(0.0, 0.06, abs(gradientNoise(vec3(p.x / 70.0, 7.9, p.z / 26.0), 160u)));
+            float blown = smoothstep(0.02, 0.30, gradientNoise(vec3(p.xz / 48.0, 9.4), 161u));
+            ice = max(ice, glacier * max(0.9 * crevasse, 0.8 * blown));
+        }
     }
     // leaf litter patches under broadleaf / mixed tree cover (near the camera, where trees stand)
     float litter = (layer0 != MAT_LITTER ? cover : 0.0) * (1.0 - siltW) * (1.0 - snowCover);
@@ -258,7 +316,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         albedo *= mix(1.0, cavity, 0.5); // grooves stay darker under the headlamp, too
     }
     // wet ground: swamps, shorelines, seabed near the surface
-    float wet = max(bs.primary == BIOME_SWAMP ? 1.0 - bs.blend : 0.0, 1.0 - smoothstep(0.3, 1.5, p.y - SEA_LEVEL));
+    float wet = max(bs.primary == BIOME_SWAMP || bs.primary == BIOME_PEAT_BOG || bs.primary == BIOME_MANGROVE ? 1.0 - bs.blend : 0.0, 1.0 - smoothstep(0.3, 1.5, p.y - SEA_LEVEL));
     if (inland.kind != WATER_NONE) wet = max(wet, 1.0 - smoothstep(0.15, 1.1, p.y - inland.level)); // river / lake banks
     // rain: open ground facing the sky turns wet (snowfall leaves it as it is)
     vec2 rain = vec2(0.0);

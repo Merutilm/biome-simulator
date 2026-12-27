@@ -332,32 +332,34 @@ namespace merutilm::biome {
     }
 
     /**
-     * Nearest place of a biome that follows the ground (rings of 300 m samples out to 90 km, extreme: 5 km out to 1500 km,
+     * Nearest place of a biome that follows the ground (rings of 300 m samples, or of stepSize, out to 90 km, extreme: 5 km out to 1500 km,
      * alpine and snow: 1 km out to 300 km), or any biome within rings * 300 m: the biome must be primary with a small blend at
      * the sample and at four neighbours 150 m away (coast: next to the sea; alpine, snow, extreme: high,
      * rugged mountains, the sample alone). The eye
      * is placed eyeHeight above the true surface, looking toward the most open of 16 directions.
      */
     inline std::optional<SpawnPoint> findBiomeSpotAround(const uint32_t seed, const glm::vec2 near, const Biome target,
-                                                         const float eyeHeight, const int rings = 300) {
+                                                         const float eyeHeight, const int rings = 300, const float stepSize = 300.0f) {
         const bool summits = target == Biome::ALPINE || target == Biome::SNOW || target == Biome::EXTREME; // small, rugged
+        const bool coast = climate::is_coast(target);
         const auto classify = [&](const glm::vec2 xz, float &height, float &mountain) {
             height = calc::base_height(xz, seed, &mountain);
             const float bx = calc::base_height(xz + glm::vec2(4, 0), seed, &mountain) - height;
             const float bz = calc::base_height(xz + glm::vec2(0, 4), seed, &mountain) - height;
             calc::base_height(xz, seed, &mountain);
             const float upY = 4.0f / std::sqrt(16.0f + bx * bx + bz * bz);
-            return climate::sample(xz, height, upY, seed);
+            return climate::sample(climate::climate_column(xz, seed), height, upY, calc::inland_water(xz, seed));
         };
         const auto matches = [&](const glm::vec2 xz) {
             float h, m;
             const BiomeSample s = classify(xz, h, m);
             if (target == Biome::ALPINE) return h > 1800.0f && h < 3200.0f && m > 0.2f; // high, rugged, below the snow
             if (target == Biome::SNOW) return s.primary == Biome::SNOW && h > 2500.0f;     // snowfields on the ranges
-            if (target == Biome::COAST) return s.primary == Biome::COAST && h > 1.6f;
+            if (coast) return s.primary == target && h > 1.6f;
+            if (climate::is_shore(target)) return s.primary == target;
             return s.primary == target && s.blend < 0.2f;
         };
-        const float step = target == Biome::EXTREME ? 5000.0f : summits ? 1000.0f : 300.0f;
+        const float step = target == Biome::EXTREME ? 5000.0f : summits ? 1000.0f : stepSize;
         for (int ring = 0; ring <= rings; ++ring) {
             for (int i = -ring; i <= ring; ++i) {
                 for (int side = 0; side < 4; ++side) {
@@ -367,20 +369,21 @@ namespace merutilm::biome {
                     const glm::vec2 xz = near + glm::vec2(c) * step;
                     if (!matches(xz)) continue;
                     bool ok = true;
-                    if (target == Biome::COAST) {
+                    if (coast) {
                         ok = false;
                         for (const glm::vec2 o: {glm::vec2(120, 0), glm::vec2(-120, 0), glm::vec2(0, 120), glm::vec2(0, -120)}) {
                             float mtn;
                             if (calc::base_height(xz + o, seed, &mtn) < -3.0f) ok = true;
                         }
-                    } else if (!summits) {
+                    } else if (!summits && !climate::is_shore(target)) {
                         for (const glm::vec2 o: {glm::vec2(150, 0), glm::vec2(-150, 0), glm::vec2(0, 150), glm::vec2(0, -150)}) {
                             if (!matches(xz + o)) ok = false;
                         }
                     }
                     if (!ok) continue;
                     const float ground = calc::surface_height(xz.x, xz.y, seed);
-                    if (ground < 0.8f) continue;
+                    const calc::InlandWater water = calc::inland_water(xz, seed);
+                    if (ground < 0.8f || (water.kind != calc::InlandWater::NONE && ground < water.level + 0.4f)) continue;
                     // stand on walkable ground (a vantage point, not a cliff edge or a 40 degree flank)
                     {
                         float steepest = 0.0f;
@@ -414,7 +417,7 @@ namespace merutilm::biome {
                             const float h = calc::base_height(xz + dir * d, seed, &mtn);
                             worst = std::max(worst, (h - ground - eyeHeight) / d);
                         }
-                        if (target == Biome::COAST) {
+                        if (coast) {
                             float mtn; // face the sea
                             if (calc::base_height(xz + dir * 150.0f, seed, &mtn) > -1.0f) worst += 10.0f;
                         }
@@ -455,16 +458,65 @@ namespace merutilm::biome {
         return std::nullopt;
     }
 
-    /** The place of a biome nearest to near: the biomes of the zones are looked up zone by zone, out to 1000 km. */
+    /** The nearest beach of a kind other than sand: every 3 km out to 900 km where the climate is right and the sea near. */
+    inline std::optional<SpawnPoint> findCoastSpot(const uint32_t seed, const glm::vec2 near, const Biome target, const float eyeHeight) {
+        constexpr int RINGS = 300, SPOT_RINGS = 10;
+        constexpr float STEP = 3000.0f;
+        std::optional<SpawnPoint> spot;
+        for (int ring = 0; ring <= RINGS && !spot; ++ring) {
+            for (int z = -ring; z <= ring && !spot; ++z) {
+                // the inner rows of a ring have two samples
+                const int stride = ring == 0 || std::abs(z) == ring ? 1 : 2 * ring;
+                for (int x = -ring; x <= ring && !spot; x += stride) {
+                    const glm::vec2 xz = near + glm::vec2(x, z) * STEP;
+                    const BiomeSample kind = climate::coast_sample(climate::climate_column(xz, seed));
+                    float mountain;
+                    if (kind.primary == target && kind.blend < 0.3f && std::abs(calc::base_height(xz, seed, &mountain)) < 40.0f) {
+                        spot = findBiomeSpotAround(seed, xz, target, eyeHeight, SPOT_RINGS);
+                    }
+                }
+            }
+        }
+        return spot;
+    }
+
+    /** The nearest lake within 900 km whose banks are of a kind: reeds, oasis or hot springs. */
+    inline std::optional<SpawnPoint> findShoreSpot(const uint32_t seed, const glm::vec2 near, const Biome target, const float eyeHeight) {
+        constexpr int RINGS = 100, SPOT_RINGS = 40;
+        constexpr float SPOT_STEP = 20.0f;
+        const glm::ivec2 first = glm::ivec2(glm::floor(near / calc::LAKE_CELL));
+        std::optional<SpawnPoint> spot;
+        for (int ring = 0; ring <= RINGS && !spot; ++ring) {
+            for (int z = -ring; z <= ring && !spot; ++z) {
+                const int stride = ring == 0 || std::abs(z) == ring ? 1 : 2 * ring;
+                for (int x = -ring; x <= ring && !spot; x += stride) {
+                    glm::vec2 centre;
+                    float radius;
+                    if (calc::lake_in_cell(first + glm::ivec2(x, z), seed, centre, radius)) {
+                        const climate::ClimateColumn column = climate::climate_column(centre, seed);
+                        const bool wanted = climate::shore_sample(column, column.temperatureSea - 0.0065f * column.level).primary == target;
+                        if (wanted && calc::inland_water(centre, seed).kind == calc::InlandWater::LAKE) {
+                            spot = findBiomeSpotAround(seed, centre, target, eyeHeight, SPOT_RINGS, SPOT_STEP);
+                        }
+                    }
+                }
+            }
+        }
+        return spot;
+    }
+
+    /** The place of a biome nearest to near: the biomes of the zones are looked up zone by zone, out to 1200 km. */
     inline std::optional<SpawnPoint> findBiomeSpot(const uint32_t seed, const glm::vec2 near, const Biome target,
                                                    const float eyeHeight) {
-        constexpr int ZONE_RINGS = 41;
+        constexpr int ZONE_RINGS = 50;
 
         // a zone reaches about 12 km from its centre
         constexpr int SPOT_RINGS = 36;
         const bool ground = target == Biome::OCEAN || target == Biome::COAST || target == Biome::ALPINE || target == Biome::SNOW ||
                             target == Biome::EXTREME;
         if (ground) return findBiomeSpotAround(seed, near, target, eyeHeight);
+        if (climate::is_coast(target)) return findCoastSpot(seed, near, target, eyeHeight);
+        if (climate::is_shore(target)) return findShoreSpot(seed, near, target, eyeHeight);
         const glm::vec2 first = calc::zone_place(near, seed) / calc::ZONE_CELL;
         const int row = static_cast<int>(std::floor(first.y / calc::ZONE_ROW + 0.5f));
         const int column = static_cast<int>(std::floor(first.x + 0.5f));

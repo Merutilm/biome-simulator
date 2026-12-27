@@ -72,7 +72,7 @@ float surfaceDepth(vec3 p, vec3 n, float reach, SurfaceSample s, inout InlandWat
     float depth = s.height - p.y;
     if (depth < 4.0) return depth; // the surface for every user: no second lookup
     SurfaceSample front = surfaceAt(p.xz + n.xz * (reach / max(length(n.xz), 0.05)));
-    float noise = terrainNoise(p, s.mountain, s.water.weight, swampWeight(s.height, swampShare(s.zone)), seed) / 0.12;
+    float noise = terrainNoise(p, s.mountain, s.water.weight, swampWeight(s.height, swampShare(s.zone)), calmShare(s.zone), seed) / 0.12;
     if (abs(front.height - p.y) < depth) water = front.water;
     depth = min(depth, front.height - p.y);
 

@@ -240,11 +240,17 @@ namespace merutilm::biome {
                 float mountain;
                 calc::InlandWater water;
                 calc::Cliff cliff;
+                calc::ZoneGround ground;
                 const float h = calc::base_height_water({static_cast<float>(cx * size + x * spacing),
                                                          static_cast<float>(cz * size + z * spacing)},
-                                                        seed, &mountain, water, cliff);
+                                                        seed, &mountain, water, cliff, ground);
                 lo = std::min(lo, h);
                 hi = std::max(hi, h);
+
+                // towers and walls of the zones may stand between the samples
+                const float jump = ground.fade * calc::largest_step(ground.biome, spacing);
+                lo = std::min(lo, h - jump);
+                hi = std::max(hi, h + jump);
 
                 // so may the channel of a river below its falls
                 if (water.reach > 0.0f) lo = std::min(lo, h - calc::LARGEST_CUT);

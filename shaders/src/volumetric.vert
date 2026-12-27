@@ -29,7 +29,7 @@ void main() {
     // forests are kilometres wide: the biomes at the camera stand for the air around it
     vec3 cam = cameraWorld(scene);
     SurfaceSample column = surfaceAt(cam.xz);
-    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone);
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone, column.water);
     float treeCover = mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend);
     outForest = treeCover * (0.6 + 0.6 * bs.humidity);
     outBlizzard = blizzard(column.height, treeCover, bs.temperature, cam.y, normalize(scene.sunDir.xyz).y);

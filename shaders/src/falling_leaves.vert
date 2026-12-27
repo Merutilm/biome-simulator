@@ -59,8 +59,8 @@ void main() {
     vec3 cam = cameraWorld(scene);
     SurfaceSample column = surfaceAt(cam.xz);
     if (cam.y > column.height + 45.0) return;
-    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone);
-    float petals = share(bs, BIOME_CHERRY), leaves = share(bs, BIOME_AUTUMN);
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone, column.water);
+    float petals = share(bs, BIOME_CHERRY), leaves = share(bs, BIOME_AUTUMN) + share(bs, BIOME_GINKGO);
     vec3 h = hash3(id), g = hash3(id ^ 0x5bd1e995u);
     if (g.x > petals + leaves * 0.6) return;
     bool petal = g.x <= petals;

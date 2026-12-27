@@ -6,66 +6,10 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include "BiomeTable.hpp"
 #include "Density.hpp"
 
 namespace merutilm::biome {
-
-    /** Surface biomes (design §3.3.1). Mirrored in shaders/include/climate.glsl: keep the order. */
-    enum class Biome : uint32_t {
-        OCEAN, COAST, RAINFOREST, SAVANNA, DESERT, TEMPERATE_FOREST, GRASSLAND, SWAMP, CONIFEROUS, TUNDRA, ALPINE, SNOW,
-        EXTREME, AUTUMN, CHERRY, BADLANDS, BAMBOO, LAVENDER, COUNT
-    };
-
-    inline constexpr std::array<const char *, static_cast<size_t>(Biome::COUNT)> BIOME_NAMES = {
-            "ocean", "coast", "rainforest", "savanna", "desert", "temperate", "grassland", "swamp", "coniferous",
-            "tundra", "alpine", "snow", "extreme", "autumn", "cherry", "badlands", "bamboo", "lavender"};
-    inline constexpr std::array<const char *, static_cast<size_t>(Biome::COUNT)> BIOME_NAMES_KO = {
-            "바다", "해안", "열대우림", "사바나", "사막", "온대 활엽수림", "초원", "습지", "침엽수림",
-            "툰드라", "고산 암석", "설원", "극한 고도", "단풍숲", "벚꽃숲", "황무지", "대나무숲", "라벤더 들판"};
-
-    /** How a biome looks on the map, as a colour of the screen (0 .. 1); the ground itself varies, see climate.glsl. */
-    inline constexpr std::array<glm::vec3, static_cast<size_t>(Biome::COUNT)> BIOME_COLORS = {{
-            // ocean, coast, rainforest, savanna
-            {0.22f, 0.45f, 0.62f}, {0.86f, 0.80f, 0.62f}, {0.24f, 0.50f, 0.24f}, {0.80f, 0.68f, 0.36f},
-
-            // desert, temperate forest, grassland, swamp
-            {0.90f, 0.68f, 0.44f}, {0.38f, 0.62f, 0.30f}, {0.58f, 0.74f, 0.36f}, {0.42f, 0.48f, 0.30f},
-
-            // coniferous, tundra, alpine, snow
-            {0.26f, 0.44f, 0.36f}, {0.60f, 0.58f, 0.42f}, {0.62f, 0.60f, 0.57f}, {0.94f, 0.96f, 0.99f},
-
-            // extreme, autumn forest, cherry grove, badlands
-            {0.76f, 0.82f, 0.92f}, {0.86f, 0.44f, 0.20f}, {0.94f, 0.70f, 0.76f}, {0.80f, 0.42f, 0.26f},
-
-            // bamboo grove, lavender field
-            {0.56f, 0.70f, 0.34f}, {0.64f, 0.54f, 0.84f},
-    }};
-
-    /** Per biome: trees and understory shrubs per m^2 (CPU placement; grass densities live in climate.glsl). */
-    struct BiomeVegetation {
-        float trees;
-        float understory;
-    };
-    inline constexpr std::array<BiomeVegetation, static_cast<size_t>(Biome::COUNT)> BIOME_VEGETATION = {{
-            {0, 0},                     // ocean
-            {1 / 700.0f, 1 / 140.0f},   // coast
-            {1 / 55.0f, 1 / 12.0f},     // rainforest
-            {1 / 650.0f, 1 / 90.0f},    // savanna
-            {1 / 1400.0f, 1 / 180.0f},  // desert
-            {1 / 85.0f, 1 / 38.0f},     // temperate forest
-            {1 / 2200.0f, 1 / 160.0f},  // grassland
-            {1 / 150.0f, 1 / 28.0f},    // swamp
-            {1 / 70.0f, 1 / 60.0f},     // coniferous
-            {1 / 900.0f, 1 / 22.0f},    // tundra (mostly dwarf shrubs)
-            {1 / 1600.0f, 1 / 70.0f},   // alpine
-            {0, 0},                     // snow
-            {0, 0},                     // extreme
-            {1 / 80.0f, 1 / 45.0f},     // autumn forest
-            {1 / 140.0f, 1 / 60.0f},    // cherry grove
-            {1 / 1500.0f, 1 / 170.0f},  // badlands
-            {1 / 26.0f, 1 / 90.0f},     // bamboo grove (clumps of culms)
-            {1 / 2000.0f, 1 / 400.0f},  // lavender field
-    }};
 
     struct BiomeSample {
         Biome primary;
@@ -80,68 +24,6 @@ namespace merutilm::biome {
 
         inline float humidity(const glm::vec2 xz, const uint32_t seed) { return calc::climate_humidity(xz, seed); }
 
-        /** Representative climate of a biome: temperature (deg C), humidity and geology (calc::climate_geology). */
-        struct ClimatePoint {
-            Biome biome;
-            float t;
-            float h;
-            float g;
-        };
-        inline constexpr std::array<ClimatePoint, 13> CLIMATE_POINTS = {{
-                {Biome::RAINFOREST, 27, 0.85f, 0.0f},
-                {Biome::SAVANNA, 26, 0.42f, 0.0f},
-                {Biome::DESERT, 28, 0.10f, -0.2f},
-                {Biome::TEMPERATE_FOREST, 13, 0.70f, 0.0f},
-                {Biome::GRASSLAND, 14, 0.32f, 0.0f},
-                {Biome::CONIFEROUS, 2, 0.62f, 0.0f},
-                {Biome::TUNDRA, -6, 0.35f, 0.0f},
-                {Biome::SNOW, -15, 0.5f, 0.0f},
-                {Biome::AUTUMN, 7, 0.48f, 0.3f},
-                {Biome::CHERRY, 17, 0.53f, 0.2f},
-                {Biome::BADLANDS, 20, 0.12f, 0.5f},
-                {Biome::BAMBOO, 21, 0.70f, 0.2f},
-                {Biome::LAVENDER, 20, 0.32f, -0.4f},
-        }};
-
-        /** The two biomes nearest to a climate. blend: weight of the second (0 .. 0.5). */
-        struct BiomePair {
-            Biome first;
-            Biome second;
-            float blend;
-        };
-
-        inline BiomePair biome_of(const float temperature, const float humidity, const float geology) {
-            float d0 = 1e9f, d1 = 1e9f;
-            BiomePair pair = {Biome::GRASSLAND, Biome::GRASSLAND, 0.0f};
-            for (const ClimatePoint &c: CLIMATE_POINTS) {
-                const float d = glm::length(glm::vec3((temperature - c.t) / 20.0f, (humidity - c.h) / 0.35f, (geology - c.g) * 0.4f));
-                if (d < d0) {
-                    d1 = d0;
-                    pair.second = pair.first;
-                    d0 = d;
-                    pair.first = c.biome;
-                } else if (d < d1) {
-                    d1 = d;
-                    pair.second = c.biome;
-                }
-            }
-            pair.blend = 0.5f * (1.0f - glm::smoothstep(0.0f, 0.22f, d1 - d0));
-            return pair;
-        }
-
-        /** The biome of a whole zone, from the climate at its centre on the ground without mountains. */
-        struct ZoneBiome {
-            Biome biome;
-            bool swampy; // its low ground is a swamp
-        };
-
-        inline ZoneBiome zone_biome(const glm::vec2 centre, const uint32_t seed) {
-            float level;
-            const float t = calc::climate_temperature_sea(centre, seed, &level);
-            const float h = humidity(centre, seed);
-            return {biome_of(t - 0.0065f * level, h, calc::climate_geology(centre, seed)).first, calc::swamp_zone(t, h)};
-        }
-
         /** The biomes of the zones at one point: at least 15 km wide, blended over calc::ZONE_BORDER. */
         struct Zone {
             ZoneBiome first;
@@ -155,9 +37,9 @@ namespace merutilm::biome {
             std::array<ZoneBiome, 3> biomes = {};
             std::array<float, 3> weights = {zones.weights[0], zones.weights[1], zones.weights[2]};
             for (size_t i = 0; i < 3; ++i) {
-                if (weights[i] > 0.0f) biomes[i] = zone_biome(zones.centres[i], seed);
+                if (weights[i] > 0.0f) biomes[i] = calc::zone_biome(zones.centres[i], seed);
                 for (size_t k = 0; k < i; ++k) { // neighbours of one kind are one zone
-                    if (weights[i] > 0.0f && weights[k] > 0.0f && biomes[i].biome == biomes[k].biome && biomes[i].swampy == biomes[k].swampy) {
+                    if (weights[i] > 0.0f && weights[k] > 0.0f && biomes[i] == biomes[k]) {
                         weights[k] += weights[i];
                         weights[i] = 0.0f;
                     }
@@ -200,18 +82,47 @@ namespace merutilm::biome {
             }
         }
 
+        /** The kind of the coast: ice shelves, mangroves, coral sand or black sand; they change over about 1 km. */
+        inline BiomeSample coast_sample(const ClimateColumn &column) {
+            const Zone &zone = column.zone;
+            const float t = column.temperatureSea;
+            BiomeSample s = {Biome::COAST, Biome::COAST, 0.0f, t, column.humidity};
+            const float warm = glm::smoothstep(21.8f, 22.2f, t);
+            const float wet = glm::smoothstep(0.59f, 0.61f, column.humidity);
+            overlay(s, Biome::MANGROVE, warm * wet);
+            overlay(s, Biome::CORAL_COAST, warm * (1.0f - wet));
+            overlay(s, Biome::BLACK_BEACH, (zone.first.young ? 1.0f - zone.blend : 0.0f) + (zone.second.young ? zone.blend : 0.0f));
+            overlay(s, Biome::ICE_SHELF, glm::smoothstep(-6.8f, -7.2f, t));
+            return s;
+        }
+
+        /** The kind of the banks of rivers and lakes; secondary: with its share. COAST: nothing special there. */
+        inline BiomeSample shore_sample(const ClimateColumn &column, const float temperature) {
+            const Zone &zone = column.zone;
+            const float hum = column.humidity;
+            BiomeSample s = {Biome::COAST, Biome::COAST, 0.0f, temperature, hum};
+            overlay(s, Biome::REEDS, glm::smoothstep(4.8f, 5.2f, temperature) * glm::smoothstep(22.2f, 21.8f, temperature) * glm::smoothstep(0.44f, 0.46f, hum));
+            overlay(s, Biome::OASIS, glm::smoothstep(20.8f, 21.2f, temperature) * glm::smoothstep(0.19f, 0.17f, hum));
+            const auto hot = [](const ZoneBiome &z) { return z.biome == Biome::VOLCANIC; };
+            overlay(s, Biome::HOT_SPRINGS, (hot(zone.first) ? 1.0f - zone.blend : 0.0f) + (hot(zone.second) ? zone.blend : 0.0f));
+            return s;
+        }
+
         /**
-         * height: ground height (m, sea level 0); upY: ground normal y (1 = flat).
-         * The biome of the zone; in the mountains, 400 - 900 m above the land around them, the biome of the climate at that
-         * height. The rules (ocean, coast, alpine, swamp, extreme) follow the ground: the strongest is laid over it.
+         * height: ground height (m, sea level 0); upY: ground normal y (1 = flat); water: river or lake there.
+         * The biome of the zone; in the mountains, 400 - 900 m above the land around them (higher in the zones of volcanoes and
+         * rocks), the biome of the climate at that height. The rules (ocean, coasts, banks, alpine, swamp, extreme) follow the
+         * ground: the strongest is laid over it.
          */
-        inline BiomeSample sample(const ClimateColumn &column, const float height, const float upY) {
+        inline BiomeSample sample(const ClimateColumn &column, const float height, const float upY, const calc::InlandWater &water = {}) {
             const float tEff = column.temperatureSea - 0.0065f * std::max(height, 0.0f);
             const float hum = column.humidity;
             const Zone &zone = column.zone;
             BiomeSample s = {zone.first.biome, zone.second.biome, zone.blend, tEff, hum};
 
-            const float mountain = glm::smoothstep(400.0f, 900.0f, height - column.level);
+            const auto rocky = [](const Biome b) { return b == Biome::VOLCANIC || b == Biome::KARST || b == Biome::CANYON; };
+            const float raised = 1300.0f * ((rocky(s.primary) ? 1.0f - s.blend : 0.0f) + (rocky(s.secondary) ? s.blend : 0.0f));
+            const float mountain = glm::smoothstep(400.0f, 900.0f, height - column.level - raised);
             if (mountain > 0.0f) {
                 const BiomePair belt = biome_of(tEff, hum, 0.0f);
                 overlay(s, belt.first, mountain);
@@ -229,12 +140,29 @@ namespace merutilm::biome {
                     rule = b;
                 }
             };
-            consider(Biome::COAST, 1.0f - glm::smoothstep(1.5f, 3.5f, height));
+            BiomeSample edge = {Biome::COAST, Biome::COAST, 0.0f, tEff, hum};
+            if (height < 8.0f) edge = coast_sample(column);
+
+            // mangroves reach farther inland than sand
+            const float tidal = edge.primary == Biome::MANGROVE ? 4.0f * (1.0f - edge.blend) : 0.0f;
+            consider(edge.primary, 1.0f - glm::smoothstep(1.5f + tidal, 3.5f + tidal, height));
             consider(Biome::OCEAN, 1.0f - glm::smoothstep(-3.0f, -1.0f, height));
             consider(Biome::ALPINE, glm::smoothstep(0.62f, 0.5f, upY) * glm::smoothstep(15.0f, 30.0f, height));
-            consider(Biome::SWAMP, calc::swamp_weight(height, zone.swamp));
+            const bool peat = (zone.first.swampy ? zone.first : zone.second).biome == Biome::PEAT_BOG;
+            consider(peat ? Biome::PEAT_BOG : Biome::SWAMP, calc::swamp_weight(height, zone.swamp));
+            if (water.weight > 0.15f && height > 3.0f) {
+                const BiomeSample bank = shore_sample(column, tEff);
+                const float share = glm::smoothstep(0.15f, 0.5f, water.weight) * (1.0f - glm::smoothstep(8.0f, 14.0f, height - water.level));
+                if (bank.primary != Biome::COAST) consider(bank.primary, share * (1.0f - bank.blend));
+            }
             consider(Biome::EXTREME, glm::smoothstep(7800.0f, 8200.0f, height));
             overlay(s, rule, w);
+
+            // along the coast one kind of beach turns into the other
+            if (rule == edge.primary && w >= 0.5f && edge.blend > s.blend) {
+                s.secondary = edge.secondary;
+                s.blend = edge.blend;
+            }
             return s;
         }
 
@@ -242,15 +170,17 @@ namespace merutilm::biome {
             return sample(climate_column(xz, seed), height, upY);
         }
 
+        /** One of the two biomes of a sample by its share. random: 0 .. 1 */
+        inline Biome drawn_biome(const BiomeSample &s, const float random) { return random < s.blend ? s.secondary : s.primary; }
+
         /**
-         * Temperature and humidity that decide which species grow at a place: mostly those typical of its biome, so that a
-         * whole zone has its trees. random: 0 .. 1, draws one of the two biomes at a border. Coasts, cliffs: the real climate.
+         * Temperature and humidity that decide which species grow at a place: mostly those typical of its biome (one of the two
+         * of s), so that a whole zone has its trees. Coasts, cliffs: the real climate.
          */
-        inline glm::vec2 species_climate(const BiomeSample &s, const float random) {
+        inline glm::vec2 species_climate(const BiomeSample &s, const Biome biome) {
             constexpr float LOCAL_SHARE = 0.3f;
             constexpr glm::vec2 SWAMP_CLIMATE = {20.0f, 0.95f};
             const glm::vec2 local = {s.temperature, s.humidity};
-            const Biome biome = random < s.blend ? s.secondary : s.primary;
             if (biome == Biome::SWAMP) return glm::mix(SWAMP_CLIMATE, local, LOCAL_SHARE);
             const auto point = std::ranges::find(CLIMATE_POINTS, biome, &ClimatePoint::biome);
             return point == CLIMATE_POINTS.end() ? local : glm::mix(glm::vec2(point->t, point->h), local, LOCAL_SHARE);

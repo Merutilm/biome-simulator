@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -28,7 +29,12 @@ namespace merutilm::biome {
         constexpr uint32_t LEAF_BROAD = 7;
         constexpr uint32_t LEAF_SMALL = 8;
         constexpr uint32_t NEEDLES = 9;
-        constexpr uint32_t COUNT = 10;
+        constexpr uint32_t SALT = 10;
+        constexpr uint32_t LAVA_ROCK = 11;
+        constexpr uint32_t MOSS = 12;
+        constexpr uint32_t GRAVEL = 13;
+        constexpr uint32_t CRACKED = 14;
+        constexpr uint32_t COUNT = 15;
     } // namespace MaterialLayer
 
     struct MaterialBake {
