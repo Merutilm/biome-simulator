@@ -172,6 +172,9 @@ namespace merutilm::biome {
         int levels = 5;
         glm::ivec3 lastCameraChunk = glm::ivec3(INT32_MIN);
         bool dirty = true;
+
+        // the camera is in the caves: with the ring of CAVE_LEVEL
+        bool fineCaves = false;
         uint32_t validatedBatches = 0;
         StreamerStats stats = {};
         std::vector<VisibleDraw> visibleDraws = {}; // writeDraws scratch, kept for its capacity
@@ -236,7 +239,7 @@ namespace merutilm::biome {
             bool hasBlas;
         };
 
-        /** Meshed chunks of one level (grass generation walks level 0). */
+        /** Meshed chunks of one level (grass generation walks level 0, which has a hole around a camera in the caves). */
         [[nodiscard]] std::vector<ResidentChunk> residentChunks(int level) const;
 
         [[nodiscard]] uint32_t getSeed() const { return seed; }
@@ -246,6 +249,11 @@ namespace merutilm::biome {
 
     private:
         void rebuildDesired(const glm::dvec3 &camera);
+
+        [[nodiscard]] int finestLevel() const { return fineCaves ? Constants::CAVE_LEVEL : 0; }
+
+        /** Is the camera well below all of the ground around it? A little deeper to become true than to stay it. */
+        [[nodiscard]] bool inCaves(const glm::dvec3 &camera);
 
         void processBatch();
 

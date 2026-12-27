@@ -1,10 +1,11 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // C++ mirrors of shaders/include/terrain_common.glsl and scene_common.glsl.
 
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <glm/glm.hpp>
 
@@ -21,10 +22,13 @@ namespace merutilm::biome {
         static constexpr double CHUNK_SIZE0 = CHUNK_CELLS * BASE_VOXEL; // 64 m, must equal CHUNK_SIZE0 in GLSL
         static constexpr int RING_HALF = 4;            // a level spans 2 * RING_HALF chunks per axis
         static constexpr int MAX_LEVELS = 8;
+
+        // half the voxels of LOD 0: a ring of its own around a camera in the caves (ChunkStreamer::inCaves)
+        static constexpr int CAVE_LEVEL = -1;
         static constexpr float SEA_LEVEL = 0.0f;       // must equal SEA_LEVEL in scene_common.glsl
         // shared-vertex pools: 16-byte vertices + uint16 indices (local to the chunk's vertexOffset)
-        static constexpr uint32_t POOL_VERTICES = 3u << 20;  // 48 MiB; clamped to maxStorageBufferRange
-        static constexpr uint32_t POOL_TRIANGLES = 4u << 20; // 24 MiB of indices
+        static constexpr uint32_t POOL_VERTICES = 4u << 20;  // 64 MiB; clamped to maxStorageBufferRange
+        static constexpr uint32_t POOL_TRIANGLES = 6u << 20; // 36 MiB of indices
         static constexpr uint32_t MAX_CHUNK_VERTICES = 65535; // uint16 indices
         static constexpr int LATTICE_POINTS = CHUNK_CELLS + 1; // cell corners per axis
         static constexpr uint32_t MAX_CHUNK_SLOTS = 4096;
@@ -109,7 +113,13 @@ namespace merutilm::biome {
         return static_cast<uint32_t>(Constants::LATTICE_POINTS * Constants::LATTICE_POINTS * Constants::LATTICE_POINTS * 3);
     }
 
-    inline double chunkSize(const int level) { return Constants::CHUNK_SIZE0 * static_cast<double>(1 << level); }
+    inline double chunkSize(const int level) { return std::ldexp(Constants::CHUNK_SIZE0, level); }
 
-    inline float voxelSize(const int level) { return Constants::BASE_VOXEL * static_cast<float>(1 << level); }
+    inline float voxelSize(const int level) { return std::ldexp(Constants::BASE_VOXEL, level); }
+
+    /** Origin (m) of a chunk of a level relative to the LOD-0 chunk reference; exact far from the world origin (terrain.vert). */
+    inline glm::vec3 chunkOrigin(const glm::ivec3 coord, const int level, const glm::ivec3 reference) {
+        if (level < 0) return glm::vec3(coord - reference * (1 << -level)) * static_cast<float>(chunkSize(level));
+        return glm::vec3(coord * (1 << level) - reference) * static_cast<float>(Constants::CHUNK_SIZE0);
+    }
 } // namespace merutilm::biome

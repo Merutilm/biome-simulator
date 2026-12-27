@@ -286,10 +286,22 @@ namespace merutilm::biome {
         return range;
     }
 
+    bool ChunkStreamer::inCaves(const glm::dvec3 &camera) {
+        const double margin = fineCaves ? 10.0 : 25.0;
+        const int cx = floorDiv(camera.x, chunkSize(1)), cz = floorDiv(camera.z, chunkSize(1));
+
+        // 3 x 3 columns of level 1 cover the ring of CAVE_LEVEL
+        for (int k = 0; k < 9; ++k) {
+            if (camera.y > columnRange(1, cx + k % 3 - 1, cz + k / 3 - 1).lowest - margin) return false;
+        }
+        return true;
+    }
+
     void ChunkStreamer::rebuildDesired(const glm::dvec3 &camera) {
         desired.clear();
         std::vector<std::pair<double, ChunkKey>> pending;
-        for (int level = 0; level < levels; ++level) {
+        const int finest = finestLevel();
+        for (int level = finest; level < levels; ++level) {
             const double size = chunkSize(level);
             // ring centre snapped to the next coarser grid; hole = level - 1 ring, in this level's units
             const glm::ivec3 unit = {floorDiv(camera.x, size), floorDiv(camera.y, size), floorDiv(camera.z, size)};
@@ -300,18 +312,19 @@ namespace merutilm::biome {
             // boundary samples) do: further out the caves are hidden by rock anyway, and the coarser levels close
             // every tunnel at the LOD boundary (no caves on their side), so no opening into the void appears.
             const bool cavesHere = calc::cave_weight_for_voxel(voxelSize(level)) > 0.0f;
-            const bool cavesInHole = level > 0 && calc::cave_weight_for_voxel(voxelSize(level - 1)) > 0.0f;
+            const bool cavesInHole = level > finest && calc::cave_weight_for_voxel(voxelSize(level - 1)) > 0.0f;
             for (int z = centre.z - Constants::RING_HALF; z < centre.z + Constants::RING_HALF; ++z) {
                 for (int x = centre.x - Constants::RING_HALF; x < centre.x + Constants::RING_HALF; ++x) {
-                    const ColumnRange range = columnRange(level, x, z);
+                    // a column of LOD 0 holds those of CAVE_LEVEL
+                    const ColumnRange range = level < 0 ? columnRange(0, x >> -level, z >> -level) : columnRange(level, x, z);
                     for (int y = centre.y - Constants::RING_HALF; y < centre.y + Constants::RING_HALF; ++y) {
-                        const bool inHole = level > 0 && x >= unit.x - 2 && x < unit.x + 2 && y >= unit.y - 2 &&
+                        const bool inHole = level > finest && x >= unit.x - 2 && x < unit.x + 2 && y >= unit.y - 2 &&
                                             y < unit.y + 2 && z >= unit.z - 2 && z < unit.z + 2;
                         if (inHole) {
                             continue;
                         }
                         uint32_t relation = ChunkKey::NO_HOLE;
-                        if (level > 0) {
+                        if (level > finest) {
                             const glm::ivec3 rel = glm::ivec3(x, y, z) - (unit - 2);
                             if (glm::all(glm::greaterThanEqual(rel, glm::ivec3(-1))) &&
                                 glm::all(glm::lessThanEqual(rel, glm::ivec3(Constants::HOLE_CHUNKS)))) {
@@ -353,7 +366,9 @@ namespace merutilm::biome {
         const glm::ivec3 cameraChunk = {floorDiv(camera.x, Constants::CHUNK_SIZE0),
                                         floorDiv(camera.y, Constants::CHUNK_SIZE0),
                                         floorDiv(camera.z, Constants::CHUNK_SIZE0)};
-        if (dirty || cameraChunk != lastCameraChunk) {
+        const bool fine = inCaves(camera);
+        if (dirty || cameraChunk != lastCameraChunk || fine != fineCaves) {
+            fineCaves = fine;
             rebuildDesired(camera);
             lastCameraChunk = cameraChunk;
             dirty = false;
@@ -397,8 +412,8 @@ namespace merutilm::biome {
                 stats.vertices -= it->second.vertices;
                 freeSlots.push_back(it->second.slot);
                 stats.triangles -= it->second.triangles;
-                stats.trianglesPerLevel[it->first.level] -= it->second.triangles;
-                --stats.meshedPerLevel[it->first.level];
+                stats.trianglesPerLevel[std::max(it->first.level, 0)] -= it->second.triangles;
+                --stats.meshedPerLevel[std::max(it->first.level, 0)];
                 --stats.meshed;
             }
             if (transitionCode(it->first.holeRelation) != Constants::NO_TRANSITION) {
@@ -598,8 +613,8 @@ namespace merutilm::biome {
                                          glm::uvec4(chunks[b].vertexOffset, chunks[b].poolOffset, chunks[b].triangles, 0)};
                 stats.triangles += chunks[b].triangles;
                 stats.vertices += chunks[b].vertices;
-                stats.trianglesPerLevel[batch[b].level] += chunks[b].triangles;
-                ++stats.meshedPerLevel[batch[b].level];
+                stats.trianglesPerLevel[std::max(batch[b].level, 0)] += chunks[b].triangles;
+                ++stats.meshedPerLevel[std::max(batch[b].level, 0)];
                 ++stats.meshed;
             }
             if (placed[b]) {
@@ -753,7 +768,7 @@ namespace merutilm::biome {
         }
         // LOD boundary = surface of each level's hole box
         auto onLodBoundary = [&](const glm::dvec3 &m) {
-            for (int level = 1; level < levels; ++level) {
+            for (int level = finestLevel() + 1; level < levels; ++level) {
                 const double size = chunkSize(level);
                 const glm::dvec3 lo = (glm::floor(camera / size) - 2.0) * size;
                 const glm::dvec3 hi = lo + Constants::HOLE_CHUNKS * size;
@@ -795,11 +810,8 @@ namespace merutilm::biome {
             if (!chunk.blas.valid() || count >= Constants::MAX_CHUNK_SLOTS) {
                 continue;
             }
-            // integer subtraction first: exact translation even far from the world origin
-            const glm::ivec3 origin0 = key.coord * (1 << key.level) - cameraChunk0;
             dst[count++] = vkh::AccelerationStructureUtils::makeInstance(
-                    chunk.blas, glm::vec3(origin0) * static_cast<float>(Constants::CHUNK_SIZE0), chunk.slot,
-                    Constants::TERRAIN_RAY_MASK);
+                    chunk.blas, chunkOrigin(key.coord, key.level, cameraChunk0), chunk.slot, Constants::TERRAIN_RAY_MASK);
         }
         return count;
     }
