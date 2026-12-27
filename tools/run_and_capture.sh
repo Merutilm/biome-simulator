@@ -10,7 +10,7 @@ sleep 1
 export DISPLAY=:99
 export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
 export LP_NUM_THREADS=2
-${BIN:-./bin/BiomeSim} > /tmp/biome.log 2>&1 &
+${BIN:-./cmake-build-release/bin/BiomeSim} > /tmp/biome.log 2>&1 &
 APP=$!
 for i in $(seq 1 ${WAIT:-900}); do
     if grep -q BIOME_SIM_READY /tmp/biome.log; then break; fi

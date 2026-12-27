@@ -330,7 +330,9 @@ namespace merutilm::biome {
         while (!columnsAhead.empty() && std::chrono::steady_clock::now() < end) {
             const glm::ivec3 column = columnsAhead.back();
             columnsAhead.pop_back();
-            columnRange(column.z, column.x, column.y);
+
+            // only for the entry it leaves in columnRanges
+            static_cast<void>(columnRange(column.z, column.x, column.y));
         }
     }
 

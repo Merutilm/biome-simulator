@@ -1,5 +1,5 @@
 #
-# Modified by Claude Opus 5.6 on 2026-12-26.
+# Modified by Claude Opus 5.6 on 2026-12-28.
 #
 
 cmake_minimum_required(VERSION 3.28)
@@ -7,10 +7,12 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 project(BiomeSim CXX C)
 
-# BIOME_SIM_BIN_DIR: separate output for extra build trees (e.g. a validation build: -DVKH_FORCE_VALIDATION)
+# Everything a build makes stays in its own tree (cmake-build-debug, cmake-build-release, ...). The program finds its files
+# relative to itself: bin/BiomeSim, shaders/out/*.spv, res/. BIOME_SIM_BIN_DIR: another place for bin, the others follow it
 if(NOT DEFINED BIOME_SIM_BIN_DIR)
-    set(BIOME_SIM_BIN_DIR ${CMAKE_SOURCE_DIR}/bin)
+    set(BIOME_SIM_BIN_DIR ${CMAKE_BINARY_DIR}/bin)
 endif()
+cmake_path(GET BIOME_SIM_BIN_DIR PARENT_PATH BIOME_SIM_RUN_DIR)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${BIOME_SIM_BIN_DIR})
 add_subdirectory(${CMAKE_SOURCE_DIR}/extern/vulkan-helper/src/vulkan-helper)
 
@@ -25,9 +27,18 @@ target_include_directories(BiomeSim PRIVATE
 target_compile_options(BiomeSim PRIVATE -ffp-contract=off)
 
 add_custom_target(BiomeSimShaders ALL
-        COMMAND ${CMAKE_SOURCE_DIR}/shaders/compile.sh
-        COMMENT "Compiling shaders")
+        COMMAND ${CMAKE_SOURCE_DIR}/shaders/compile.sh ${BIOME_SIM_RUN_DIR}/shaders/out
+        COMMENT "Compiling shaders"
+        VERBATIM)
 add_dependencies(BiomeSim BiomeSimShaders)
+
+if(NOT BIOME_SIM_RUN_DIR STREQUAL CMAKE_SOURCE_DIR)
+    add_custom_target(BiomeSimResources ALL
+            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${CMAKE_SOURCE_DIR}/res ${BIOME_SIM_RUN_DIR}/res
+            COMMENT "Copying resources"
+            VERBATIM)
+    add_dependencies(BiomeSim BiomeSimResources)
+endif()
 
 # CPU tests of the pure functions (no Vulkan): cmake --build <dir> --target BiomeSimTests && ctest --test-dir <dir>
 enable_testing()

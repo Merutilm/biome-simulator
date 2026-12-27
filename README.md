@@ -14,10 +14,12 @@ Created by Claude Opus 5.5 on 2026-12-22.
     git submodule update --init
 
 ## build / run
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
-    ./bin/BiomeSim
+    cmake -S . -B cmake-build-release -DCMAKE_BUILD_TYPE=Release && cmake --build cmake-build-release -j
+    ./cmake-build-release/bin/BiomeSim
 
-CPU tests (no GPU needed): cmake --build build --target BiomeSimTests && ctest --test-dir build
+Everything a build makes stays in its cmake-build-* directory: bin/BiomeSim, shaders/out/, res/ (a copy).
+
+CPU tests (no GPU needed): cmake --build cmake-build-release --target BiomeSimTests && ctest --test-dir cmake-build-release
 
 Requires glslangValidator (shaders/compile.sh runs as part of the build).
 

@@ -9,7 +9,7 @@ Xvfb :99 -screen 0 ${W}x${H}x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
 XVFB=$!
 sleep 1
 export DISPLAY=:99 VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json LP_NUM_THREADS=2
-./bin/BiomeSim > /tmp/biome.log 2>&1 &
+${BIN:-./cmake-build-release/bin/BiomeSim} > /tmp/biome.log 2>&1 &
 APP=$!
 for f in ${FRAMES:-0 3 9 19}; do
     next=$((f + 1)) # frame f is presented once frame f+1 starts
