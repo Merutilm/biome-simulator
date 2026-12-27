@@ -256,7 +256,17 @@ vec3 underDeck(vec3 light, SkyLight l, float h, float share) {
     return mix(light, vec3(0.88, 0.96, 1.04) * dot(light, vec3(0.2126, 0.7152, 0.0722)) * share, grey);
 }
 
-vec3 skyColorNoDiscAt(vec3 dir, SkyLight l, float h) {
+/**
+ * Brightness of the drawn sky and haze over the light they give (skyAmbient has its own factor, 0.11). By day the
+ * sunlit ground is about as bright as the sky, after sunset the eye keeps the sky bright and blue. Below the deck of a
+ * storm no ground is sunlit.
+ */
+float skyScale(vec3 sunDir, float overcast) {
+    return mix(1.0, 0.38, daylight(sunDir) * (1.0 - 0.8 * overcast));
+}
+
+/** Light of the sky along dir without the disc of the sun, in the units of SKY_RADIANCE. */
+vec3 skyLightAt(vec3 dir, SkyLight l, float h) {
     vec3 d = normalize(vec3(dir.x, max(dir.y, 0.0) + 0.002, dir.z)); // below the horizon: horizon haze
     vec3 t;
     vec3 sky = atmosphereInscatter(d, l.sunDir, h, 1e9, t) + NIGHT_SKY;
@@ -266,6 +276,11 @@ vec3 skyColorNoDiscAt(vec3 dir, SkyLight l, float h) {
     }
 
     return underDeck(sky, l, h, mix(0.32, 0.55, clamp(dir.y, 0.0, 1.0)));
+}
+
+/** The sky as it is drawn, without the disc of the sun. */
+vec3 skyColorNoDiscAt(vec3 dir, SkyLight l, float h) {
+    return skyLightAt(dir, l, h) * skyScale(l.sunDir, l.overcast);
 }
 
 vec3 skyColorAt(vec3 dir, SkyLight l, float h) {
@@ -291,7 +306,7 @@ vec3 skyColor(vec3 dir, SkyLight l) {
  */
 vec3 skyAmbient(SkyLight l, float h) {
     vec3 across = normalize(vec3(-l.sunDir.z, 0.0, l.sunDir.x) + vec3(1e-4, 0.0, 0.0));
-    vec3 air = skyColorNoDiscAt(normalize(across + vec3(0.0, 0.4, 0.0)), l, h);
+    vec3 air = skyLightAt(normalize(across + vec3(0.0, 0.4, 0.0)), l, h);
 
     float a = max(h, 0.0);
     float mie = BETA_M * exp(-a / H_M);
@@ -313,7 +328,7 @@ vec3 skyAmbient(SkyLight l, float h) {
                                                                : scene.sunDir.w > 0.0)
 #define SKY_AMBIENT skyAmbient(SKY_LIGHT, cameraWorld(scene).y)
 // sky radiance in the lighting units of SKY_AMBIENT (diffuse ambient = albedo * radiance for a uniform sky)
-#define SKY_AMBIENT_RADIANCE(dir) (0.11 * skyColorNoDiscAt(dir, SKY_LIGHT, cameraWorld(scene).y))
+#define SKY_AMBIENT_RADIANCE(dir) (0.11 * skyLightAt(dir, SKY_LIGHT, cameraWorld(scene).y))
 
 // aerial perspective: physical in-scattering / extinction over the path, plus a fade that hides the world's edge
 vec3 applyFog(vec3 color, vec3 relPos, SkyLight l, float viewDistance, float camHeight) {
@@ -321,7 +336,7 @@ vec3 applyFog(vec3 color, vec3 relPos, SkyLight l, float viewDistance, float cam
     vec3 dir = relPos / max(dist, 1e-3);
     vec3 t;
     vec3 inscatter = atmosphereInscatter(dir, l.sunDir, camHeight + relPos.y * 0.5, dist * AERIAL_PATH_SCALE, t);
-    vec3 c = color * t + underDeck(inscatter, l, camHeight, 0.4);
+    vec3 c = color * t + underDeck(inscatter, l, camHeight, 0.4) * skyScale(l.sunDir, l.overcast);
     float edge = smoothstep(viewDistance * 0.75, viewDistance * 1.05, dist);
     return mix(c, skyColorNoDiscAt(dir, l, camHeight), edge);
 }
@@ -339,7 +354,7 @@ vec3 sunHalo(vec3 relPos, vec3 sunDir, float viewDistance, float camHeight) {
     vec3 share = betaM * MIE_HALO * phaseMie(dot(dir, sunDir)) / (BETA_R * exp(-max(h, 0.0) / H_R) + vec3(betaM * 1.11));
     vec3 sunT = exp(-columnDepth(h) * airMass(max(sunDir.y, 0.0) + 0.02));
     float edge = smoothstep(viewDistance * 0.75, viewDistance * 1.05, dist);
-    return SKY_RADIANCE * sunT * share * (1.0 - mix(pathT, skyT, edge)) * smoothstep(-0.18, 0.03, sunDir.y);
+    return skyScale(sunDir, 0.0) * SKY_RADIANCE * sunT * share * (1.0 - mix(pathT, skyT, edge)) * smoothstep(-0.18, 0.03, sunDir.y);
 }
 
 // 0 near the surface, 1 at the mantle: drives the hot strata, lava and the reddish haze

@@ -90,7 +90,10 @@ void main() {
     vec3 sunDir = KEY_DIR; // the moon at night
     vec3 cam = cameraWorld(scene);
     vec3 p = inRelPos + cam;
-    vec3 worldN = isTrunk ? inToCam : normalize(inRight * n.x + vec3(0.0, 1.0, 0.0) * n.y + inToCam * n.z);
+
+    // the card stands upright, the crown on it is a volume: from above one sees its sunlit top, not its side
+    vec3 view = normalize(-inRelPos);
+    vec3 worldN = isTrunk ? inToCam : normalize(inRight * n.x + cross(view, inRight) * n.y + view * n.z);
     vec3 canopy = canopyColor(biome);
     if (biome == BIOME_AUTUMN) { // red, orange and yellow trees side by side, about canopyColor on average
         float hue = rand(h, 8u);
@@ -111,7 +114,7 @@ void main() {
         shadow = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
         shadow *= cloudShadow(p, sunDir);
     }
-    float selfShade = mix(0.45, 1.0, clamp(inUV.y * 1.2, 0.0, 1.0)); // inner / lower canopy is darker
+    float selfShade = mix(0.45, 1.0, clamp(inUV.y * 1.2 + 1.5 * max(view.y, 0.0), 0.0, 1.0)); // inner / lower canopy is darker
     vec3 ambient = skyAmbient(SKY_LIGHT, p.y) * (0.55 + 0.45 * worldN.y) * selfShade;
     vec3 color = albedo * (KEY_COLOR * wrap * shadow * 0.9 * mix(0.6, 1.0, selfShade) + ambient);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);

@@ -218,6 +218,10 @@ void main() {
         visibility = 1.0 - underground;
     }
     if (visibility > 0.0) visibility *= cloudShadow(p, sunDir);
+
+    // the trees cast shadows up to 260 m (VegetationLibrary::TREE_SHADOW_DISTANCE), beyond the mean of what the leaves
+    // of a crown and its neighbours take from each other
+    if (leaf && !grass) visibility *= mix(1.0, 0.6, smoothstep(210.0, 290.0, distance));
     vec3 absorbed = grass ? waterAbsorption(SEA_LEVEL - p.y) : vec3(1.0); // seagrass
     if (grass && p.y < SEA_LEVEL) visibility *= caustics(p, SEA_LEVEL, sunDir, scene.cameraFrac.w, distance);
     vec3 sun = KEY_COLOR * visibility * absorbed;

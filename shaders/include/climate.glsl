@@ -238,7 +238,7 @@ vec3 canopyColor(uint biome) {
     if (biome == BIOME_DRY_FOREST) return vec3(0.13, 0.14, 0.05);
     if (biome == BIOME_CLOUD_FOREST || biome == BIOME_KARST) return vec3(0.05, 0.11, 0.045);
     if (biome == BIOME_MANGROVE) return vec3(0.055, 0.115, 0.035);
-    return vec3(0.07, 0.12, 0.04);
+    return vec3(0.10, 0.15, 0.045);
 }
 
 /** Share of a biome in the rock at a point; the cliffs count as alpine, with the biome of the zone in second place. */
