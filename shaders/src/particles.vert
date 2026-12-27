@@ -26,6 +26,7 @@ layout (set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 #define SURFACE_BINDING 1
 #include "clouds.glsl"
 #include "climate.glsl"
+#include "cave_biome.glsl"
 #include "underwater.glsl"
 #define HEADLAMP_BEAM_ONLY
 #include "headlamp.glsl"
@@ -180,6 +181,7 @@ void marineSnow(uint id, vec2 corner) {
     drawSpot(rel, corner, radius, light * exp(-d / vec3(9.0, 32.0, 45.0)) * fade * 2.0);
 }
 
+const float CAVE_BOX = 24.0;
 const uint FIREFLIES = 1500u;
 const float FIREFLY_BOX = 60.0;
 
@@ -223,6 +225,29 @@ void firefly(uint id, vec2 corner) {
     drawSpot(rel, corner, max(0.008, 0.0017 * length(rel)), vec3(0.62, 1.0, 0.16) * 1.2 * glow * night * fade);
 }
 
+// spores that sink through the caves of the mushrooms, sparks that rise above the lava
+void caveParticle(uint id, vec2 corner) {
+    vec3 cam = cameraWorld(scene);
+    SurfaceSample column = surfaceAt(cam.xz);
+    CaveShares cave = caveShares(cam, column.height - cam.y, caveSurroundings(column.temperature, column.humidity, column.zone, column.height),
+                                 uint(scene.cameraChunk.w));
+    vec3 h = hash3(id);
+    vec3 g = hash3(id ^ 0x2c1b3c6du);
+    float t = scene.cameraFrac.w;
+    bool spark = float(id % 64u) / 64.0 >= cave.mushroom;
+    float abundance = spark ? 0.25 * cave.lava : cave.mushroom;
+    if (g.x > abundance) return;
+    vec3 wander = vec3(sin(t * 0.17 + g.y * 40.0) + 0.05 * t, 0.0, cos(t * 0.13 + g.z * 40.0) + 0.03 * t) * 0.5;
+    wander.y = spark ? t * (0.5 + 0.8 * g.y) : 0.25 * sin(t * 0.21 + g.x * 40.0) - 0.05 * t;
+    vec3 rel = wrapped(h, wander, CAVE_BOX);
+    float d = length(rel);
+    float fade = smoothstep(CAVE_BOX * 0.5, CAVE_BOX * 0.3, d) * smoothstep(0.4, 1.5, d);
+    if (fade <= 0.0) return;
+    float flicker = 0.6 + 0.4 * sin(t * (0.6 + g.y) + g.z * 40.0);
+    vec3 color = spark ? vec3(1.0, 0.36, 0.08) * 2.4 : vec3(0.25, 0.85, 0.70) * 0.55;
+    drawSpot(rel, corner, max(spark ? 0.006 : 0.009, 0.0011 * d), color * fade * flicker);
+}
+
 void main() {
     const vec2 CORNERS[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
     uint id = uint(gl_VertexIndex) / 6u;
@@ -239,6 +264,10 @@ void main() {
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) return;
     if ((cameraFlags(scene) & CAMERA_IN_WATER) != 0u) {
         marineSnow(id, corner);
+        return;
+    }
+    if (scene.params.y > 20.0) {
+        caveParticle(id, corner);
         return;
     }
     if (scene.sunDir.w <= 0.0) {

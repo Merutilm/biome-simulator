@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 #include "Density.hpp"
+#include "CaveBiome.hpp"
 #include "Climate.hpp"
 #include "TerrainLayout.hpp"
 #include "Waterfalls.hpp"
@@ -106,17 +107,33 @@ namespace merutilm::biome {
         return {.eye = {stand.x, ground + eyeHeight, stand.y}, .lookAt = {peak.x, peakGround * 0.6f, peak.y}};
     }
 
+    /** Longest open stretch (m, up to 120) from p among 16 horizontal directions; best: its direction. */
+    inline float longestOpenRun(const uint32_t seed, const glm::vec3 p, glm::vec3 &best) {
+        float longest = 0;
+        best = {1, 0, 0};
+        for (int k = 0; k < 16; ++k) {
+            const float a = static_cast<float>(k) * 0.3926991f;
+            const glm::vec3 dir = {std::cos(a), 0, std::sin(a)};
+            float run = 0;
+            while (run < 120.0f && calc::terrain_density(p + dir * (run + 2.0f), seed) < -0.3f) run += 2.0f;
+            if (run > longest) {
+                longest = run;
+                best = dir;
+            }
+        }
+        return longest;
+    }
+
     /**
      * Debug / capture helper: an open cave point at height y near (x, z), looking along the longest open direction.
      * Spirals outward in 6 m steps up to +-3 km; uses the LOD-0 density (full caves).
      */
     inline std::optional<SpawnPoint> findCaveSpot(const uint32_t seed, const float y, const glm::vec2 near,
                                                   const float clearance = 6.0f, const float minRun = 50.0f,
-                                                  const std::function<bool(glm::vec3)> &filter = {}) {
+                                                  const std::function<bool(glm::vec3)> &filter = {}, const int rings = 500) {
         auto open = [&](const glm::vec3 p) { return calc::terrain_density(p, seed) < -0.3f; };
         constexpr float STEP = 6.0f;
-        constexpr int RINGS = 500;
-        for (int ring = 0; ring <= RINGS; ++ring) {
+        for (int ring = 0; ring <= rings; ++ring) {
             for (int i = -ring; i <= ring; ++i) {
                 for (int side = 0; side < 4; ++side) {
                     const glm::ivec2 c = side == 0 ? glm::ivec2(i, -ring) : side == 1 ? glm::ivec2(i, ring)
@@ -132,21 +149,60 @@ namespace merutilm::biome {
                     if (sides == 0) {
                         continue;
                     }
-                    // longest open run among 16 horizontal directions
-                    float bestRun = 0;
-                    glm::vec3 bestDir = {1, 0, 0};
-                    for (int k = 0; k < 16; ++k) {
-                        const float a = static_cast<float>(k) * 0.3926991f;
-                        const glm::vec3 dir = {std::cos(a), 0, std::sin(a)};
-                        float run = 0;
-                        while (run < 120.0f && open(p + dir * (run + 2.0f))) run += 2.0f;
-                        if (run > bestRun) {
-                            bestRun = run;
-                            bestDir = dir;
+                    glm::vec3 bestDir;
+                    if (longestOpenRun(seed, p, bestDir) < minRun) continue;
+                    return SpawnPoint{glm::dvec3(p), glm::dvec3(p + bestDir * 40.0f - glm::vec3(0, 8, 0))};
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    /**
+     * Nearest open cave of a biome at most 700 m below the ground (points 500 m apart out to 15 km, then 3 km apart out to
+     * 450 km), the eye eyeHeight above its floor, looking along its longest open stretch.
+     */
+    inline std::optional<SpawnPoint> findCaveBiomeSpot(const uint32_t seed, const glm::vec2 near, const CaveBiome target, const float eyeHeight) {
+        const auto below = [&](const glm::vec2 xz) -> std::optional<SpawnPoint> {
+            const climate::ClimateColumn climate = climate::climate_column(xz, seed);
+            float mountain;
+            const float ground = calc::base_height(xz, seed, &mountain);
+            if (ground < 5.0f) return std::nullopt;
+            const CaveSurroundings above = climate::cave_surroundings(climate, ground);
+            const auto inside = [&](const glm::vec3 p) { return climate::cave_shares(p, ground - p.y, above, seed)[target] > 0.8f; };
+
+            // a step away from the walls on every side: closer, the eye may lie behind the mesh
+            const auto clear = [&](const glm::vec3 p) {
+                bool open = true;
+                for (int k = 0; k < 8 && open; ++k) {
+                    const float a = static_cast<float>(k) * 0.7853982f;
+                    open = calc::terrain_density(p + glm::vec3(std::cos(a), 0, std::sin(a)) * 2.5f, seed) < 0.0f;
+                }
+                return open;
+            };
+            for (const float depth: {70.0f, 110.0f, 160.0f, 230.0f, 320.0f, 450.0f, 700.0f}) {
+                const float y = ground - depth;
+                if (inside({xz.x, y, xz.y})) {
+                    // the local search moves little: the ground above stays about the same
+                    if (auto spot = findCaveSpot(seed, y, xz, target == CaveBiome::HALL ? 22.0f : 6.0f, 45.0f, inside, 25)) {
+                        const glm::vec3 eye = spot->eye;
+                        const float floor = calc::floor_below(eye.x, eye.y, eye.z, seed, 60.0f);
+                        const glm::vec3 standing = {eye.x, floor + eyeHeight, eye.z};
+                        glm::vec3 dir;
+                        if (!std::isnan(floor) && clear(standing) && longestOpenRun(seed, standing, dir) > 16.0f) {
+                            return SpawnPoint{glm::dvec3(standing), glm::dvec3(standing + dir * 40.0f - glm::vec3(0, 5, 0))};
                         }
                     }
-                    if (bestRun < minRun) continue;
-                    return SpawnPoint{glm::dvec3(p), glm::dvec3(p + bestDir * 40.0f - glm::vec3(0, 8, 0))};
+                }
+            }
+            return std::nullopt;
+        };
+        for (const auto &[spacing, first, last]: {std::tuple{500.0f, 0, 30}, std::tuple{3000.0f, 6, 150}}) {
+            for (int ring = first; ring <= last; ++ring) {
+                for (int i = -ring; i <= ring; ++i) {
+                    for (const glm::ivec2 c: {glm::ivec2(i, -ring), glm::ivec2(i, ring), glm::ivec2(-ring, i), glm::ivec2(ring, i)}) {
+                        if (auto spot = below(near + glm::vec2(c) * spacing)) return spot;
+                    }
                 }
             }
         }

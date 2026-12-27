@@ -21,7 +21,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight; // canopy occlusion term (m above the root)
 layout (location = 5) out vec2 outUv;      // leaf cards: card uv (u across, v base -> tip)
-layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 dripstone
+layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 6 ice, 7 crystal, 8 dry
 layout (location = 7) out vec3 outRestPos; // before the wind: where the TLAS has this point
 
 invariant gl_Position; // the depth pass and the shading pass must agree exactly
@@ -61,8 +61,12 @@ void main() {
         outUv = vec2(corner == 1u || corner == 2u ? 1.0 : 0.0, corner >= 2u ? 1.0 : 0.0);
         albedo.b = leafBlue(albedo);
     }
-    if (inst.params.z > 0.5) outKind |= 4u;
-    if (inst.params.z > 1.5) outKind |= 16u;
+    uint kind = uint(inst.params.z + 0.5);
+    if (kind != KIND_PLANT && kind != KIND_MUSHROOM) outKind |= 4u;
+    if (kind >= KIND_WET_ROCK) outKind |= 16u;
+    if (kind == KIND_ICE) outKind |= 64u;
+    if (kind == KIND_CRYSTAL) outKind |= 128u;
+    if (kind == KIND_DRY_ROCK) outKind |= 256u;
     outAlbedo = albedo * sqrt(inst.params.y); // per-instance tint (albedo is sqrt-stored)
     outHeight = v.position.y;
     gl_Position = scene.viewProj * vec4(rel, 1.0);

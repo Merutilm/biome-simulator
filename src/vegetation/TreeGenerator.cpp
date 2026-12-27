@@ -1070,6 +1070,80 @@ namespace merutilm::biome {
             mb.mesh.height = 1.0f; // hanging ones, too
         }
 
+        // ---------------- crystals, basalt columns ----------------
+
+        /** Six-sided prism from root along axis, flat faces. tip: height of its point (0: a flat top). */
+        void addPrism(MeshBuilder &mb, const glm::vec3 root, const glm::vec3 axis, const float length, const float radius,
+                      const float tip, const float turn, const glm::vec3 color) {
+            const glm::vec3 side = glm::normalize(glm::cross(axis, std::abs(axis.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
+            const glm::vec3 other = glm::cross(axis, side);
+            const auto corner = [&](const int k, const float along) {
+                const float a = turn + static_cast<float>(k % 6) * 1.0471976f;
+
+                // unequal sides, as grown
+                const float r = radius * (1.0f + 0.16f * std::sin(static_cast<float>(k % 6) * 2.4f + turn * 5.0f));
+                return root + axis * along + (side * std::cos(a) + other * std::sin(a)) * r;
+            };
+            const auto face = [&](const std::initializer_list<glm::vec3> points) {
+                const glm::vec3 *p = points.begin();
+                const glm::vec3 inside = root + axis * (0.5f * length);
+                glm::vec3 n = glm::cross(p[1] - p[0], p[2] - p[0]);
+                const bool turned = glm::dot(n, p[0] - inside) < 0.0f;
+                if (turned) n = -n;
+                const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
+                for (const glm::vec3 q: points) mb.vertex(q, n, color, VegetationMaterial::BARK);
+                for (uint32_t i = 1; i + 1 < points.size(); ++i) {
+                    if (turned) mb.triangle(first, first + i + 1, first + i);
+                    else mb.triangle(first, first + i, first + i + 1);
+                }
+            };
+            const float shoulder = length - tip;
+            const glm::vec3 point = root + axis * length;
+            for (int k = 0; k < 6; ++k) {
+                face({corner(k, 0.0f), corner(k + 1, 0.0f), corner(k + 1, shoulder), corner(k, shoulder)});
+                if (tip > 0.0f) face({corner(k, shoulder), corner(k + 1, shoulder), point});
+            }
+            if (tip <= 0.0f) {
+                face({corner(0, length), corner(1, length), corner(2, length), corner(3, length), corner(4, length), corner(5, length)});
+            }
+        }
+
+        /**
+         * About 1 m high: crystals that fan out from one root (s.kind CRYSTAL; s.hanging: downward), or a group of broken
+         * basalt columns side by side. The same at every distance: 150 - 250 triangles.
+         */
+        void buildPrisms(MeshBuilder &mb, const TreeSpecies &s, Rng &rng) {
+            if (s.kind == InstanceKind::CRYSTAL) {
+                const int count = 6 + static_cast<int>(rng.uniform(0, 7));
+                const float up = s.hanging ? -1.0f : 1.0f;
+                for (int i = 0; i < count; ++i) {
+                    const float lean = i == 0 ? rng.uniform(0.0f, 0.25f) : rng.uniform(0.25f, 1.15f), around = rng.uniform(0, 2 * PI);
+                    const glm::vec3 axis = {std::sin(lean) * std::cos(around), up * std::cos(lean), std::sin(lean) * std::sin(around)};
+                    const float length = i == 0 ? 1.1f : rng.uniform(0.35f, 0.9f);
+                    const float radius = length * rng.uniform(0.07f, 0.15f);
+                    addPrism(mb, axis * -0.1f, axis, length, radius, radius * rng.uniform(1.2f, 2.2f), rng.uniform(0, 2 * PI),
+                             s.barkColor * rng.uniform(0.8f, 1.2f));
+                }
+            } else {
+                constexpr float RADIUS = 0.17f;
+                const glm::vec2 slant = {rng.uniform(-0.6f, 0.6f), rng.uniform(-0.6f, 0.6f)};
+                for (int row = -2; row <= 2; ++row) {
+                    for (int k = -2; k <= 2; ++k) {
+                        const glm::vec2 at = glm::vec2((static_cast<float>(k) + (row & 1 ? 0.5f : 0.0f)) * 1.76f, static_cast<float>(row) * 1.52f) * RADIUS;
+                        const float outside = glm::length(at) / (3.6f * RADIUS);
+                        if (rng.uniform(0.35f, 1.0f) < outside) continue;
+                        const float height = std::clamp(0.62f + glm::dot(slant, at) - 0.35f * outside + rng.uniform(-0.2f, 0.38f), 0.08f, 1.0f);
+                        const glm::vec3 axis = glm::normalize(glm::vec3(rng.uniform(-0.03f, 0.03f), 1, rng.uniform(-0.03f, 0.03f)));
+                        addPrism(mb, {at.x, -0.3f, at.y}, axis, height + 0.3f, RADIUS * 0.99f, 0.0f, 0.5235988f + rng.uniform(-0.04f, 0.04f),
+                                 s.barkColor * rng.uniform(0.8f, 1.2f));
+                    }
+                }
+            }
+
+            // hanging ones, too
+            mb.mesh.height = 1.0f;
+        }
+
         // ---------------- fallen log / driftwood ----------------
 
         /** A fallen trunk lying along x: tapered, slightly bent cylinder (bark), broken ends, 0-3 branch stubs. The
@@ -1510,7 +1584,12 @@ namespace merutilm::biome {
             for (const char *u: {"난쟁이 자작", "마른 덤불", "덤불 (관목)", "눈잣나무", "나무고사리"}) {
                 for (TreeSpecies &t: v) if (t.name == u) t.understory = true;
             }
-            for (TreeSpecies &t: v) if (t.archetype == TreeArchetype::MUSHROOM) t.cave = true;
+            for (TreeSpecies &t: v) {
+                if (t.archetype == TreeArchetype::MUSHROOM) {
+                    t.cave = true;
+                    t.kind = InstanceKind::MUSHROOM;
+                }
+            }
 
             // boulders: every climate, two sizes (stones with the understory, boulders with the trees)
             TreeSpecies stone;
@@ -1558,18 +1637,20 @@ namespace merutilm::biome {
             drift.beachOnly = true;
             drift.abundance = 2.5f;
             v.push_back(drift);
-            // dripstones: placed by placeDripstones in limestone caves, never by climate
+            // dripstones: placed by placeCaveObjects in limestone caves, never by climate
             TreeSpecies drip;
             drip.archetype = TreeArchetype::DRIPSTONE;
             drip.height = {1.0f, 1.0f};
             drip.barkColor = {0.58f, 0.52f, 0.43f};
             drip.cave = true;
             drip.rock = true;
+            drip.kind = InstanceKind::WET_ROCK;
             for (const auto &[name, kind]: {std::pair{"종유석", DripstoneKind::STALACTITE},
                                             std::pair{"석순", DripstoneKind::STALAGMITE},
                                             std::pair{"석주", DripstoneKind::COLUMN}}) {
                 drip.name = name;
                 drip.dripstone = kind;
+                drip.hanging = kind == DripstoneKind::STALACTITE;
                 v.push_back(drip);
             }
             // hewn stones: placed by placeRuins, never by climate. The first three stand up to the same height
@@ -1690,6 +1771,32 @@ namespace merutilm::biome {
             TreeSpecies &iceberg = variant("큰 바위", "빙산", {0, 0, 0}, {0.80f, 0.88f, 0.93f});
             iceberg.height = {7, 26};
             iceberg.afloat = true;
+
+            // the other caves
+            for (const auto &[model, name]: {std::pair{"종유석", "고드름"}, std::pair{"석순", "얼음 석순"}, std::pair{"석주", "얼음 기둥"}}) {
+                TreeSpecies &ice = variant(model, name, {0, 0, 0}, {0.42f, 0.70f, 0.88f});
+                ice.barkColor = {0.42f, 0.70f, 0.88f};
+                ice.kind = InstanceKind::ICE;
+            }
+            TreeSpecies prisms;
+            prisms.archetype = TreeArchetype::PRISMS;
+            prisms.height = {1.0f, 1.0f};
+            prisms.cave = true;
+            prisms.rock = true;
+            const auto prism = [&](const char *name, const InstanceKind kind, const glm::vec3 color, const bool hanging) {
+                prisms.name = name;
+                prisms.kind = kind;
+                prisms.barkColor = color;
+                prisms.hanging = hanging;
+                v.push_back(prisms);
+            };
+            prism("수정", InstanceKind::CRYSTAL, {0.7f, 0.7f, 0.7f}, false);
+            prism("매달린 수정", InstanceKind::CRYSTAL, {0.7f, 0.7f, 0.7f}, true);
+            prism("현무암 주상절리", InstanceKind::DRY_ROCK, {0.075f, 0.075f, 0.085f}, false);
+            TreeSpecies &fallen = variant("큰 바위", "동굴 바위", {0, 0, 0}, {0.44f, 0.39f, 0.37f});
+            fallen.barkColor = {0.44f, 0.39f, 0.37f};
+            fallen.cave = true;
+            fallen.kind = InstanceKind::DRY_ROCK;
             return v;
         }();
         return species;
@@ -1850,13 +1957,18 @@ namespace merutilm::biome {
         return std::move(mb.mesh);
     }
 
-    uint32_t dripstoneSpecies(const DripstoneKind kind) {
-        static const uint32_t first = [] {
-            const auto &species = defaultSpecies();
-            return static_cast<uint32_t>(std::ranges::find(species, TreeArchetype::DRIPSTONE, &TreeSpecies::archetype) -
-                                         species.begin());
+    uint32_t caveSpecies(const CaveSpecies species) {
+        static const auto indices = [] {
+            constexpr std::array<const char *, static_cast<size_t>(CaveSpecies::COUNT)> NAMES = {
+                    "종유석", "석순", "석주", "고드름", "얼음 석순", "얼음 기둥", "수정", "매달린 수정", "현무암 주상절리", "거대 버섯 (동굴)", "동굴 바위"};
+            std::array<uint32_t, NAMES.size()> found = {};
+            const auto &all = defaultSpecies();
+            for (size_t i = 0; i < NAMES.size(); ++i) {
+                found[i] = static_cast<uint32_t>(std::ranges::find(all, std::string(NAMES[i]), &TreeSpecies::name) - all.begin());
+            }
+            return found;
         }();
-        return first + static_cast<uint32_t>(kind);
+        return indices[static_cast<size_t>(species)];
     }
 
     float speciesFitness(const TreeSpecies &species, const float temperature, const float humidity) {
@@ -1898,6 +2010,7 @@ namespace merutilm::biome {
             case TreeArchetype::HEWN_STONE: buildHewnStone(mb, species, rng, height, lod); break;
             case TreeArchetype::LOG: buildLog(mb, species, rng, height, lod); break;
             case TreeArchetype::DRIPSTONE: buildDripstone(mb, species, rng, lod); break;
+            case TreeArchetype::PRISMS: buildPrisms(mb, species, rng); break;
             case TreeArchetype::BAMBOO: buildBamboo(mb, species, rng, height, lod); break;
         }
         return std::move(mb.mesh);

@@ -8,9 +8,19 @@ struct VegetationVertex {
     vec3 position;
     uint packed; // 0-15 normal (oct snorm8 x2), 16-29 sqrt(albedo) R5 G5 B4, 30-31 material
 };
+
+// InstanceKind (TreeGenerator.hpp); from KIND_WET_ROCK on in a cave
+const uint KIND_PLANT = 0u;
+const uint KIND_ROCK = 1u;
+const uint KIND_WET_ROCK = 2u;
+const uint KIND_ICE = 3u;
+const uint KIND_CRYSTAL = 4u;
+const uint KIND_MUSHROOM = 5u;
+const uint KIND_DRY_ROCK = 6u;
+
 struct VegetationInstance {
     vec4 positionYaw; // xyz relative to the camera's LOD-0 chunk origin, w yaw
-    vec4 params;      // trees: x scale, y tint, z 0 plant / 1 rock / 2 dripstone, w vertical / horizontal scale; grass: x height, y variant
+    vec4 params;      // trees: x scale, y tint, z KIND_*, w vertical / horizontal scale; grass: x height, y variant
 };
 
 vec3 unpackVegetationNormal(uint packed) {

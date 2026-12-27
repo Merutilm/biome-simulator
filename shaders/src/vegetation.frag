@@ -53,8 +53,11 @@ void main() {
     bool leaf = inMaterial == MATERIAL_LEAF;
     bool grass = (inKind & 8u) != 0u;
     bool rock = (inKind & 4u) != 0u;
-    bool dripstone = (inKind & 16u) != 0u; // stands or hangs in a cave: no sky light
-    float underground = dripstone ? 1.0 : 0.0;
+    bool inCave = (inKind & 16u) != 0u; // stands or hangs in a cave: no sky light
+    bool ice = (inKind & 64u) != 0u;
+    bool crystal = (inKind & 128u) != 0u;
+    bool dry = (inKind & 256u) != 0u;
+    float underground = inCave ? 1.0 : 0.0;
     uint card = inKind & 3u;
     // leaves carry crown-bent shading normals (both faces shade alike, the canopy reads as a volume): no flip
     vec3 albedo = inAlbedo * inAlbedo; // stored as sqrt (gamma 2)
@@ -92,7 +95,11 @@ void main() {
         albedo *= 1.0 + near * (0.35 * rib - 0.12);
     }
     // procedural world-space variation (trees are static)
-    if (inMaterial == MATERIAL_BARK && rock) {
+    if (crystal) {
+        // clear, with the light deep inside: the edges and the tips are brighter
+        albedo = mix(vec3(0.30), crystalColor(pw), 0.6) * (0.8 + 0.2 * inAlbedo.r);
+        roughness = 0.12;
+    } else if (inMaterial == MATERIAL_BARK && rock) {
         // boulders: triplanar rock layer tinted by the vertex colour
         vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(0.0), vec4(0.0), vec4(0.0));
         Surface srf = triplanarMaterials(chunkPos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz,
@@ -101,14 +108,17 @@ void main() {
         n = srf.normal;
         roughness = srf.roughness;
         cavity = srf.ao;
-        if (!dripstone) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, 0.45, 1.0, distance, cavity);
-        if (dripstone) {
-            n = caveRoughness(chunkPos, scene.cameraChunk.xyz, n, distance, cavity);
+        if (!inCave || dry) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, 0.45, 1.0, distance, cavity);
+        if (inCave && !dry) {
+            // ice is smoother than the rock
+            vec3 rough = caveRoughness(chunkPos, scene.cameraChunk.xyz, n, distance, cavity);
+            n = ice ? normalize(mix(n, rough, 0.25)) : rough;
             // water runs over all of them: never quite dry
             caveSurface(pw, geomN, max(caveWetness(pw, uint(scene.cameraChunk.w)), 0.5), albedo, n, roughness);
+            if (ice) roughness = 0.14;
         }
         // none on ice
-        float moss = dripstone || inAlbedo.b > 0.8 ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
+        float moss = inCave || inAlbedo.b > 0.8 ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
         albedo = mix(albedo, vec3(0.10, 0.16, 0.05), moss * 0.7);
     } else if (inMaterial == MATERIAL_BARK) {
         if (abs(n.y) < 0.75 && texDetail > 0.0) {
@@ -153,19 +163,24 @@ void main() {
         albedo *= mix(vec3(0.78, 0.86, 0.80), mix(vec3(1.18, 1.10, 0.85), vec3(1.12), blossom), clump);
         if (card == 3u) albedo *= 0.88 + 0.24 * (gradientNoise(pw * 5.0, 205u) * 0.5 + 0.5);
     }
-    if (!dripstone) {
+    if (!inCave) {
         // a film of rain: darker, and the leaves shine
         float wet = rainAt(pw.xz).x;
         if (wet > 0.0) wet *= smoothstep(0.0, 1.0, surfaceAt(pw.xz).temperature - 0.0065 * max(pw.y, 0.0));
         albedo *= 1.0 - (leaf ? 0.15 : 0.3) * wet;
         roughness = mix(roughness, min(roughness, leaf ? 0.38 : 0.45), wet);
     }
-    vec3 emission = inMaterial == MATERIAL_GLOW ? vec3(0.35, 0.95, 0.85) * 2.5 : vec3(0.0);
+    vec3 light = inMaterial == MATERIAL_GLOW ? MUSHROOM_GLOW : vec3(0.0);
     if (inMaterial == MATERIAL_FLESH) {
         // glowing warts: cyan vertices (g > r) blend smoothly across triangles -> round spots
         float glow = smoothstep(0.08, 0.2, inAlbedo.g - inAlbedo.r);
-        emission = vec3(0.35, 0.95, 0.85) * 2.5 * glow;
+        light = MUSHROOM_GLOW * glow;
         albedo = mix(albedo, vec3(0.85, 0.95, 0.92), glow);
+    }
+    if (crystal) {
+        float rim = 1.0 - max(dot(n, -inRelPos / max(distance, 1e-3)), 0.0);
+        float clouded = 0.6 + 0.8 * smoothstep(-0.3, 0.4, gradientNoise(pw * 1.6, 209u));
+        light = crystalColor(pw) * CRYSTAL_GLOW * clouded * (0.25 + 0.9 * rim * rim + 0.7 * inHeight * inHeight);
     }
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
         outColor = vec4(0.0, 0.0, 0.0, 1.0);
@@ -196,7 +211,7 @@ void main() {
     vec3 spec = sun * ggxSpecular(n, v, sunDir, roughness, vec3(leaf ? 0.05 : 0.04)) * (grass ? 0.35 : 1.0);
 
     // ambient: probe GI (or sky), canopy self-occlusion inside crowns, contact AO on wood / rock
-    float canopy = leaf && !grass ? mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)) : (grass ? mix(0.18, 1.0, smoothstep(0.0, 9.0, inHeight)) : dripstone ? 1.0 : 0.8);
+    float canopy = leaf && !grass ? mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)) : (grass ? mix(0.18, 1.0, smoothstep(0.0, 9.0, inHeight)) : inCave ? 1.0 : 0.8);
     vec3 sky = ambientIrradiance(inRelPos, n, geomN, underground) * canopy * cavity;
     // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
     if (leaf && !grass) sky *= 1.0 + 0.35 * leafTex.a;
@@ -211,8 +226,8 @@ void main() {
         spec += reflectedAmbient(inRelPos, reflect(-v, n), 0.0) * envBrdfApprox(vec3(0.04), roughness, max(abs(dot(n, v)), 1e-3)) *
                 open * (grass ? 0.2 : 0.4) * (1.0 - smoothstep(80.0, 120.0, distance));
     }
-    vec3 color = albedo * (direct + ambient) + spec + emission;
-    if (dripstone && roughness < 0.6) {
+    vec3 color = albedo * (direct + ambient) + spec + light;
+    if (inCave && roughness < 0.6) {
         color += reflectedAmbient(inRelPos, reflect(-v, n), underground) *
                  envBrdfApprox(vec3(0.04), roughness, max(dot(n, v), 1e-3)) * cavity * (1.0 - smoothstep(0.35, 0.6, roughness));
     }

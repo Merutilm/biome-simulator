@@ -13,13 +13,13 @@
 #include <cstring>
 #include <vulkan-helper/util/Constants.hpp>
 #include "../terrain/Density.hpp"
-#include "DripstonePlacement.hpp"
+#include "CavePlacement.hpp"
 #include "PlantPlacement.hpp"
 #include "RuinPlacement.hpp"
 
 namespace merutilm::biome {
 
-    static_assert(VegetationLibrary::CELL_SIZE == PLANT_CELL && VegetationLibrary::CELL_SIZE == DRIPSTONE_CELL);
+    static_assert(VegetationLibrary::CELL_SIZE == PLANT_CELL && VegetationLibrary::CELL_SIZE == CAVE_CELL);
 
     namespace {
         /** Frustum planes (normalized) from a camera-relative view-projection (Vulkan clip space, z in [0, w]). */
@@ -84,13 +84,13 @@ namespace merutilm::biome {
     std::vector<VegetationLibrary::Instance> VegetationLibrary::placeCell(const uint32_t seed, const CellKey &key,
                                                                           const Layer layer) {
         std::vector<Instance> out;
-        if (layer == Layer::DRIPSTONES) {
-            for (const Dripstone &d: placeDripstones(seed, {key.x, key.y, key.z})) {
+        if (layer == Layer::CAVES) {
+            for (const CaveObject &d: placeCaveObjects(seed, {key.x, key.y, key.z})) {
                 out.push_back({.position = d.position,
                                .yaw = d.yaw,
                                .scale = d.radius,
                                .tint = d.tint,
-                               .species = static_cast<uint16_t>(dripstoneSpecies(d.kind)),
+                               .species = static_cast<uint16_t>(caveSpecies(d.kind)),
                                .variant = d.variant,
                                .layer = layer,
                                .stretch = d.length / d.radius});
@@ -174,14 +174,14 @@ namespace merutilm::biome {
                     }
                 }
             }
-            if (cameraDepth > -DRIPSTONE_MAX_ALTITUDE) {
-                constexpr int R = 3; // DRIPSTONE_RADIUS plus the extra cell
+            if (cameraDepth > -CAVE_MAX_ALTITUDE) {
+                constexpr int R = 3; // CAVE_RADIUS plus the extra cell
                 for (int dy = -R; dy <= R; ++dy) {
                     for (int dz = -R; dz <= R; ++dz) {
                         for (int dx = -R; dx <= R; ++dx) {
                             const CellKey key = {cx + dx, cy + dy, cz + dz};
                             const glm::dvec3 centre = (glm::dvec3(key.x, key.y, key.z) + 0.5) * CELL_SIZE;
-                            visit(key, Layer::DRIPSTONES, glm::length(centre - camera) - CELL_SIZE * 0.71, DRIPSTONE_RADIUS);
+                            visit(key, Layer::CAVES, glm::length(centre - camera) - CELL_SIZE * 0.71, CAVE_RADIUS);
                         }
                     }
                 }
@@ -199,8 +199,8 @@ namespace merutilm::biome {
                     requested[static_cast<size_t>(job.layer)].insert(job.key);
                     jobs.push_back(job);
                 }
-                // the plants first: dripstones take longer and are mostly out of sight
-                std::ranges::stable_partition(jobs, [](const Job &j) { return j.layer != Layer::DRIPSTONES; });
+                // the plants first: the caves take longer and are mostly out of sight
+                std::ranges::stable_partition(jobs, [](const Job &j) { return j.layer != Layer::CAVES; });
             }
             wake.notify_one();
         }
@@ -221,7 +221,7 @@ namespace merutilm::biome {
         stats.instances = 0;
         stats.treeCells = static_cast<uint32_t>(cells[0].size());
         stats.shrubCells = static_cast<uint32_t>(cells[1].size());
-        stats.dripstoneCells = static_cast<uint32_t>(cells[2].size());
+        stats.caveCells = static_cast<uint32_t>(cells[2].size());
         for (const auto &layer: cells) for (const auto &[key, instances]: layer) stats.instances += instances.size();
     }
 
@@ -344,12 +344,14 @@ namespace merutilm::biome {
             static constexpr Range RANGES[LAYERS] = {
                     {LOD0_DISTANCE, LOD1_DISTANCE, LOD2_DISTANCE, TREE_SHADOW_DISTANCE, 1e9f},
                     {SHRUB_LOD0_DISTANCE, SHRUB_LOD1_DISTANCE, 1e9f, SHRUB_SHADOW_DISTANCE, static_cast<float>(SHRUB_RADIUS)},
-                    {DRIPSTONE_LOD0_DISTANCE, DRIPSTONE_LOD1_DISTANCE, 1e9f, DRIPSTONE_SHADOW_DISTANCE, 1e9f}};
+                    {CAVE_LOD0_DISTANCE, CAVE_LOD1_DISTANCE, 1e9f, CAVE_SHADOW_DISTANCE, 1e9f}};
             const auto &[lod0, lod1, lod2, shadowDistance, drawDistance] = RANGES[static_cast<size_t>(in.layer)];
             if (distance > drawDistance) return;
             const TreeSpecies &species = defaultSpecies()[in.species];
-            const bool dripstone = species.archetype == TreeArchetype::DRIPSTONE;
-            const uint32_t wantLod = distance < lod0 ? 0 : (distance < lod1 ? 1 : (distance < lod2 ? 2 : 3));
+
+            // the small mushrooms are the large ones scaled down: coarser meshes will do sooner
+            const float seen = species.kind == InstanceKind::MUSHROOM ? distance / std::min(2.5f * in.scale, 1.0f) : distance;
+            const uint32_t wantLod = seen < lod0 ? 0 : (seen < lod1 ? 1 : (seen < lod2 ? 2 : 3));
             // pick the wanted LOD if ready, else the nearest ready one; request the wanted one
             uint32_t lod = wantLod;
             uint32_t index = meshIndex(in.species, in.variant, lod);
@@ -375,22 +377,24 @@ namespace merutilm::biome {
             const glm::vec3 relChunk = glm::vec3(in.position - chunkOrigin);
             // shadow casters: near instances regardless of the frustum (off-screen trees shade the view)
             if (distance < shadowDistance && tlasCount < tlasCapacity) {
-                const uint32_t shadowIndex = meshIndex(in.species, in.variant, distance < lod0 ? 0 : 1);
+                const uint32_t shadowIndex = meshIndex(in.species, in.variant, seen < lod0 ? 0 : 1);
                 const Mesh &shadow = meshes[shadowIndex].blas.valid() ? meshes[shadowIndex] : meshes[index];
                 if (shadow.blas.valid()) {
+                    const bool glowing = species.kind == InstanceKind::CRYSTAL || species.kind == InstanceKind::MUSHROOM;
                     const float c = std::cos(in.yaw) * in.scale, s = std::sin(in.yaw) * in.scale;
                     const VkTransformMatrixKHR transform = {
                             {{c, 0, s, relChunk.x}, {0, vertical, 0, relChunk.y}, {-s, 0, c, relChunk.z}}};
                     tlasInstances[tlasCount++] = vkh::AccelerationStructureUtils::makeInstance(
                             shadow.blas, transform,
-                            Constants::VEGETATION_INSTANCE_BIT | (species.rock ? Constants::ROCK_INSTANCE_BIT : 0u) | tlasCount,
+                            Constants::VEGETATION_INSTANCE_BIT | (species.rock ? Constants::ROCK_INSTANCE_BIT : 0u) |
+                                    (glowing ? Constants::GLOW_INSTANCE_BIT : 0u) | tlasCount,
                             Constants::VEGETATION_RAY_MASK);
                 }
             }
-            const bool hanging = dripstone && species.dripstone == DripstoneKind::STALACTITE;
-            if (!sphereVisible(planes, rel + glm::vec3(0, height * (hanging ? -0.5f : 0.5f), 0), radius)) return;
+            if (!sphereVisible(planes, rel + glm::vec3(0, height * (species.hanging ? -0.5f : 0.5f), 0), radius)) return;
+            const InstanceKind kind = species.cave ? species.kind : species.rock ? InstanceKind::ROCK : InstanceKind::PLANT;
             visible.push_back({distance, index, {glm::vec4(relChunk, in.yaw),
-                                       glm::vec4(in.scale, in.tint, dripstone ? 2.0f : species.rock ? 1.0f : 0.0f, in.stretch)}});
+                                       glm::vec4(in.scale, in.tint, static_cast<float>(kind), in.stretch)}});
         };
 
         if (!explicitInstances.empty()) {

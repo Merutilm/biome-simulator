@@ -32,8 +32,17 @@ namespace merutilm::biome {
         [[nodiscard]] uint32_t triangles() const { return static_cast<uint32_t>(indices.size() / 3); }
     };
 
-    enum class TreeArchetype { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE, BAMBOO };
+    enum class TreeArchetype { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE, BAMBOO, PRISMS };
     enum class DripstoneKind : uint8_t { STALACTITE, STALAGMITE, COLUMN };
+
+    /** How an instance is shaded: VegetationInstance.params.z (vegetation_common.glsl). From WET_ROCK on it stands in a cave. */
+    enum class InstanceKind : uint8_t { PLANT, ROCK, WET_ROCK, ICE, CRYSTAL, MUSHROOM, DRY_ROCK };
+
+    /** What placeCaveObjects places; the ones of ice in the order of the dripstones. */
+    enum class CaveSpecies : uint8_t {
+        STALACTITE, STALAGMITE, COLUMN, ICICLE, ICE_STALAGMITE, ICE_COLUMN,
+        CRYSTAL, HANGING_CRYSTAL, BASALT_COLUMNS, MUSHROOM, BOULDER, COUNT
+    };
     enum class CrownShape { ELLIPSOID, UMBRELLA, COLUMN, DOME };
 
     /** Parameters of one species (the global species pool of design §3.4 is a list of these). */
@@ -90,10 +99,14 @@ namespace merutilm::biome {
         bool drums = false;                   // round column of drums with a square capital, else a box
         bool broken = false;                  // no capital, a slanted fracture on top
         DripstoneKind dripstone = DripstoneKind::STALACTITE; // DRIPSTONE archetype only
+        InstanceKind kind = InstanceKind::PLANT;
+
+        // grows down from a ceiling
+        bool hanging = false;
     };
 
-    /** Index of the species of a dripstone kind in defaultSpecies(). */
-    uint32_t dripstoneSpecies(DripstoneKind kind);
+    /** Index of a species of the caves in defaultSpecies(). */
+    uint32_t caveSpecies(CaveSpecies species);
 
     /** A species of a biome that has its own list instead of what the climate brings. */
     struct FloraEntry {

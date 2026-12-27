@@ -5,6 +5,7 @@
 
 #include "OptionsMenu.hpp"
 #include "../render/DlssUpscaler.hpp"
+#include "../terrain/CaveBiome.hpp"
 #include "../terrain/Climate.hpp"
 #include "UiWidgets.hpp"
 
@@ -184,6 +185,8 @@ namespace merutilm::biome::ui {
         placeBiomes(false);
         group("바다, 물가, 산");
         placeBiomes(true);
+        group("동굴");
+        for (size_t b = 0; b < CAVE_BIOME_NAMES.size(); ++b) place(CAVE_BIOME_NAMES_KO[b], CAVE_BIOME_NAMES[b], CAVE_BIOME_COLORS[b]);
         group("장소");
         place("강", "river", WATER);
         place("호수", "lake", WATER);

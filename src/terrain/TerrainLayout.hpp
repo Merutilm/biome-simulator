@@ -36,6 +36,9 @@ namespace merutilm::biome {
         // TLAS instanceCustomIndex: terrain = chunk slot, vegetation = this bit | vegetation instance index
         static constexpr uint32_t VEGETATION_INSTANCE_BIT = 0x800000;
         static constexpr uint32_t ROCK_INSTANCE_BIT = 0x400000; // with VEGETATION_INSTANCE_BIT: boulders, dripstones
+
+        // with VEGETATION_INSTANCE_BIT: crystals (ROCK_INSTANCE_BIT, too) and mushrooms
+        static constexpr uint32_t GLOW_INSTANCE_BIT = 0x200000;
         static constexpr uint32_t BATCH_CHUNKS = 16;
         static constexpr uint32_t LOCAL_SIZE = 4;
         // density = (h - y) * 0.12 + noise * (1.2 + 2.5 m)  =>  the surface lies within +-31 m of h (caves only lower it)

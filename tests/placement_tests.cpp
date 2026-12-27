@@ -12,7 +12,7 @@
 #include "app/WeatherCycle.hpp"
 #include "terrain/RegionSearch.hpp"
 #include "terrain/SeaWaves.hpp"
-#include "vegetation/DripstonePlacement.hpp"
+#include "vegetation/CavePlacement.hpp"
 #include "vegetation/PlantPlacement.hpp"
 #include "vegetation/RuinPlacement.hpp"
 #include "vegetation/TreeGenerator.hpp"
@@ -122,6 +122,68 @@ namespace {
         }
         check(std::ranges::count(found, 0) == 0, "every biome is found");
         check(std::ranges::count(matching, 0) == 0, "the biomes stand where they were found");
+    }
+
+    // rounding far away from the origin: a few centimetres
+    constexpr float LOOSE = 0.05f;
+
+    /** Density between the corners of the 2 m voxels: the surface that is drawn. */
+    float drawnDensity(const glm::vec3 p, const uint32_t seed) {
+        const glm::vec3 q = p / Constants::BASE_VOXEL, cell = glm::floor(q), f = q - cell;
+        float sum = 0.0f;
+        for (int k = 0; k < 8; ++k) {
+            const glm::vec3 corner = {k & 1, k >> 1 & 1, k >> 2};
+            const glm::vec3 w = glm::mix(1.0f - f, f, corner);
+            sum += w.x * w.y * w.z * calc::terrain_density((cell + corner) * Constants::BASE_VOXEL, seed);
+        }
+        return sum;
+    }
+
+    /** Every cave biome is found, has the things it is made of, all rooted in the rock, and the shares always make up 1. */
+    void testCaveBiomes() {
+        constexpr uint32_t SEED = 3806370;
+        constexpr std::array WANTED = {CaveSpecies::STALACTITE, CaveSpecies::BOULDER, CaveSpecies::CRYSTAL, CaveSpecies::BASALT_COLUMNS,
+                                       CaveSpecies::BOULDER, CaveSpecies::STALAGMITE, CaveSpecies::MUSHROOM, CaveSpecies::ICICLE};
+        std::array<int, WANTED.size()> counts = {}, loose = {};
+        std::array<char, WANTED.size()> found = {}, whole = {};
+        {
+            std::vector<std::jthread> threads;
+            for (size_t b = 0; b < WANTED.size(); ++b) {
+                threads.emplace_back([&, b] {
+                    const auto begin = std::chrono::steady_clock::now();
+                    const auto spot = findCaveBiomeSpot(SEED, {0.0f, 0.0f}, static_cast<CaveBiome>(b), 1.7f);
+                    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+                    found[b] = spot.has_value();
+                    if (!spot) return;
+                    const glm::vec2 xz = {spot->eye.x, spot->eye.z};
+                    const float ground = calc::terrain_column(xz, SEED).height;
+                    const CaveShares there = climate::cave_shares(spot->eye, ground - static_cast<float>(spot->eye.y),
+                                                                  climate::cave_surroundings(climate::climate_column(xz, SEED), ground), SEED);
+                    float sum = 0.0f;
+                    for (const float share: there.shares) sum += share;
+                    whole[b] = std::abs(sum - 1.0f) < 1e-4f && there.shares[b] > 0.5f;
+                    if (!whole[b]) std::printf("       %s: sum %.4f, share %.2f\n", CAVE_BIOME_NAMES[b], sum, there.shares[b]);
+                    const glm::ivec3 cell = glm::ivec3(glm::floor(glm::vec3(spot->eye) / CAVE_CELL));
+                    size_t objects = 0;
+                    for (int k = 0; k < 27; ++k) {
+                        for (const CaveObject &o: placeCaveObjects(SEED, cell + glm::ivec3(k % 3, k / 3 % 3, k / 9) - 1)) {
+                            ++objects;
+                            counts[b] += o.kind == WANTED[b];
+                            loose[b] += drawnDensity(glm::vec3(o.position), SEED) < -LOOSE;
+                        }
+                    }
+                    std::printf("       %-15s (%.0f, %.0f, %.0f) %.0f m deep, %zu objects, %.1f s\n", CAVE_BIOME_NAMES[b], spot->eye.x, spot->eye.y,
+                                spot->eye.z, ground - spot->eye.y, objects, seconds);
+                });
+            }
+        }
+        for (size_t b = 0; b < WANTED.size(); ++b) {
+            if (counts[b] < 5 || loose[b] > 0) std::printf("       %s: %d wanted, %d loose\n", CAVE_BIOME_NAMES[b], counts[b], loose[b]);
+        }
+        check(std::ranges::count(found, 0) == 0, "every cave biome is found");
+        check(std::ranges::count(whole, 0) == 0, "the shares make up 1, most of it where it was found");
+        check(std::ranges::all_of(counts, [](const int n) { return n >= 5; }), "the caves hold what they are made of");
+        check(std::ranges::all_of(loose, [](const int n) { return n == 0; }), "everything in the caves is rooted");
     }
 
     /** The border between two zones is about 1 km wide, and the ground has no steps where the relief of a zone begins. */
@@ -287,12 +349,11 @@ namespace {
     void testPlacement() {
         checkPlacement(placePlants(1337, {591, 230}, false), 19, 17.306, "trees of a swamp cell at a border");
         checkPlacement(placePlants(1337, {-131, -532}, true), 24, 17.522, "shrubs of a peat cell");
-        const auto stones = placeDripstones(1337, {24, -6, -286});
-        checkPlacement(stones, 418, -360.790, "dripstones of a limestone cell");
+        const auto stones = placeCaveObjects(1337, {104, -3, -10});
+        checkPlacement(stones, 517, -168.030, "dripstones of a limestone cell");
         bool rooted = true;
-        for (const Dripstone &d: stones) {
-            // the root end lies in the rock; fine density, so allow the relief the 2 m grid cannot hold
-            rooted = rooted && calc::terrain_density(glm::vec3(d.position), 1337) > -0.5f;
+        for (const CaveObject &d: stones) {
+            rooted = rooted && drawnDensity(glm::vec3(d.position), 1337) > -LOOSE;
         }
         check(rooted, "dripstone roots lie in the rock");
     }
@@ -338,6 +399,7 @@ int main() {
     testCliffs();
     testWaterfalls();
     testBiomes();
+    testCaveBiomes();
     testBorders();
     testWeather();
     testPlacement();

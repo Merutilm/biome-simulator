@@ -79,7 +79,8 @@ int biomeGroundLayer(uint biome) {
     }
 }
 
-vec3 strataAlbedo(vec3 p) {
+// the rock of the caves, cave: caveShares there
+vec3 strataAlbedo(vec3 p, CaveShares cave) {
     float y = -p.y + 300.0 * gradientNoise(p / 900.0, 51u); // wavy layer boundaries
     float speck = gradientNoise(p * 1.7, 52u) * 0.5 + 0.5;
     float layers = gradientNoise(vec3(p.x / 40.0, p.y / 1.5, p.z / 40.0), 53u) * 0.5 + 0.5; // thin bedding planes
@@ -89,6 +90,12 @@ vec3 strataAlbedo(vec3 p) {
     vec3 hot = mix(vec3(0.08, 0.05, 0.045), vec3(0.14, 0.08, 0.06), speck);
     vec3 a = mix(limestone, granite, smoothstep(1200.0, 1800.0, y));
     a = mix(a, basalt, smoothstep(5600.0, 6400.0, y));
+
+    // the biomes with a rock of their own; halls, mushrooms and crystals stand in the one of their depth
+    float own = cave.granite + cave.basalt + cave.lava + cave.ice;
+    vec3 blueIce = mix(vec3(0.24, 0.50, 0.66), vec3(0.50, 0.74, 0.86), layers);
+    a = a * (1.0 - own) + granite * cave.granite + basalt * cave.basalt + hot * cave.lava + blueIce * cave.ice;
+    a *= 1.0 - 0.45 * cave.crystal;
     return mix(a, hot, smoothstep(10600.0, 11400.0, y));
 }
 
@@ -167,7 +174,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     InlandWater inland = column.water;
     float depth = surfaceDepth(p, n, surfaceReach(length(relPos)), column, inland, seed);
     float underground = smoothstep(6.0, 18.0, depth);
-    vec3 e = emission(p, n, depth, t);
+    CaveShares cave = NO_CAVE;
+    if (depth > 4.0) cave = caveShares(p, depth, caveSurroundings(column.temperature, column.humidity, column.zone, column.height), seed);
+    vec3 e = emission(p, n, depth, t, cave);
 
     vec3 geomN = n;
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
@@ -208,7 +217,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // rock colour: banded / blotchy at the 2 - 20 m scale (beds, weathering), warmer or cooler per outcrop
     vec3 rockTint = vec3(0.0);
     if (deep) {
-        rockTint = strataAlbedo(p);
+        rockTint = strataAlbedo(p, cave);
     } else if (rockW > 0.0) {
         float detail = gradientNoise(p * 0.35, 5u) * 0.5 + 0.5;
         float bands = gradientNoise(vec3(p.x * 0.02, p.y * 0.35, p.z * 0.02), 108u) * 0.5 + 0.5;
@@ -228,7 +237,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         float lava = groundShare(bs, BIOME_VOLCANIC), limestone = groundShare(bs, BIOME_KARST);
         rockTint = mix(rockTint, mix(vec3(0.085, 0.078, 0.078), vec3(0.17, 0.12, 0.10), detail * 0.5 + outcrop * 0.5), lava);
         rockTint = mix(rockTint, mix(vec3(0.42, 0.42, 0.39), vec3(0.62, 0.60, 0.55), detail * 0.4 + bands * 0.6), limestone);
-        if (strataW > 0.0) rockTint = mix(rockTint, strataAlbedo(p), strataW);
+        if (strataW > 0.0) rockTint = mix(rockTint, strataAlbedo(p, cave), strataW);
     }
     // snow: cold places, on anything but cliffs
     float extreme = extremeAltitude(p.y);
@@ -268,6 +277,18 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float ground = (1.0 - rockW) * (1.0 - snowCover);
     vec4 weights = vec4(ground * (1.0 - blend) * (1.0 - 0.8 * litter), ground * blend * (1.0 - 0.8 * litter), rockW,
                         snowCover > 0.0 ? snowCover * (1.0 - rockW * 0.5) : ground * 0.8 * litter);
+    if (deep) {
+        // on the bare rock: moss on what faces up, and black lava or the rubble of the granite
+        float lying = smoothstep(0.35, 0.75, n.y);
+        float moss = cave.mushroom * smoothstep(-0.35, 0.05, gradientNoise(p / 7.0, 165u) + 0.6 * lying - 0.25);
+        float rubble = cave.granite * lying * smoothstep(-0.05, 0.25, gradientNoise(p / 11.0, 166u));
+        bool molten = cave.lava > rubble;
+        layers.xy = ivec2(MAT_MOSS, molten ? MAT_LAVA_ROCK : MAT_GRAVEL);
+        weights = vec4(moss, molten ? cave.lava : rubble, 0.0, 0.0);
+        weights.z = max(1.0 - weights.x - weights.y, 0.0);
+        tint0 = mix(vec3(0.10, 0.17, 0.06), vec3(0.17, 0.20, 0.07), gradientNoise(p / 2.3, 167u) * 0.5 + 0.5);
+        tint1 = molten ? vec3(0.085, 0.066, 0.060) : rockTint * 0.85;
+    }
     vec4 tints[4] = vec4[4](vec4(tint0, 1.0), vec4(tint1, 1.0), vec4(rockTint, 1.0), vec4(1.0, 1.0, 1.0, 0.0));
     float texDetail = textured ? 1.0 - smoothstep(250.0, 1200.0, relDistance) : 0.0;
     vec3 chunkPos = relPos + scene.cameraFrac.xyz;
@@ -309,8 +330,25 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         albedo *= mix(1.0, cavity, 0.5);
     }
     if (underground > 0.0) {
-        if (textured) n = normalize(mix(n, caveRoughness(chunkPos, scene.cameraChunk.xyz, n, relDistance, cavity), underground));
-        float wetness = caveWetness(p, seed) * (1.0 - heatAt(p.y)) * underground; // the hot rock is dry
+        float broken = cave.granite + cave.basalt;
+        if (textured) {
+            // washed out limestone, granite broken along its joints, columns of basalt, ice that the air has polished
+            float washed = underground * (1.0 - cave.granite - 0.65 * cave.basalt) * (1.0 - 0.6 * cave.ice);
+            if (washed > 0.02) n = normalize(mix(n, caveRoughness(chunkPos, scene.cameraChunk.xyz, n, relDistance, cavity), washed));
+            if (cave.granite > 0.02) {
+                n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, 0.5 * cave.granite * underground, 1.0, relDistance, cavity);
+            }
+            n = basaltColumns(chunkPos, scene.cameraChunk.xyz, n, cave.basalt * underground, relDistance, albedo, cavity);
+        }
+
+        // the hot rock is dry, granite and basalt let little water through, in the ice it is frozen
+        float wetness = caveWetness(p, seed) * (1.0 - heatAt(p.y)) * underground * (1.0 - 0.6 * broken) * (1.0 - cave.lava) * (1.0 - cave.ice);
+        if (cave.ice > 0.0) {
+            // snow blown in and rime on what faces up, clear ice on the walls
+            float rime = smoothstep(0.55, 0.85, geomN.y) * smoothstep(-0.2, 0.2, gradientNoise(p / 5.0, 168u));
+            albedo = mix(albedo, vec3(0.80, 0.86, 0.90), 0.8 * rime * cave.ice * underground);
+            roughness = mix(roughness, mix(0.16, 0.8, rime), cave.ice * underground);
+        }
         caveSurface(p, geomN, wetness, albedo, n, roughness);
         cavity = mix(1.0, cavity, underground);
         albedo *= mix(1.0, cavity, 0.5); // grooves stay darker under the headlamp, too

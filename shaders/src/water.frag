@@ -107,6 +107,9 @@ void main() {
 
     SurfaceSample column = surfaceAt(p.xz);
 
+    // the caves below the land are dry; only where the open sea is near does it reach below the rock
+    if (!inland && column.height > SEA_LEVEL + 4.0 && lowestAround(p.xz, column.height) > SEA_LEVEL + 4.0) discard;
+
     // at a waterfall: no surface where the water falls (falling_water.vert draws it), foam around its foot
     float white = 0.0;
     float stirred = 0.0, broken = 0.0;

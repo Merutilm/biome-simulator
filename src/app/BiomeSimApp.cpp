@@ -272,6 +272,9 @@ namespace merutilm::biome {
             spot = findHighestPeak(seed, near, eyeHeight);
         } else if (std::strcmp(place, "cave") == 0) {
             spot = findCaveMouth(seed, near, eyeHeight);
+        } else if (const auto cave = std::ranges::find_if(CAVE_BIOME_NAMES, [&](const char *n) { return std::strcmp(n, place) == 0; });
+                   cave != CAVE_BIOME_NAMES.end()) {
+            spot = findCaveBiomeSpot(seed, near, static_cast<CaveBiome>(cave - CAVE_BIOME_NAMES.begin()), eyeHeight);
         } else if (std::strcmp(place, "waterfall") == 0) {
             spot = findWaterfall(seed, near, eyeHeight);
         } else {
@@ -764,7 +767,7 @@ namespace merutilm::biome {
         const StreamerStats &terrain = streamer->getStats();
         const VegetationLibrary::Stats &plants = vegetation->getStats();
         const bool world = pipelinesReady && !spawnSearch.valid();
-        const uint32_t planted = plants.treeCells + plants.shrubCells + plants.dripstoneCells + plants.meshes;
+        const uint32_t planted = plants.treeCells + plants.shrubCells + plants.caveCells + plants.meshes;
         return {{{.name = "셰이더 준비", .finished = finished, .total = submitted, .share = 0.3f},
                  {.name = "시작 지점 찾기", .finished = spawnRows, .total = SPAWN_SEARCH_ROWS, .share = 0.1f},
                  {.name = "지형 만들기",
@@ -1050,7 +1053,7 @@ namespace merutilm::biome {
             const GrassSystem::Stats &gs = grass->getStats();
             std::printf("[vegetation] cells %u + %u + %u, instances %llu, drawn %u in %u draws (%.2f M tris), shadow casters %u, "
                         "meshes %u (%.1f MiB, BLAS %.1f MiB)\n",
-                        vs.treeCells, vs.shrubCells, vs.dripstoneCells, static_cast<unsigned long long>(vs.instances), vs.drawn, vs.draws,
+                        vs.treeCells, vs.shrubCells, vs.caveCells, static_cast<unsigned long long>(vs.instances), vs.drawn, vs.draws,
                         static_cast<double>(vs.drawnTriangles) / 1e6, vs.shadowCasters, vs.meshes,
                         static_cast<double>(vs.meshBytes) / (1024.0 * 1024.0),
                         static_cast<double>(vs.blasBytes) / (1024.0 * 1024.0));

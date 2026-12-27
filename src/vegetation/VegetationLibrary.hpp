@@ -19,7 +19,7 @@ namespace merutilm::biome {
     /** Per-instance data read by vegetation.vert (gl_InstanceIndex = frame slice + instance). */
     struct VegetationInstanceGpu {
         glm::vec4 positionYaw; // xyz: position relative to the camera's LOD-0 chunk origin, w: yaw (rad)
-        glm::vec4 params;      // x: scale, y: albedo tint, z: 0 plant, 1 rock, 2 dripstone, w: vertical / horizontal scale
+        glm::vec4 params;      // x: scale, y: albedo tint, z: InstanceKind, w: vertical / horizontal scale
     };
     static_assert(sizeof(VegetationInstanceGpu) == 32);
 
@@ -28,7 +28,7 @@ namespace merutilm::biome {
      * Placement: deterministic per 64 m cell on a worker thread (jittered grid hash -> climate / biome -> density
      * acceptance -> species by climate fitness -> ground height). Layers: trees (cells within TREE_RADIUS) and
      * understory shrubs (cells within SHRUB_RADIUS, denser).
-     * Dripstones (placeDripstones) form a third layer in cubic cells, only while the camera is near the caves.
+     * What stands in the caves (placeCaveObjects) forms a third layer in cubic cells, only while the camera is near the caves.
      * Meshes: generated on first use per (species, variant, LOD) on the main thread within a per-frame budget;
      * instances whose mesh is not ready yet fall back to another ready LOD or wait.
      * Drawing: per frame, LOD by distance, frustum culling, grouped by mesh into instanced draws.
@@ -37,28 +37,28 @@ namespace merutilm::biome {
      */
     class VegetationLibrary {
     public:
-        static constexpr double CELL_SIZE = 64.0; // = PLANT_CELL = DRIPSTONE_CELL
+        static constexpr double CELL_SIZE = 64.0; // = PLANT_CELL = CAVE_CELL
         static constexpr double TREE_RADIUS = 720.0;
         static constexpr double SHRUB_RADIUS = 240.0;
-        static constexpr double DRIPSTONE_RADIUS = 100.0;
-        static constexpr double DRIPSTONE_MAX_ALTITUDE = 5.0; // m above the ground where they are still placed
+        static constexpr double CAVE_RADIUS = 100.0;
+        static constexpr double CAVE_MAX_ALTITUDE = 5.0; // m above the ground where they are still placed
         static constexpr float LOD0_DISTANCE = 45.0f;
         static constexpr float LOD1_DISTANCE = 200.0f;
         static constexpr float LOD2_DISTANCE = 380.0f; // the smaller plants have no LOD 3
         static constexpr float SHRUB_LOD0_DISTANCE = 22.0f;
         static constexpr float SHRUB_LOD1_DISTANCE = 80.0f;
-        static constexpr float DRIPSTONE_LOD0_DISTANCE = 12.0f;
-        static constexpr float DRIPSTONE_LOD1_DISTANCE = 35.0f;
+        static constexpr float CAVE_LOD0_DISTANCE = 12.0f;
+        static constexpr float CAVE_LOD1_DISTANCE = 35.0f;
         static constexpr float TREE_SHADOW_DISTANCE = 260.0f;
         static constexpr float SHRUB_SHADOW_DISTANCE = 60.0f;
-        static constexpr float DRIPSTONE_SHADOW_DISTANCE = 60.0f;
+        static constexpr float CAVE_SHADOW_DISTANCE = 60.0f;
         static constexpr uint32_t VERTEX_CAPACITY = 6u << 20; // 96 MiB
         static constexpr uint32_t INDEX_CAPACITY = 18u << 20; // 72 MiB
 
-        enum class Layer : uint8_t { TREES, SHRUBS, DRIPSTONES };
+        enum class Layer : uint8_t { TREES, SHRUBS, CAVES };
         static constexpr size_t LAYERS = 3;
 
-        /** Placement cell: columns (y = 0) for the plants, cubes for the dripstones. */
+        /** Placement cell: columns (y = 0) for the plants, cubes for the caves. */
         struct CellKey {
             int32_t x = 0, y = 0, z = 0;
 
@@ -95,7 +95,7 @@ namespace merutilm::biome {
         };
 
         struct Stats {
-            uint32_t treeCells = 0, shrubCells = 0, dripstoneCells = 0, pendingJobs = 0;
+            uint32_t treeCells = 0, shrubCells = 0, caveCells = 0, pendingJobs = 0;
             uint32_t pendingMeshes = 0;
             uint64_t instances = 0;
             uint32_t drawn = 0, draws = 0, shadowCasters = 0;

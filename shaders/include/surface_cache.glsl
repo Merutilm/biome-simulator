@@ -60,6 +60,16 @@ SurfaceSample surfaceAt(vec2 xz) {
     return s;
 }
 
+/** The lowest ground around xz as far as a cliff may hang over it (height: the ground at xz itself). */
+float lowestAround(vec2 xz, float height) {
+    const float OVERHANG = 18.0;
+    for (int k = 0; k < 4; ++k) {
+        vec2 side = OVERHANG * (k < 2 ? vec2(float(2 * k - 1), 0.0) : vec2(0.0, float(2 * k - 5)));
+        height = min(height, surfaceAt(xz + side).height);
+    }
+    return height;
+}
+
 /**
  * Depth (m) of the surface point p with normal n below the terrain without caves: about 0 on the surface, the rock
  * cover on cave walls. s: surfaceAt(p.xz).
@@ -77,13 +87,7 @@ float surfaceDepth(vec3 p, vec3 n, float reach, SurfaceSample s, inout InlandWat
     depth = min(depth, front.height - p.y);
 
     // under an overhang the ground in front of the cliff lies farther away than the reach
-    const float OVERHANG = 18.0;
-    if (depth > 4.0 && depth < 200.0) {
-        for (int k = 0; k < 4; ++k) {
-            vec2 side = OVERHANG * (k < 2 ? vec2(float(2 * k - 1), 0.0) : vec2(0.0, float(2 * k - 5)));
-            depth = min(depth, surfaceAt(p.xz + side).height - p.y);
-        }
-    }
+    if (depth > 4.0 && depth < 200.0) depth = lowestAround(p.xz, p.y + depth) - p.y;
     return depth + noise;
 }
 
