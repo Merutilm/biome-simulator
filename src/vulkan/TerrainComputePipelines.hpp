@@ -43,10 +43,10 @@ namespace merutilm::biome {
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
     };
 
-    /** binding 0: batch density scratch (write) */
+    /** binding 0: batch density scratch (write), 1: DrainageBuffer */
     struct CPCChunkDensity final : CPCTerrainBase {
         explicit CPCChunkDensity(vkh::Engine &engine, vkh::WindowContext &wc) :
-            CPCTerrainBase(engine, wc, "chunk_density.comp", 1) {}
+            CPCTerrainBase(engine, wc, "chunk_density.comp", 2) {}
     };
 
     /** binding 0: scratch (read), 1: vertex pool (write), 2: per-slot counters (atomic), 3: uint16 index pool (write),

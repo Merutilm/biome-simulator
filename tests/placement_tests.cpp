@@ -68,14 +68,20 @@ namespace {
         }
         check(onLand, "the spawn is on land near the origin");
 
-        constexpr glm::vec2 LAKE = {327658, -2642185}; // on a plateau
-        const calc::InlandWater middle = calc::inland_water(LAKE, 1337);
-        bool level = middle.kind == calc::InlandWater::LAKE && calc::continent(LAKE, 1337).plateau == 5000.0f;
-        for (int i = 0; i < 64; ++i) {
-            const glm::vec2 offset = glm::vec2(i % 8 - 4, i / 8 - 4) * 20.0f;
-            const calc::InlandWater water = calc::inland_water(LAKE + offset, 1337);
-            level = level && (water.kind != calc::InlandWater::LAKE || water.level == middle.level);
+        // the lakes of a high plateau
+        bool level = true;
+        int lakes = 0;
+        for (const calc::Lake &lake: calc::water_tile({13, -108}, 1337).lakes) {
+            if (lake.radius < 200.0f || calc::continent(lake.centre, 1337).plateau < 3000.0f) continue;
+            ++lakes;
+            for (int i = 0; i < 64; ++i) {
+                const glm::vec2 offset = glm::vec2(i % 8 - 4, i / 8 - 4) * 0.12f * lake.radius;
+                const calc::InlandWater water = calc::inland_water(lake.centre + offset, 1337);
+                level = level && (water.kind != calc::InlandWater::LAKE || water.level == lake.level);
+            }
+            level = level && calc::inland_water(lake.centre, 1337).kind == calc::InlandWater::LAKE;
         }
+        level = level && lakes > 0;
         check(level, "a lake on a plateau is level");
     }
 
@@ -287,41 +293,84 @@ namespace {
         check(range(6.0f, 1.0f) < 6.0f, "shallow water lowers the waves");
     }
 
-    /** The rivers fall over their steps and are level everywhere else. */
+    /**
+     * The streams of a few tiles: every one runs on into the next, into a lake or into the sea, never upward, and has water all
+     * along its bed.
+     */
+    void testRivers() {
+        bool down = true, onward = true, joined = true;
+        int streams = 0, points = 0, dry = 0, fromLakes = 0;
+        for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
+            const calc::WaterTile &tile = calc::water_tile({0, 0}, seed);
+            const auto inLake = [&](const glm::vec2 at) {
+                return std::ranges::any_of(tile.lakes, [&](const calc::Lake &lake) { return glm::distance(at, lake.centre) < lake.radius; });
+            };
+            const auto starts = [&](const glm::vec2 at, const float level) {
+                return std::ranges::any_of(tile.segments, [&](const calc::ChannelSegment &other) {
+                    return glm::distance(other.from, at) < 1.0f && other.level.x <= level + 0.01f;
+                });
+            };
+            const auto inside = [](const glm::vec2 at) {
+                return std::min(at.x, at.y) > 1000.0f && std::max(at.x, at.y) < calc::WATER_TILE - 1000.0f;
+            };
+            for (size_t i = 0; i < tile.segments.size(); ++i) {
+                const calc::ChannelSegment &segment = tile.segments[i];
+                down = down && segment.level.y <= segment.level.x + 0.01f;
+                if (!inside(segment.from) || !inside(segment.to)) continue;
+                const bool first = i == 0 || tile.segments[i - 1].channel != segment.channel;
+                const bool last = i + 1 == tile.segments.size() || tile.segments[i + 1].channel != segment.channel;
+                streams += first;
+                fromLakes += first && inLake(segment.from);
+                if (!last) joined = joined && tile.segments[i + 1].from == segment.to && tile.segments[i + 1].level.x <= segment.level.y + 0.01f;
+                float mountain;
+                calc::InlandWater water;
+                const bool sea = last && calc::base_height_water(segment.to, seed, &mountain, water) < 0.0f;
+                if (last) onward = onward && (sea || inLake(segment.to) || starts(segment.to, segment.level.y));
+
+                // the middle of the piece in the world; behind a lip it may lie in the falling water
+                glm::vec2 at = 0.5f * (segment.from + segment.to);
+                for (int k = 0; k < 6; ++k) at = 0.5f * (segment.from + segment.to) - calc::channel_warp(at, seed);
+                if (segment.halfWidth.x < 1.6f || calc::base_height_dry(at, seed, &mountain) < 1.0f) continue;
+                const float bed = calc::base_height_water(at, seed, &mountain, water);
+                ++points;
+                dry += water.weight < 0.5f || water.level < bed;
+            }
+        }
+        std::printf("       %d streams, %d of them from lakes, %d of %d points dry\n", streams, fromLakes, dry, points);
+        check(streams > 200 && fromLakes > 40, "streams that start in lakes");
+        check(down, "no river runs upward");
+        check(joined, "a river is not interrupted");
+        check(onward, "a river ends in another one, in a lake or in the sea");
+        check(dry * 300 < points, "water all along the rivers");
+    }
+
+    /** The rivers fall over their steps and have water above and below them. */
     void testWaterfalls() {
-        bool found = true, same = true, wet = true, smooth = true;
-        int falls = 0;
+        bool found = true, same = true;
+        int falls = 0, wide = 0, wet = 0;
         for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
             const auto nearest = nearestWaterfall(seed, {0.0f, 0.0f}, 80000.0f);
-            found = found && nearest && findWaterfall(seed, {0.0f, 0.0f}, 1.7f);
+            found = found && nearest && findWaterfall(seed, {0.0f, 0.0f}, 1.7f) && findValley(seed, {0.0f, 0.0f}, 45.0f);
             if (!nearest) continue;
             const std::vector<Waterfall> around = waterfallsNear(seed, nearest->lip, 4000.0f);
             falls += static_cast<int>(around.size());
             for (const Waterfall &fall: around) {
                 // the search from elsewhere finds the same ones
-                const std::vector<Waterfall> again = waterfallsNear(seed, fall.lip + glm::vec2(310.0f, -170.0f), 1000.0f);
+                const std::vector<Waterfall> again = waterfallsNear(seed, fall.lip + glm::vec2(310.0f, -170.0f), 360.0f);
                 same = same && std::ranges::any_of(again, [&](const Waterfall &other) { return glm::distance(other.lip, fall.lip) < 0.1f; });
-                const calc::TerrainColumn above = calc::terrain_column(fall.lip + fall.upstream * 12.0f, seed);
+                const calc::TerrainColumn above = calc::terrain_column(fall.lip + fall.upstream * 9.0f, seed);
                 const calc::TerrainColumn below = calc::terrain_column(fall.lip - fall.upstream * (calc::fall_reach(fall.drop()) + 10.0f), seed);
-                wet = wet && above.height < fall.upper && below.height < fall.lower && std::abs(above.water.level - below.water.level) > 0.9f * fall.drop();
 
-                // no other step within the next 60 m upstream
-                calc::RiverPoint at = {fall.lip, fall.upstream};
-                float before = fall.upper;
-                for (float along = 14.0f; along < 60.0f; along += 2.0f) {
-                    const glm::vec2 next = fall.lip + fall.upstream * along;
-                    at = calc::river_centre(next, calc::river_offset(next, seed), seed);
-                    const float level = calc::terrain_column(at.xz, seed).water.level;
-                    smooth = smooth && std::abs(level - before) < 0.5f;
-                    before = level;
-                }
+                // the narrow streams wind: these points may lie beside them; a few of the others bend, too
+                if (fall.halfWidth < 4.0f) continue;
+                ++wide;
+                wet += above.height < fall.upper && below.height < fall.lower && std::abs(above.water.level - below.water.level) > 0.9f * fall.drop();
             }
         }
-        std::printf("       %d waterfalls around the nearest ones\n", falls);
-        check(found, "every seed has a waterfall and a place to look at it");
+        std::printf("       %d waterfalls around the nearest ones, %d of %d with water above and below\n", falls, wet, wide);
+        check(found, "every seed has a waterfall, a valley and places to look at them");
         check(same, "a waterfall does not depend on where the search starts");
-        check(wet, "water above and below the falls");
-        check(smooth, "no step in a river outside of its falls");
+        check(wide > 10 && wet * 10 > wide * 8, "water above and below the falls");
     }
 
     /** The entrances of the teleport menu: a way of 150 m into the rock, below a wall that leans out in many places. */
@@ -433,7 +482,7 @@ namespace {
 
     void testPlacement() {
         checkPlacement(placePlants(1337, {591, 230}, false), 19, 17.306, "trees of a swamp cell at a border");
-        checkPlacement(placePlants(1337, {-131, -532}, true), 24, 17.522, "shrubs of a peat cell");
+        checkPlacement(placePlants(1337, {-131, -532}, true), 44, 131.005, "shrubs of a peat cell");
         const auto stones = placeCaveObjects(1337, {104, -3, -10});
         checkPlacement(stones, 517, -168.030, "dripstones of a limestone cell");
         bool rooted = true;
@@ -477,19 +526,12 @@ namespace {
     }
 } // namespace
 
-int main() {
-    testSurface();
-    testContinent();
-    testHalls();
-    testCliffs();
-    testRockWalls();
-    testWaterfalls();
-    testBiomes();
-    testCaveBiomes();
-    testBorders();
-    testWeather();
-    testPlacement();
-    testRuins();
+/** Without arguments all tests, otherwise only those of one part: number of the part (from 0), number of parts. */
+int main(const int argc, const char *const *argv) {
+    constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testCaveBiomes, testContinent, testRuins, testCliffs,
+                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement};
+    const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
+    for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

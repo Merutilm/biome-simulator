@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "WorldMap.hpp"
@@ -12,7 +13,7 @@
 
 namespace merutilm::biome {
 
-    WorldMap::WorldMap(vkh::Engine &engine) : engine(engine) {
+    WorldMap::WorldMap(vkh::Engine &engine, vkh::WindowContext &wc) : engine(engine), waterNet(engine, wc, 7) {
         image = vkh::ImageContext::createContext(engine.getCore(),
                                                  {.imageType = VK_IMAGE_TYPE_2D,
                                                   .imageViewType = VK_IMAGE_VIEW_TYPE_2D,
@@ -36,16 +37,18 @@ namespace merutilm::biome {
                   .texel = static_cast<float>(view.metresPerPixel * pixelsPerTexel),
                   .seed = seed,
                   .size = glm::min(glm::ivec2(glm::ceil(window / pixelsPerTexel)), glm::ivec2(WIDTH, HEIGHT))};
+        stale = waterNet.follow(glm::vec2(view.centre), seed, false) || stale;
     }
 
     void WorldMap::cmdUpdate(const VkCommandBuffer cbh, const uint32_t frameIndex, CPCWorldMap &pass) {
-        if (filled && wanted == drawn) return;
+        if (filled && !stale && wanted == drawn) return;
         SurfaceCache::cmdTransition(cbh, image, 1, true, filled);
         pass.setArea(wanted);
         pass.cmdRender(cbh, frameIndex, {});
         SurfaceCache::cmdTransition(cbh, image, 1, false, true);
         drawn = wanted;
         filled = true;
+        stale = false;
     }
 
     VkDescriptorSet WorldMap::getTexture() {

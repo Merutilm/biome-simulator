@@ -5,6 +5,7 @@
 // CPU reference of shaders/include/density.glsl. Keep the two in lockstep (same operation order).
 
 #pragma once
+#include "Drainage.hpp"
 #include <cmath>
 #include <cstdint>
 #include <algorithm>
@@ -468,7 +469,6 @@ namespace merutilm::biome::calc {
     }
 
     // ---------------- rivers and lakes (shaders/include/density.glsl: carveWater) ----------------
-    inline constexpr float RIVER_MAX_RELIEF = 300.0f;
     inline constexpr float LAKE_CELL = 9000.0f;
 
     struct InlandWater {
@@ -480,18 +480,6 @@ namespace merutilm::biome::calc {
         // 0 .. 1, at and near a river or a lake: the cliffs and the relief of the zones keep away from it
         float reach = 0.0f;
     };
-
-    /** Distance (m, roughly) to the centre line of the nearest river: every ~18 km one, winding in bends of 2 km. */
-    inline float river_offset(const glm::vec2 xz, const uint32_t seed) {
-        const glm::vec2 warp = {gradient_noise(glm::vec3(xz / 8500.0f, 22.5f), seed + 91u),
-                                gradient_noise(glm::vec3(xz / 8500.0f, 23.5f), seed + 92u)};
-        const float n = gradient_noise(glm::vec3((xz + warp * 4500.0f) / 18000.0f, 21.5f), seed + 90u);
-        const float bends = gradient_noise(glm::vec3(xz / 2200.0f, 24.5f), seed + 93u);
-        return n * 11000.0f + bends * 260.0f;
-    }
-
-    /** m to the centre line of the nearest river. */
-    inline float river_distance(const glm::vec2 xz, const uint32_t seed) { return std::abs(river_offset(xz, seed)); }
 
     // cliffs: metres around their line where the wall can stand
     inline constexpr float CLIFF_REACH = 24.0f;
@@ -528,60 +516,18 @@ namespace merutilm::biome::calc {
         CliffLine line = {};
     };
 
-    /** Height of the step of the river beds between terrace step - 1 and step: about every 32 m a layer of hard rock. */
-    inline float river_step(const int step, const uint32_t seed) {
-        const float shift = step < 1 ? 0.0f : static_cast<float>(hash_lattice({step, 19, 0}, seed + 170u) & 255u) / 255.0f - 0.5f;
-        return 12.0f + 32.0f * static_cast<float>(step) + 18.0f * shift;
-    }
-
-    /** Level of the river on the terrace that starts at height start: almost flat until the next step. */
-    inline float terrace_level(const float start, const float level) { return start + 0.12f * (level - start); }
-
     /** m from the lip to the foot of the falling water. */
     inline float fall_reach(const float drop) { return std::sqrt(std::max(drop, 0.0f)); }
 
-    /** A point of the centre line of a river. */
-    struct RiverPoint {
-        glm::vec2 xz;
-
-        // direction along the river, unit length
-        glm::vec2 along;
-    };
-
-    /** Nearest point of the centre line, offset: river_offset(xz). */
-    inline RiverPoint river_centre(const glm::vec2 xz, const float offset, const uint32_t seed) {
-        constexpr float E = 4.0f;
-        constexpr std::array STEPS = {glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1)};
-        glm::vec2 g(0.0f);
-        for (const glm::vec2 step: STEPS) g += step * river_offset(xz + step * E, seed);
-        g /= 2.0f * E;
-        const float square = std::max(glm::dot(g, g), 1e-4f);
-        return {xz - g / square * offset, glm::vec2(-g.y, g.x) / std::sqrt(square)};
-    }
-
-    /** Level of a river without its steps, on the centre line. */
-    inline float river_level(const glm::vec2 centre, const Continent &at, const uint32_t seed) {
-        return std::max(0.15f, continent_level(centre, at, seed) * 0.85f - 0.7f) + plateau_swell(centre, at.plateau, seed);
-    }
-
     /** Channel and valley of a river at a point. */
     struct RiverProfile {
+        // m, the ground without the river
         float land;
         float halfWidth;
 
         // m to the centre line
         float t;
-
-        // m to the rim of the valley at the level without steps
-        float valley;
-        float depth;
     };
-
-    // m, more than any river lies below the level without steps
-    inline constexpr float LARGEST_CUT = 45.0f;
-
-    /** m to the rim of the valley: a river that cut deeper has a wider one. */
-    inline float river_valley(const RiverProfile &river, const float cut) { return river.valley + 0.9f * std::max(cut, 0.0f); }
 
     /** m by which the lip of a waterfall lies farther downstream here: no straight edge. */
     inline float lip_shift(const glm::vec2 xz, const uint32_t seed) {
@@ -589,15 +535,22 @@ namespace merutilm::biome::calc {
                2.5f * gradient_noise(glm::vec3(xz / 5.0f, 27.5f), seed + 172u);
     }
 
-    /** Bed and banks of a river of this level. cut: how far the level lies below the one without steps. */
-    inline float river_bed(const RiverProfile &river, const float level, const float cut) {
-        const float x = river.t / river.halfWidth;
-        const float h = river.t < river.halfWidth
-                            ? std::min(river.land, level + 0.4f - (river.depth + 0.4f) * (1.0f - x * x))
-                            : level + 0.4f + (river.land - level - 0.4f) * glm::smoothstep(river.halfWidth, river_valley(river, cut), river.t);
+    /** m to the rim of the valley, at most 334: the deeper the river cut into the land, the wider. */
+    inline float river_valley(const RiverProfile &river, const float level) {
+        return 1.6f * river.halfWidth + 6.0f + std::min(2.2f * std::abs(river.land - level), 270.0f);
+    }
 
-        // toward the source and the dry land the bed rises out of the water and the valley closes
-        return glm::mix(river.land, h, glm::smoothstep(1.5f, 12.0f, river.halfWidth));
+    /** 0 .. 1: at the source the bed rises out of the water and the valley closes. */
+    inline float river_open(const float halfWidth) { return glm::smoothstep(0.3f, 1.5f, halfWidth); }
+
+    /** Bed and banks of a river of this level. */
+    inline float river_bed(const RiverProfile &river, const float level) {
+        const float x = river.t / river.halfWidth;
+        const float depth = 1.5f + 0.07f * river.halfWidth;
+        const float h = river.t < river.halfWidth
+                            ? std::min(river.land, level + 0.4f - depth * (1.0f - x * x))
+                            : level + 0.4f + (river.land - level - 0.4f) * glm::smoothstep(river.halfWidth, river_valley(river, level), river.t);
+        return glm::mix(river.land, h, river_open(river.halfWidth));
     }
 
     /** The lake that may lie in a square of LAKE_CELL; false: none there. */
@@ -609,125 +562,165 @@ namespace merutilm::biome::calc {
         return (h & 255u) < 128u;
     }
 
-    /**
-     * Rivers from the foothills to the coast and dammed basin lakes carved into the land; see density.glsl. None on the
-     * slopes of the plateaus: the water would lie tilted.
-     */
-    inline float carve_water(const glm::vec2 xz, const float land, const float level, const Continent &at, const uint32_t seed,
-                             InlandWater &water, Cliff &fall) {
-        water = {};
-        fall = {};
-        float h = land;
-        const float hum = climate_humidity(xz, seed);
-        const float Wp = std::max(0.15f, level * 0.85f - 0.7f);
-        const float relief = land - plateau_swell(xz, at.plateau, seed) - Wp;
-        const float halfW = glm::mix(6.0f, 36.0f, 1.0f - glm::smoothstep(4.0f, 180.0f, Wp)) *
-                            glm::smoothstep(0.12f, 0.32f, hum) *
-                            (1.0f - glm::smoothstep(RIVER_MAX_RELIEF * 0.55f, RIVER_MAX_RELIEF, relief)) *
-                            glm::smoothstep(-4.0f, 1.0f, land) * at.flatness;
-        if (halfW > 1.5f) {
-            const float offset = river_offset(xz, seed);
-            const float t = std::abs(offset);
-            const RiverProfile river = {.land = land,
-                                        .halfWidth = halfW,
-                                        .t = t,
-                                        .valley = halfW * 1.6f + 4.0f * std::max(relief, 0.0f) + 6.0f,
-                                        .depth = 0.8f + halfW * 0.08f};
-            const float open = glm::smoothstep(1.5f, 12.0f, halfW);
+    /** Basin and shore of a lake, carved into the ground h. */
+    inline float carve_lake(const glm::vec2 xz, const Lake &lake, float h, const uint32_t seed, InlandWater &water) {
+        float r = glm::distance(xz, lake.centre) / lake.radius;
 
-            // no other cliffs along the river: they would cut its valley
-            const float rim = river_valley(river, LARGEST_CUT);
-            water.reach = open * (1.0f - glm::smoothstep(rim, rim + 150.0f, t));
-            if (t < rim) {
-                const RiverPoint centre = river_centre(xz, offset, seed);
-                const float W = river_level(centre.xz, at, seed);
-
-                // the terrace of this level, and the nearest step
-                int k = static_cast<int>(std::floor((W - river_step(0, seed)) / 32.0f));
-                if (W < river_step(k, seed)) --k;
-                else if (W >= river_step(k + 1, seed)) ++k;
-                const float steps = k < 0 ? 0.0f : glm::smoothstep(9.0f, 14.0f, halfW);
-                float surface = glm::mix(W, terrace_level(river_step(k, seed), W), steps);
-                const bool above = k > 0 && W - river_step(k, seed) < river_step(k + 1, seed) - W;
-                const int next = above ? k : k + 1;
-                const float away = W - river_step(next, seed);
-                if (steps > 0.0f && std::abs(away) < 3.0f) {
-                    // the slope of the level along the river places the lip
-                    constexpr float E = 8.0f;
-                    const float slope = (river_level(centre.xz + centre.along * E, at, seed) - W) / E;
-                    const float upper = glm::mix(W, terrace_level(river_step(next, seed), std::max(W, river_step(next, seed))), steps);
-                    const float lower = glm::mix(W, terrace_level(river_step(next - 1, seed), W), steps);
-                    fall.fall = true;
-                    fall.line.distance = away / std::max(std::abs(slope), 0.002f) + lip_shift(xz, seed);
-                    fall.line.inward = slope < 0.0f ? -centre.along : centre.along;
-
-                    // the pool the water digs
-                    const float pool = (fall.line.distance + 9.0f) / 8.0f;
-                    const float dug = t < halfW ? (0.12f * (upper - lower) * std::exp(-pool * pool)) * (1.0f - t / halfW) : 0.0f;
-                    h = river_bed(river, lower, W - lower) - dug;
-                    fall.rise = std::max(river_bed(river, upper, W - upper) - h, 0.0f);
-                    const float fallen = glm::clamp(-fall.line.distance / fall_reach(upper - lower), 0.0f, 1.0f);
-                    surface = glm::mix(upper, lower, fallen * fallen);
-                } else {
-                    h = river_bed(river, surface, W - surface);
-                }
-                water.level = surface;
-                water.weight = open * (1.0f - glm::smoothstep(halfW, river_valley(river, W - surface), t)) * glm::smoothstep(0.0f, 1.5f, land);
-                water.kind = InlandWater::RIVER;
-            }
+        // open ground around the lake, for the cliffs and the relief of the zones
+        water.reach = std::max(water.reach, 1.0f - glm::smoothstep(1.3f, 3.0f, r));
+        if (r >= 1.7f) return h;
+        r /= 1.0f + 0.22f * gradient_noise(glm::vec3(xz / 160.0f, 25.5f), seed + 96u) + 0.1f * gradient_noise(glm::vec3(xz / 45.0f, 26.5f), seed + 97u);
+        if (r >= 1.6f) return h;
+        if (r < 1.0f) h = std::min(h, lake.level - (2.0f + lake.radius * 0.035f) * (1.0f - r * r) + 0.3f * glm::smoothstep(0.8f, 1.0f, r));
+        else {
+            // the shore: a graded beach and a dam where the ground is lower than the water
+            const float beach = lake.level + 0.3f + (r - 1.0f) * lake.radius * 0.05f;
+            const float upper = glm::mix(lake.level + 0.3f, h, glm::smoothstep(1.0f, 1.45f, r));
+            const float lower = std::min(beach, h + 8.0f) - glm::smoothstep(1.3f, 1.6f, r) * 1000.0f;
+            h = std::max(std::min(h, upper), lower);
         }
-        const glm::ivec2 cell = glm::ivec2(glm::floor(xz / LAKE_CELL));
-        glm::vec2 centre;
-        float radius;
-        if (lake_in_cell(cell, seed, centre, radius)) {
-            float r = glm::length(xz - centre) / radius;
-
-            // open ground around the lake, for the cliffs and the relief of the zones
-            water.reach = std::max(water.reach, 1.0f - glm::smoothstep(1.3f, 3.0f, r));
-            if (r < 1.7f) {
-                const float shore = 1.0f + 0.22f * gradient_noise(glm::vec3(xz / 160.0f, 25.5f), seed + 96u) +
-                                    0.1f * gradient_noise(glm::vec3(xz / 45.0f, 26.5f), seed + 97u);
-                r /= shore;
-                // one per lake: a level that varied inside would tilt it
-                const Continent atCentre = continent(centre, seed);
-                constexpr float D = 0.7071f;
-                constexpr std::array SIDES = {glm::vec2(0, 0), glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1),
-                                              glm::vec2(D, D), glm::vec2(-D, D), glm::vec2(D, -D), glm::vec2(-D, -D)};
-                float cm = 0.0f, centreLand = 0.0f, centreLevel = 0.0f, rim = 1e9f;
-                for (size_t i = 0; i < SIDES.size(); ++i) { // a loop for the shader compiler, see density.glsl
-                    float sideMountain, sideLevel;
-                    const float sideLand = raw_land(centre + SIDES[i] * (radius * 1.2f), atCentre, seed, &sideMountain, &sideLevel);
-                    if (i == 0) {
-                        centreLand = sideLand;
-                        cm = sideMountain;
-                        centreLevel = sideLevel;
-                    } else {
-                        rim = std::min(rim, sideLand);
-                    }
-                }
-                const float L = std::min(centreLand - 1.5f, rim - 1.0f);
-
-                // a river valley (its width as above, with a margin) would drain the lake
-                const float above = centreLand - plateau_swell(centre, atCentre.plateau, seed) - centreLevel * 0.85f;
-                const bool drained = river_distance(centre, seed) < radius * 2.4f + 6.0f * std::max(above, 0.0f) + 100.0f;
-                if (!drained && atCentre.flatness >= 1.0f && L > 2.0f && L < 2600.0f && cm < 0.55f && centreLand - L < 40.0f && r < 1.6f) {
-                    const float depth = 2.0f + radius * 0.035f;
-                    if (r < 1.0f) {
-                        h = std::min(h, L - depth * (1.0f - r * r) + 0.3f * glm::smoothstep(0.8f, 1.0f, r));
-                    }
-                    if (r >= 1.0f) { // shore ring: graded beach + dam (density.glsl)
-                        const float beach = L + 0.3f + (r - 1.0f) * radius * 0.05f;
-                        const float upper = glm::mix(L + 0.3f, h, glm::smoothstep(1.0f, 1.45f, r));
-                        const float lower = std::min(beach, h + 8.0f) - glm::smoothstep(1.3f, 1.6f, r) * 1000.0f;
-                        h = std::max(std::min(h, upper), lower);
-                    }
-                    water.level = L;
-                    water.weight = 1.0f - glm::smoothstep(1.0f, 1.3f, r);
-                    water.kind = InlandWater::LAKE;
-                }
-            }
+        const float weight = 1.0f - glm::smoothstep(1.0f, 1.3f, r);
+        if (weight > water.weight) {
+            water.level = lake.level;
+            water.weight = weight;
+            water.kind = InlandWater::LAKE;
         }
         return h;
+    }
+
+    /** m by which the winding channels lie beside the straight pieces of the net. */
+    inline glm::vec2 channel_warp(const glm::vec2 xz, const uint32_t seed) {
+        return 14.0f * glm::vec2(gradient_noise(glm::vec3(xz / 120.0f, 22.5f), seed + 91u), gradient_noise(glm::vec3(xz / 120.0f, 23.5f), seed + 92u));
+    }
+
+    /** The nearest point of a channel. */
+    struct ChannelPoint {
+        // m to the centre line
+        float t = 1e9f;
+        float halfWidth = 1.0f;
+        float level = 0.0f;
+
+        // ChannelSegment
+        float lip = 1e6f;
+        float upper = 0.0f;
+        float lower = 0.0f;
+
+        // against the flow, unit length
+        glm::vec2 upstream = {1.0f, 0.0f};
+    };
+
+    inline ChannelPoint nearest_on(const ChannelSegment &segment, const glm::vec2 xz, const glm::vec2 warp = {}) {
+        // from the start of the piece: far from the origin the sum of place and warp would be rounded
+        const glm::vec2 at = (xz - segment.from) + warp;
+        const glm::vec2 d = segment.to - segment.from;
+        const float square = std::max(glm::dot(d, d), 1e-4f);
+        const float u = glm::clamp(glm::dot(at, d) / square, 0.0f, 1.0f);
+        return {.t = glm::distance(at, u * d),
+                .halfWidth = glm::mix(segment.halfWidth.x, segment.halfWidth.y, u),
+                .level = glm::mix(segment.level.x, segment.level.y, u),
+                .lip = glm::mix(segment.lip.x, segment.lip.y, u),
+                .upper = segment.upper,
+                .lower = segment.lower,
+                .upstream = -d / std::sqrt(square)};
+    }
+
+    /** The channels around a point, one after the other. */
+    struct ChannelSum {
+        // m, the deepest cut and the highest bank
+        float cut = 0.0f;
+        float bank = 0.0f;
+
+        // 0 .. 1, in the bed of one of them: no bank of another channel fills it
+        float inside = 0.0f;
+    };
+
+    /** Adds the bed of a channel to the sum; the one with the most water becomes water and fall (its low is not set). */
+    inline void add_channel(const ChannelPoint &at, const float land, const float lipShift, ChannelSum &sum, InlandWater &water, Cliff &fall) {
+        const RiverProfile river = {.land = land, .halfWidth = at.halfWidth, .t = at.t};
+        const float open = river_open(at.halfWidth);
+        const float rim = river_valley(river, at.level);
+
+        // no other cliffs along the river: they would cut its valley
+        water.reach = std::max(water.reach, open * (1.0f - glm::smoothstep(rim, rim + 150.0f, at.t)));
+        if (at.t >= rim + 20.0f) return;
+        float surface = at.level, rise = 0.0f, bed;
+        const float lip = at.lip + lipShift;
+        if (std::abs(at.lip) < 40.0f) {
+            // the waterfall: a step of the bed, and the pool the water digs. Above or below the lip
+            // by the level, not by the sign of lip: that is 0 at the end of both pieces that meet there
+            const bool above = at.level > 0.5f * (at.upper + at.lower);
+            const float upper = above ? at.level : at.upper, lower = above ? at.lower : at.level;
+            const float pool = (lip + 9.0f) / 8.0f;
+            const float dug = at.t < at.halfWidth ? 0.12f * (upper - lower) * std::exp(-pool * pool) * (1.0f - at.t / at.halfWidth) : 0.0f;
+            bed = river_bed(river, lower) - dug;
+            rise = std::max(river_bed(river, upper) - bed, 0.0f);
+            bed += rise * glm::smoothstep(-4.0f, 4.0f, lip);
+            const float fallen = glm::clamp(-lip / fall_reach(upper - lower), 0.0f, 1.0f);
+            surface = glm::mix(upper, lower, fallen * fallen);
+        } else {
+            bed = river_bed(river, at.level);
+        }
+        sum.cut = std::min(sum.cut, bed - land);
+        sum.bank = std::max(sum.bank, bed - land);
+        sum.inside = std::max(sum.inside, open * (1.0f - glm::smoothstep(at.halfWidth, 2.0f * at.halfWidth + 4.0f, at.t)));
+        const float weight = open * (1.0f - glm::smoothstep(at.halfWidth, river_valley(river, surface), at.t)) * glm::smoothstep(0.0f, 1.5f, land);
+        if (weight > water.weight) {
+            water.level = surface;
+            water.weight = weight;
+            water.kind = InlandWater::RIVER;
+            fall = {.rise = rise, .fall = true, .line = {.distance = lip, .inward = at.upstream}};
+        }
+    }
+
+    /** m, the lowest bed of the channels within radius (m) of a point; far above the ground without one. */
+    inline float lowest_bed(const glm::vec2 xz, const float radius, const uint32_t seed) {
+        float lowest = 1e9f;
+        const WaterNearby nearby = water_nearby(xz, seed);
+        for (const uint32_t number: nearby.channels) {
+            const ChannelSegment &segment = nearby.tile->segments[number];
+            const ChannelPoint at = nearest_on(segment, xz);
+
+            // 20: channel_warp
+            if (at.t > radius + at.halfWidth + 20.0f) continue;
+            const bool falls = std::min(std::abs(segment.lip.x), std::abs(segment.lip.y)) < 100.0f;
+            const float pool = falls ? 0.12f * (segment.upper - segment.lower) : 0.0f;
+            const float level = falls ? std::min(segment.level.y, segment.lower) : segment.level.y;
+            lowest = std::min(lowest, level - 2.0f - 0.07f * at.halfWidth - pool);
+        }
+        return lowest;
+    }
+
+    /** The streams, rivers and lakes of the net (Drainage.hpp) carved into the land. fall: rise > 0 at a waterfall. */
+    inline float carve_water(const glm::vec2 xz, const float land, const uint32_t seed, InlandWater &water, Cliff &fall) {
+        water = {};
+        fall = {};
+        const WaterNearby nearby = water_nearby(xz, seed);
+        float h = land;
+        for (const uint32_t lake: nearby.lakes) h = carve_lake(xz, nearby.tile->lakes[lake], h, seed, water);
+        if (nearby.channels.empty()) return h;
+
+        // no banks in a lake: they would run through it as shoals
+        const float shore = 1.0f - water.weight;
+        const glm::vec2 warp = channel_warp(xz, seed);
+        const float shift = lip_shift(xz, seed);
+        ChannelSum sum;
+        ChannelPoint nearest;
+        uint32_t channel = ~0u;
+        for (size_t i = 0; i <= nearby.channels.size(); ++i) {
+            // behind the last piece of a channel
+            const bool end = i == nearby.channels.size();
+            const ChannelSegment segment = end ? ChannelSegment{} : nearby.tile->segments[nearby.channels[i]];
+            if ((end || segment.channel != channel) && nearest.t < 1e8f) {
+                add_channel(nearest, h, shift, sum, water, fall);
+                nearest = {};
+            }
+            if (!end) {
+                const ChannelPoint here = nearest_on(segment, xz, warp);
+                if (here.t < nearest.t) nearest = here;
+                channel = segment.channel;
+            }
+        }
+        return h + sum.cut + sum.bank * (1.0f - sum.inside) * shore;
     }
 
     /** Distance (m, roughly) to a line that winds over scale metres: straight when seen from nearby. slice: which line. */
@@ -907,36 +900,6 @@ namespace merutilm::biome::calc {
         }
     }
 
-    /** Height without cliffs. level: continent_level, below 0 in the ocean. */
-    inline float base_height_smooth(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water, Cliff &fall, ZoneGround &ground, float &level) {
-        const Continent at = continent(xz, seed);
-        float land = raw_land(xz, at, seed, mountain, &level);
-        ground = {};
-        const bool dry = land > -31.0f;
-        if (dry) {
-            ground = zone_ground(xz, seed);
-
-            // before the rivers: they end where the ground rises
-            if (ground.biome == Biome::VOLCANIC && ground.fade > 0.0f) land += ground.fade * glm::smoothstep(4.0f, 25.0f, land) * volcano_relief(xz, seed);
-        }
-        land = carve_water(xz, land, level, at, seed, water, fall) + at.plateau;
-        water.level += at.plateau;
-        if (dry && ground.fade > 0.0f) {
-            land = zone_relief(xz, land, steepen_shore(level + plateau_swell(xz, at.plateau, seed)) + at.plateau, water.reach, ground, seed);
-        }
-
-        // shelf: shallow sea around the continents, then the slope down to the deep sea floor
-        const float shelf = glm::smoothstep(-0.1f, 0.2f, -at.ocean);
-        if (shelf <= 0.0f) return land;
-        fall.rise = 0.0f;
-        level = -220.0f;
-        *mountain *= 1.0f - shelf;
-        water.weight *= 1.0f - glm::smoothstep(0.0f, 0.05f, shelf);
-        const float sea = glm::mix(land, -220.0f, shelf);
-        const float deep = shelf * at.deep;
-        return deep > 0.0f ? glm::mix(sea, ocean_floor(xz, glm::smoothstep(0.6f, 1.0f, deep), seed), deep) : sea;
-    }
-
     /** canyon: two walls that face each other, 120 .. 240 m apart; else a single line. */
     inline CliffLine cliff_line(const glm::vec2 xz, const bool canyon, const uint32_t seed) {
         constexpr float SCALE = 7000.0f, E = 8.0f;
@@ -993,7 +956,6 @@ namespace merutilm::biome::calc {
         // nothing steep but the wall: every share changes over kilometres
         float share = glm::smoothstep(0.10f, 0.22f, region) * glm::smoothstep(100.0f, 200.0f, plain) * (1.0f - glm::smoothstep(9000.0f, 12000.0f, low));
         if (share <= 0.0f) return cliff;
-        share *= glm::smoothstep(500.0f, 2700.0f, river_distance(xz, seed));
         glm::vec2 lake;
         float radius;
         if (lake_in_cell(glm::ivec2(glm::floor(xz / LAKE_CELL)), seed, lake, radius)) {
@@ -1064,24 +1026,81 @@ namespace merutilm::biome::calc {
         return cliff;
     }
 
-    /** Height of the terrain without its 3D noise. cliff: for the wall, which the height only has as a steep ramp. */
-    inline float base_height_water(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water, Cliff &cliff, ZoneGround &ground) {
-        Cliff fall;
-        float level;
-        const float low = base_height_smooth(xz, seed, mountain, water, fall, ground, level);
-        fall.low = low;
-        cliff = fall;
-        if (fall.rise <= 0.0f) {
-            const float region = wall_region(xz, seed);
-            cliff = rock_wall(xz, low, level, region, seed);
-            if (cliff.wall <= 0.0f) {
-                cliff = cliff_at(xz, low, *mountain, std::max(water.reach, water.kind == InlandWater::NONE ? 0.0f : water.weight), region, seed);
+    /** The height at a cliff whose low is the ground at its foot. */
+    inline float cliff_height(const Cliff &cliff) { return cliff.low + cliff.rise * glm::smoothstep(-4.0f, 4.0f, cliff.line.distance); }
 
-                // no rock stands in the sand and the salt
-                cliff.rise *= 1.0f - ground.calm;
+    /** The land before the water runs over it. */
+    struct DryLand {
+        float height = 0.0f;
+
+        // continent_level
+        float level = 0.0f;
+
+        // wall_region
+        float region = 0.0f;
+        float mountain = 0.0f;
+        ZoneGround ground = {};
+
+        // the rock wall, which the height has already
+        Cliff wall = {};
+    };
+
+    /** With the rock walls and volcanoes, without the other cliffs and the relief of the zones; not yet below the sea (shelf_share). */
+    inline DryLand dry_land(const glm::vec2 xz, const Continent &at, const uint32_t seed) {
+        DryLand land;
+        float height = raw_land(xz, at, seed, &land.mountain, &land.level);
+        if (height > -31.0f) {
+            land.ground = zone_ground(xz, seed);
+            if (land.ground.biome == Biome::VOLCANIC && land.ground.fade > 0.0f) {
+                height += land.ground.fade * glm::smoothstep(4.0f, 25.0f, height) * volcano_relief(xz, seed);
             }
         }
-        return cliff.low + cliff.rise * glm::smoothstep(-4.0f, 4.0f, cliff.line.distance);
+        height += at.plateau;
+        land.region = wall_region(xz, seed);
+        land.wall = rock_wall(xz, height, land.level, land.region, seed);
+        land.height = cliff_height(land.wall);
+        return land;
+    }
+
+    /** 0 .. 1: shallow sea around the continents, then the slope down to the deep sea floor. */
+    inline float shelf_share(const Continent &at) { return glm::smoothstep(-0.1f, 0.2f, -at.ocean); }
+
+    /**
+     * Height of the terrain without its 3D noise. cliff: for the wall, which the height only has as a steep ramp. wet: with
+     * rivers and lakes.
+     */
+    inline float base_height_water(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water, Cliff &cliff, ZoneGround &ground, const bool wet = true) {
+        const Continent at = continent(xz, seed);
+        const DryLand land = dry_land(xz, at, seed);
+        *mountain = land.mountain;
+        ground = land.ground;
+        water = {};
+        cliff = {};
+
+        // the shelf before the water: the rivers of the islands run on it
+        const float shelf = shelf_share(at);
+        float height = glm::mix(land.height, -220.0f, shelf);
+        if (wet) height = carve_water(xz, height, seed, water, cliff);
+        if (ground.fade > 0.0f) {
+            height = zone_relief(xz, height, glm::mix(steepen_shore(land.level + plateau_swell(xz, at.plateau, seed)) + at.plateau, -220.0f, shelf), water.reach, ground, seed);
+        }
+        if (shelf > 0.0f) {
+            *mountain *= 1.0f - shelf;
+            const float deep = shelf * at.deep;
+            if (deep > 0.0f) height = glm::mix(height, ocean_floor(xz, glm::smoothstep(0.6f, 1.0f, deep), seed), deep);
+        }
+        if (cliff.rise > 0.0f || (land.wall.wall > 0.0f && shelf <= 0.0f)) {
+            // a waterfall or a rock wall: the height has the step already
+            if (cliff.rise <= 0.0f) cliff = land.wall;
+            cliff.low = 0.0f;
+            cliff.low = height - cliff_height(cliff);
+            return height;
+        }
+        cliff = cliff_at(xz, height, *mountain, std::max(water.reach, water.kind == InlandWater::NONE ? 0.0f : water.weight), land.region, seed);
+
+        // no rock stands in the sand and the salt
+        cliff.rise *= 1.0f - ground.calm;
+        return cliff_height(cliff);
     }
 
     inline float base_height_water(const glm::vec2 xz, const uint32_t seed, float *mountain, InlandWater &water) {
@@ -1195,6 +1214,14 @@ namespace merutilm::biome::calc {
         const float rough = std::min(3.2f * gradient_noise(p / 11.0f, seed + 168u) + 5.0f * gradient_noise(p / 30.0f, seed + 169u), 1.2f);
         const float round = glm::length(glm::vec3(mouth.across, (p.y - floor - radius * 0.45f) * 1.15f, beyond)) - radius + rough;
         return std::max(round, floor + 0.12f * rough - p.y) * 0.45f;
+    }
+
+    /** Without the rivers and lakes: for a search far away, where the net is not there yet and would take long. */
+    inline float base_height_dry(const glm::vec2 xz, const uint32_t seed, float *mountain) {
+        InlandWater water;
+        Cliff cliff;
+        ZoneGround ground;
+        return base_height_water(xz, seed, mountain, water, cliff, ground, false);
     }
 
     inline float base_height(const glm::vec2 xz, const uint32_t seed, float *mountain) {

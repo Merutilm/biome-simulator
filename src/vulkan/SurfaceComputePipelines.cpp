@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "SurfaceComputePipelines.hpp"
@@ -32,11 +32,13 @@ namespace merutilm::biome {
         vkh::DescriptorManager manager;
         manager.appendStorageImage(0, VK_SHADER_STAGE_COMPUTE_BIT, storageImage(wc.core, cache.getHeights()));
         manager.appendStorageImage(1, VK_SHADER_STAGE_COMPUTE_BIT, storageImage(wc.core, cache.getClimate()));
+        manager.appendExternSSBO(2, VK_SHADER_STAGE_COMPUTE_BIT, std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
         appendUniqueDescriptor(SET_OUTPUTS, descriptors, std::move(manager));
     }
 
-    void CPCSurfaceFill::bindImages() {
+    void CPCSurfaceFill::bindImages(const vkh::BufferContext &waterNet) {
         vkh::Descriptor &descriptor = getDescriptor(SET_OUTPUTS);
+        descriptor.get<vkh::ExternShaderStorage>(0, 2).context = waterNet;
         writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             descriptor.queue(queue, frameIndex, {}, {});
         });
@@ -89,12 +91,14 @@ namespace merutilm::biome {
     void CPCWorldMap::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
         vkh::DescriptorManager manager;
         manager.appendStorageImage(0, VK_SHADER_STAGE_COMPUTE_BIT, std::make_unique<vkh::StorageImage>(wc.core, false));
+        manager.appendExternSSBO(1, VK_SHADER_STAGE_COMPUTE_BIT, std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
         appendUniqueDescriptor(SET_OUTPUT, descriptors, std::move(manager));
     }
 
-    void CPCWorldMap::bindImage(const vkh::ImageContext &picture) {
+    void CPCWorldMap::bindImage(const vkh::ImageContext &picture, const vkh::BufferContext &waterNet) {
         vkh::Descriptor &descriptor = getDescriptor(SET_OUTPUT);
         descriptor.get<vkh::StorageImage>(0, 0).setImageContext(picture);
+        descriptor.get<vkh::ExternShaderStorage>(0, 1).context = waterNet;
         writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             descriptor.queue(queue, frameIndex, {}, {});
         });

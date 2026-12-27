@@ -1,11 +1,13 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
 #include <glm/glm.hpp>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/ImageContext.hpp>
+#include "DrainageBuffer.hpp"
 
 namespace vkh = merutilm::vkh;
 
@@ -38,13 +40,19 @@ namespace merutilm::biome {
     private:
         vkh::Engine &engine;
         vkh::ImageContext image{};
+
+        // around the middle of the map, which may lie far from the player
+        DrainageBuffer waterNet;
         VkDescriptorSet texture = VK_NULL_HANDLE; // owned by the ImGui backend
         WorldMapPush wanted = {};
         WorldMapPush drawn = {};
         bool filled = false;
 
+        // the net has changed since the picture was drawn
+        bool stale = false;
+
     public:
-        explicit WorldMap(vkh::Engine &engine);
+        WorldMap(vkh::Engine &engine, vkh::WindowContext &wc);
 
         ~WorldMap();
 
@@ -54,6 +62,8 @@ namespace merutilm::biome {
         WorldMap &operator=(WorldMap &&) = delete;
 
         [[nodiscard]] const vkh::ImageContext &getImage() const { return image; }
+
+        [[nodiscard]] const vkh::BufferContext &getWaterNet() const { return waterNet.getBuffer(); }
 
         /** The map covers the whole window (pixels). */
         void setView(const MapView &view, glm::dvec2 window, uint32_t seed);

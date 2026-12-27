@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -84,10 +85,11 @@ namespace merutilm::biome {
         }
     };
 
-    /** 0 terrain vertices, 1 terrain uint16 indices, 2 chunk table, 3 tufts (write), 4 slot counters (atomic), 5 TLAS */
+    /** 0 terrain vertices, 1 terrain uint16 indices, 2 chunk table, 3 tufts (write), 4 slot counters (atomic), 5 DrainageBuffer,
+     *  6 TLAS */
     struct CPCGrassGenerate final : CPCGrassBase<GrassGenerateParams> {
         CPCGrassGenerate(vkh::Engine &engine, vkh::WindowContext &wc) :
-            CPCGrassBase(engine, wc, "grass_generate.comp", 5, true) {}
+            CPCGrassBase(engine, wc, "grass_generate.comp", 6, true) {}
     };
 
     /** 0 tufts, 1 slot chunks, 2 slot active (per frame), 3 slot counters, 4 visible list (write), 5 draw commands */

@@ -3,7 +3,7 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // mode 0: samples one chunk's density on a 35^3 lattice (cells -1 .. 33) into its batch scratch slot.
 // mode 1: samples the transition face (b.z) at half-voxel spacing, 65^2 points, after the lattice.
@@ -13,6 +13,7 @@
 // the finer neighbour's lattice gets bit-identical values (same position bits, same voxel size, same code).
 
 #include "terrain_common.glsl"
+#define WATER_NET_BINDING 1
 #include "density.glsl"
 
 // mode 0: 4 x 4 columns of 16 samples, mode 1: 256 points with a column each

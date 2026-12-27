@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -28,7 +29,7 @@ namespace merutilm::biome {
         [[nodiscard]] float drop() const { return upper - lower; }
     };
 
-    /** The waterfalls within radius (m) of a point, higher than about 6 m. */
+    /** The waterfalls within radius (m) of a point, higher than about 4 m. */
     std::vector<Waterfall> waterfallsNear(uint32_t seed, glm::vec2 centre, float radius);
 
     /** The nearest one, at most maxDistance away. */

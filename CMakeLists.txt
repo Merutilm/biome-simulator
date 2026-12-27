@@ -45,6 +45,7 @@ enable_testing()
 add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/tests/placement_tests.cpp
         ${CMAKE_SOURCE_DIR}/src/app/WeatherCycle.cpp
+        ${CMAKE_SOURCE_DIR}/src/terrain/Drainage.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/Waterfalls.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/CavePlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/PlantPlacement.cpp
@@ -54,7 +55,10 @@ target_include_directories(BiomeSimTests PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include)
 target_compile_options(BiomeSimTests PRIVATE -ffp-contract=off)
-add_test(NAME placement COMMAND BiomeSimTests)
+# in parts, for ctest -j
+foreach(PART RANGE 3)
+    add_test(NAME placement${PART} COMMAND BiomeSimTests ${PART} 4)
+endforeach()
 
 # NVIDIA DLSS (NGX). The SDK is not redistributed here: clone https://github.com/NVIDIA/DLSS and point
 # BIOME_SIM_DLSS_SDK at it. At run time libnvidia-ngx-dlss.so.* (SDK lib/Linux_x86_64/rel) must be next to the binary.

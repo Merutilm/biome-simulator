@@ -191,7 +191,7 @@ namespace merutilm::biome {
         ImGui::GetIO().ConfigNavCaptureKeyboard = false;
         uiContext.fonts = ui::loadFonts();
 
-        streamer = std::make_unique<ChunkStreamer>(*engine, *rootWindowContext);
+        streamer = std::make_unique<ChunkStreamer>(*engine, *rootWindowContext, renderer->getWaterNet().getBuffer());
         renderer->bindStreamer(*streamer);
         respawn();
     }
@@ -279,6 +279,9 @@ namespace merutilm::biome {
         } else if (const auto cave = std::ranges::find_if(CAVE_BIOME_NAMES, [&](const char *n) { return std::strcmp(n, place) == 0; });
                    cave != CAVE_BIOME_NAMES.end()) {
             spot = findCaveBiomeSpot(seed, near, static_cast<CaveBiome>(cave - CAVE_BIOME_NAMES.begin()), eyeHeight);
+        } else if (std::strcmp(place, "valley") == 0) {
+            spot = findValley(seed, near, 45.0f);
+            if (spot) settings.controls.walk = false;
         } else if (std::strcmp(place, "waterfall") == 0) {
             spot = findWaterfall(seed, near, eyeHeight);
         } else {
@@ -790,6 +793,9 @@ namespace merutilm::biome {
         const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(30);
         updateCameraMedium();
         streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.viewDistance));
+        const auto xz = glm::vec2(camera.position.x, camera.position.z);
+        renderer->getWaterNet().follow(xz, streamer->getSeed(), false);
+        if (!renderer->getWaterNet().covers(xz, streamer->getSeed())) return false;
         do {
             streamer->update(camera.position, LOADING_BATCH_MS);
         } while (!streamer->idle() && std::chrono::steady_clock::now() < end);
@@ -889,6 +895,7 @@ namespace merutilm::biome {
         // capture hook: BIOME_SIM_FAST_LOAD skips rendering while terrain chunks stream (software rasterizers)
         static const bool fastLoad = std::getenv("BIOME_SIM_FAST_LOAD") != nullptr;
         streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.viewDistance));
+        renderer->getWaterNet().follow(glm::vec2(camera.position.x, camera.position.z), streamer->getSeed(), true);
         streamer->update(camera.position, fastLoad ? LOADING_BATCH_MS : PLAYING_BATCH_MS);
         vegetation->update(camera.position, cameraDepth, fastLoad ? LOADING_MESH_MS : PLAYING_MESH_MS);
         if (giStale && streamer->idle() && vegetation->settled()) {
@@ -907,7 +914,7 @@ namespace merutilm::biome {
                 calc::ZoneGround ground;
                 const float base = calc::base_height_water(xz, streamer->getSeed(), &mountain, water, cliff, ground);
                 inlandNear = calc::swamp_weight(base, ground.swamp) > 0.3f || water.kind != calc::InlandWater::NONE ||
-                             calc::river_distance(xz, streamer->getSeed()) < 1200.0f;
+                             !calc::water_nearby(xz, streamer->getSeed()).empty();
             }
             renderer->setSwampVisible(inlandNear);
         }

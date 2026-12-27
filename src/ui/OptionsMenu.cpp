@@ -190,6 +190,7 @@ namespace merutilm::biome::ui {
         group("장소");
         place("강", "river", WATER);
         place("호수", "lake", WATER);
+        place("계곡", "valley", WATER);
         place("폭포", "waterfall", WATER);
         place("유적", "ruin", STONE);
         place("동굴 입구", "cave", STONE);

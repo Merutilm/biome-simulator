@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "Waterfalls.hpp"
@@ -9,28 +10,33 @@
 namespace merutilm::biome {
 
     namespace {
-        // m between the points of the search; a river passes at most half of it away from one
-        constexpr float SPACING = 120.0f;
+        // m, lower ones are only rapids
+        constexpr float LOWEST = 4.0f;
 
-        struct LevelPoint {
-            glm::vec2 xz;
-            float level;
-        };
-
-        /** The point of the centre line near xz and the level of the river there, without the steps. */
-        LevelPoint levelAt(const uint32_t seed, const glm::vec2 xz) {
-            glm::vec2 centre = xz;
-            for (int i = 0; i < 2; ++i) centre = calc::river_centre(centre, calc::river_offset(centre, seed), seed).xz;
-            return {centre, calc::river_level(centre, calc::continent(centre, seed), seed)};
+        /** The place in the world whose point of the winding channel is at. */
+        glm::vec2 unwarp(const glm::vec2 at, const uint32_t seed) {
+            glm::vec2 xz = at;
+            for (int i = 0; i < 6; ++i) xz = at - calc::channel_warp(xz, seed);
+            return xz;
         }
 
         /** The fall at a point of the lip, if there is a river with water that falls far enough. */
-        std::optional<Waterfall> fallAt(const uint32_t seed, const glm::vec2 lip) {
-            constexpr float LOWEST = 6.0f, WIDEST = 90.0f;
+        std::optional<Waterfall> fallAt(const uint32_t seed, const calc::ChannelLip &place) {
+
+            // m to either side; another stream may run beside it
+            const float widest = 1.3f * place.halfWidth + 1.5f;
 
             // m, about the largest lip_shift
             constexpr float WOBBLE = 8.0f;
             const auto columnAt = [seed](const glm::vec2 xz) { return calc::terrain_column(xz, seed); };
+            glm::vec2 lip = unwarp(place.xz, seed);
+
+            // the lip is not straight; m, farther away lies the wall of something else
+            constexpr float NEARBY = 30.0f;
+            for (int i = 0; i < 2; ++i) {
+                const calc::Cliff cliff = columnAt(lip).cliff;
+                if (cliff.fall && std::abs(cliff.line.distance) < NEARBY) lip -= place.upstream * cliff.line.distance;
+            }
             const calc::TerrainColumn at = columnAt(lip);
             if (!at.cliff.fall || at.cliff.rise < LOWEST) return std::nullopt;
             const glm::vec2 upstream = at.cliff.line.inward, across = {-upstream.y, upstream.x};
@@ -43,43 +49,29 @@ namespace merutilm::biome {
                 return bank.height < bank.water.level;
             };
             float left = 0, right = 0;
-            while (right < WIDEST && wet(right + 1.0f)) right += 1.0f;
-            while (left < WIDEST && wet(-left - 1.0f)) left += 1.0f;
+            while (right < widest && wet(right + 1.0f)) right += 1.0f;
+            while (left < widest && wet(-left - 1.0f)) left += 1.0f;
             fall.lip += across * (0.5f * (right - left));
             fall.halfWidth = 0.5f * (left + right);
-            return fall.drop() >= LOWEST && fall.halfWidth > 2.0f ? std::optional(fall) : std::nullopt;
-        }
-
-        /** The falls of the piece of river next to a point of the search. */
-        void collect(const uint32_t seed, const glm::vec2 xz, std::vector<Waterfall> &out) {
-            const float offset = calc::river_offset(xz, seed);
-            if (std::abs(offset) > SPACING) return;
-            const calc::RiverPoint middle = calc::river_centre(xz, offset, seed);
-            LevelPoint low = levelAt(seed, middle.xz - middle.along * (SPACING * 0.6f));
-            LevelPoint high = levelAt(seed, middle.xz + middle.along * (SPACING * 0.6f));
-            if (low.level > high.level) std::swap(low, high);
-            const int first = std::max(static_cast<int>((low.level - 44.0f) / 32.0f), 1);
-            for (int step = first; calc::river_step(step, seed) < high.level; ++step) {
-                const float level = calc::river_step(step, seed);
-                LevelPoint a = low, b = high;
-                for (int i = 0; i < 14 && level > low.level; ++i) {
-                    const LevelPoint half = levelAt(seed, 0.5f * (a.xz + b.xz));
-                    (half.level < level ? a : b) = half;
-                }
-                const auto fall = level > low.level ? fallAt(seed, b.xz) : std::nullopt;
-                const bool known = fall && std::ranges::any_of(out, [&](const Waterfall &other) { return glm::distance(other.lip, fall->lip) < 30.0f; });
-                if (fall && !known) out.push_back(*fall);
-            }
+            return fall.drop() >= LOWEST && fall.halfWidth > 1.0f ? std::optional(fall) : std::nullopt;
         }
     } // namespace
 
     std::vector<Waterfall> waterfallsNear(const uint32_t seed, const glm::vec2 centre, const float radius) {
         std::vector<Waterfall> out;
 
-        // the points of the search are fixed in the world: the same falls from everywhere
-        const glm::ivec2 from = glm::ivec2(glm::floor((centre - radius) / SPACING)), to = glm::ivec2(glm::ceil((centre + radius) / SPACING));
+        // m a channel may lie beside its place in the net, and m from the tile it starts in
+        constexpr float WARP = 40.0f, LENGTH = 2.0f * calc::NODE_SPACING;
+        const glm::ivec2 from = glm::ivec2(glm::floor((centre - radius - LENGTH) / calc::WATER_TILE));
+        const glm::ivec2 to = glm::ivec2(glm::floor((centre + radius + LENGTH) / calc::WATER_TILE));
         for (int z = from.y; z <= to.y; ++z) {
-            for (int x = from.x; x <= to.x; ++x) collect(seed, glm::vec2(x, z) * SPACING, out);
+            for (int x = from.x; x <= to.x; ++x) {
+                for (const calc::ChannelLip &lip: calc::water_tile({x, z}, seed).lips) {
+                    const bool here = lip.upper - lip.lower >= LOWEST && glm::distance(lip.xz, centre) < radius + WARP;
+                    const auto fall = here ? fallAt(seed, lip) : std::nullopt;
+                    if (fall) out.push_back(*fall);
+                }
+            }
         }
         std::erase_if(out, [&](const Waterfall &fall) { return glm::distance(fall.lip, centre) > radius; });
         return out;

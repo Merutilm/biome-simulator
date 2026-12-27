@@ -11,7 +11,7 @@ struct FallingPlace {
     vec4 direction; // xy: horizontal, into the rock; z: lower water level; w: 0 waterfall, 1 surf
 };
 
-const int MAX_FALLING_PLACES = 40;
+const int MAX_FALLING_PLACES = 48;
 
 layout (std430, set = 0, binding = FALLING_BINDING) readonly buffer FallingPlaces { FallingPlace fallingPlaces[]; };
 

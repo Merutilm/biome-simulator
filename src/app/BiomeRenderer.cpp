@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "BiomeRenderer.hpp"
@@ -49,7 +49,8 @@ namespace merutilm::biome {
         giVolume = std::make_unique<GiVolume>(engine, wc);
         surfaceCache = std::make_unique<SurfaceCache>(engine);
         fallingWater = std::make_unique<FallingWater>(engine);
-        worldMap = std::make_unique<WorldMap>(engine);
+        waterNet = std::make_unique<DrainageBuffer>(engine, wc, 5);
+        worldMap = std::make_unique<WorldMap>(engine, wc);
         // RendererImGui's constructor already attached the ImGui render context; these are the scene contexts.
         sceneContext = vkh::RenderContextUtils::attachRenderContext<RenderGraphScene>(
                 &sceneGraph, configurators, engine, wc,
@@ -108,11 +109,11 @@ namespace merutilm::biome {
         exposurePass->setGroupCount({1, 1, 1});
         presentGraph->present->bindExposure(exposureBuffer);
         surfaceFill = vkh::ComputePipelineConfigurator::createComputePipeline<CPCSurfaceFill>(computeConfigurators, engine, wc);
-        surfaceFill->bindImages();
+        surfaceFill->bindImages(waterNet->getBuffer());
         cloudShadow = vkh::ComputePipelineConfigurator::createComputePipeline<CPCCloudShadow>(computeConfigurators, engine, wc);
         cloudShadow->bindImages();
         worldMapPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCWorldMap>(computeConfigurators, engine, wc);
-        worldMapPass->bindImage(worldMap->getImage());
+        worldMapPass->bindImage(worldMap->getImage(), worldMap->getWaterNet());
         giPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCGiUpdate>(computeConfigurators, engine, wc);
         framesBuffer = vkh::BufferContext::createContext(
                 wc.core, {.size = FRAME_DATA_STRIDE * vkh::Constants::MAX_FRAMES_IN_FLIGHT,
@@ -132,6 +133,7 @@ namespace merutilm::biome {
         vkh::BufferContext::destroyContext(wc.core, exposureBuffer);
         vkh::BufferContext::destroyContext(wc.core, framesBuffer);
         worldMap.reset();
+        waterNet.reset();
         surfaceCache.reset();
         giVolume.reset();
         materials.reset();

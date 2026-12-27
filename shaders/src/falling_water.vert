@@ -73,6 +73,9 @@ void puff(int id, FallingPlace place, vec2 corner) {
     vec3 world;
     float radius, alpha;
     bool drops = id >= MIST;
+
+    // a thin stream throws up little: the mist would hide it
+    float wide = smoothstep(1.0, 8.0, place.lip.w);
     if (place.direction.w > 0.5) {
         // surf: the wave hits, the water flies up in fans and falls back
         vec2 xz = place.lip.xz + side * across;
@@ -97,8 +100,8 @@ void puff(int id, FallingPlace place, vec2 corner) {
         float since = life * flight;
         vec2 xz = place.lip.xz + side * across - into * (fallingReach(drop) + (e * 1.1 - 0.15) * 0.35 * sqrt(drop) * (1.0 + 2.0 * since));
         world = vec3(xz.x, place.direction.z + speed * since - 4.905 * since * since, xz.y);
-        radius = mix(0.5, 1.5, life) * (0.6 + 0.012 * drop);
-        alpha = 0.9 * (1.0 - life * life);
+        radius = mix(0.5, 1.5, life) * (0.6 + 0.012 * drop) * mix(0.5, 1.0, wide);
+        alpha = 0.9 * (1.0 - life * life) * mix(0.35, 1.0, wide);
     } else {
         // mist: rises from the pool and drifts away
         float drop = place.lip.y - place.direction.z;
@@ -106,8 +109,8 @@ void puff(int id, FallingPlace place, vec2 corner) {
         float life = fract(t / duration + c);
         vec2 xz = place.lip.xz + side * across - into * (fallingReach(drop) + (0.3 + 0.7 * a) * (2.0 + 0.6 * drop) * life);
         world = vec3(xz.x, place.direction.z + 0.6 + (0.15 + 0.4 * b) * drop * life, xz.y);
-        radius = mix(2.0, 4.0 + 0.26 * drop, life);
-        alpha = 0.34 * sin(3.14159 * life) * (1.0 - 0.5 * life);
+        radius = mix(2.0, 4.0 + 0.26 * drop, life) * mix(0.45, 1.0, wide);
+        alpha = 0.34 * sin(3.14159 * life) * (1.0 - 0.5 * life) * mix(0.3, 1.0, wide);
     }
     vec3 rel = world - cameraWorld(scene);
     float distance = length(rel);

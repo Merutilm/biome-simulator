@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "GrassSystem.hpp"
@@ -51,7 +52,7 @@ namespace merutilm::biome {
         generatePass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCGrassGenerate>(configurators, engine, wc);
         cullPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCGrassCull>(configurators, engine, wc);
         generatePass->bindBuffers({&streamer.getVertexBuffer(), &streamer.getIndexBuffer(), &streamer.getTableBuffer(),
-                                   &tuftBuffer, &counterBuffer},
+                                   &tuftBuffer, &counterBuffer, &streamer.getWaterNet()},
                                   streamer.getAccel().tlasHandles());
         cullPass->bindBuffers({&tuftBuffer, &slotChunkBuffer, &slotActiveBuffer, &counterBuffer, &visibleBuffer,
                                &commandBuffer});

@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -14,6 +14,7 @@
 #include "../vulkan/SurfaceComputePipelines.hpp"
 #include "../render/GiVolume.hpp"
 #include "../render/MaterialTextures.hpp"
+#include "../render/DrainageBuffer.hpp"
 #include "../render/FallingWater.hpp"
 #include "../render/SurfaceCache.hpp"
 #include "../render/WorldMap.hpp"
@@ -114,6 +115,7 @@ namespace merutilm::biome {
         std::unique_ptr<GiVolume> giVolume = nullptr;
         std::unique_ptr<SurfaceCache> surfaceCache = nullptr;
         std::unique_ptr<FallingWater> fallingWater = nullptr;
+        std::unique_ptr<DrainageBuffer> waterNet = nullptr;
         float sea = 0;
         CPCSurfaceFill *surfaceFill = nullptr;
         CPCCloudShadow *cloudShadow = nullptr;
@@ -178,6 +180,9 @@ namespace merutilm::biome {
         void setMapOpen(const bool value) { mapOpen = value; }
 
         [[nodiscard]] WorldMap &getWorldMap() const { return *worldMap; }
+
+        /** The streams around the camera; it has to cover the camera before the terrain is made there. */
+        [[nodiscard]] DrainageBuffer &getWaterNet() const { return *waterNet; }
 
         void setPostSettings(const PostSettings &settings) { post = settings; }
 

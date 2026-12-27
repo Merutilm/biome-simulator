@@ -6,7 +6,7 @@
 #extension GL_EXT_shader_16bit_storage : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Grass generation for one LOD-0 chunk (once, when the chunk enters the grass radius): one thread per terrain
 // triangle. Tufts per triangle ~ area x biome density (patchy), dropped on steep, wet or covered ground (an upward ray
@@ -15,6 +15,7 @@
 layout (local_size_x = 64) in;
 
 #include "terrain_common.glsl"
+#define WATER_NET_BINDING 5
 #include "density.glsl"
 #include "climate.glsl"
 
@@ -28,7 +29,7 @@ layout (std430, set = 0, binding = 1) readonly buffer Indices { uint16_t indices
 layout (std430, set = 0, binding = 2) readonly buffer Chunks { ChunkEntry chunks[]; };
 layout (std430, set = 0, binding = 3) writeonly buffer Tufts { Tuft tufts[]; };
 layout (std430, set = 0, binding = 4) buffer Counters { uint counters[]; };
-layout (set = 0, binding = 5) uniform accelerationStructureEXT tlas;
+layout (set = 0, binding = 6) uniform accelerationStructureEXT tlas;
 
 layout (push_constant) uniform Push {
     ivec4 chunk;       // xyz LOD-0 chunk, w chunk table slot

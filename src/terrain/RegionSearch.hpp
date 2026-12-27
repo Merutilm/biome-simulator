@@ -48,7 +48,7 @@ namespace merutilm::biome {
                 for (int z = 0; z < SAMPLES; ++z) {
                     for (int x = 0; x < SAMPLES; ++x) {
                         float mountain;
-                        const float h = calc::base_height(origin + (glm::vec2(x, z) + 0.5f) * STEP, seed, &mountain);
+                        const float h = calc::base_height_dry(origin + (glm::vec2(x, z) + 0.5f) * STEP, seed, &mountain);
                         if (h < Constants::SEA_LEVEL) ++sea;
                         else if (h > 60.0f) ++high;
                         else ++mid;
@@ -176,7 +176,7 @@ namespace merutilm::biome {
         const auto below = [&](const glm::vec2 xz) -> std::optional<SpawnPoint> {
             const climate::ClimateColumn climate = climate::climate_column(xz, seed);
             float mountain;
-            const float ground = calc::base_height(xz, seed, &mountain);
+            const float ground = calc::base_height_dry(xz, seed, &mountain);
             if (ground < 5.0f) return std::nullopt;
             const CaveSurroundings above = climate::cave_surroundings(climate, ground);
             const auto inside = [&](const glm::vec3 p) { return climate::cave_shares(p, ground - p.y, above, seed)[target] > 0.8f; };
@@ -237,7 +237,7 @@ namespace merutilm::biome {
                                        : side == 2 ? glm::ivec2(-ring, i) : glm::ivec2(ring, i);
                     const glm::vec2 xz = near + glm::vec2(c) * 2000.0f;
                     float m;
-                    if (calc::base_height(xz, seed, &m) < -minFloorDepth) return xz;
+                    if (calc::base_height_dry(xz, seed, &m) < -minFloorDepth) return xz;
                 }
             }
         }
@@ -292,6 +292,42 @@ namespace merutilm::biome {
             }
         }
         return spacing < WIDE ? findWaterSpot(seed, near, kind, eyeHeight, maxTemperature, WIDE) : std::nullopt;
+    }
+
+    /**
+     * Above the nearest lake within 70 km from which a stream runs down a valley (at least 15 m within the next km), looking
+     * along the stream. The eye is height above the water.
+     */
+    inline std::optional<SpawnPoint> findValley(const uint32_t seed, const glm::vec2 near, const float height) {
+        constexpr int RINGS = 3;
+        constexpr float LENGTH = 1000.0f, FALL = 15.0f, AHEAD = 260.0f;
+        const glm::ivec2 middle = glm::ivec2(glm::floor(near / calc::WATER_TILE));
+        std::optional<SpawnPoint> best;
+        float nearest = 1e9f;
+        for (int ring = 0; ring <= RINGS && !best; ++ring) {
+            for (int k = 0; k < (2 * ring + 1) * (2 * ring + 1); ++k) {
+                const glm::ivec2 c = {k % (2 * ring + 1) - ring, k / (2 * ring + 1) - ring};
+                if (std::max(std::abs(c.x), std::abs(c.y)) != ring) continue;
+                const calc::WaterTile &tile = calc::water_tile(middle + c, seed);
+                for (const calc::Lake &lake: tile.lakes) {
+                    const float away = glm::distance(lake.centre, near);
+                    const auto start = std::ranges::find_if(tile.segments, [&](const calc::ChannelSegment &s) { return glm::distance(s.from, lake.centre) < 1.0f; });
+                    if (away >= nearest || start == tile.segments.end()) continue;
+                    float along = 0.0f;
+                    glm::vec2 ahead = start->to;
+                    auto at = start;
+                    for (; at != tile.segments.end() && at->channel == start->channel && along < LENGTH; ++at) {
+                        if (along < lake.radius + AHEAD) ahead = at->to;
+                        along += glm::distance(at->from, at->to);
+                    }
+                    if (lake.level - std::prev(at)->level.y < FALL) continue;
+                    const glm::vec2 back = lake.centre - glm::normalize(ahead - lake.centre) * lake.radius * 0.7f;
+                    nearest = away;
+                    best = SpawnPoint{.eye = {back.x, lake.level + height, back.y}, .lookAt = {ahead.x, lake.level - 12.0f, ahead.y}};
+                }
+            }
+        }
+        return best;
     }
 
     /** The bank below the nearest waterfall within 80 km, looking at the falling water. */
@@ -647,7 +683,7 @@ namespace merutilm::biome {
             const climate::ZoneBiome zone = climate::zone_at(centres[i], seed).first;
             float mountain;
             const bool wanted = target == Biome::SWAMP ? zone.swampy : zone.biome == target;
-            if (wanted && calc::base_height(centres[i], seed, &mountain) > -50.0f) {
+            if (wanted && calc::base_height_dry(centres[i], seed, &mountain) > -50.0f) {
                 spot = findBiomeSpotAround(seed, centres[i], target, eyeHeight, SPOT_RINGS);
             }
         }
@@ -664,7 +700,7 @@ namespace merutilm::biome {
         constexpr float STEP = 5000.0f, FINEST = 4.0f;
         const auto heightAt = [seed](const glm::vec2 xz) {
             float mountain;
-            return calc::base_height(xz, seed, &mountain);
+            return calc::base_height_dry(xz, seed, &mountain);
         };
         const auto direction = [](const int k) {
             const float a = 6.2831853f * static_cast<float>(k) / static_cast<float>(DIRECTIONS);

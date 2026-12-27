@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -20,8 +21,8 @@ namespace merutilm::biome {
      */
     class FallingWater {
     public:
-        static constexpr uint32_t MAX_PLACES = 40;
-        static constexpr uint32_t MAX_FALLS = 8;
+        static constexpr uint32_t MAX_PLACES = 48;
+        static constexpr uint32_t MAX_FALLS = 16;
 
         // the frames in flight still read the lists before the newest one
         static constexpr uint32_t LISTS = 4;

@@ -94,8 +94,8 @@ namespace merutilm::biome {
         return static_cast<uint32_t>(std::min<uint64_t>(Constants::POOL_VERTICES, maxRange / sizeof(PackedVertex)));
     }
 
-    ChunkStreamer::ChunkStreamer(vkh::Engine &engine, vkh::WindowContext &wc) :
-        engine(engine), wc(wc), pool(poolTriangleCapacity(engine.getCore())),
+    ChunkStreamer::ChunkStreamer(vkh::Engine &engine, vkh::WindowContext &wc, const vkh::BufferContext &waterNet) :
+        engine(engine), wc(wc), waterNet(waterNet), pool(poolTriangleCapacity(engine.getCore())),
         vertexPool(poolVertexCapacity(engine.getCore())) {
         vkh::Core &core = engine.getCore();
         constexpr VkMemoryPropertyFlags HOST = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
@@ -147,7 +147,7 @@ namespace merutilm::biome {
                                                                                                engine, wc);
         extractPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCChunkExtract>(computeConfigurators,
                                                                                                engine, wc);
-        densityPass->bindBuffers({&scratchBuffer});
+        densityPass->bindBuffers({&scratchBuffer, &waterNet});
         extractPass->bindBuffers({&scratchBuffer, &vertexBuffer, &countBuffer, &indexBuffer, &edgeBuffer, &cellTableBuffer});
 
         freeSlots.reserve(Constants::MAX_CHUNK_SLOTS);
@@ -265,8 +265,9 @@ namespace merutilm::biome {
                 lo = std::min(lo, h - jump);
                 hi = std::max(hi, h + jump);
 
-                // so may the channel of a river below its falls
-                if (water.reach > 0.0f) lo = std::min(lo, h - calc::LARGEST_CUT);
+                // so may the channel of a stream
+                const glm::vec2 xz = {static_cast<float>(cx * size + x * spacing), static_cast<float>(cz * size + z * spacing)};
+                lo = std::min(lo, calc::lowest_bed(xz, spacing * 0.75f, seed));
                 if (cliff.rise <= 0.0f) continue;
 
                 // the wall may stand between the samples; the corners of a rock wall change the distance faster

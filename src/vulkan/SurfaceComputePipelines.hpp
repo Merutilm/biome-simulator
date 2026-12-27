@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -17,7 +18,7 @@ namespace merutilm::biome {
         uint32_t seed;
     };
 
-    /** surface_cache.comp: fills a rectangle of the surface cache. Bindings: 0 heights, 1 climate (storage images). */
+    /** surface_cache.comp: fills a rectangle of the surface cache. Bindings: 0 heights, 1 climate (storage images), 2 DrainageBuffer. */
     class CPCSurfaceFill final : public vkh::ComputePipelineConfigurator {
         std::unique_ptr<vkh::PushConstant> push = nullptr;
 
@@ -34,8 +35,8 @@ namespace merutilm::biome {
 
         void renderContextRefreshed() override {}
 
-        /** Writes the descriptors (the images of the cache never change). */
-        void bindImages();
+        /** Writes the descriptors (the images of the cache and the buffer never change). */
+        void bindImages(const vkh::BufferContext &waterNet);
 
         void setRectangle(const SurfaceFillPush &rectangle);
 
@@ -74,7 +75,7 @@ namespace merutilm::biome {
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
     };
 
-    /** world_map.comp: draws the map. Binding 0: its picture (storage image). */
+    /** world_map.comp: draws the map. Bindings: 0 its picture (storage image), 1 DrainageBuffer. */
     class CPCWorldMap final : public vkh::ComputePipelineConfigurator {
         std::unique_ptr<vkh::PushConstant> push = nullptr;
 
@@ -91,7 +92,7 @@ namespace merutilm::biome {
 
         void renderContextRefreshed() override {}
 
-        void bindImage(const vkh::ImageContext &picture);
+        void bindImage(const vkh::ImageContext &picture, const vkh::BufferContext &waterNet);
 
         void setArea(const WorldMapPush &area);
 

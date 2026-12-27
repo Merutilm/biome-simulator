@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -73,8 +73,9 @@ namespace merutilm::biome {
         uint64_t signFlipsFar = 0;
 
         // the fissure / pit / tube terms scale noise by up to ~117 (metres), so float noise differences of ~1e-5
-        // show up as ~1e-3; 4e-3 density units = ~3 cm of surface position. Sign flips far from 0 stay the hard test.
-        static constexpr float TOLERANCE_ABS = 4e-3f;
+        // show up as ~1e-3; the walls of the river valleys triple those of the land. 1e-2 density units = < 8 cm of
+        // surface position. Sign flips far from 0 stay the hard test.
+        static constexpr float TOLERANCE_ABS = 1e-2f;
         static constexpr float TOLERANCE_REL = 1e-4f;
         static constexpr float SIGN_EPSILON = 1e-3f;
         static constexpr uint32_t VALIDATED_BATCHES = 4;
@@ -147,6 +148,7 @@ namespace merutilm::biome {
         vkh::Engine &engine;
         vkh::WindowContext &wc;
         std::vector<std::unique_ptr<vkh::PipelineConfigurator>> computeConfigurators = {};
+        const vkh::BufferContext &waterNet;
         CPCChunkDensity *densityPass = nullptr;
         CPCChunkExtract *extractPass = nullptr;
 
@@ -194,7 +196,8 @@ namespace merutilm::biome {
         static uint32_t poolVertexCapacity(vkh::Core &core);
 
     public:
-        explicit ChunkStreamer(vkh::Engine &engine, vkh::WindowContext &wc);
+        /** waterNet: DrainageBuffer, owned by the renderer */
+        ChunkStreamer(vkh::Engine &engine, vkh::WindowContext &wc, const vkh::BufferContext &waterNet);
 
         ~ChunkStreamer();
 
@@ -236,6 +239,8 @@ namespace merutilm::biome {
         [[nodiscard]] const vkh::BufferContext &getIndexBuffer() const { return indexBuffer; }
 
         [[nodiscard]] const vkh::BufferContext &getTableBuffer() const { return tableBuffer; }
+
+        [[nodiscard]] const vkh::BufferContext &getWaterNet() const { return waterNet; }
 
         [[nodiscard]] const vkh::BufferContext &getDrawBuffer() const { return drawBuffer; }
 
