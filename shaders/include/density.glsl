@@ -590,7 +590,7 @@ float riverBed(RiverProfile river, float level) {
     float x = river.t / river.halfWidth;
     float depth = 1.5 + 0.07 * river.halfWidth;
     float h = river.t < river.halfWidth
-                  ? min(river.land, level + 0.4 - depth * (1.0 - x * x))
+                  ? level + 0.4 - depth * (1.0 - x * x)
                   : level + 0.4 + (river.land - level - 0.4) * smoothstep(river.halfWidth, riverValley(river, level), river.t);
     return mix(river.land, h, riverOpen(river.halfWidth));
 }
@@ -637,14 +637,45 @@ uvec4 waterNearby(vec2 xz) {
     return waterNet[waterNet[1].x + uint(at.y * side + at.x)];
 }
 
+/** The union of two basins, by the distance to their shores, with a round transition. */
+float joinBasins(float x, float y) {
+    float bend = max(0.3 - abs(x - y), 0.0);
+    return min(x, y) - bend * bend / 1.2;
+}
+
+/**
+ * 0 .. 1 in a lake, 1 on its shore, beyond it farther by 1 with every radius. Basins that run into each other in a row that
+ * bends, with bays; the shore follows the ground h: it draws back from hills and reaches into hollows.
+ */
+float lakeShape(vec2 xz, vec4 lake, float h, uint seed) {
+    vec2 p = (xz - lake.xy) / lake.z;
+    uint dice = hashLattice(ivec3(floor(lake.x), 28, floor(lake.y)), seed + 184u);
+
+    // the noise of every lake from another place
+    vec2 from = 40.0 * vec2((float(dice & 63u) / 63.0), (float((dice >> 6) & 63u) / 63.0));
+    vec2 wide = 1.4 * p + from, fine = 3.4 * p + from;
+    p += 0.42 * vec2(gradientNoise(vec3(wide, 25.5), seed + 96u), gradientNoise(vec3(wide, 27.5), seed + 96u)) +
+         0.20 * vec2(gradientNoise(vec3(fine, 26.5), seed + 97u), gradientNoise(vec3(fine, 28.5), seed + 97u));
+
+    // the middle basin is long, one more lies at each of its ends
+    float a = 6.2831853 * (float((dice >> 12) & 63u) / 63.0), b = a + 2.2 + 1.9 * (float((dice >> 18) & 63u) / 63.0);
+    vec2 along = vec2(cos(a), sin(a)), other = vec2(cos(b), sin(b));
+    float size = 0.18 + 0.22 * (float((dice >> 24) & 63u) / 63.0);
+    float middle = length(vec2(dot(p, along) * 0.72, dot(p, vec2(-along.y, along.x)) * 1.15)) - 0.52;
+    float first = distance(p, 0.68 * along) - size;
+    float second = distance(p, 0.62 * other) - (0.52 - size);
+    float shore = joinBasins(joinBasins(middle, first), second) + min(0.10, 14.0 / lake.z) * gradientNoise(vec3(xz / 45.0, 26.5), seed + 97u);
+    return max(1.0 + shore + clamp((h - lake.w - 10.0) / 90.0, -0.12, 0.16), 0.0);
+}
+
 /** Basin and shore of a lake (centre, radius, level), carved into the ground h. */
 float carveLake(vec2 xz, vec4 lake, float h, uint seed, inout InlandWater water) {
     float r = distance(xz, lake.xy) / lake.z;
 
     // open ground around the lake, for the cliffs and the relief of the zones
     water.reach = max(water.reach, 1.0 - smoothstep(1.3, 3.0, r));
-    if (r >= 1.7) return h;
-    r /= 1.0 + 0.22 * gradientNoise(vec3(xz / 160.0, 25.5), seed + 96u) + 0.1 * gradientNoise(vec3(xz / 45.0, 26.5), seed + 97u);
+    if (r >= 2.2) return h;
+    r = lakeShape(xz, lake, h, seed);
     if (r >= 1.6) return h;
     if (r < 1.0) h = min(h, lake.w - (2.0 + lake.z * 0.035) * (1.0 - r * r) + 0.3 * smoothstep(0.8, 1.0, r));
     else {
@@ -699,12 +730,24 @@ ChannelPoint nearestOn(Segment segment, vec2 xz, vec2 warp) {
 
 /** The channels around a point, one after the other. */
 struct ChannelSum {
-    // m, the deepest cut and the highest bank
+    // m, the deepest cut
     float cut;
+
+    // 0 .. 1, in the bed of a channel: the one farthest inside and the next one
+    float inside;
+    float insideNext;
+
+    // m, the ground filled up under the first and its banks, and the highest bank of the others. No channel fills the bed of another
+    float fill;
     float bank;
 
-    // 0 .. 1, in the bed of one of them: no bank of another channel fills it
-    float inside;
+    // m, the bed under the water found so far
+    float bed;
+
+    // the water of the channel with the deepest bed
+    float deepLevel;
+    float deepWeight;
+    Cliff deepFall;
 };
 
 /** Adds the bed of a channel to the sum; the one with the most water becomes water and fall (its low is not set). */
@@ -729,19 +772,41 @@ void addChannel(ChannelPoint at, float land, float shift, inout ChannelSum sum, 
         rise = max(riverBed(river, upper) - bed, 0.0);
         bed += rise * smoothstep(-4.0, 4.0, lip);
         float fallen = clamp(-lip / fallReach(upper - lower), 0.0, 1.0);
-        surface = mix(upper, lower, fallen * fallen);
+
+        // beside the river nothing falls: below the lip there is only the lower water
+        float beside = smoothstep(at.halfWidth, at.halfWidth + 3.0, at.t) * (1.0 - smoothstep(-4.0, 4.0, lip));
+        surface = mix(upper, lower, max(fallen * fallen, beside));
     } else {
         bed = riverBed(river, at.level);
     }
+    bool deepest = bed - land < sum.cut;
     sum.cut = min(sum.cut, bed - land);
-    sum.bank = max(sum.bank, bed - land);
-    sum.inside = max(sum.inside, open * (1.0 - smoothstep(at.halfWidth, 2.0 * at.halfWidth + 4.0, at.t)));
-    float weight = open * (1.0 - smoothstep(at.halfWidth, riverValley(river, surface), at.t)) * smoothstep(0.0, 1.5, land);
+    float own = open * (1.0 - smoothstep(at.halfWidth, 2.0 * at.halfWidth + 4.0, at.t)), filled = max(bed - land, 0.0);
+    if (own > sum.inside) {
+        sum.insideNext = sum.inside;
+        sum.bank = max(sum.bank, sum.fill);
+        sum.inside = own;
+        sum.fill = filled;
+    } else {
+        sum.insideNext = max(sum.insideNext, own);
+        sum.bank = max(sum.bank, filled);
+    }
+
+    // where the land is lower than the water only the bank holds it: no water behind that
+    float edge = mix(at.halfWidth + 3.0, riverValley(river, surface), smoothstep(-0.5, 1.0, land - surface));
+    float weight = open * (1.0 - smoothstep(at.halfWidth, edge, at.t)) * smoothstep(0.0, 1.5, land);
+    Cliff ledge = Cliff(0.0, rise, false, true, 0.0, CliffLine(lip, 0.0, at.upstream));
+    if (deepest) {
+        sum.deepLevel = surface;
+        sum.deepWeight = weight;
+        sum.deepFall = ledge;
+    }
     if (weight > water.weight) {
         water.level = surface;
         water.weight = weight;
         water.kind = WATER_RIVER;
-        fall = Cliff(0.0, rise, false, true, 0.0, CliffLine(lip, 0.0, at.upstream));
+        sum.bed = bed;
+        fall = ledge;
     }
 }
 
@@ -756,11 +821,11 @@ float carveWater(vec2 xz, float land, uint seed, out InlandWater water, out Clif
     }
     if (nearby.y == 0u) return h;
 
-    // no banks in a lake: they would run through it as shoals
-    float shore = 1.0 - water.weight;
+    // no banks in a lake or in the sea: they would run through it as shoals
+    float shore = (1.0 - water.weight) * smoothstep(0.0, 1.5, h);
     vec2 warp = channelWarp(xz, seed);
     float shift = lipShift(xz, seed);
-    ChannelSum sum = ChannelSum(0.0, 0.0, 0.0);
+    ChannelSum sum = ChannelSum(0.0, 0.0, 0.0, 0.0, 0.0, h, 0.0, 0.0, NO_CLIFF);
     ChannelPoint nearest = NO_CHANNEL;
     uint channel = ~0u;
     [[dont_unroll]] for (uint i = 0u; i <= nearby.y; ++i) {
@@ -777,7 +842,17 @@ float carveWater(vec2 xz, float land, uint seed, out InlandWater water, out Clif
             channel = segment.channel;
         }
     }
-    return h + sum.cut + sum.bank * (1.0 - sum.inside) * shore;
+    float low = min(sum.fill, sum.bank);
+    float carved = h + sum.cut + max(mix(sum.fill, low, sum.insideNext), mix(sum.bank, low, sum.inside)) * shore;
+
+    // the valley of a deeper channel has cut the bed away: the water would hang in the air
+    if (water.weight > 0.0 && sum.cut < 0.0 && carved < sum.bed - 2.0) {
+        water.level = sum.deepLevel;
+        water.weight = sum.deepWeight;
+        water.kind = WATER_RIVER;
+        fall = sum.deepFall;
+    }
+    return carved;
 }
 #endif // WATER_NET_BINDING
 
@@ -957,52 +1032,84 @@ CliffLine cliffLine(vec2 xz, bool canyon, uint seed) {
     return CliffLine(abs(n) / steepness - width, abs(n), g / (n < 0.0 ? -steepness : steepness));
 }
 
-/** Region of the rock walls, > 0.1: walls of a kilometre stand here and there, and no other cliffs do. */
-float wallRegion(vec2 xz, uint seed) {
-    return gradientNoise(vec3(xz / 45000.0, 38.5), seed + 173u);
+// m between the middles of two provinces of the rock walls
+const float WALL_PROVINCE = 42000.0;
+
+/** Where the rock walls stand and which way: every province has a direction of its own. */
+struct WallPlace {
+    // > 0.1: walls of a kilometre stand here and there, and no other cliffs do; 0 between two provinces
+    float region;
+
+    // of the province: 32 random bits
+    uint dice;
+};
+
+WallPlace wallPlace(vec2 xz, uint seed) {
+    WallPlace place = WallPlace(gradientNoise(vec3(xz / 45000.0, 38.5), seed + 173u), 0u);
+    if (place.region <= 0.0) return place;
+
+    // the nearest middle and the next one
+    ivec2 cell = ivec2(floor(xz / WALL_PROVINCE));
+    float nearest = 1e9, next = 1e9;
+    [[dont_unroll]] for (int k = 0; k < 9; ++k) {
+        ivec2 c = cell + ivec2(k % 3 - 1, k / 3 - 1);
+        uint h = hashLattice(ivec3(c.x, 18, c.y), seed + 185u);
+        vec2 middle = (vec2(c) + 0.2 + 0.6 * vec2(float(h & 255u), float((h >> 8) & 255u)) / 255.0) * WALL_PROVINCE;
+        float away = distance(xz, middle);
+        next = min(next, max(nearest, away));
+        if (away < nearest) {
+            nearest = away;
+            place.dice = h;
+        }
+    }
+    place.region *= smoothstep(0.0, 5000.0, next - nearest);
+    return place;
 }
 
 // m between two rock walls
 const float WALL_SPACING = 17000.0;
 
 /**
- * Grows by about 1 per WALL_SPACING in one direction, bent but never turning back: its whole numbers are lines that
+ * Grows by about 1 per WALL_SPACING in the direction turn, bent but never turning back: its whole numbers are lines that
  * cannot close, so that no wall runs around a tower.
  */
-float wallCourse(vec2 xz, uint seed) {
-    float turn = 6.2831853 * float(hashLattice(ivec3(5, 18, 5), seed + 174u) & 255u) / 255.0;
-    float ahead = xz.x * cos(turn) + xz.y * sin(turn);
+float wallCourse(vec2 xz, vec2 turn, uint seed) {
+    float ahead = dot(xz, turn);
     return (ahead + 40000.0 * gradientNoise(vec3(xz / 130000.0, 39.5), seed + 174u)) / WALL_SPACING +
            0.30 * gradientNoise(vec3(xz / 14000.0, 46.5), seed + 174u) + 0.055 * gradientNoise(vec3(xz / 3600.0, 47.5), seed + 174u) +
            0.015 * gradientNoise(vec3(xz / 1100.0, 48.5), seed + 174u);
 }
 
-/** The nearest line of the walls: noise is the distance in WALL_SPACING, block: number of the raised land behind it. */
-CliffLine wallLine(vec2 xz, uint seed, out int block) {
+/** The nearest line of the walls: noise is the distance in WALL_SPACING, block: number of the raised land behind it. Some blocks rise
+ * on the one side, some on the other. */
+CliffLine wallLine(vec2 xz, uint dice, uint seed, out int block) {
     const float E = 8.0;
+    float angle = 6.2831853 * float((dice >> 16) & 255u) / 256.0;
+    vec2 turn = vec2(cos(angle), sin(angle));
 
     // the point and two neighbours, a loop for the shader compiler: one copy of the noise
     vec3 at = vec3(0.0);
-    [[dont_unroll]] for (int k = 0; k < 3; ++k) at[k] = wallCourse(xz + vec2(k == 1 ? E : 0.0, k == 2 ? E : 0.0), seed);
+    [[dont_unroll]] for (int k = 0; k < 3; ++k) at[k] = wallCourse(xz + vec2(k == 1 ? E : 0.0, k == 2 ? E : 0.0), turn, seed);
     float n = at.x;
     vec2 g = (at.yz - n) / E;
     float steepness = max(length(g), 0.25 / WALL_SPACING);
     block = int(floor(n + 0.5));
-    float beyond = n - float(block);
-    return CliffLine(beyond / steepness, beyond, g / steepness);
+    float side = (hashLattice(ivec3(block, 20, 3), seed + dice) & 1u) == 0u ? 1.0 : -1.0;
+    float beyond = side * (n - float(block));
+    return CliffLine(beyond / steepness, beyond, side * g / steepness);
 }
 
 /**
  * Rock walls of 0.5 .. 1.4 km: tilted blocks of land, steep on one side, falling back to the plain over 7 km. A wall has
  * WALL_STEPS steps with ledges between them. The steps stand farther apart than two CLIFF_REACH, so a point has to do with
- * the nearest one only, which is a cliff like any other. low: height without the wall, plain: continentLevel, region: wallRegion.
+ * the nearest one only, which is a cliff like any other. low: height without the wall, plain: continentLevel.
  */
-Cliff rockWall(vec2 xz, float low, float plain, float region, uint seed) {
+Cliff rockWall(vec2 xz, float low, float plain, WallPlace place, uint seed) {
     Cliff cliff = NO_CLIFF;
     cliff.low = low;
 
     // nothing steep but the wall: every share changes over kilometres
-    float share = smoothstep(0.10, 0.22, region) * smoothstep(100.0, 200.0, plain) * (1.0 - smoothstep(9000.0, 12000.0, low));
+    float share = smoothstep(0.10, 0.22, place.region) * smoothstep(100.0, 200.0, plain) * (1.0 - smoothstep(9000.0, 12000.0, low));
     if (share <= 0.0) return cliff;
     vec2 lake;
     float radius;
@@ -1011,10 +1118,10 @@ Cliff rockWall(vec2 xz, float low, float plain, float region, uint seed) {
     }
     if (share <= 0.0) return cliff;
     int block;
-    cliff.line = wallLine(xz, seed, block);
+    cliff.line = wallLine(xz, place.dice, seed, block);
 
     // some blocks lie flat
-    uint h = hashLattice(ivec3(block, 19, 3), seed + 174u);
+    uint h = hashLattice(ivec3(block, 19, 3), seed + place.dice);
     if ((h & 255u) < 90u) return cliff;
     float height = (950.0 + 600.0 * gradientNoise(vec3(xz / 7000.0, 40.5), seed + 175u)) * share *
                          (1.0 - smoothstep(0.05, 0.48, cliff.line.noise));
@@ -1052,7 +1159,7 @@ Cliff rockWall(vec2 xz, float low, float plain, float region, uint seed) {
 
 /**
  * Cliffs along coasts, canyons in dry parts of the inland, walls in the mountains. low: height without them, region:
- * wallRegion.
+ * WallPlace.region.
  */
 Cliff cliffAt(vec2 xz, float low, float mountain, float waterWeight, float region, uint seed) {
     Cliff cliff = NO_CLIFF;
@@ -1085,7 +1192,7 @@ struct DryLand {
     // continentLevel
     float level;
 
-    // wallRegion
+    // WallPlace.region
     float region;
     float mountain;
     ZoneGround ground;
@@ -1106,8 +1213,9 @@ DryLand dryLand(vec2 xz, Continent at, uint seed) {
         }
     }
     height += at.plateau;
-    land.region = wallRegion(xz, seed);
-    land.wall = rockWall(xz, height, land.level, land.region, seed);
+    WallPlace place = wallPlace(xz, seed);
+    land.region = place.region;
+    land.wall = rockWall(xz, height, land.level, place, seed);
     land.height = cliffHeight(land.wall);
     return land;
 }

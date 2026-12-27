@@ -53,6 +53,9 @@ namespace merutilm::biome {
             while (left < widest && wet(-left - 1.0f)) left += 1.0f;
             fall.lip += across * (0.5f * (right - left));
             fall.halfWidth = 0.5f * (left + right);
+
+            // falling_water.vert moves every point of the lip by lip_shift: without the one of the middle
+            fall.lip += upstream * calc::lip_shift(fall.lip, seed);
             return fall.drop() >= LOWEST && fall.halfWidth > 1.0f ? std::optional(fall) : std::nullopt;
         }
     } // namespace

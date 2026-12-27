@@ -548,7 +548,7 @@ namespace merutilm::biome::calc {
         const float x = river.t / river.halfWidth;
         const float depth = 1.5f + 0.07f * river.halfWidth;
         const float h = river.t < river.halfWidth
-                            ? std::min(river.land, level + 0.4f - depth * (1.0f - x * x))
+                            ? level + 0.4f - depth * (1.0f - x * x)
                             : level + 0.4f + (river.land - level - 0.4f) * glm::smoothstep(river.halfWidth, river_valley(river, level), river.t);
         return glm::mix(river.land, h, river_open(river.halfWidth));
     }
@@ -562,14 +562,44 @@ namespace merutilm::biome::calc {
         return (h & 255u) < 128u;
     }
 
+    /**
+     * 0 .. 1 in a lake, 1 on its shore, beyond it farther by 1 with every radius. Basins that run into each other in a row that
+     * bends, with bays; the shore follows the ground h: it draws back from hills and reaches into hollows.
+     */
+    inline float lake_shape(const glm::vec2 xz, const Lake &lake, const float h, const uint32_t seed) {
+        glm::vec2 p = (xz - lake.centre) / lake.radius;
+        const uint32_t dice = hash_lattice({static_cast<int>(std::floor(lake.centre.x)), 28, static_cast<int>(std::floor(lake.centre.y))}, seed + 184u);
+        const auto roll = [dice](const uint32_t shift) { return static_cast<float>((dice >> shift) & 63u) / 63.0f; };
+
+        // the noise of every lake from another place
+        const glm::vec2 from = 40.0f * glm::vec2(roll(0), roll(6));
+        const glm::vec2 wide = 1.4f * p + from, fine = 3.4f * p + from;
+        p += 0.42f * glm::vec2(gradient_noise(glm::vec3(wide, 25.5f), seed + 96u), gradient_noise(glm::vec3(wide, 27.5f), seed + 96u)) +
+             0.20f * glm::vec2(gradient_noise(glm::vec3(fine, 26.5f), seed + 97u), gradient_noise(glm::vec3(fine, 28.5f), seed + 97u));
+
+        // the middle basin is long, one more lies at each of its ends
+        const float a = 6.2831853f * roll(12), b = a + 2.2f + 1.9f * roll(18);
+        const glm::vec2 along = {std::cos(a), std::sin(a)}, other = {std::cos(b), std::sin(b)};
+        const float size = 0.18f + 0.22f * roll(24);
+        const float middle = glm::length(glm::vec2(glm::dot(p, along) * 0.72f, glm::dot(p, glm::vec2(-along.y, along.x)) * 1.15f)) - 0.52f;
+        const float first = glm::distance(p, 0.68f * along) - size;
+        const float second = glm::distance(p, 0.62f * other) - (0.52f - size);
+        const auto join = [](const float x, const float y) {
+            const float bend = std::max(0.3f - std::abs(x - y), 0.0f);
+            return std::min(x, y) - bend * bend / 1.2f;
+        };
+        const float shore = join(join(middle, first), second) + std::min(0.10f, 14.0f / lake.radius) * gradient_noise(glm::vec3(xz / 45.0f, 26.5f), seed + 97u);
+        return std::max(1.0f + shore + glm::clamp((h - lake.level - 10.0f) / 90.0f, -0.12f, 0.16f), 0.0f);
+    }
+
     /** Basin and shore of a lake, carved into the ground h. */
     inline float carve_lake(const glm::vec2 xz, const Lake &lake, float h, const uint32_t seed, InlandWater &water) {
         float r = glm::distance(xz, lake.centre) / lake.radius;
 
         // open ground around the lake, for the cliffs and the relief of the zones
         water.reach = std::max(water.reach, 1.0f - glm::smoothstep(1.3f, 3.0f, r));
-        if (r >= 1.7f) return h;
-        r /= 1.0f + 0.22f * gradient_noise(glm::vec3(xz / 160.0f, 25.5f), seed + 96u) + 0.1f * gradient_noise(glm::vec3(xz / 45.0f, 26.5f), seed + 97u);
+        if (r >= 2.2f) return h;
+        r = lake_shape(xz, lake, h, seed);
         if (r >= 1.6f) return h;
         if (r < 1.0f) h = std::min(h, lake.level - (2.0f + lake.radius * 0.035f) * (1.0f - r * r) + 0.3f * glm::smoothstep(0.8f, 1.0f, r));
         else {
@@ -626,12 +656,24 @@ namespace merutilm::biome::calc {
 
     /** The channels around a point, one after the other. */
     struct ChannelSum {
-        // m, the deepest cut and the highest bank
+        // m, the deepest cut
         float cut = 0.0f;
+
+        // 0 .. 1, in the bed of a channel: the one farthest inside and the next one
+        float inside = 0.0f;
+        float insideNext = 0.0f;
+
+        // m, the ground filled up under the first and its banks, and the highest bank of the others. No channel fills the bed of another
+        float fill = 0.0f;
         float bank = 0.0f;
 
-        // 0 .. 1, in the bed of one of them: no bank of another channel fills it
-        float inside = 0.0f;
+        // m, the bed under the water found so far
+        float bed = 0.0f;
+
+        // the water of the channel with the deepest bed
+        float deepLevel = 0.0f;
+        float deepWeight = 0.0f;
+        Cliff deepFall = {};
     };
 
     /** Adds the bed of a channel to the sum; the one with the most water becomes water and fall (its low is not set). */
@@ -656,19 +698,41 @@ namespace merutilm::biome::calc {
             rise = std::max(river_bed(river, upper) - bed, 0.0f);
             bed += rise * glm::smoothstep(-4.0f, 4.0f, lip);
             const float fallen = glm::clamp(-lip / fall_reach(upper - lower), 0.0f, 1.0f);
-            surface = glm::mix(upper, lower, fallen * fallen);
+
+            // beside the river nothing falls: below the lip there is only the lower water
+            const float beside = glm::smoothstep(at.halfWidth, at.halfWidth + 3.0f, at.t) * (1.0f - glm::smoothstep(-4.0f, 4.0f, lip));
+            surface = glm::mix(upper, lower, std::max(fallen * fallen, beside));
         } else {
             bed = river_bed(river, at.level);
         }
+        const bool deepest = bed - land < sum.cut;
         sum.cut = std::min(sum.cut, bed - land);
-        sum.bank = std::max(sum.bank, bed - land);
-        sum.inside = std::max(sum.inside, open * (1.0f - glm::smoothstep(at.halfWidth, 2.0f * at.halfWidth + 4.0f, at.t)));
-        const float weight = open * (1.0f - glm::smoothstep(at.halfWidth, river_valley(river, surface), at.t)) * glm::smoothstep(0.0f, 1.5f, land);
+        const float own = open * (1.0f - glm::smoothstep(at.halfWidth, 2.0f * at.halfWidth + 4.0f, at.t)), filled = std::max(bed - land, 0.0f);
+        if (own > sum.inside) {
+            sum.insideNext = sum.inside;
+            sum.bank = std::max(sum.bank, sum.fill);
+            sum.inside = own;
+            sum.fill = filled;
+        } else {
+            sum.insideNext = std::max(sum.insideNext, own);
+            sum.bank = std::max(sum.bank, filled);
+        }
+
+        // where the land is lower than the water only the bank holds it: no water behind that
+        const float edge = glm::mix(at.halfWidth + 3.0f, river_valley(river, surface), glm::smoothstep(-0.5f, 1.0f, land - surface));
+        const float weight = open * (1.0f - glm::smoothstep(at.halfWidth, edge, at.t)) * glm::smoothstep(0.0f, 1.5f, land);
+        const Cliff step = {.rise = rise, .fall = true, .line = {.distance = lip, .inward = at.upstream}};
+        if (deepest) {
+            sum.deepLevel = surface;
+            sum.deepWeight = weight;
+            sum.deepFall = step;
+        }
         if (weight > water.weight) {
             water.level = surface;
             water.weight = weight;
             water.kind = InlandWater::RIVER;
-            fall = {.rise = rise, .fall = true, .line = {.distance = lip, .inward = at.upstream}};
+            sum.bed = bed;
+            fall = step;
         }
     }
 
@@ -699,11 +763,11 @@ namespace merutilm::biome::calc {
         for (const uint32_t lake: nearby.lakes) h = carve_lake(xz, nearby.tile->lakes[lake], h, seed, water);
         if (nearby.channels.empty()) return h;
 
-        // no banks in a lake: they would run through it as shoals
-        const float shore = 1.0f - water.weight;
+        // no banks in a lake or in the sea: they would run through it as shoals
+        const float shore = (1.0f - water.weight) * glm::smoothstep(0.0f, 1.5f, h);
         const glm::vec2 warp = channel_warp(xz, seed);
         const float shift = lip_shift(xz, seed);
-        ChannelSum sum;
+        ChannelSum sum = {.bed = h};
         ChannelPoint nearest;
         uint32_t channel = ~0u;
         for (size_t i = 0; i <= nearby.channels.size(); ++i) {
@@ -720,7 +784,17 @@ namespace merutilm::biome::calc {
                 channel = segment.channel;
             }
         }
-        return h + sum.cut + sum.bank * (1.0f - sum.inside) * shore;
+        const float low = std::min(sum.fill, sum.bank);
+        const float carved = h + sum.cut + std::max(glm::mix(sum.fill, low, sum.insideNext), glm::mix(sum.bank, low, sum.inside)) * shore;
+
+        // the valley of a deeper channel has cut the bed away: the water would hang in the air
+        if (water.weight > 0.0f && sum.cut < 0.0f && carved < sum.bed - 2.0f) {
+            water.level = sum.deepLevel;
+            water.weight = sum.deepWeight;
+            water.kind = InlandWater::RIVER;
+            fall = sum.deepFall;
+        }
+        return carved;
     }
 
     /** Distance (m, roughly) to a line that winds over scale metres: straight when seen from nearby. slice: which line. */
@@ -914,47 +988,79 @@ namespace merutilm::biome::calc {
         return {std::abs(n) / steepness - width, std::abs(n), g / (n < 0.0f ? -steepness : steepness)};
     }
 
-    /** Region of the rock walls, > 0.1: walls of a kilometre stand here and there, and no other cliffs do. */
-    inline float wall_region(const glm::vec2 xz, const uint32_t seed) {
-        return gradient_noise(glm::vec3(xz / 45000.0f, 38.5f), seed + 173u);
+    // m between the middles of two provinces of the rock walls
+    inline constexpr float WALL_PROVINCE = 42000.0f;
+
+    /** Where the rock walls stand and which way: every province has a direction of its own. */
+    struct WallPlace {
+        // > 0.1: walls of a kilometre stand here and there, and no other cliffs do; 0 between two provinces
+        float region = 0.0f;
+
+        // of the province: 32 random bits
+        uint32_t dice = 0;
+    };
+
+    inline WallPlace wall_place(const glm::vec2 xz, const uint32_t seed) {
+        WallPlace place = {.region = gradient_noise(glm::vec3(xz / 45000.0f, 38.5f), seed + 173u)};
+        if (place.region <= 0.0f) return place;
+
+        // the nearest middle and the next one
+        const glm::ivec2 cell = glm::ivec2(glm::floor(xz / WALL_PROVINCE));
+        float nearest = 1e9f, next = 1e9f;
+        for (int k = 0; k < 9; ++k) {
+            const glm::ivec2 c = cell + glm::ivec2(k % 3 - 1, k / 3 - 1);
+            const uint32_t h = hash_lattice({c.x, 18, c.y}, seed + 185u);
+            const glm::vec2 middle = (glm::vec2(c) + 0.2f + 0.6f * glm::vec2(static_cast<float>(h & 255u), static_cast<float>((h >> 8) & 255u)) / 255.0f) * WALL_PROVINCE;
+            const float away = glm::distance(xz, middle);
+            next = std::min(next, std::max(nearest, away));
+            if (away < nearest) {
+                nearest = away;
+                place.dice = h;
+            }
+        }
+        place.region *= glm::smoothstep(0.0f, 5000.0f, next - nearest);
+        return place;
     }
 
     // m between two rock walls
     inline constexpr float WALL_SPACING = 17000.0f;
 
     /**
-     * Grows by about 1 per WALL_SPACING in one direction, bent but never turning back: its whole numbers are lines that
+     * Grows by about 1 per WALL_SPACING in the direction turn, bent but never turning back: its whole numbers are lines that
      * cannot close, so that no wall runs around a tower.
      */
-    inline float wall_course(const glm::vec2 xz, const uint32_t seed) {
-        const float turn = 6.2831853f * static_cast<float>(hash_lattice({5, 18, 5}, seed + 174u) & 255u) / 255.0f;
-        const float ahead = xz.x * std::cos(turn) + xz.y * std::sin(turn);
+    inline float wall_course(const glm::vec2 xz, const glm::vec2 turn, const uint32_t seed) {
+        const float ahead = glm::dot(xz, turn);
         return (ahead + 40000.0f * gradient_noise(glm::vec3(xz / 130000.0f, 39.5f), seed + 174u)) / WALL_SPACING +
                0.30f * gradient_noise(glm::vec3(xz / 14000.0f, 46.5f), seed + 174u) + 0.055f * gradient_noise(glm::vec3(xz / 3600.0f, 47.5f), seed + 174u) +
                0.015f * gradient_noise(glm::vec3(xz / 1100.0f, 48.5f), seed + 174u);
     }
 
-    /** The nearest line of the walls: noise is the distance in WALL_SPACING, block: number of the raised land behind it. */
-    inline CliffLine wall_line(const glm::vec2 xz, const uint32_t seed, int &block) {
+    /** The nearest line of the walls: noise is the distance in WALL_SPACING, block: number of the raised land behind it. Some blocks rise
+     * on the one side, some on the other. */
+    inline CliffLine wall_line(const glm::vec2 xz, const uint32_t dice, const uint32_t seed, int &block) {
         constexpr float E = 8.0f;
-        const float n = wall_course(xz, seed);
-        const glm::vec2 g = glm::vec2(wall_course(xz + glm::vec2(E, 0.0f), seed) - n, wall_course(xz + glm::vec2(0.0f, E), seed) - n) / E;
+        const float angle = 6.2831853f * static_cast<float>((dice >> 16) & 255u) / 256.0f;
+        const glm::vec2 turn = {std::cos(angle), std::sin(angle)};
+        const float n = wall_course(xz, turn, seed);
+        const glm::vec2 g = glm::vec2(wall_course(xz + glm::vec2(E, 0.0f), turn, seed) - n, wall_course(xz + glm::vec2(0.0f, E), turn, seed) - n) / E;
         const float steepness = std::max(glm::length(g), 0.25f / WALL_SPACING);
         block = static_cast<int>(std::floor(n + 0.5f));
-        const float beyond = n - static_cast<float>(block);
-        return {beyond / steepness, beyond, g / steepness};
+        const float side = (hash_lattice({block, 20, 3}, seed + dice) & 1u) == 0u ? 1.0f : -1.0f;
+        const float beyond = side * (n - static_cast<float>(block));
+        return {beyond / steepness, beyond, side * g / steepness};
     }
 
     /**
      * Rock walls of 0.5 .. 1.4 km: tilted blocks of land, steep on one side, falling back to the plain over 7 km. A wall has
      * WALL_STEPS steps with ledges between them. The steps stand farther apart than two CLIFF_REACH, so a point has to do with
-     * the nearest one only, which is a cliff like any other. low: height without the wall, plain: continent_level, region: wall_region.
+     * the nearest one only, which is a cliff like any other. low: height without the wall, plain: continent_level.
      */
-    inline Cliff rock_wall(const glm::vec2 xz, const float low, const float plain, const float region, const uint32_t seed) {
+    inline Cliff rock_wall(const glm::vec2 xz, const float low, const float plain, const WallPlace &place, const uint32_t seed) {
         Cliff cliff = {.low = low};
 
         // nothing steep but the wall: every share changes over kilometres
-        float share = glm::smoothstep(0.10f, 0.22f, region) * glm::smoothstep(100.0f, 200.0f, plain) * (1.0f - glm::smoothstep(9000.0f, 12000.0f, low));
+        float share = glm::smoothstep(0.10f, 0.22f, place.region) * glm::smoothstep(100.0f, 200.0f, plain) * (1.0f - glm::smoothstep(9000.0f, 12000.0f, low));
         if (share <= 0.0f) return cliff;
         glm::vec2 lake;
         float radius;
@@ -963,10 +1069,10 @@ namespace merutilm::biome::calc {
         }
         if (share <= 0.0f) return cliff;
         int block;
-        cliff.line = wall_line(xz, seed, block);
+        cliff.line = wall_line(xz, place.dice, seed, block);
 
         // some blocks lie flat
-        const uint32_t h = hash_lattice({block, 19, 3}, seed + 174u);
+        const uint32_t h = hash_lattice({block, 19, 3}, seed + place.dice);
         if ((h & 255u) < 90u) return cliff;
         const float height = (950.0f + 600.0f * gradient_noise(glm::vec3(xz / 7000.0f, 40.5f), seed + 175u)) * share *
                              (1.0f - glm::smoothstep(0.05f, 0.48f, cliff.line.noise));
@@ -1004,7 +1110,7 @@ namespace merutilm::biome::calc {
 
     /**
      * Cliffs along coasts, canyons in dry parts of the inland, walls in the mountains. low: height without them, region:
-     * wall_region.
+     * WallPlace::region.
      */
     inline Cliff cliff_at(const glm::vec2 xz, const float low, const float mountain, const float waterWeight, const float region, const uint32_t seed) {
         Cliff cliff = {.low = low};
@@ -1036,7 +1142,7 @@ namespace merutilm::biome::calc {
         // continent_level
         float level = 0.0f;
 
-        // wall_region
+        // WallPlace::region
         float region = 0.0f;
         float mountain = 0.0f;
         ZoneGround ground = {};
@@ -1056,8 +1162,9 @@ namespace merutilm::biome::calc {
             }
         }
         height += at.plateau;
-        land.region = wall_region(xz, seed);
-        land.wall = rock_wall(xz, height, land.level, land.region, seed);
+        const WallPlace place = wall_place(xz, seed);
+        land.region = place.region;
+        land.wall = rock_wall(xz, height, land.level, place, seed);
         land.height = cliff_height(land.wall);
         return land;
     }

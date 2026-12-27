@@ -5,6 +5,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Sea surface: GRID_QUADS^2 quads centred on the camera, uniform 0.5 m cells near the camera growing quartically to
 // the view distance. The centre snaps to the 0.5 m lattice so near vertices stay fixed in the world (no swimming).
@@ -30,13 +31,6 @@ layout (location = 6) flat out int outFalls;  // header of the list of falling w
 // sea: height of the storm waves; inland: of the waves of a pool
 layout (location = 7) out float outLift;
 layout (location = 5) out float outRiver; // inland grid: river / lake weight (drawn above 0.5)
-
-// inland water grid (instance 1): swamps (base height + SWAMP_WATER_OFFSET), rivers and lakes (their own level);
-// the carved ground hides the surface wherever it rises above the level
-const float SWAMP_RADIUS = 2400.0;
-
-const int GRID_QUADS = 192; // GPCWater::GRID_QUADS
-const float INNER_CELL = 0.5;
 
 float gridCoordinate(int i, float radius) {
     float u = float(i) / float(GRID_QUADS / 2) - 1.0; // -1 .. 1
@@ -73,7 +67,7 @@ void main() {
 
         // the pool of a waterfall reaches into the rock below the lip: its edge lies behind the falling water
         float u = max(abs(float(cell.x) / float(GRID_QUADS / 2) - 1.0), abs(float(cell.y) / float(GRID_QUADS / 2) - 1.0));
-        float size = INNER_CELL + 4.0 * radius * u * u * u / float(GRID_QUADS / 2);
+        float size = inlandCell(u);
         int falls = river && size < 40.0 ? int(fallingPlaces[outFalls].lip.x) : 0;
         [[dont_unroll]] for (int k = 1; k <= falls; ++k) {
             FallingPlace fall = fallingPlaces[outFalls + k];

@@ -400,6 +400,10 @@ namespace merutilm::biome::calc {
                 points = std::move(finer);
             }
 
+            // without corners
+            const std::vector<glm::vec2> sharp = points;
+            for (size_t i = 1; i + 1 < points.size(); ++i) points[i] = 0.25f * sharp[i - 1] + 0.5f * sharp[i] + 0.25f * sharp[i + 1];
+
             // round
             constexpr int PIECES = 3;
             std::vector<glm::vec2> line;
@@ -514,9 +518,12 @@ namespace merutilm::biome::calc {
                 if (ground[i] < -3.0f) shore = std::min(shore, s);
             }
 
-            // the falls keep off the basins of the lakes
+            // the falls keep off the basins of the lakes, and off the valley of the river at the end: it would cut away the bed above them
             const auto restAt = [length](const std::optional<Lake> &lake) { return lake ? std::min(1.7f * lake->radius + 10.0f, 0.5f * length) : 34.0f; };
-            const std::vector<Mark> marks = layLevels(ground, length, first, last, restAt(start), restAt(end), seed, hash_lattice({static_cast<int>(from.xz.x), 27, static_cast<int>(from.xz.y)}, seed));
+            const RiverProfile river = {.land = next.height, .halfWidth = halfWidthOf(net.water[to])};
+            const bool joins = !end && next.height >= 0.0f;
+            const float endRest = joins ? std::min(river_valley(river, last) + 30.0f, 0.5f * length) : restAt(end);
+            const std::vector<Mark> marks = layLevels(ground, length, first, last, restAt(start), endRest, seed, hash_lattice({static_cast<int>(from.xz.x), 27, static_cast<int>(from.xz.y)}, seed));
 
             // pieces of some 60 m, cut at the lips and in the middle between two of them
             std::vector<size_t> lips, cuts = {0};

@@ -13,7 +13,7 @@ namespace merutilm::biome {
 
     /** A step of a river (carve_water): the water falls from the lip into the pool below it. */
     struct Waterfall {
-        // middle of the lip
+        // middle of the lip before lip_shift moved it
         glm::vec2 lip = {};
 
         // horizontal, against the flow, unit length

@@ -4,6 +4,7 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // One instance per place of FallingWater. Waterfall: a sheet of water that bends over the lip and falls on a parabola,
 // then puffs of mist from the pool. Surf: puffs only, thrown up when a wave reaches the cliff.
@@ -24,6 +25,8 @@ layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec4 outSheet;       // x: across (m), y: s since the lip, z: 0 lip .. 1 foot, w: how solid
 layout (location = 2) out vec3 outLight;
 layout (location = 3) flat out float outKind;  // 0 sheet, 1 mist, 2 drops
+
+// sheet: x: how much water passes, y: m above the lip
 layout (location = 4) out vec2 outCorner;
 
 // GPCFallingWater
@@ -152,9 +155,13 @@ void main() {
     float across = (2.0 * grid.x - 1.0) * (place.lip.w + 1.5);
 
     // the first rows lie on the river above the lip
-    const float APRON = 0.2, APRON_LENGTH = 16.0;
+    const float APRON = 0.2;
+
+    // as far as the surface of the river leaves off before the lip: its cells grow with the distance (water.vert)
+    vec2 away = abs(place.lip.xz - cameraWorld(scene).xz);
+    float apron = max(16.0, 3.0 * inlandCellAt(max(away.x, away.y)) + 6.0);
     float w = max(grid.y - APRON, 0.0) / (1.0 - APRON);
-    float along = grid.y < APRON ? APRON_LENGTH * (1.0 - grid.y / APRON) : -reach * w;
+    float along = grid.y < APRON ? apron * (1.0 - grid.y / APRON) : -reach * w;
     float t = scene.cameraFrac.w;
     along += 1.1 * w * gradientNoise(vec3(across * 0.35, w * 2.0 - t * 0.5, 0.5), 93u);
     vec2 into = place.direction.xy;
@@ -169,8 +176,8 @@ void main() {
     // how much of the river passes here: strong streams, thin veils, and rock that stays dry
     float flow = 0.75 + 1.5 * gradientNoise(vec3((place.lip.xz + across2) / 9.0, 0.5), 100u) + 0.8 * gradientNoise(vec3((place.lip.xz + across2) / 2.7, 1.5), 101u);
     flow *= smoothstep(0.0, 4.0, place.lip.w + 1.5 - abs(across));
-    outCorner = vec2(clamp(flow, 0.0, 1.0), 0.0);
-    outSheet = vec4(across, w * sqrt(2.0 * drop / 9.81), w, 1.0 - smoothstep(9.0, APRON_LENGTH, along));
+    outCorner = vec2(clamp(flow, 0.0, 1.0), max(along, 0.0));
+    outSheet = vec4(across, w * sqrt(2.0 * drop / 9.81), w, 1.0 - smoothstep(0.56 * apron, apron, along));
     outLight = waterLight(rel - vec3(into.x, 0.0, into.y) * 1.5);
     gl_Position = scene.viewProj * vec4(rel, 1.0);
 }

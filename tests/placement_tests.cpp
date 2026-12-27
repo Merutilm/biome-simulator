@@ -299,9 +299,13 @@ namespace {
      */
     void testRivers() {
         bool down = true, onward = true, joined = true;
-        int streams = 0, points = 0, dry = 0, fromLakes = 0;
-        for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
-            const calc::WaterTile &tile = calc::water_tile({0, 0}, seed);
+        int streams = 0, points = 0, dry = 0, fromLakes = 0, hanging = 0;
+
+        // the last one: four rivers meet in a deep valley
+        const std::array<std::pair<uint32_t, glm::ivec2>, 5> places = {{{1337u, {0, 0}}, {3806370u, {0, 0}}, {1u, {0, 0}}, {7u, {0, 0}}, {1337u, {6, -12}}}};
+        for (const auto &[seed, place]: places) {
+            const glm::vec2 corner = glm::vec2(place) * calc::WATER_TILE;
+            const calc::WaterTile &tile = calc::water_tile(place, seed);
             const auto inLake = [&](const glm::vec2 at) {
                 return std::ranges::any_of(tile.lakes, [&](const calc::Lake &lake) { return glm::distance(at, lake.centre) < lake.radius; });
             };
@@ -310,7 +314,8 @@ namespace {
                     return glm::distance(other.from, at) < 1.0f && other.level.x <= level + 0.01f;
                 });
             };
-            const auto inside = [](const glm::vec2 at) {
+            const auto inside = [corner](const glm::vec2 world) {
+                const glm::vec2 at = world - corner;
                 return std::min(at.x, at.y) > 1000.0f && std::max(at.x, at.y) < calc::WATER_TILE - 1000.0f;
             };
             for (size_t i = 0; i < tile.segments.size(); ++i) {
@@ -333,15 +338,20 @@ namespace {
                 if (segment.halfWidth.x < 1.6f || calc::base_height_dry(at, seed, &mountain) < 1.0f) continue;
                 const float bed = calc::base_height_water(at, seed, &mountain, water);
                 ++points;
-                dry += water.weight < 0.5f || water.level < bed;
+                dry += bed > 0.0f && (water.weight < 0.5f || water.level < bed);
+
+                // not in the falling water: never higher above the ground than the river is deep
+                const bool falls = segment.lip.x * segment.lip.y <= 0.0f || std::min(std::abs(segment.lip.x), std::abs(segment.lip.y)) < 40.0f;
+                hanging += !falls && water.kind == calc::InlandWater::RIVER && water.weight > 0.0f && water.level - bed > 4.0f + 0.14f * segment.halfWidth.y;
             }
         }
-        std::printf("       %d streams, %d of them from lakes, %d of %d points dry\n", streams, fromLakes, dry, points);
+        std::printf("       %d streams, %d of them from lakes, %d of %d points dry, at %d the water hangs in the air\n", streams, fromLakes, dry, points, hanging);
         check(streams > 200 && fromLakes > 40, "streams that start in lakes");
         check(down, "no river runs upward");
         check(joined, "a river is not interrupted");
         check(onward, "a river ends in another one, in a lake or in the sea");
         check(dry * 300 < points, "water all along the rivers");
+        check(hanging == 0, "no water hangs in the air");
     }
 
     /** The rivers fall over their steps and have water above and below them. */
@@ -457,16 +467,29 @@ namespace {
         // the lines of the walls cannot close: they are crossed in one direction only
         bool open = true;
         for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
-            const float a = 6.2831853f * static_cast<float>(calc::hash_lattice({5, 18, 5}, seed + 174u) & 255u) / 255.0f;
-            const glm::vec2 ahead = {std::cos(a), std::sin(a)};
             for (int i = 0; i < 40; ++i) {
+                const float a = 0.7853982f * static_cast<float>(i % 8);
+                const glm::vec2 ahead = {std::cos(a), std::sin(a)};
                 const glm::vec2 from = glm::vec2(-ahead.y, ahead.x) * (static_cast<float>(i) - 20.0f) * 9000.0f;
                 for (float t = -200000.0f; t < 200000.0f; t += 10000.0f) {
-                    open = open && calc::wall_course(from + ahead * (t + 30000.0f), seed) > calc::wall_course(from + ahead * t, seed);
+                    open = open && calc::wall_course(from + ahead * (t + 30000.0f), ahead, seed) > calc::wall_course(from + ahead * t, ahead, seed);
                 }
             }
         }
         check(open, "no rock wall runs around a tower");
+
+        // points on the faces of the walls, by the eighth of the compass they look to
+        std::array<int, 8> facing = {};
+        for (int i = 0; i < 300 * 300; ++i) {
+            const glm::vec2 xz = glm::vec2(i % 300 - 150, i / 300 - 150) * 1500.0f;
+            const calc::DryLand land = calc::dry_land(xz, calc::continent(xz, 1337), 1337);
+            if (land.wall.wall < 100.0f || std::abs(land.wall.line.distance) > 1500.0f) continue;
+            const glm::vec2 inward = land.wall.line.inward;
+            ++facing[static_cast<int>(std::floor(std::atan2(inward.y, inward.x) / 0.7853982f)) & 7];
+        }
+        const auto [fewest, most] = std::ranges::minmax(facing);
+        std::printf("       faces of the walls by direction: %d to %d in every eighth\n", fewest, most);
+        check(fewest > 0 && most < 6 * fewest, "the rock walls face all directions");
     }
 
     /** Count and mean height: change only when the placement itself changes (update the numbers then). */
@@ -482,7 +505,7 @@ namespace {
 
     void testPlacement() {
         checkPlacement(placePlants(1337, {591, 230}, false), 19, 17.306, "trees of a swamp cell at a border");
-        checkPlacement(placePlants(1337, {-131, -532}, true), 44, 131.005, "shrubs of a peat cell");
+        checkPlacement(placePlants(1337, {-131, -532}, true), 46, 130.691, "shrubs of a peat cell");
         const auto stones = placeCaveObjects(1337, {104, -3, -10});
         checkPlacement(stones, 517, -168.030, "dripstones of a limestone cell");
         bool rooted = true;

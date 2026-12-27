@@ -398,7 +398,7 @@ namespace merutilm::biome {
         constexpr float STEP = 1500.0f, HIGH = 800.0f;
         constexpr int RINGS = 300;
         const auto frontOf = [&](glm::vec2 xz) -> std::optional<SpawnPoint> {
-            if (calc::wall_region(xz, seed) < 0.10f) return std::nullopt;
+            if (calc::wall_place(xz, seed).region < 0.10f) return std::nullopt;
 
             // onto the line of the wall
             calc::Cliff cliff;

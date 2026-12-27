@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Waterfalls and surf around the camera, src/render/FallingWater.hpp. Define FALLING_BINDING before including.
 
@@ -20,6 +21,27 @@ int fallingHeader(int list) { return list * (MAX_FALLING_PLACES + 1); }
 
 /** m from the lip to the foot of the falling water, fall_reach in Density.hpp. */
 float fallingReach(float drop) { return sqrt(max(drop, 0.0)); }
+
+// the grid of the water surface, water.vert
+const int GRID_QUADS = 192; // GPCWater::GRID_QUADS
+const float INNER_CELL = 0.5;
+
+// inland water grid (instance 1): swamps (base height + SWAMP_WATER_OFFSET), rivers and lakes (their own level);
+// the carved ground hides the surface wherever it rises above the level
+const float SWAMP_RADIUS = 2400.0;
+
+/** Size (m) of a cell of the grid of inland water, u: 0 in the middle .. 1 at the edge. */
+float inlandCell(float u) { return INNER_CELL + 4.0 * SWAMP_RADIUS * u * u * u / float(GRID_QUADS / 2); }
+
+/** The same at a point this far (m, along the longer axis) from the camera. */
+float inlandCellAt(float away) {
+    float linear = INNER_CELL * float(GRID_QUADS / 2), rest = SWAMP_RADIUS - linear;
+
+    // Newton for the inverse of gridCoordinate (water.vert), from above: it cannot miss
+    float u = min(away / linear, 1.0);
+    [[dont_unroll]] for (int i = 0; i < 6; ++i) u -= (linear * u + rest * u * u * u * u - away) / (linear + 4.0 * rest * u * u * u);
+    return inlandCell(clamp(u, 0.0, 1.0));
+}
 
 /** State of the sea, 0 .. 1 (WeatherCycle::getSea). */
 float seaState(int list) { return fallingPlaces[fallingHeader(list)].lip.z; }
