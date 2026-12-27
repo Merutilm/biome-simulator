@@ -14,8 +14,8 @@ namespace merutilm::biome {
 
     void RenderGraphScene::setScene(const ScenePush &push) const {
         for (const GPCSceneBase *pipeline: std::initializer_list<const GPCSceneBase *>{
-                     terrainDepth, vegetationDepth, grassDepth, terrain, vegetation, farTrees, grass, lava, sky, water,
-                     fallingWater, fallingLeaves, particles}) {
+                     terrainDepth, vegetationDepth, grassDepth, terrain, vegetation, vegetationOpaque, farTrees, grass, lava, sky,
+                     water, fallingWater, fallingLeaves, particles}) {
             pipeline->setScene(push);
         }
     }
@@ -32,6 +32,7 @@ namespace merutilm::biome {
                                           const std::vector<VkAccelerationStructureKHR> &tlas) const {
         vegetationDepth->bindBuffers(vertices, indices, instances, tlas);
         vegetation->bindBuffers(vertices, indices, instances, tlas);
+        vegetationOpaque->bindBuffers(vertices, indices, instances, tlas);
     }
 
     void RenderGraphScene::bindGrass(const vkh::BufferContext &variants, const vkh::BufferContext &tufts,
@@ -48,9 +49,11 @@ namespace merutilm::biome {
         terrain->setDraws(buffer, offset, count);
     }
 
-    void RenderGraphScene::setVegetationDraws(std::vector<GPCVegetation::Draw> draws) const {
+    void RenderGraphScene::setVegetationDraws(std::vector<GPCVegetation::Draw> draws,
+                                              std::vector<GPCVegetation::Draw> opaqueDraws) const {
         vegetationDepth->setDraws(draws);
         vegetation->setDraws(std::move(draws));
+        vegetationOpaque->setDraws(std::move(opaqueDraws));
     }
 
     void RenderGraphScene::setGrassCommandOffset(const VkDeviceSize offset) const {
@@ -102,6 +105,7 @@ namespace merutilm::biome {
         // from here on only the nearest opaque surface is shaded
         registerPipeline(&terrain, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         registerPipeline(&vegetation, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
+        registerPipeline(&vegetationOpaque, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         registerPipeline(&farTrees, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         registerPipeline(&grass, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         registerPipeline(&fallingLeaves, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);

@@ -26,6 +26,7 @@ namespace merutilm::biome {
         GPCFallingWater *fallingWater = nullptr;
         GPCLava *lava = nullptr;
         GPCVegetation *vegetation = nullptr;
+        GPCVegetationOpaque *vegetationOpaque = nullptr;
         GPCFarTrees *farTrees = nullptr;
         GPCGrass *grass = nullptr;
         GPCFallingLeaves *fallingLeaves = nullptr;
@@ -57,7 +58,7 @@ namespace merutilm::biome {
 
         void setTerrainDraws(const vkh::BufferContext &buffer, VkDeviceSize offset, uint32_t count) const;
 
-        void setVegetationDraws(std::vector<GPCVegetation::Draw> draws) const;
+        void setVegetationDraws(std::vector<GPCVegetation::Draw> draws, std::vector<GPCVegetation::Draw> opaqueDraws) const;
 
         void setGrassCommandOffset(VkDeviceSize offset) const;
 

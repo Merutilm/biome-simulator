@@ -32,7 +32,7 @@ namespace merutilm::biome {
      * Meshes: generated on first use per (species, variant, LOD) on the main thread within a per-frame budget;
      * instances whose mesh is not ready yet fall back to another ready LOD or wait.
      * Drawing: per frame, LOD by distance, frustum culling, grouped by mesh into instanced draws.
-     * Shadows: instances near the camera go into the TLAS (LOD 0 BLAS within LOD0_DISTANCE, LOD 1 BLAS beyond).
+     * Shadows: instances near the camera go into the TLAS (BLAS of the drawn LOD, at most LOD 2).
      * Meshes live in device-local pools: both passes read them in every frame, over PCIe that took 2 .. 4.5 ms.
      */
     class VegetationLibrary {
@@ -46,8 +46,11 @@ namespace merutilm::biome {
         // depth of the camera (m) from which on the caves are placed before the plants
         static constexpr double IN_CAVES_DEPTH = 15.0;
         static constexpr float LOD0_DISTANCE = 45.0f;
-        static constexpr float LOD1_DISTANCE = 200.0f;
-        static constexpr float LOD2_DISTANCE = 380.0f; // the smaller plants have no LOD 3
+        static constexpr float LOD1_DISTANCE = 100.0f;
+
+        // the smaller plants and the caves have neither LOD 2 nor LOD 4
+        static constexpr float LOD2_DISTANCE = 200.0f;
+        static constexpr float LOD3_DISTANCE = 380.0f;
         static constexpr float SHRUB_LOD0_DISTANCE = 22.0f;
         static constexpr float SHRUB_LOD1_DISTANCE = 80.0f;
         static constexpr float CAVE_LOD0_DISTANCE = 12.0f;
@@ -95,6 +98,9 @@ namespace merutilm::biome {
             int32_t vertexOffset;
             uint32_t instanceCount;
             uint32_t firstInstance;
+
+            // no leaf cards to cut out (OPAQUE_LOD)
+            bool opaque;
         };
 
         struct Stats {

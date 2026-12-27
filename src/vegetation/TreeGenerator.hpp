@@ -124,13 +124,18 @@ namespace merutilm::biome {
     /** Climate fitness in [0, 1]: product of the triangular temperature and humidity responses. */
     float speciesFitness(const TreeSpecies &species, float temperature, float humidity);
 
-    static constexpr uint32_t TREE_LODS = 4; // 0: full, 1: ~1/7, 2: ~1/45, 3: ~1/130 of the triangles (trees only)
+
+    // 0: full, 1: ~1/7, 2: ~1/14, 3: ~1/45, 4: ~1/130 of the triangles (trees only)
+    static constexpr uint32_t TREE_LODS = 5;
+
+    // from this LOD on the leaves are opaque diamonds instead of alpha-tested cards
+    static constexpr uint32_t OPAQUE_LOD = 3;
 
     /** The archetypes shown in the lineup (the full ~40-species pool is data for M8). */
     const std::vector<TreeSpecies> &defaultSpecies();
 
     /**
-     * Deterministic: same (worldSeed, species index, variant) -> same skeleton for every LOD. LOD 1 .. 3 drop thin
+     * Deterministic: same (worldSeed, species index, variant) -> same skeleton for every LOD. LOD 1 .. 4 drop thin
      * branches, use fewer tube sides and fewer, larger leaves (coverage kept), or decimate (rule-based archetypes).
      */
     VegetationMesh generateTree(const TreeSpecies &species, uint32_t worldSeed, uint32_t speciesIndex, uint32_t variant,

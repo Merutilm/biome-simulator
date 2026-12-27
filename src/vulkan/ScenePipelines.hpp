@@ -81,10 +81,11 @@ namespace merutilm::biome {
         void appendSurfaceInputs(vkh::DescriptorManager &manager, uint32_t base);
     };
 
-    /** The two passes of the depth prepass. */
+    /** The two passes of the depth prepass, and the way around it. */
     enum class ScenePass {
-        DEPTH,  // writes the depth only
-        SHADING // shades the pixels whose depth equals the one of the depth pass
+        DEPTH,   // writes the depth only
+        SHADING, // shades the pixels whose depth equals the one of the depth pass
+        SINGLE   // writes the depth and shades at once: many tiny opaque triangles, dearer to process than to overdraw
     };
 
     /**
@@ -253,6 +254,13 @@ namespace merutilm::biome {
 
     protected:
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+    };
+
+    /** Far trees and shrubs without leaf cards (OPAQUE_LOD): not in the depth pass, drawn once. */
+    class GPCVegetationOpaque final : public GPCVegetation {
+    public:
+        explicit GPCVegetationOpaque(vkh::Engine &engine, vkh::WindowContext &wc) :
+            GPCVegetation(engine, wc, ScenePass::SINGLE) {}
     };
 
     /** Depth pass of the trees and shrubs: cuts the leaf cards out. */

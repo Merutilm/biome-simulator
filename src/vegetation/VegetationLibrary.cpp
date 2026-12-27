@@ -270,8 +270,8 @@ namespace merutilm::biome {
         stats.meshBytes = static_cast<uint64_t>(verticesUsed) * sizeof(VegetationVertex) +
                           static_cast<uint64_t>(indicesUsed) * sizeof(uint32_t);
         ++stats.meshes;
-        // shadow geometry: LOD 0 and 1 (LOD 2 instances are beyond the shadow distance)
-        if (lod <= 1 && generated.triangles() > 0) {
+        // shadow geometry: the LODs with leaf cards (the others are mostly beyond the shadow distance)
+        if (lod < OPAQUE_LOD && generated.triangles() > 0) {
             vkh::Core &core = engine.getCore();
             const vkh::TriangleGeometry geometry = {
                     .vertexAddress = vkh::BufferContext::getDeviceAddress(core, vertexBuffer) +
@@ -369,26 +369,26 @@ namespace merutilm::biome {
             const float distance = glm::length(rel);
             if (clearRadius > 0 && glm::length(glm::vec2(rel.x, rel.z)) < clearRadius) return;
             struct Range {
-                float lod0, lod1, lod2, shadow, draw;
+                float lod0, lod1, lod2, lod3, shadow, draw;
             };
             static constexpr Range RANGES[LAYERS] = {
-                    {LOD0_DISTANCE, LOD1_DISTANCE, LOD2_DISTANCE, TREE_SHADOW_DISTANCE, 1e9f},
-                    {SHRUB_LOD0_DISTANCE, SHRUB_LOD1_DISTANCE, 1e9f, SHRUB_SHADOW_DISTANCE, static_cast<float>(SHRUB_RADIUS)},
-                    {CAVE_LOD0_DISTANCE, CAVE_LOD1_DISTANCE, 1e9f, CAVE_SHADOW_DISTANCE, 1e9f}};
-            const auto &[lod0, lod1, lod2, shadowDistance, drawDistance] = RANGES[static_cast<size_t>(in.layer)];
+                    {LOD0_DISTANCE, LOD1_DISTANCE, LOD2_DISTANCE, LOD3_DISTANCE, TREE_SHADOW_DISTANCE, 1e9f},
+                    {SHRUB_LOD0_DISTANCE, SHRUB_LOD1_DISTANCE, SHRUB_LOD1_DISTANCE, 1e9f, SHRUB_SHADOW_DISTANCE, static_cast<float>(SHRUB_RADIUS)},
+                    {CAVE_LOD0_DISTANCE, CAVE_LOD1_DISTANCE, CAVE_LOD1_DISTANCE, 1e9f, CAVE_SHADOW_DISTANCE, 1e9f}};
+            const auto &[lod0, lod1, lod2, lod3, shadowDistance, drawDistance] = RANGES[static_cast<size_t>(in.layer)];
             if (distance > drawDistance) return;
             const TreeSpecies &species = defaultSpecies()[in.species];
 
             // the small mushrooms are the large ones scaled down: coarser meshes will do sooner
             const float seen = species.kind == InstanceKind::MUSHROOM ? distance / std::min(2.5f * in.scale, 1.0f) : distance;
-            const uint32_t wantLod = seen < lod0 ? 0 : (seen < lod1 ? 1 : (seen < lod2 ? 2 : 3));
+            const uint32_t wantLod = seen < lod0 ? 0 : (seen < lod1 ? 1 : (seen < lod2 ? 2 : (seen < lod3 ? 3 : 4)));
             // pick the wanted LOD if ready, else the nearest ready one; request the wanted one
             uint32_t lod = wantLod;
             uint32_t index = meshIndex(in.species, in.variant, lod);
             if (!meshes[index].generated) {
                 wantedMeshes.insert(index);
                 bool found = false;
-                for (const uint32_t alt: {wantLod == 3 ? 2u : 1u, 2u, 3u, 0u}) {
+                for (const uint32_t alt: {wantLod == 4 ? 3u : 1u, 2u, 3u, 4u, 0u}) {
                     const uint32_t ai = meshIndex(in.species, in.variant, alt);
                     if (meshes[ai].generated && meshes[ai].indexCount > 0) {
                         lod = alt;
@@ -407,7 +407,7 @@ namespace merutilm::biome {
             const glm::vec3 relChunk = glm::vec3(in.position - chunkOrigin);
             // shadow casters: near instances regardless of the frustum (off-screen trees shade the view)
             if (distance < shadowDistance && tlasCount < tlasCapacity) {
-                const uint32_t shadowIndex = meshIndex(in.species, in.variant, seen < lod0 ? 0 : 1);
+                const uint32_t shadowIndex = meshIndex(in.species, in.variant, std::min(wantLod, lod1 < lod2 ? 2u : 1u));
                 const Mesh &shadow = meshes[shadowIndex].blas.valid() ? meshes[shadowIndex] : meshes[index];
                 if (shadow.blas.valid()) {
                     const bool glowing = species.kind == InstanceKind::CRYSTAL || species.kind == InstanceKind::MUSHROOM;
@@ -464,7 +464,8 @@ namespace merutilm::biome {
             const uint32_t count = counts[mIndex + 1] - counts[mIndex];
             const Mesh &m = meshes[mIndex];
             frameDraws.push_back({m.indexCount, m.firstIndex, static_cast<int32_t>(m.vertexOffset), count,
-                                  frameIndex * Constants::MAX_VEGETATION_DRAWS + counts[mIndex]});
+                                  frameIndex * Constants::MAX_VEGETATION_DRAWS + counts[mIndex],
+                                  mIndex % TREE_LODS >= OPAQUE_LOD});
             stats.drawnTriangles += static_cast<uint64_t>(m.indexCount / 3) * count;
         }
         static thread_local std::vector<uint32_t> cursor;

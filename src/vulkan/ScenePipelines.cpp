@@ -75,10 +75,10 @@ namespace merutilm::biome {
     // ---------------- depth prepass ----------------
 
     vkh::GraphicsPipelineConfigurator::RasterOptions GPCPrepassed::getRasterOptions() const {
-        const bool depth = pass == ScenePass::DEPTH;
+        const bool shading = pass == ScenePass::SHADING;
         RasterOptions options;
-        options.depthWrite = depth;
-        options.depthCompareOp = depth ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_EQUAL;
+        options.depthWrite = !shading;
+        options.depthCompareOp = shading ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_LESS;
         return options;
     }
 

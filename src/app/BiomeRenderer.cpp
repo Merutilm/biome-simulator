@@ -394,11 +394,11 @@ namespace merutilm::biome {
                         frameIndex, cameraPosition, glm::ivec3(scene.cameraChunk), scene.viewProj,
                         streamer->getAccel().instances(frameIndex) + instanceCount,
                         std::min(Constants::MAX_TLAS_INSTANCES - instanceCount, Constants::MAX_VEGETATION_INSTANCES));
-                std::vector<GPCVegetation::Draw> draws;
+                std::vector<GPCVegetation::Draw> draws, opaqueDraws;
                 for (const auto &d: vegetation->getFrameDraws()) {
-                    draws.push_back({d.indexCount, d.firstIndex, d.vertexOffset, d.instanceCount, d.firstInstance});
+                    (d.opaque ? opaqueDraws : draws).push_back({d.indexCount, d.firstIndex, d.vertexOffset, d.instanceCount, d.firstInstance});
                 }
-                sceneGraph->setVegetationDraws(std::move(draws));
+                sceneGraph->setVegetationDraws(std::move(draws), std::move(opaqueDraws));
             }
             streamer->getAccel().cmdBuildTlas(cbh, frameIndex, instanceCount);
             if (grass != nullptr) {

@@ -315,8 +315,8 @@ namespace merutilm::biome {
 
         /** Tubes along chains: each node continues with its thickest child; other children start new chains. */
         void buildWood(MeshBuilder &mb, const Skeleton &sk, const TreeSpecies &s, Rng &rng, const uint32_t lod = 0) {
-            static constexpr float MIN_START_RADIUS[TREE_LODS] = {0.0f, 0.018f, 0.06f, 0.12f};
-            static constexpr size_t STRIDES[TREE_LODS] = {1, 2, 4, 8};
+            static constexpr float MIN_START_RADIUS[TREE_LODS] = {0.0f, 0.018f, 0.036f, 0.06f, 0.12f};
+            static constexpr size_t STRIDES[TREE_LODS] = {1, 2, 3, 4, 8};
             const float minStartRadius = MIN_START_RADIUS[lod];
             const size_t stride = STRIDES[lod];
             std::vector<int> starts = {0};
@@ -340,7 +340,7 @@ namespace merutilm::biome {
                 if (si > 0 && startRadius < minStartRadius) continue; // the trunk chain always stays
                 const int sides = lod == 0 ? std::clamp(3 + static_cast<int>(startRadius * 60.0f), 3, 12)
                                 : lod == 1 ? std::clamp(3 + static_cast<int>(startRadius * 25.0f), 3, 6)
-                                           : (lod == 2 && startRadius > 0.15f ? 5 : 3);
+                                           : (lod <= 3 && startRadius > 0.15f ? 5 : 3);
                 glm::vec3 dir = glm::normalize(sk.nodes[chain[1]].position - sk.nodes[chain[0]].position);
                 glm::vec3 side = anyPerpendicular(dir);
                 int previousRing = -1;
@@ -436,10 +436,10 @@ namespace merutilm::biome {
                          const uint32_t lod = 0) {
             if (s.leafless) return;
             needles = needles || s.needleLeaves;
-            const bool cards = lod <= 1; // alpha-tested cluster cards; LOD 2 and 3 keep opaque diamonds
+            const bool cards = lod < OPAQUE_LOD; // alpha-tested cluster cards, then opaque diamonds
             const uint32_t cardVariant = needles ? 2u : (s.leafSize < 0.3f ? 1u : 0u);
             const int perLeaf = 2;
-            static constexpr float LOD_SCALES[TREE_LODS] = {1.0f, 1.0f / 7.0f, 1.0f / 45.0f, 1.0f / 130.0f};
+            static constexpr float LOD_SCALES[TREE_LODS] = {1.0f, 1.0f / 7.0f, 1.0f / 14.0f, 1.0f / 45.0f, 1.0f / 130.0f};
             const float lodScale = LOD_SCALES[lod];
             std::vector<int> carriers;
             for (int i = 0; i < static_cast<int>(sk.nodes.size()); ++i) {
@@ -535,7 +535,7 @@ namespace merutilm::biome {
                 }
                 glm::vec3 p = top;
                 glm::vec3 dir = glm::normalize(out + glm::vec3(0, rise, 0));
-                const int pieces = lod == 0 ? 34 : (lod == 1 ? 12 : 5);
+                const int pieces = lod == 0 ? 34 : (lod == 1 ? 12 : (lod == 2 ? 8 : 5));
                 const float leafletWidth = 0.14f * std::sqrt(34.0f / static_cast<float>(pieces));
                 const float arc = 0.11f * 34.0f / static_cast<float>(pieces);
                 const glm::vec3 tint = tint0;
@@ -569,15 +569,15 @@ namespace merutilm::biome {
             constexpr int CULMS = 7;
             constexpr int NODES = 26;
             constexpr int LEAVES = 11;
-            static constexpr std::array<int, TREE_LODS> SIDES = {7, 4, 3, 3};
+            static constexpr std::array<int, TREE_LODS> SIDES = {7, 4, 3, 3, 3};
 
             // nodes per ring of the stem, and leaves of which one is kept (wider, for the same cover)
-            static constexpr std::array<int, TREE_LODS> RING_STEP = {1, 5, 13, 26};
-            static constexpr std::array<int, TREE_LODS> LEAF_STEP = {1, 4, 14, 40};
+            static constexpr std::array<int, TREE_LODS> RING_STEP = {1, 5, 8, 13, 26};
+            static constexpr std::array<int, TREE_LODS> LEAF_STEP = {1, 4, 8, 14, 40};
             const int sides = SIDES[lod];
 
             // far away single leaves blur into a cover: a bit more of it closes the gaps
-            const float leafScale = std::sqrt(static_cast<float>(LEAF_STEP[lod])) * (lod < 2 ? 1.0f : 1.4f);
+            const float leafScale = std::sqrt(static_cast<float>(LEAF_STEP[lod])) * (lod < OPAQUE_LOD ? 1.0f : 1.4f);
             int leaf = 0;
             for (int culm = 0; culm < CULMS; ++culm) {
                 const float angle = 2 * PI * (static_cast<float>(culm) + rng.uniform(-0.35f, 0.35f)) / CULMS;
@@ -637,7 +637,7 @@ namespace merutilm::biome {
                         const glm::vec3 across = glm::normalize(glm::cross(dir, side + glm::vec3(0.01f, 0.02f, 0)));
                         const glm::vec3 face = glm::normalize(glm::cross(across, dir));
                         const glm::vec3 normal = glm::normalize((face.y < 0 ? -face : face) + 0.6f * side + glm::vec3(0, 0.4f, 0));
-                        addLeaf(mb, at, dir, normal, size * leafScale, color, lod < 2 ? 0.19f : 0.28f);
+                        addLeaf(mb, at, dir, normal, size * leafScale, color, lod < OPAQUE_LOD ? 0.19f : 0.28f);
                     }
                 }
             }
@@ -2021,6 +2021,9 @@ namespace merutilm::biome {
         Rng rng(seedOf(worldSeed, speciesIndex, variant));
         const float height = rng.uniform(species.height.x, species.height.y);
         MeshBuilder mb;
+
+        // what is not a tree has few triangles anyway: no middle step
+        const uint32_t step = lod < 2 ? lod : lod - 1;
         switch (species.archetype) {
             case TreeArchetype::SPACE_COLONIZATION:
             case TreeArchetype::CONIFER: {
@@ -2039,16 +2042,16 @@ namespace merutilm::biome {
             case TreeArchetype::PALM: buildPalm(mb, species, rng, height, lod); break;
             case TreeArchetype::MUSHROOM:
                 buildMushroom(mb, species, rng, height);
-                if (lod > 0) decimate(mb.mesh, lod == 1 ? 0.3f : 0.9f);
+                if (step > 0) decimate(mb.mesh, step == 1 ? 0.3f : 0.9f);
                 break;
-            case TreeArchetype::CACTUS: buildCactus(mb, species, rng, height, lod); break;
-            case TreeArchetype::ROCK: buildRock(mb, species, rng, height, lod); break;
-            case TreeArchetype::HEWN_STONE: buildHewnStone(mb, species, rng, height, lod); break;
-            case TreeArchetype::LOG: buildLog(mb, species, rng, height, lod); break;
-            case TreeArchetype::DRIPSTONE: buildDripstone(mb, species, rng, lod); break;
+            case TreeArchetype::CACTUS: buildCactus(mb, species, rng, height, step); break;
+            case TreeArchetype::ROCK: buildRock(mb, species, rng, height, step); break;
+            case TreeArchetype::HEWN_STONE: buildHewnStone(mb, species, rng, height, step); break;
+            case TreeArchetype::LOG: buildLog(mb, species, rng, height, step); break;
+            case TreeArchetype::DRIPSTONE: buildDripstone(mb, species, rng, step); break;
             case TreeArchetype::PRISMS:
                 if (species.kind == InstanceKind::CRYSTAL) buildCrystals(mb, species, rng);
-                else buildBasalt(mb, species, rng, lod);
+                else buildBasalt(mb, species, rng, step);
                 break;
             case TreeArchetype::BAMBOO: buildBamboo(mb, species, rng, height, lod); break;
         }
