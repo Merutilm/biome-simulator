@@ -36,6 +36,11 @@ const uint MATERIAL_LEAF = 1u;
 const uint MATERIAL_GLOW = 2u;
 const uint MATERIAL_FLESH = 3u; // mushroom: smooth fibrous flesh, glow keyed from the interpolated colour
 
+// the leaf colours of the species name a hue: a leaf reflects some 5, 10 and 3 % of red, green and blue light. Petals
+// and snow stay brighter. The crowns then match canopyColor (climate.glsl) of the forests further away
+const vec3 LEAF_REFLECTANCE = vec3(0.49, 0.49, 0.50);
+const vec3 BLOSSOM_REFLECTANCE = vec3(0.72);
+
 // tangent-space normal onto the surface, frame from screen derivatives (cotangent frame, Schueler 2013)
 vec3 perturbNormal(vec3 n, vec3 p, vec2 uv, vec3 tn) {
     vec3 dp1 = dFdx(p), dp2 = dFdy(p);
@@ -72,15 +77,15 @@ void main() {
 
     // leaf cards: cluster textures (their shapes are cut out in leaf_depth.frag)
     vec4 leafTex = vec4(1.0);
-    float blossom = 0.0;
+    // blossom, snow (leafBlue in vegetation_common.glsl): they have none of the green of the texture
+    float blossom = leaf && !grass ? smoothstep(0.75, 1.0, inAlbedo.b / max(inAlbedo.g, 0.02)) : 0.0;
+    if (leaf && !grass && !inCave) albedo *= mix(LEAF_REFLECTANCE, BLOSSOM_REFLECTANCE, blossom);
     if (leaf && card < 3u) {
         int layer = MAT_LEAF_BROAD + int(card);
         leafTex = texture(matAlbedo, vec3(inUv, float(layer)));
         vec4 surf = texture(matSurface, vec3(inUv, float(layer)));
         n = perturbNormal(n, inRelPos, inUv, vec3(surf.xy * 2.0 - 1.0, 1.0) * vec3(0.8, 0.8, 1.0));
         vec3 detail = leafTex.rgb / max(materialMean(layer), vec3(0.02));
-        // blossom, snow (leafBlue in vegetation_common.glsl): they have none of the green of the texture
-        blossom = smoothstep(0.75, 1.0, inAlbedo.b / max(inAlbedo.g, 0.02));
         albedo *= mix(detail, vec3(dot(detail, vec3(0.2126, 0.7152, 0.0722))), blossom);
         roughness = surf.b;
         cavity = surf.a;

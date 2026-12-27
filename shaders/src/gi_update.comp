@@ -72,9 +72,9 @@ mat3 updateRotation(uint probe, uint n) {
                 2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y));
 }
 
-bool shadowed(vec3 origin, vec3 dir) {
+bool shadowed(vec3 origin, vec3 dir, uint mask) {
     rayQueryEXT q;
-    rayQueryInitializeEXT(q, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, dir, 30000.0);
+    rayQueryInitializeEXT(q, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, mask, origin, 0.0, dir, 30000.0);
     while (rayQueryProceedEXT(q)) {
     }
     return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
@@ -161,14 +161,21 @@ void main() {
                 // crystals (rock) and mushrooms
                 bool glowing = (slot & GLOW_INSTANCE_BIT) != 0u;
                 vec3 foliage = rock || glowing ? vec3(0.45, 0.41, 0.35) : foliageAlbedo(hitWorld);
-                float lit = shadowed(hitLocal - dir * 0.05, sunDir) ? 0.0 : 0.5;
+
+                // sunlight that gets as far as the crown: past the mountains and the clouds
+                vec3 origin = hitLocal - dir * 0.05;
+                vec3 arriving = vec3(0.0);
+                if (sunDir.y > 0.0 && scene.sunDir.w > 0.0 && !shadowed(origin, sunDir, TERRAIN_RAY_MASK)) {
+                    arriving = sun * sunDir.y * cloudShadow(hitWorld, sunDir);
+                }
+                float lit = arriving == vec3(0.0) || shadowed(origin, sunDir, 0xFFu) ? 0.0 : 0.5;
                 float coverage;
                 vec3 bounce = giLookup(hitRel, -dir, probeBelow ? 1.0 : 0.0, coverage);
                 bounce = mix(probeBelow ? vec3(0.0) : SKY_AMBIENT * 0.5, bounce, coverage);
                 // leaves transmit: sunlight diffused through the crown reaches its underside even where the shadow
                 // ray from this hit is blocked (several thin layers, ~30 % per layer)
-                vec3 transmitted = rock || glowing ? vec3(0.0) : foliage * 0.9 * sun * max(sunDir.y, 0.0) * 0.35;
-                radiance = foliage * (sun * lit * max(sunDir.y, 0.0) + bounce) + transmitted;
+                vec3 transmitted = rock || glowing ? vec3(0.0) : foliage * 0.9 * arriving * 0.35;
+                radiance = foliage * (arriving * lit + bounce) + transmitted;
                 if (glowing) radiance += rock ? crystalColor(hitWorld) * CRYSTAL_GLOW : MUSHROOM_GLOW * 0.06;
             } else {
                 uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true));
@@ -191,7 +198,7 @@ void main() {
                     vec3 albedo = terrainAlbedo(hitWorld, n, depth, column, cave);
                     float ndl = max(dot(n, sunDir), 0.0);
                     vec3 direct = vec3(0.0);
-                    if (ndl > 0.0 && scene.sunDir.w > 0.0 && !shadowed(hitLocal + n * 0.1, sunDir)) {
+                    if (ndl > 0.0 && scene.sunDir.w > 0.0 && !shadowed(hitLocal + n * 0.1, sunDir, 0xFFu)) {
                         direct = sun * ndl * cloudShadow(hitWorld, sunDir);
                     }
                     float coverage;
