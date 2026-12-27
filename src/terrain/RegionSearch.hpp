@@ -443,6 +443,7 @@ namespace merutilm::biome {
                     float m;
                     const float h = calc::base_height(dl.centre, seed, &m);
                     if (h < 10.0f || calc::karst_mask(dl.centre, h + dl.depth, seed) < 0.6f) continue;
+                    if (calc::pit_opening(calc::terrain_column(dl.centre, seed).water.reach) < 0.8f) continue;
                     const float ex = dl.centre.x + dl.radius * 1.3f;
                     const glm::vec3 eye = {ex, calc::surface_height(ex, dl.centre.y, seed) + 25.0f, dl.centre.y};
                     return SpawnPoint{glm::dvec3(eye), glm::dvec3(dl.centre.x, h - 60.0f, dl.centre.y)};

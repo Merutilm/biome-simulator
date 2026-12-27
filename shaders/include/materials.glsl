@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Surface materials: two 2D texture arrays (procedurally baked, src/render/MaterialBake.cpp; same layout as scanned
 // PBR sets so they can be swapped in):
@@ -245,8 +246,8 @@ vec3 visibleNormal(vec3 n, vec3 v) {
     return away < 0.0 ? normalize(n - away * v) : n;
 }
 
-/** GGX specular times n.l, in the scene's light units (Lambert diffuse = albedo * E, i.e. includes pi). */
-vec3 ggxSpecular(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0) {
+/** GGX specular times n.l, in the scene's light units (Lambert diffuse = albedo * E, i.e. includes pi). f90: at grazing angles. */
+vec3 ggxSpecular(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0, float f90) {
     vec3 h = normalize(v + l);
     float ndl = max(dot(n, l), 0.0);
     float ndv = max(dot(n, v), 1e-4);
@@ -257,9 +258,14 @@ vec3 ggxSpecular(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0) {
     float gv = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2);
     float gl = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
     float vis = 0.5 / max(gv + gl, 1e-5);
-    vec3 f = f0 + (1.0 - f0) * pow(1.0 - max(dot(v, h), 0.0), 5.0);
+    vec3 f = f0 + (f90 - f0) * pow(1.0 - max(dot(v, h), 0.0), 5.0);
     return 3.14159265 * d * vis * f * ndl;
 }
+
+vec3 ggxSpecular(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0) { return ggxSpecular(n, v, l, roughness, f0, 1.0); }
+
+/** f90 of dry ground: its grains stand in each other's way at grazing angles, only smooth or wet faces become mirrors there. */
+float grazingReflectance(float roughness) { return mix(1.0, 0.15, smoothstep(0.5, 0.85, roughness)); }
 
 /** Split-sum environment BRDF approximation (Karis 2014, mobile). */
 vec3 envBrdfApprox(vec3 f0, float roughness, float ndv) {

@@ -1403,12 +1403,18 @@ float mantleCeiling(vec2 xz, uint seed) {
 }
 
 // cenote pit under a doline: irregular walls, ledges, closing at its bottom; < 0 inside
-float pitDensity(vec3 p, float h, uint seed) {
+/** 0 .. 1, how wide the pits are open: closed under rivers and lakes, whose water would hang over them. reach: InlandWater. */
+float pitOpening(float reach) { return 1.0 - smoothstep(0.7, 0.95, reach); }
+
+/** h: height of the column, reach: of its InlandWater. */
+float pitDensity(vec3 p, float h, float reach, uint seed) {
     Doline dl;
     if (!dolineAt(p.xz, seed, dl) || dl.pitDepth <= 0.0) {
         return 1000.0;
     }
-    float mask = karstMask(p.xz, h + dl.depth, seed); // ~ height before the bowl (mask edges are soft anyway)
+
+    // ~ height before the bowl (mask edges are soft anyway)
+    float mask = karstMask(p.xz, h + dl.depth, seed) * pitOpening(reach);
     float z = h - p.y;
     vec2 q = dolineOffset(p.xz, dl.centre, seed) +
              vec2(gradientNoise(p / 10.0, seed + 54u), gradientNoise(p / 10.0 + vec3(5.2, 1.3, 7.7), seed + 54u)) * 4.0;
@@ -1521,6 +1527,9 @@ struct TerrainColumn {
     float height; // base height
     float mountain;
     float waterWeight;
+
+    // of InlandWater
+    float waterReach;
     float swamp;
 
     // 0 .. 1, ground without lumps (calmBiome)
@@ -1537,6 +1546,7 @@ TerrainColumn terrainColumn(vec2 xz, uint seed) {
     ZoneGround ground;
     column.height = baseHeightWater(xz, seed, column.mountain, water, column.cliff, ground);
     column.waterWeight = water.weight;
+    column.waterReach = water.reach;
     column.swamp = swampWeight(column.height, ground.swamp);
     column.calm = ground.calm;
     column.mantleCeiling = min(mantleCeiling(xz, seed), column.height - 250.0);
@@ -1564,7 +1574,7 @@ float terrainDensity(TerrainColumn column, vec3 p, uint seed, float voxel) {
     d = min(d, max(p.y - column.mantleCeiling, MANTLE_FLOOR - p.y) * 0.12);
 
     // cenote pits are collapses: they open to the surface (karst only exists on land, so no sea seal either)
-    if (pitsForVoxel(voxel)) d = min(d, min(pitDensity(p, h, seed), mouthDensity(mouth, cliff, p, seed)));
+    if (pitsForVoxel(voxel)) d = min(d, min(pitDensity(p, h, column.waterReach, seed), mouthDensity(mouth, cliff, p, seed)));
 
     float caveWeight = caveWeightForVoxel(voxel);
     if (caveWeight <= 0.0) {

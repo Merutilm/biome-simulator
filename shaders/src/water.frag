@@ -280,7 +280,7 @@ void main() {
 
         // dense at the front, then ever thinner threads
         float foam = smoothstep(0.0, 0.45, 1.35 * shore.foam - 0.72 + 0.75 * lace * (1.0 - 0.6 * shore.foam)) * smoothstep(0.03, 0.2, shore.foam);
-        float keyLit = KEY_ON ? 0.8 * max(keyDir.y, 0.0) * keyVis : 0.0;
+        float keyLit = KEY_ON ? 0.8 * max(dot(n, keyDir), 0.0) * keyVis : 0.0;
         if (foam > 0.02 && keyLit > 0.0) keyLit *= sunVisibility(inRelPos, vec3(0.0, 1.0, 0.0), keyDir);
 
         // the grey sky lights it from all sides
@@ -289,7 +289,10 @@ void main() {
         // the edge of the water on the beach
         if (!inland && wall == 0.0) foam = max(foam, 0.9 * (1.0 - smoothstep(0.02, 0.14, waterDepth)) * smoothstep(0.0, 0.5, lace));
         if (wall > 0.0) foam = max(foam, 0.9 * smoothstep(0.0, 0.5, wall - 0.62 + 0.8 * lace));
-        foam = max(foam, white);
+
+        // foam floats in flakes with water between them; far away only their mean is left
+        float flakes = lace + (length(inRelPos) < 60.0 ? 0.35 * gradientNoise(vec3(bent * 5.0, t * 0.3), 114u) : 0.0);
+        foam = max(foam, mix(smoothstep(0.0, 0.45, white - 0.5 + 0.65 * flakes), 0.75 * white, smoothstep(120.0, 400.0, length(inRelPos))));
         color = mix(color, vec3(0.85, 0.88, 0.9) * foamLight, foam * 0.9);
         alpha = mix(alpha, 1.0, foam);
     }

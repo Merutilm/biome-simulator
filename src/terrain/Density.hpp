@@ -1357,13 +1357,17 @@ namespace merutilm::biome::calc {
         return Constants::MANTLE_CEILING + broad - ridge * 170.0f;
     }
 
-    inline float pit_density(const glm::vec3 p, const float h, const uint32_t seed) {
+    /** 0 .. 1, how wide the pits are open: closed under rivers and lakes, whose water would hang over them. reach: InlandWater. */
+    inline float pit_opening(const float reach) { return 1.0f - glm::smoothstep(0.7f, 0.95f, reach); }
+
+    /** h: height of the column, reach: of its InlandWater. */
+    inline float pit_density(const glm::vec3 p, const float h, const float reach, const uint32_t seed) {
         Doline dl;
         if (!doline_at({p.x, p.z}, seed, dl) || dl.pitDepth <= 0.0f) {
             return 1000.0f;
         }
         const glm::vec2 xz = {p.x, p.z};
-        const float mask = karst_mask(xz, h + dl.depth, seed);
+        const float mask = karst_mask(xz, h + dl.depth, seed) * pit_opening(reach);
         const float z = h - p.y;
         const glm::vec2 q = doline_offset(xz, dl.centre, seed) +
                             glm::vec2(gradient_noise(p / 10.0f, seed + 54u),
@@ -1553,7 +1557,7 @@ namespace merutilm::biome::calc {
     /** Hollows that open to the surface, meshed up to pits_for_voxel: cenotes and cave entrances. */
     inline float hollow_density(const TerrainColumn &column, const float y, const uint32_t seed) {
         const glm::vec3 p = {column.xz.x, y, column.xz.y};
-        return std::min(pit_density(p, column.height, seed), mouth_density(column.mouth, column.cliff, p, seed));
+        return std::min(pit_density(p, column.height, column.water.reach, seed), mouth_density(column.mouth, column.cliff, p, seed));
     }
 
     /** terrain_density on a precomputed column. voxel: of the finest level that uses the point, decides which hollows exist. */

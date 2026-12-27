@@ -5,6 +5,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Floating dust / pollen motes around the camera: PARTICLES world-anchored points wrapped into a BOX-sized cube that
 // follows the camera, drifting slowly. Each mote is lit only where the sun reaches it (one TLAS ray per mote), with
@@ -96,7 +97,9 @@ void precipitationParticle(uint id, vec2 corner) {
         storm = blizzard(column.height, mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend), bs.temperature, cam.y, sunY);
     }
     bool driven = storm > 0.3; // flakes racing by instead of falling
-    float amount = max(rainAt(cam.xz).y, storm);
+
+    // above the clouds nothing falls
+    float amount = max(rainAt(cam.xz).y * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, cam.y)), storm);
     vec3 h = hash3(id ^ 0x2545F491u);
     if (h.z > amount) return;
     bool snow = temperature < 0.5;

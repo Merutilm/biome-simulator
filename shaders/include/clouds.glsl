@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Cumulus layer (2.0 - 4.8 km above sea level), shared by the cloud raymarch (clouds.frag) and the cloud shadows in
 // the surface shaders. Coverage: humidity climate field + a drifting 22 km weather noise; shape: 2.6 km base fbm with
@@ -11,6 +12,7 @@
 #define CLOUDS_GLSL
 
 #include "surface_cache.glsl"
+#include "wind.glsl"
 
 const float CLOUD_BOTTOM = 2000.0;
 const float CLOUD_TOP = 4800.0;
@@ -18,9 +20,8 @@ const float CLOUD_EXTINCTION = 0.04; // 1/m at density 1
 const uint RENDER_NO_CLOUDS = 16u;
 const uint RENDER_WEATHER_FOG = 512u;   // forced: valley fog (options, BIOME_SIM_WEATHER=fog)
 
-vec2 cloudWind(float t) {
-    return vec2(11.0, 4.0) * t; // m
-}
+/** m to add to a place to find the cloud over it at the time 0: they move with the wind that bends the trees. */
+vec2 cloudWind(float t) { return -11.7 * t * WIND_DIRECTION; }
 
 /** Showers: patches a few km wide that drift with the clouds, grow and die within the hour, 0 .. 1. Not in the driest places. */
 float shower(vec2 xz, float humidity, float t, uint seed) {

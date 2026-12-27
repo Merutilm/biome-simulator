@@ -4,6 +4,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Volumetric cumulus (clouds.glsl), quarter resolution, composited by taa.frag. Ray: camera -> min(scene depth,
 // 60 km) clipped to the cloud slab; 28 steps with a per-pixel, per-frame jittered start. The noise is averaged here over
@@ -92,10 +93,14 @@ void main() {
     vec2 uv = centre + (vec2(fract(frame * 0.618034), fract(frame * 0.754878)) - 0.5) * texel;
     float depth = textureLod(sceneDepth, uv, 0.0).r;
 
-    // no surface
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(scene.cameraFrac.w * 60.0), 64.0),
+                                                vec2(0.06711056, 0.00583715))));
+
+    // no surface, or one that the fog has turned into sky (applyFog)
     bool open = depth >= 0.999999;
     vec4 hp = inInvViewProj * vec4(uv * 2.0 - 1.0, open ? 0.5 : depth, 1.0);
     vec3 rel = hp.xyz / hp.w;
+    if (smoothstep(viewDistance(scene) * 0.75, viewDistance(scene) * 1.05, length(rel)) > jitter) open = true;
     float sceneDist = open ? 1e9 : length(rel);
     vec3 dir = normalize(rel);
     vec3 cam = cameraWorld(scene);
@@ -129,8 +134,6 @@ void main() {
     vec3 skyTop = mix(SKY_AMBIENT * 1.1, dome, dark);
     vec3 skyBottom = mix(SKY_AMBIENT * 0.55, dome * 0.7, dark);
 
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(time * 60.0), 64.0),
-                                                vec2(0.06711056, 0.00583715))));
     float span = t1 - t0;
     // longer steps far away (the slab is crossed at grazing angles near the horizon)
     int steps = STEPS;

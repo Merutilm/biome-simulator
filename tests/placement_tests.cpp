@@ -352,6 +352,17 @@ namespace {
         check(onward, "a river ends in another one, in a lake or in the sea");
         check(dry * 300 < points, "water all along the rivers");
         check(hanging == 0, "no water hangs in the air");
+
+        // a river, a lake and a pit far from water: dolines with a pit below them
+        const auto openBelow = [](const glm::vec2 at, const uint32_t seed) {
+            const calc::TerrainColumn column = calc::terrain_column(at, seed);
+            return std::ranges::all_of(std::array{4.0f, 10.0f, 20.0f, 35.0f}, [&](const float deep) {
+                return calc::terrain_density(column, column.height - deep, seed) < 0.0f;
+            });
+        };
+        check(!openBelow({-56904.0f, -69379.0f}, 1337) && !openBelow({33173.0f, -60150.0f}, 3806370), "no pit under a river or a lake");
+        const auto cenote = findCenote(1337, {0.0f, 0.0f});
+        check(cenote && openBelow({cenote->lookAt.x, cenote->lookAt.z}, 1337), "pits elsewhere are still open");
     }
 
     /** The rivers fall over their steps and have water above and below them. */

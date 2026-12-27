@@ -3,6 +3,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Vegetation: vertex pulling from the vegetation pool (gl_VertexIndex = index + mesh base), per-instance yaw / scale /
 // position relative to the camera's LOD-0 chunk (the same transform as the TLAS instance).
@@ -33,13 +34,13 @@ void main() {
     vec3 rel = inst.positionYaw.xyz - scene.cameraFrac.xyz + rotation * (v.position * inst.params.x * vec3(1.0, inst.params.w, 1.0));
     outRestPos = rel;
     if (inst.params.z < 0.5) {
-        // sway in the macro wind: the whole plant bends with (height / size)^2 (trunk stiff at the root), leaves
-        // flutter on top; logs and rocks lie still (low)
+        // sway in the macro wind: the plant bends with the square of the height (trunk stiff at the root), the thick
+        // trunks of the tallest trees less; leaves flutter on top; logs and rocks lie still (low)
         float hgt = max(v.position.y * inst.params.x, 0.0);
         vec2 worldXZ = rel.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * 64.0;
         float time = scene.cameraFrac.w;
         float gust = windGust(worldXZ, time) * (1.0 + 1.6 * stormLevel(scene));
-        float k = hgt * hgt * 0.0011 * gust * (1.0 + 0.25 * sin(time * 1.7 + dot(worldXZ, vec2(0.11, 0.07))));
+        float k = hgt * hgt * 0.0011 / (1.0 + hgt * hgt / 1225.0) * gust * (1.0 + 0.25 * sin(time * 1.7 + dot(worldXZ, vec2(0.11, 0.07))));
         rel.xz += WIND_DIRECTION * k;
         rel.y -= k * k * 0.5 / max(hgt, 0.5);
         if ((v.packed >> 30) == 1u) {

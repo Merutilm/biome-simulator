@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #ifndef SCENE_COMMON_GLSL
@@ -367,9 +368,12 @@ vec3 caveHazeColor(float y) {
     return vec3(0.09, 0.030, 0.010) * smoothstep(14200.0, 14800.0, -y);
 }
 
+// light coming back from deep sea water
+const vec3 WATER_TINT = vec3(0.010, 0.055, 0.080);
+
 // sunlit water column colour, darkening with depth (y < 0)
 vec3 waterColor(float y, SkyLight l) {
-    return vec3(0.010, 0.055, 0.080) * skyLevel(l) * exp(min(y - SEA_LEVEL, 0.0) / 150.0);
+    return WATER_TINT * skyLevel(l) * exp(min(y - SEA_LEVEL, 0.0) / 150.0);
 }
 
 // the water around the camera seen along dir, without an end: brighter toward the surface
@@ -428,14 +432,33 @@ vec3 sceneFog(vec3 color, vec3 relPos, ScenePush s) {
     return mix(air, cave, underground);
 }
 
-// Water between a camera above the sea and a submerged (not underground) surface point.
-vec3 submergedView(vec3 color, vec3 relPos, vec3 worldPos, ScenePush s) {
+/** The same for the scene. By day the moon, which is not cheap to place, makes no difference: its term stays below 0.052. */
+float skyLevel(ScenePush s) {
+    float day = daylight(normalize(s.sunDir.xyz));
+    if (day > 0.052) return day * (1.0 - 0.7 * smoothstep(0.2, 0.9, stormLevel(s)));
+    return skyLevel(skyLight(s));
+}
+
+/**
+ * Water between a camera above it and a submerged (not underground) surface point. absorbed: waterAbsorption over that
+ * point, gives the depth: another value kept across the ray queries of the terrain costs a third of its time.
+ */
+vec3 submergedView(vec3 color, vec3 relPos, vec3 worldPos, vec3 absorbed, ScenePush s) {
     vec3 cam = cameraWorld(s);
-    if (worldPos.y >= SEA_LEVEL || cam.y <= SEA_LEVEL || (cameraFlags(s) & CAMERA_IN_WATER) != 0u) {
+    float depth = -8.0 * log(max(absorbed.r, 1e-6));
+    float level = worldPos.y + depth;
+    if (depth <= 0.0 || cam.y <= level || (cameraFlags(s) & CAMERA_IN_WATER) != 0u) {
         return color;
     }
-    float path = length(relPos) * (SEA_LEVEL - worldPos.y) / max(cam.y - worldPos.y, 1e-3);
-    return mix(color, waterColor(SEA_LEVEL, skyLight(s)), 1.0 - exp(-path / 18.0));
+
+    // the ray is refracted at the surface: below it runs steeper
+    float across = length(relPos.xz) / max(length(relPos), 1e-3) / 1.33;
+    float path = depth / sqrt(1.0 - across * across);
+
+    // red goes first; rivers and lakes are more turbid than the sea and have the colour of water.frag
+    bool sea = level <= SEA_LEVEL + 0.01;
+    vec3 clear = exp(-path / (sea ? vec3(9.0, 19.0, 24.0) : vec3(5.0, 9.0, 8.0)));
+    return mix((sea ? WATER_TINT : vec3(0.018, 0.055, 0.060)) * skyLevel(s), color, clear);
 }
 
 #endif

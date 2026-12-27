@@ -316,12 +316,16 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         tint1 = molten ? vec3(0.085, 0.066, 0.060) : rockTint * 0.85;
     }
     vec4 tints[4] = vec4[4](vec4(tint0, 1.0), vec4(tint1, 1.0), vec4(rockTint, 1.0), vec4(1.0, 1.0, 1.0, 0.0));
-    float texDetail = textured && melt.cover <= 0.99 ? 1.0 - smoothstep(250.0, 1200.0, relDistance) : 0.0;
+    float texDetail = textured && melt.cover <= 0.99 ? 1.0 - smoothstep(160.0, 260.0, relDistance) : 0.0;
     vec3 chunkPos = relPos + scene.cameraFrac.xyz;
     Surface surf = triplanarMaterials(chunkPos, n, dpdx, dpdy, scene.cameraChunk.xyz, layers, weights, tints, texDetail,
                                       relDistance < 220.0);
     float roughness = surf.roughness;
     vec3 albedo = mix(surf.albedo, canopy, canopyFar);
+
+    // farther away the 2 m tiles would show as a grid: uneven ground from a noise that never repeats
+    float plain = textured ? smoothstep(160.0, 260.0, relDistance) * (1.0 - canopyFar) : 0.0;
+    if (plain > 0.0) albedo *= 1.0 + plain * (0.22 * gradientNoise(p / 9.0, 186u) * (1.0 - smoothstep(900.0, 2200.0, relDistance)) + 0.22 * gradientNoise(p / 35.0, 187u));
 
     // between the crowns of far_trees.vert, which end at 5.4 km, one looks into the shade
     albedo *= mix(1.0, 0.4, min(1.5 * canopyFar, 1.0) * (1.0 - smoothstep(4300.0, 5400.0, relDistance)));
@@ -399,9 +403,22 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
             roughness = mix(roughness, 0.52, melt.cover);
         }
     }
-    // wet ground: swamps, shorelines, seabed near the surface
-    float wet = max(bs.primary == BIOME_SWAMP || bs.primary == BIOME_PEAT_BOG || bs.primary == BIOME_MANGROVE ? 1.0 - bs.blend : 0.0, 1.0 - smoothstep(0.3, 1.5, p.y - SEA_LEVEL));
-    if (inland.kind != WATER_NONE) wet = max(wet, 1.0 - smoothstep(0.15, 1.1, p.y - inland.level)); // river / lake banks
+    // wet ground: swamps, shorelines, seabed near the surface. Soil draws the water in and turns dark, a film that shines
+    // stands on it only just above the water and on level ground of the swamps, in patches
+    float swampy = bs.primary == BIOME_SWAMP || bs.primary == BIOME_PEAT_BOG || bs.primary == BIOME_MANGROVE ? 1.0 - bs.blend : 0.0;
+    float film = 1.0 - smoothstep(0.3, 1.5, p.y - SEA_LEVEL);
+    float wet = max(swampy, film);
+    if (swampy > 0.0) {
+        film = max(film, swampy * smoothstep(0.95, 0.99, geomN.y) * smoothstep(0.0, 0.3, gradientNoise(p / 6.0, 188u)));
+    }
+    if (inland.kind != WATER_NONE) {
+        // river / lake banks. The slope below a waterfall lies under the level of the river above it, too, but is dry
+        float above = p.y - inland.level;
+        float bank = inland.weight > 0.5 ? 1.0 : smoothstep(-2.5, -1.0, above);
+        film = max(film, bank * (1.0 - smoothstep(0.05, 0.4, above)));
+        wet = max(wet, bank * (1.0 - smoothstep(0.15, 1.1, above)));
+    }
+
     // rain: open ground facing the sky turns wet (snowfall leaves it as it is)
     vec2 rain = vec2(0.0);
     if (underground < 1.0 && bs.temperature > 0.0) rain = rainAt(p.xz) * (1.0 - underground) * smoothstep(0.0, 1.0, bs.temperature);
@@ -415,10 +432,10 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     }
     wet *= 1.0 - underground;
     albedo *= (1.0 - 0.35 * wet) * (1.0 - 0.5 * rainWet);
-    roughness = mix(roughness, 0.25, wet * 0.8);
+    roughness = mix(roughness, 0.25, film * (1.0 - underground) * 0.8);
 
-    // damp, not mirror-like (no sky glare under the canopy)
-    roughness = min(roughness, mix(1.0, 0.5, rainWet));
+    // rain: damp soil, a film on the rock, not mirror-like (no sky glare under the canopy); puddles below
+    roughness = min(roughness, mix(1.0, mix(0.8, 0.5, rockW), rainWet));
     vec3 poolNormal = vec3(0.0, 1.0, 0.0);
     if (pool > 0.0) {
         vec2 ripples = relDistance < 25.0 && rain.y > 0.0 ? rainRipples(p.xz, t, rain.y) * (1.0 - smoothstep(15.0, 25.0, relDistance)) : vec2(0.0);
@@ -442,12 +459,17 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         visibility = sunVisibility(inRelPos, geomN, sunDir);
     }
     if (visibility * ndl > 0.0) visibility *= cloudShadow(p, sunDir);
-    // absorbed by the water column above the seabed; caves are sealed from the sea
-    // water absorbs red first: e-folding depths 8 / 30 / 55 m (r / g / b)
-    vec3 waterAbsorb = mix(waterAbsorption(SEA_LEVEL - p.y), vec3(1.0), underground);
+
+    // the water over this point. Dry are hollows beside a river, which lie below its level, too, and the rock behind a waterfall
+    float waterLevel = SEA_LEVEL;
+    if (inland.kind != WATER_NONE && inland.weight > 0.5 && inland.level > max(p.y, SEA_LEVEL)) {
+        waterLevel = max(mix(p.y, inland.level, smoothstep(0.4, 0.7, geomN.y)), SEA_LEVEL);
+    }
+
+    // light absorbed on the way down through it; caves are sealed from the water
+    vec3 waterAbsorb = mix(waterAbsorption(waterLevel - p.y), vec3(1.0), underground);
     if (textured && visibility * ndl > 0.0 && underground <= 0.0) {
-        float level = inland.kind != WATER_NONE ? max(inland.level, SEA_LEVEL) : SEA_LEVEL;
-        if (p.y < level) visibility *= caustics(p, level, sunDir, t, relDistance);
+        if (p.y < waterLevel) visibility *= caustics(p, waterLevel, sunDir, t, relDistance);
     }
     vec3 surfaceAmbient = ambientIrradiance(inRelPos, n, geomN, underground) * waterAbsorb;
     // the mantle lava sea lights the cavern ceiling from below
@@ -462,7 +484,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float f0 = snowCover > 0.5 ? 0.02 : 0.04;
     vec3 color = albedo * (sunLight * roughDiffuse(n, v, sunDir) * facing + ambient) + e;
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) return vec3(0.5) * ambient; // indirect light only
-    color += sunLight * ggxSpecular(n, v, sunDir, roughness, vec3(f0)) * facing;
+    color += sunLight * ggxSpecular(n, v, sunDir, roughness, vec3(f0), grazingReflectance(roughness)) * facing;
     if (textured && snowCover > 0.5 && underground <= 0.0 && visibility > 0.0) {
         color += sunLight * ndl * 6.0 * (1.0 - ice) * snowGlints(chunkPos, scene.cameraChunk.xyz, v, sunDir, relDistance);
     }
@@ -481,7 +503,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     }
 
     if (depth < 12.0) {
-        color = submergedView(color, inRelPos, p, scene);
+        color = submergedView(color, inRelPos, p, waterAbsorb, scene);
     }
     return color;
 }

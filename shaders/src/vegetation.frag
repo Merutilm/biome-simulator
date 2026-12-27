@@ -5,6 +5,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Vegetation shading: two-sided leaves (normal flipped toward the viewer) with back-lit translucency, bark, glowing
 // mushroom spots. Sun shadows from the same TLAS as the terrain (trees shadow the ground, each other and themselves).
@@ -254,6 +255,6 @@ void main() {
     }
     color += headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04), underground * exposed);
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) color = vec3(0.5) * ambient;
-    if (grass) color = submergedView(color, inRelPos, p, scene);
+    if (grass) color = submergedView(color, inRelPos, p, absorbed, scene);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
 }
