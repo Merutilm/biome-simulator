@@ -42,6 +42,41 @@ namespace merutilm::biome {
         }
 
         constexpr VkMemoryPropertyFlags HOST = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+
+        /** Rhombus with the area, the centre and the spread of the leaves on a card, in its uv. */
+        struct LeafOutline {
+            glm::vec2 centre;
+            glm::vec2 extent;
+        };
+
+        // measured on bakeLeafCard: the leaves cover 27, 17 and 14 % of the card
+        constexpr std::array<LeafOutline, 3> LEAF_OUTLINES = {{{{0.519f, 0.441f}, {0.264f, 0.511f}},
+                                                               {{0.508f, 0.454f}, {0.234f, 0.358f}},
+                                                               {{0.535f, 0.492f}, {0.139f, 0.516f}}}};
+
+        /**
+         * Positions of a mesh as shadow rays see it: they do not look at the texture, so that a leaf card shrinks to
+         * the area of its leaves. The order of the vertices stays, the triangles are the ones of the drawn mesh.
+         */
+        std::vector<glm::vec3> shadowPositions(const VegetationMesh &mesh) {
+            std::vector<glm::vec3> positions(mesh.vertices.size());
+            std::ranges::transform(mesh.vertices, positions.begin(), &VegetationVertex::position);
+            for (size_t i = 0; i + 3 < positions.size(); ++i) {
+                const uint32_t packed = mesh.vertices[i].packed;
+                const uint32_t corner = packed >> 26 & 3u, card = packed >> 28 & 3u;
+                if (packed >> 30 != static_cast<uint32_t>(VegetationMaterial::LEAF) || card == 3u || corner != 0u) continue;
+
+                // corners (0, 0), (1, 0), (1, 1), (0, 1): lower, right, upper and left point of the rhombus
+                const glm::vec3 origin = positions[i], u = positions[i + 1] - origin, v = positions[i + 3] - origin;
+                const auto &[centre, extent] = LEAF_OUTLINES[card];
+                const glm::vec3 middle = origin + u * centre.x + v * centre.y;
+                positions[i] = middle - v * extent.y;
+                positions[i + 1] = middle + u * extent.x;
+                positions[i + 2] = middle + v * extent.y;
+                positions[i + 3] = middle - u * extent.x;
+            }
+            return positions;
+        }
     } // namespace
 
     VegetationLibrary::VegetationLibrary(vkh::Engine &engine, vkh::WindowContext &wc, TerrainAccel &accel, const uint32_t worldSeed) :
@@ -273,10 +308,16 @@ namespace merutilm::biome {
         // shadow geometry: the LODs with leaf cards (the others are mostly beyond the shadow distance)
         if (lod < OPAQUE_LOD && generated.triangles() > 0) {
             vkh::Core &core = engine.getCore();
+            const std::vector<glm::vec3> positions = shadowPositions(generated);
+            vkh::BufferContext outline = vkh::BufferContext::createContext(
+                    core, {.size = sizeof(glm::vec3) * positions.size(),
+                           .usage = vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
+                           .properties = HOST});
+            vkh::BufferContext::mapMemory(core, outline);
+            vkh::BufferContext::fill(outline, positions);
             const vkh::TriangleGeometry geometry = {
-                    .vertexAddress = vkh::BufferContext::getDeviceAddress(core, vertexBuffer) +
-                                     static_cast<VkDeviceAddress>(m.vertexOffset) * sizeof(VegetationVertex),
-                    .vertexStride = sizeof(VegetationVertex),
+                    .vertexAddress = vkh::BufferContext::getDeviceAddress(core, outline),
+                    .vertexStride = sizeof(glm::vec3),
                     .maxVertex = static_cast<uint32_t>(generated.vertices.size() - 1),
                     .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
                     .indexAddress = vkh::BufferContext::getDeviceAddress(core, indexBuffer) +
@@ -286,6 +327,9 @@ namespace merutilm::biome {
                     .flags = VK_GEOMETRY_OPAQUE_BIT_KHR};
             m.blas = accel.buildBlas(std::span(&geometry, 1))[0];
             stats.blasBytes += m.blas.size();
+
+            // the build has completed
+            vkh::BufferContext::destroyContext(core, outline);
         }
         m.generated = true;
         return true;
