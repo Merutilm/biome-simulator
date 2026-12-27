@@ -4,6 +4,7 @@
 //
 
 #include "ChunkStreamer.hpp"
+#include "TransvoxelTables.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -128,6 +129,16 @@ namespace merutilm::biome {
                                vkh::Constants::MAX_FRAMES_IN_FLIGHT,
                        .usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                        .properties = HOST});
+        cellTableBuffer = vkh::BufferContext::createContext(core, {.size = sizeof(TransvoxelTables),
+                                                                   .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                                                   .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+        {
+            const vkh::ScopedNewCommandBufferExecutor executor(core, wc.getCommandPool());
+
+            // the largest size this command takes is 64 KiB
+            vkCmdUpdateBuffer(executor.getCommandBuffer().getCommandBufferHandle(), cellTableBuffer.buffer, 0,
+                              sizeof(TransvoxelTables), &TRANSVOXEL_TABLES);
+        }
         vkh::BufferContext::mapMemory(core, tableBuffer);
         vkh::BufferContext::mapMemory(core, drawBuffer);
 
@@ -137,7 +148,7 @@ namespace merutilm::biome {
         extractPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCChunkExtract>(computeConfigurators,
                                                                                                engine, wc);
         densityPass->bindBuffers({&scratchBuffer});
-        extractPass->bindBuffers({&scratchBuffer, &vertexBuffer, &countBuffer, &indexBuffer, &edgeBuffer});
+        extractPass->bindBuffers({&scratchBuffer, &vertexBuffer, &countBuffer, &indexBuffer, &edgeBuffer, &cellTableBuffer});
 
         freeSlots.reserve(Constants::MAX_CHUNK_SLOTS);
         for (uint32_t i = Constants::MAX_CHUNK_SLOTS; i-- > 0;) {
@@ -153,7 +164,8 @@ namespace merutilm::biome {
         }
         accel.reset();
         computeConfigurators.clear();
-        for (auto *buffer: {&scratchBuffer, &vertexBuffer, &indexBuffer, &edgeBuffer, &countBuffer, &tableBuffer, &drawBuffer}) {
+        for (auto *buffer: {&scratchBuffer, &vertexBuffer, &indexBuffer, &edgeBuffer, &countBuffer, &cellTableBuffer,
+                             &tableBuffer, &drawBuffer}) {
             vkh::BufferContext::destroyContext(core, *buffer);
         }
     }

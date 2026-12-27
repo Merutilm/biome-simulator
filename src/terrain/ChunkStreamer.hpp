@@ -155,6 +155,7 @@ namespace merutilm::biome {
         vkh::BufferContext indexBuffer = {};   // uint16 index pool (3 per triangle)
         vkh::BufferContext edgeBuffer = {};    // per batch slot: lattice edge -> local vertex
         vkh::BufferContext countBuffer = {};   // per batch slot: vertices, triangles
+        vkh::BufferContext cellTableBuffer = {}; // TransvoxelTables
         vkh::BufferContext tableBuffer = {};   // host visible, ChunkEntry[MAX_CHUNK_SLOTS]
         vkh::BufferContext drawBuffer = {};    // host visible, VkDrawIndexedIndirectCommand[MAX_FRAMES_IN_FLIGHT][MAX_CHUNK_SLOTS]
 

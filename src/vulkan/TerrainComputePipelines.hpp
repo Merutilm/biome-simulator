@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -49,9 +50,9 @@ namespace merutilm::biome {
     };
 
     /** binding 0: scratch (read), 1: vertex pool (write), 2: per-slot counters (atomic), 3: uint16 index pool (write),
-     *  4: per-slot edge -> vertex table */
+     *  4: per-slot edge -> vertex table, 5: TransvoxelTables */
     struct CPCChunkExtract final : CPCTerrainBase {
         explicit CPCChunkExtract(vkh::Engine &engine, vkh::WindowContext &wc) :
-            CPCTerrainBase(engine, wc, "chunk_extract.comp", 5) {}
+            CPCTerrainBase(engine, wc, "chunk_extract.comp", 6) {}
     };
 } // namespace merutilm::biome
