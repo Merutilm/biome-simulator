@@ -275,7 +275,7 @@ namespace merutilm::biome {
         } else if (std::strcmp(place, "wall") == 0) {
             // above the trees, which would hide it
             spot = findRockWall(seed, near, 70.0f);
-            settings.controls.walk = false;
+            if (spot) settings.controls.walk = false;
         } else if (const auto cave = std::ranges::find_if(CAVE_BIOME_NAMES, [&](const char *n) { return std::strcmp(n, place) == 0; });
                    cave != CAVE_BIOME_NAMES.end()) {
             spot = findCaveBiomeSpot(seed, near, static_cast<CaveBiome>(cave - CAVE_BIOME_NAMES.begin()), eyeHeight);
