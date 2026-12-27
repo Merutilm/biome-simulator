@@ -158,6 +158,16 @@ namespace merutilm::biome {
         return std::nullopt;
     }
 
+    /** The lowest ground at xz and up to reach metres around it: in front of a cliff it lies far below the rock overhead. */
+    inline float lowestGround(const uint32_t seed, const glm::vec2 xz, const float reach) {
+        float lowest = calc::terrain_column(xz, seed).height;
+        for (int k = 0; k < 16; ++k) {
+            const float a = static_cast<float>(k % 8) * 0.7853982f;
+            lowest = std::min(lowest, calc::terrain_column(xz + glm::vec2(std::cos(a), std::sin(a)) * (k < 8 ? reach : 0.5f * reach), seed).height);
+        }
+        return lowest;
+    }
+
     /**
      * Nearest open cave of a biome at most 700 m below the ground (points 500 m apart out to 15 km, then 3 km apart out to
      * 450 km), the eye eyeHeight above its floor, looking along its longest open stretch.
@@ -170,6 +180,13 @@ namespace merutilm::biome {
             if (ground < 5.0f) return std::nullopt;
             const CaveSurroundings above = climate::cave_surroundings(climate, ground);
             const auto inside = [&](const glm::vec3 p) { return climate::cave_shares(p, ground - p.y, above, seed)[target] > 0.8f; };
+
+            // the ground may fall away beside the start: the place itself has to lie in such a cave, not in an entrance
+            const auto matches = [&](const glm::vec3 p) {
+                const float over = calc::surface_height(p.x, p.z, seed);
+                const CaveSurroundings surroundings = climate::cave_surroundings(climate::climate_column({p.x, p.z}, seed), over);
+                return lowestGround(seed, {p.x, p.z}, 40.0f) - p.y > 30.0f && climate::cave_shares(p, over - p.y, surroundings, seed)[target] > 0.7f;
+            };
 
             // a step away from the walls on every side: closer, the eye may lie behind the mesh
             const auto clear = [&](const glm::vec3 p) {
@@ -189,7 +206,7 @@ namespace merutilm::biome {
                         const float floor = calc::floor_below(eye.x, eye.y, eye.z, seed, 60.0f);
                         const glm::vec3 standing = {eye.x, floor + eyeHeight, eye.z};
                         glm::vec3 dir;
-                        if (!std::isnan(floor) && clear(standing) && longestOpenRun(seed, standing, dir) > 16.0f) {
+                        if (!std::isnan(floor) && clear(standing) && matches(standing) && longestOpenRun(seed, standing, dir) > 16.0f) {
                             return SpawnPoint{glm::dvec3(standing), glm::dvec3(standing + dir * 40.0f - glm::vec3(0, 5, 0))};
                         }
                     }

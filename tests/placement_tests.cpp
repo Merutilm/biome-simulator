@@ -177,6 +177,34 @@ namespace {
                 });
             }
         }
+
+        // from other places and in other worlds: always below the ground, in the right kind of cave
+        std::atomic<int> wrong = 0, missing = 0;
+        {
+            std::atomic<int> next = 0;
+            std::vector<std::jthread> threads;
+            for (unsigned t = 0; t < std::clamp(std::thread::hardware_concurrency(), 1u, 8u); ++t) {
+                threads.emplace_back([&] {
+                    for (int i = next++; i < 96; i = next++) {
+                        const auto target = static_cast<CaveBiome>(i % 8);
+                        const uint32_t seed = std::array{3806370u, 1337u, 81993u}[i / 8 % 3];
+                        const glm::vec2 near = {13480.0f + 5300.0f * static_cast<float>(i / 24), 26200.0f - 7100.0f * static_cast<float>(i / 24)};
+                        const auto spot = findCaveBiomeSpot(seed, near, target, 1.7f);
+                        if (!spot) {
+                            ++missing;
+                            continue;
+                        }
+                        const glm::vec3 p = spot->eye;
+                        const float ground = calc::surface_height(p.x, p.z, seed);
+                        const CaveShares there = climate::cave_shares(p, ground - p.y, climate::cave_surroundings(climate::climate_column({p.x, p.z}, seed), ground), seed);
+                        const float floor = calc::floor_below(p.x, p.y, p.z, seed, 5.0f);
+                        wrong += !(ground - p.y > 30.0f && lowestGround(seed, {p.x, p.z}, 30.0f) - p.y > 20.0f && there[target] > 0.6f && std::abs(p.y - floor - 1.7f) < 0.1f);
+                    }
+                });
+            }
+        }
+        std::printf("       96 searches: %d without a result, %d wrong\n", missing.load(), wrong.load());
+        check(missing == 0 && wrong == 0, "the way into the caves leads below the ground, into the right kind");
         for (size_t b = 0; b < WANTED.size(); ++b) {
             if (counts[b] < 5 || loose[b] > 0) std::printf("       %s: %d wanted, %d loose\n", CAVE_BIOME_NAMES[b], counts[b], loose[b]);
         }
