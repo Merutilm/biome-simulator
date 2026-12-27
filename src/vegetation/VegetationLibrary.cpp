@@ -101,6 +101,7 @@ namespace merutilm::biome {
         meshes.resize(meshIndex(static_cast<uint32_t>(defaultSpecies().size()), 0, 0));
         if (const char *clear = std::getenv("BIOME_SIM_CLEAR_RADIUS")) clearRadius = static_cast<float>(std::atof(clear));
         worker = std::thread([this] { workerLoop(); });
+        meshWorker = std::thread([this] { meshWorkerLoop(); });
     }
 
     VegetationLibrary::~VegetationLibrary() {
@@ -109,7 +110,9 @@ namespace merutilm::biome {
             stopping = true;
         }
         wake.notify_all();
+        meshWake.notify_all();
         worker.join();
+        meshWorker.join();
         vkh::Core &core = engine.getCore();
         core.getLogicalDevice().waitDeviceIdle();
         for (Mesh &m: meshes) {
@@ -173,7 +176,46 @@ namespace merutilm::biome {
         }
     }
 
-    void VegetationLibrary::update(const glm::dvec3 &camera, const double cameraDepth) {
+    void VegetationLibrary::meshWorkerLoop() {
+        while (true) {
+            uint32_t index = 0;
+            {
+                std::unique_lock lock(mutex);
+                meshWake.wait(lock, [this] { return stopping || !meshJobs.empty(); });
+                if (stopping) return;
+                index = meshJobs.front();
+                meshJobs.pop_front();
+            }
+            VegetationMesh generated = generateMesh(index);
+            std::lock_guard lock(mutex);
+            finishedMeshes.emplace_back(index, std::move(generated));
+        }
+    }
+
+    void VegetationLibrary::updateMeshes(const double budgetMs) {
+        {
+            std::lock_guard lock(mutex);
+            for (const uint32_t index: wantedMeshes) {
+                if (requestedMeshes.insert(index).second) meshJobs.push_back(index);
+            }
+        }
+        meshWake.notify_one();
+        const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double, std::milli>(budgetMs);
+        do {
+            std::pair<uint32_t, VegetationMesh> next;
+            {
+                std::lock_guard lock(mutex);
+                if (finishedMeshes.empty()) return;
+                next = std::move(finishedMeshes.front());
+                finishedMeshes.pop_front();
+            }
+            installMesh(next.first, next.second);
+            wantedMeshes.erase(next.first);
+            requestedMeshes.erase(next.first);
+        } while (std::chrono::steady_clock::now() < end);
+    }
+
+    void VegetationLibrary::update(const glm::dvec3 &camera, const double cameraDepth, const double meshBudgetMs) {
         // merge finished cells
         {
             std::lock_guard lock(mutex);
@@ -245,14 +287,7 @@ namespace merutilm::biome {
             wake.notify_one();
         }
 
-        // meshes wanted by the last frame: generate within a time budget
-        const auto begin = std::chrono::steady_clock::now();
-        for (auto it = wantedMeshes.begin(); it != wantedMeshes.end();) {
-            generateMesh(*it);
-            it = wantedMeshes.erase(it);
-            static const double budgetMs = std::getenv("BIOME_SIM_FAST_LOAD") ? 1e9 : 40.0;
-            if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() > budgetMs) break;
-        }
+        updateMeshes(meshBudgetMs);
         {
             std::lock_guard lock(mutex);
             stats.pendingJobs = static_cast<uint32_t>(jobs.size()) + busy + static_cast<uint32_t>(finished.size());
@@ -280,19 +315,24 @@ namespace merutilm::biome {
 
     // ---------------- meshes ----------------
 
-    bool VegetationLibrary::generateMesh(const uint32_t index) {
-        Mesh &m = meshes[index];
-        if (m.generated) return true;
+    VegetationMesh VegetationLibrary::generateMesh(const uint32_t index) const {
         const uint32_t lod = index % TREE_LODS;
         const uint32_t variant = index / TREE_LODS % 4;
         const uint32_t species = index / TREE_LODS / 4;
-        const VegetationMesh generated = generateTree(defaultSpecies()[species], seed, species, variant, lod);
+        return generateTree(defaultSpecies()[species], seed, species, variant, lod);
+    }
+
+    void VegetationLibrary::installMesh(const uint32_t index, const VegetationMesh &generated) {
+        Mesh &m = meshes[index];
+        if (m.generated) return;
         if (verticesUsed + generated.vertices.size() > VERTEX_CAPACITY ||
             indicesUsed + generated.indices.size() > INDEX_CAPACITY) {
-            std::fprintf(stderr, "[vegetation] pools full, %s k%u L%u skipped\n", defaultSpecies()[species].name.c_str(),
-                         variant, lod);
-            m.generated = true; // empty mesh: never asked again
-            return false;
+            std::fprintf(stderr, "[vegetation] pools full, %s k%u L%u skipped\n",
+                         defaultSpecies()[index / TREE_LODS / 4].name.c_str(), index / TREE_LODS % 4, index % TREE_LODS);
+
+            // empty mesh: never asked again
+            m.generated = true;
+            return;
         }
         m.vertexOffset = verticesUsed;
         m.firstIndex = indicesUsed;
@@ -331,7 +371,6 @@ namespace merutilm::biome {
             vkh::BufferContext::destroyContext(core, outline);
         }
         m.generated = true;
-        return true;
     }
 
     void VegetationLibrary::uploadMesh(const VegetationMesh &generated) const {
@@ -364,7 +403,7 @@ namespace merutilm::biome {
 
     VegetationLibrary::Mesh &VegetationLibrary::mesh(const uint32_t species, const uint32_t variant, const uint32_t lod) {
         const uint32_t index = meshIndex(species, variant, lod);
-        generateMesh(index);
+        if (!meshes[index].generated) installMesh(index, generateMesh(index));
         return meshes[index];
     }
 

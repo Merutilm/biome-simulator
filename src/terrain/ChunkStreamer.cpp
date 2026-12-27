@@ -219,6 +219,7 @@ namespace merutilm::biome {
         queue.clear();
         deferred.clear();
         columnRanges.clear();
+        columnsAhead.clear();
         pool.clear();
         vertexPool.clear();
         freeSlots.clear();
@@ -309,6 +310,30 @@ namespace merutilm::biome {
         return true;
     }
 
+    void ChunkStreamer::planColumns(const glm::dvec3 &camera) {
+        // the ring centres move by two chunks at a time
+        constexpr int REACH = Constants::RING_HALF + 2;
+        columnsAhead.clear();
+        for (int level = levels - 1; level >= 0; --level) {
+            const double size = chunkSize(level);
+            const int cx = floorDiv(camera.x, size * 2) * 2, cz = floorDiv(camera.z, size * 2) * 2;
+            for (int z = cz - REACH; z < cz + REACH; ++z) {
+                for (int x = cx - REACH; x < cx + REACH; ++x) {
+                    if (!columnRanges.contains(columnKey(level, x, z))) columnsAhead.emplace_back(x, z, level);
+                }
+            }
+        }
+    }
+
+    void ChunkStreamer::prepareColumns() {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double, std::milli>(COLUMNS_MS);
+        while (!columnsAhead.empty() && std::chrono::steady_clock::now() < end) {
+            const glm::ivec3 column = columnsAhead.back();
+            columnsAhead.pop_back();
+            columnRange(column.z, column.x, column.y);
+        }
+    }
+
     void ChunkStreamer::rebuildDesired(const glm::dvec3 &camera) {
         desired.clear();
         std::vector<std::pair<double, ChunkKey>> pending;
@@ -374,7 +399,7 @@ namespace merutilm::biome {
         }
     }
 
-    void ChunkStreamer::update(const glm::dvec3 &camera) {
+    void ChunkStreamer::update(const glm::dvec3 &camera, const double batchBudgetMs) {
         const glm::ivec3 cameraChunk = {floorDiv(camera.x, Constants::CHUNK_SIZE0),
                                         floorDiv(camera.y, Constants::CHUNK_SIZE0),
                                         floorDiv(camera.z, Constants::CHUNK_SIZE0)};
@@ -382,11 +407,14 @@ namespace merutilm::biome {
         if (dirty || cameraChunk != lastCameraChunk || fine != fineCaves) {
             fineCaves = fine;
             rebuildDesired(camera);
+            planColumns(camera);
             lastCameraChunk = cameraChunk;
             dirty = false;
+        } else {
+            prepareColumns();
         }
         if (!queue.empty()) {
-            processBatch();
+            processBatch(batchBudgetMs);
         } else {
             // only once everything desired is ready: avoids holes while rings move
             const bool freed = releaseUndesired();
@@ -436,10 +464,10 @@ namespace merutilm::biome {
         return waited;
     }
 
-    void ChunkStreamer::processBatch() {
+    void ChunkStreamer::processBatch(const double budgetMs) {
         vkh::Core &core = engine.getCore();
         std::vector<ChunkKey> batch;
-        while (!queue.empty() && batch.size() < Constants::BATCH_CHUNKS) {
+        while (!queue.empty() && batch.size() < static_cast<size_t>(batchSize)) {
             const ChunkKey key = queue.back();
             queue.pop_back();
             if (desired.contains(key) && !resident.contains(key)) {
@@ -638,6 +666,10 @@ namespace merutilm::biome {
         }
         stats.lastBatchMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
         stats.lastBatchChunks = static_cast<uint32_t>(batch.size());
+
+        // at most twice as many at once: the next chunks may be the expensive ones of the caves
+        const double fitting = static_cast<double>(batch.size()) * std::min(budgetMs / stats.lastBatchMs, 2.0);
+        batchSize = std::clamp(fitting, 2.0, static_cast<double>(Constants::BATCH_CHUNKS));
     }
 
     void ChunkStreamer::validateSlot0(const ChunkPassParams &params) {

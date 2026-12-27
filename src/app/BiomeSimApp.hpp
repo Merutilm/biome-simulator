@@ -88,6 +88,12 @@ namespace merutilm::biome {
     public:
         static constexpr uint64_t READY_AFTER_FRAMES = 4;
         static constexpr int SURROUNDING_POINTS = 17;
+
+        // time a frame spends on new terrain chunks and on installing plant meshes (ms)
+        static constexpr double LOADING_BATCH_MS = 100.0;
+        static constexpr double PLAYING_BATCH_MS = 8.0;
+        static constexpr double LOADING_MESH_MS = 40.0;
+        static constexpr double PLAYING_MESH_MS = 2.0;
         int settledCount = 0;
 
         explicit BiomeSimApp(vkh::ApplicationCreateInfo info, vkh::WindowInitializerSettings wic) :

@@ -169,6 +169,9 @@ namespace merutilm::biome {
         std::vector<ChunkKey> deferred = {};   // found no space in the pools: tried again once chunks were released
         std::unordered_map<uint64_t, ColumnRange> columnRanges = {}; // (level, cx, cz)
 
+        // columns (cx, cz, level) around the rings, the next at the back: computed before the rings reach them
+        std::vector<glm::ivec3> columnsAhead = {};
+
         uint32_t seed = Constants::WORLD_SEED;
         int levels = 5;
         glm::ivec3 lastCameraChunk = glm::ivec3(INT32_MIN);
@@ -182,6 +185,11 @@ namespace merutilm::biome {
 
         /** Each pool is bound as one SSBO, so it may not exceed maxStorageBufferRange (spec minimum 128 MiB). */
         static uint32_t poolTriangleCapacity(vkh::Core &core);
+
+        static constexpr double COLUMNS_MS = 0.7;
+
+        // chunks of the next batch, follows the time of the last one: up to BATCH_CHUNKS
+        double batchSize = 4.0;
 
         static uint32_t poolVertexCapacity(vkh::Core &core);
 
@@ -203,8 +211,8 @@ namespace merutilm::biome {
 
         void setLevels(int newLevels);
 
-        /** Recomputes the desired set when the camera crosses a LOD-0 chunk, then generates one batch. */
-        void update(const glm::dvec3 &camera);
+        /** Recomputes the desired set when the camera crosses a LOD-0 chunk, then generates one batch of about batchBudgetMs. */
+        void update(const glm::dvec3 &camera, double batchBudgetMs);
 
         [[nodiscard]] bool idle() const { return queue.empty(); }
 
@@ -251,12 +259,18 @@ namespace merutilm::biome {
     private:
         void rebuildDesired(const glm::dvec3 &camera);
 
+        /** Fills columnsAhead with what the rings lack for the camera's next steps. */
+        void planColumns(const glm::dvec3 &camera);
+
+        /** Computes columns of columnsAhead for about COLUMNS_MS. */
+        void prepareColumns();
+
         [[nodiscard]] int finestLevel() const { return fineCaves ? Constants::CAVE_LEVEL : 0; }
 
         /** Is the camera well below all of the ground around it? A little deeper to become true than to stay it. */
         [[nodiscard]] bool inCaves(const glm::dvec3 &camera);
 
-        void processBatch();
+        void processBatch(double budgetMs);
 
         /** Frees the chunks that are no longer desired; true when there were any. */
         bool releaseUndesired();

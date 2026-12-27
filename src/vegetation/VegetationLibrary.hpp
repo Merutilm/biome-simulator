@@ -145,6 +145,9 @@ namespace merutilm::biome {
         std::vector<Mesh> meshes = {}; // index = meshIndex(species, variant, lod)
         std::unordered_set<uint32_t> wantedMeshes = {};
 
+        // of wantedMeshes: given to the mesh worker
+        std::unordered_set<uint32_t> requestedMeshes = {};
+
         std::unordered_map<CellKey, std::vector<Instance>, CellHash> cells[LAYERS] = {}; // index: Layer
         std::unordered_set<CellKey, CellHash> requested[LAYERS] = {};
         float clearRadius = 0; // capture hook: no vegetation this close to the camera (horizontal)
@@ -153,6 +156,7 @@ namespace merutilm::biome {
 
         // worker
         std::thread worker;
+        std::thread meshWorker;
         std::mutex mutex;
         std::condition_variable wake;
         std::deque<Job> jobs = {};
@@ -161,6 +165,9 @@ namespace merutilm::biome {
             std::vector<Instance> instances;
         };
         std::vector<Finished> finished = {};
+        std::condition_variable meshWake;
+        std::deque<uint32_t> meshJobs = {};
+        std::deque<std::pair<uint32_t, VegetationMesh>> finishedMeshes = {};
         uint32_t busy = 0;
         bool stopping = false;
 
@@ -173,7 +180,16 @@ namespace merutilm::biome {
 
         void workerLoop();
 
-        bool generateMesh(uint32_t index);
+        void meshWorkerLoop();
+
+        /** Pure, thread-safe: the mesh of an index of meshes. */
+        [[nodiscard]] VegetationMesh generateMesh(uint32_t index) const;
+
+        /** Puts a generated mesh into the pools and builds its BLAS (waits for the device). */
+        void installMesh(uint32_t index, const VegetationMesh &generated);
+
+        /** Gives the wanted meshes to the worker and installs what it has finished, for about budgetMs. */
+        void updateMeshes(double budgetMs);
 
         /** Copies a mesh to the end of the pools (verticesUsed, indicesUsed) and waits for it. */
         void uploadMesh(const VegetationMesh &generated) const;
@@ -190,9 +206,9 @@ namespace merutilm::biome {
         /** Pure, thread-safe: the instances of one cell. */
         static std::vector<Instance> placeCell(uint32_t seed, const CellKey &key, Layer layer);
 
-        /** Requests / drops cells around the camera, merges finished cells, generates wanted meshes (budget).
+        /** Requests / drops cells around the camera, merges finished cells and meshes (the latter for about meshBudgetMs).
          *  cameraDepth: below the terrain surface (m, < 0 above). */
-        void update(const glm::dvec3 &camera, double cameraDepth);
+        void update(const glm::dvec3 &camera, double cameraDepth, double meshBudgetMs);
 
         /** True when no placement job is pending and every mesh drawn last frame is generated. */
         [[nodiscard]] bool settled();

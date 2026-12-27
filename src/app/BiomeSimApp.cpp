@@ -787,9 +787,9 @@ namespace merutilm::biome {
         updateCameraMedium();
         streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.viewDistance));
         do {
-            streamer->update(camera.position);
+            streamer->update(camera.position, LOADING_BATCH_MS);
         } while (!streamer->idle() && std::chrono::steady_clock::now() < end);
-        vegetation->update(camera.position, cameraDepth);
+        vegetation->update(camera.position, cameraDepth, LOADING_MESH_MS);
         return streamer->idle() && vegetation->settled();
     }
 
@@ -882,9 +882,11 @@ namespace merutilm::biome {
         updateCameraMedium();
         updateMist(dt);
 
+        // capture hook: BIOME_SIM_FAST_LOAD skips rendering while terrain chunks stream (software rasterizers)
+        static const bool fastLoad = std::getenv("BIOME_SIM_FAST_LOAD") != nullptr;
         streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.viewDistance));
-        streamer->update(camera.position);
-        vegetation->update(camera.position, cameraDepth);
+        streamer->update(camera.position, fastLoad ? LOADING_BATCH_MS : PLAYING_BATCH_MS);
+        vegetation->update(camera.position, cameraDepth, fastLoad ? LOADING_MESH_MS : PLAYING_MESH_MS);
         if (giStale && streamer->idle() && vegetation->settled()) {
             renderer->resetGi();
             giStale = false;
@@ -982,8 +984,6 @@ namespace merutilm::biome {
             if (exposureResetFrames > 0) --exposureResetFrames;
             renderer->setPostSettings(post);
         }
-        // capture hook: BIOME_SIM_FAST_LOAD skips rendering while terrain chunks stream (software rasterizers)
-        static const bool fastLoad = std::getenv("BIOME_SIM_FAST_LOAD") != nullptr;
         if (!fastLoad || streamer->idle()) renderer->render();
 
         ++frameCount;
