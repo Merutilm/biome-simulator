@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Terrain surface shading, shared by terrain.frag and the water reflections (water.frag).
 // The includer declares `scene` (ScenePush push constant) and `tlas` (accelerationStructureEXT) before including,
@@ -236,6 +236,15 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         float outcrop = gradientNoise(p * 0.04, 109u) * 0.5 + 0.5;
         rockTint = mix(vec3(0.30, 0.29, 0.28), vec3(0.47, 0.43, 0.38), detail * 0.6 + bands * 0.4);
         rockTint *= mix(vec3(1.06, 0.98, 0.90), vec3(0.94, 0.98, 1.04), outcrop);
+
+        // steep faces: dark where the water runs down, pale and rusty where slabs broke off, also seen from far away
+        float face = smoothstep(0.5, 0.8, slope);
+        if (face > 0.0) {
+            float run = gradientNoise(vec3(p.x / 17.0, p.y / 170.0, p.z / 17.0), 202u) + 0.5 * gradientNoise(vec3(p.x / 5.0, p.y / 60.0, p.z / 5.0), 203u);
+            float scar = gradientNoise((p + 9.0 * run) / vec3(60.0, 85.0, 60.0), 204u);
+            rockTint *= mix(vec3(1.0), vec3(0.42, 0.43, 0.46), face * smoothstep(0.05, 0.42, run));
+            rockTint *= mix(vec3(1.0), vec3(1.28, 1.12, 0.92), face * smoothstep(0.12, 0.2, scar));
+        }
         float badlands = badlandsWeight(bs);
         if (badlands > 0.0) { // flat beds of red, orange and pale rock
             float bed = p.y * 0.22 + 0.6 * gradientNoise(p / 60.0, 156u);

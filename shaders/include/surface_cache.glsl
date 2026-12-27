@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // The 2D fields of the world (base height, water, climate) and the shadow of the clouds from textures that follow the
 // camera (SurfaceCache, surface_cache.comp, cloud_shadow.comp), instead of evaluating their noise per pixel.
@@ -62,7 +62,7 @@ SurfaceSample surfaceAt(vec2 xz) {
 
 /** The lowest ground around xz as far as a cliff may hang over it (height: the ground at xz itself). */
 float lowestAround(vec2 xz, float height) {
-    const float OVERHANG = 18.0;
+    const float OVERHANG = 24.0;
     for (int k = 0; k < 4; ++k) {
         vec2 side = OVERHANG * (k < 2 ? vec2(float(2 * k - 1), 0.0) : vec2(0.0, float(2 * k - 5)));
         height = min(height, surfaceAt(xz + side).height);
@@ -87,7 +87,7 @@ float surfaceDepth(vec3 p, vec3 n, float reach, SurfaceSample s, inout InlandWat
     depth = min(depth, front.height - p.y);
 
     // under an overhang the ground in front of the cliff lies farther away than the reach
-    if (depth > 4.0 && depth < 200.0) depth = lowestAround(p.xz, p.y + depth) - p.y;
+    if (depth > 4.0 && depth < 900.0) depth = lowestAround(p.xz, p.y + depth) - p.y;
     return depth + noise;
 }
 

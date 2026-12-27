@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 // CPU tests of the terrain surface, the continents, the halls and the placement: fast paths against plain searches,
@@ -363,6 +363,63 @@ namespace {
         check(leaning > 100, "cliffs lean out beyond 90 degrees");
     }
 
+    /** The rock walls of the teleport menu: a kilometre high in places, faces of 60 degrees and more, long and never round. */
+    void testRockWalls() {
+        bool found = true, tall = true, rock = true;
+        for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
+            const auto spot = findRockWall(seed, {0.0f, 0.0f}, 1.7f);
+            found = found && spot;
+            if (!spot) continue;
+            const glm::vec2 middle = {spot->lookAt.x, spot->lookAt.z};
+            const glm::vec2 inward = glm::normalize(middle - glm::vec2(spot->eye.x, spot->eye.z)), side = {-inward.y, inward.x};
+            const float foot = calc::terrain_column(middle - inward * 300.0f, seed).height;
+            const float top = calc::terrain_column(middle + inward * 300.0f, seed).height;
+            tall = tall && top - foot > 650.0f;
+
+            // the surface in the steps of the wall: area of the faces by their slope
+            int steep = 0, leaning = 0, faces = 0;
+            constexpr float E = 2.0f;
+            for (float across = -300.0f; across <= 300.0f; across += 30.0f) {
+                for (float y = foot + 0.25f * (top - foot); y < top - 0.1f * (top - foot); y += 9.0f) {
+                    const auto density = [&](const float along, const float up) {
+                        return calc::rock_density(calc::terrain_column(middle + side * across + inward * along, seed), y + up, seed);
+                    };
+                    float before = density(-300.0f, 0.0f);
+                    for (float along = -300.0f + E; along <= 400.0f && before <= 0.0f; along += E) {
+                        const float here = density(along, 0.0f);
+                        if (here > 0.0f && calc::terrain_column(middle + side * across + inward * along, seed).cliff.rise > 100.0f) {
+                            // rise of the density into the rock and upwards
+                            const float in = density(along + E, 0.0f) - density(along - E, 0.0f), up = density(along, E) - density(along, -E);
+                            ++faces;
+                            steep += std::abs(up) < 0.5774f * in;
+                            leaning += up > 0.0f;
+                        }
+                        before = here;
+                    }
+                }
+            }
+            std::printf("       seed %u: %.0f m, %d of %d places on the face at 60 degrees or more, %d lean out\n", seed, top - foot, steep, faces, leaning);
+            rock = rock && steep > 0.8f * static_cast<float>(faces) && leaning > faces / 20;
+        }
+        check(found, "every seed has a rock wall");
+        check(tall, "rock walls are high");
+        check(rock, "the faces of rock walls are steeper than 60 degrees");
+
+        // the lines of the walls cannot close: they are crossed in one direction only
+        bool open = true;
+        for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
+            const float a = 6.2831853f * static_cast<float>(calc::hash_lattice({5, 18, 5}, seed + 174u) & 255u) / 255.0f;
+            const glm::vec2 ahead = {std::cos(a), std::sin(a)};
+            for (int i = 0; i < 40; ++i) {
+                const glm::vec2 from = glm::vec2(-ahead.y, ahead.x) * (static_cast<float>(i) - 20.0f) * 9000.0f;
+                for (float t = -200000.0f; t < 200000.0f; t += 10000.0f) {
+                    open = open && calc::wall_course(from + ahead * (t + 30000.0f), seed) > calc::wall_course(from + ahead * t, seed);
+                }
+            }
+        }
+        check(open, "no rock wall runs around a tower");
+    }
+
     /** Count and mean height: change only when the placement itself changes (update the numbers then). */
     template<typename T>
     void checkPlacement(const std::vector<T> &placed, const size_t count, const double meanY, const char *what) {
@@ -425,6 +482,7 @@ int main() {
     testContinent();
     testHalls();
     testCliffs();
+    testRockWalls();
     testWaterfalls();
     testBiomes();
     testCaveBiomes();

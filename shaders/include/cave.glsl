@@ -184,10 +184,16 @@ vec3 caveRoughness(vec3 chunkPos, ivec3 chunk, vec3 n, float relDistance, inout 
  * stand out of the wall, joints running down across them and broken faces. steepness: 0 .. ~0.6, rock: 0 .. 1
  */
 vec3 surfaceRelief(vec3 chunkPos, ivec3 chunk, vec3 n, float steepness, float rock, float relDistance, inout float cavity) {
-    const ivec3 CELLS[5] = ivec3[](ivec3(21), ivec3(71), ivec3(7, 27, 8), ivec3(23, 5, 19), ivec3(67, 118, 73));
+    const ivec3 CELLS[5] = ivec3[](ivec3(21), ivec3(71), ivec3(9, 17, 11), ivec3(23, 10, 19), ivec3(67, 118, 73));
     const float FADE[5] = float[](350.0, 100.0, 700.0, 450.0, 100.0);
     const float WEIGHT[5] = float[](0.8, 1.0, 1.0, 0.8, 0.7);
     vec3 gradient = vec3(0.0);
+
+    // bent a little: beds and joints along the axes would look woven
+    if (rock > 0.02 && relDistance < FADE[2]) {
+        vec3 q = chunkPos / 64.0, fl = floor(q);
+        chunkPos += 6.0 * gradientNoiseSlope(chunk + ivec3(fl), q - fl, 201u).xyz;
+    }
     for (int i = 0; i < 5; ++i) {
         float share = i < 2 ? 1.0 - rock : rock;
         if (share > 0.02) {

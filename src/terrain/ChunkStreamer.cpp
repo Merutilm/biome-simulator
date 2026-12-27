@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "ChunkStreamer.hpp"
@@ -269,12 +269,12 @@ namespace merutilm::biome {
                 if (water.reach > 0.0f) lo = std::min(lo, h - calc::LARGEST_CUT);
                 if (cliff.rise <= 0.0f) continue;
 
-                // the wall may stand between the samples
-                if (std::abs(cliff.line.distance) < spacing * 1.5f + calc::CLIFF_REACH) {
+                // the wall may stand between the samples; the corners of a rock wall change the distance faster
+                if (std::abs(cliff.line.distance) < spacing * (cliff.wall > 0.0f ? 3.0f : 1.5f) + calc::CLIFF_REACH) {
                     lo = std::min(lo, cliff.low);
                     hi = std::max(hi, cliff.low + cliff.rise);
                 }
-                const bool entrance = !cliff.fall && cliff.line.distance > -spacing && cliff.line.distance < calc::MOUTH_LENGTH + 40.0f + spacing;
+                const bool entrance = !cliff.fall && cliff.wall <= 0.0f && cliff.line.distance > -spacing && cliff.line.distance < calc::MOUTH_LENGTH + 40.0f + spacing;
                 if (entrance) mouthBottom = std::min(mouthBottom, cliff.low - calc::MOUTH_DROP - 10.0f);
             }
         }

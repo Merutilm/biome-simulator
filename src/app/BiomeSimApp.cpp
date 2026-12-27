@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "BiomeSimApp.hpp"
@@ -272,6 +272,10 @@ namespace merutilm::biome {
             spot = findHighestPeak(seed, near, eyeHeight);
         } else if (std::strcmp(place, "cave") == 0) {
             spot = findCaveMouth(seed, near, eyeHeight);
+        } else if (std::strcmp(place, "wall") == 0) {
+            // above the trees, which would hide it
+            spot = findRockWall(seed, near, 70.0f);
+            settings.controls.walk = false;
         } else if (const auto cave = std::ranges::find_if(CAVE_BIOME_NAMES, [&](const char *n) { return std::strcmp(n, place) == 0; });
                    cave != CAVE_BIOME_NAMES.end()) {
             spot = findCaveBiomeSpot(seed, near, static_cast<CaveBiome>(cave - CAVE_BIOME_NAMES.begin()), eyeHeight);
@@ -526,8 +530,8 @@ namespace merutilm::biome {
         cameraDepth = static_cast<double>(surfaceHeight) - camera.position.y;
 
         // below an overhanging cliff the open ground lies beside the camera, as in surfaceDepth of surface_cache.glsl
-        if (cameraDepth > 4.0 && cameraDepth < 200.0) {
-            constexpr float OVERHANG = 18.0f;
+        if (cameraDepth > 4.0 && cameraDepth < 900.0) {
+            constexpr float OVERHANG = 24.0f;
             constexpr std::array SIDES = {glm::vec2(1, 0), glm::vec2(-1, 0), glm::vec2(0, 1), glm::vec2(0, -1)};
             for (const glm::vec2 side: SIDES) {
                 float mountain;

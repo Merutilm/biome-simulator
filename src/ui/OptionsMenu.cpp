@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "OptionsMenu.hpp"
@@ -193,6 +193,7 @@ namespace merutilm::biome::ui {
         place("폭포", "waterfall", WATER);
         place("유적", "ruin", STONE);
         place("동굴 입구", "cave", STONE);
+        place("암벽", "wall", STONE);
         place("최고봉", "peak", STONE);
         gap(ui);
         if (status.teleportFailed) {

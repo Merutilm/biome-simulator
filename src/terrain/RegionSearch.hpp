@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -355,6 +355,43 @@ namespace merutilm::biome {
             }
         }
         return best;
+    }
+
+    /** In front of the nearest rock wall of 800 m or more (450 km around at most), at 0.9 of its height from it, looking up at it. */
+    inline std::optional<SpawnPoint> findRockWall(const uint32_t seed, const glm::vec2 near, const float eyeHeight) {
+        constexpr float STEP = 1500.0f, HIGH = 800.0f;
+        constexpr int RINGS = 300;
+        const auto frontOf = [&](glm::vec2 xz) -> std::optional<SpawnPoint> {
+            if (calc::wall_region(xz, seed) < 0.10f) return std::nullopt;
+
+            // onto the line of the wall
+            calc::Cliff cliff;
+            for (int i = 0; i < 6; ++i) {
+                cliff = calc::terrain_column(xz, seed).cliff;
+                if (cliff.wall < 0.5f * HIGH || std::abs(cliff.line.distance) > 2.0f * STEP) return std::nullopt;
+                xz -= cliff.line.inward * cliff.line.distance;
+            }
+            if (cliff.wall < HIGH || std::abs(cliff.line.distance) > 40.0f) return std::nullopt;
+            const glm::vec2 stand = xz - cliff.line.inward * 0.9f * cliff.wall;
+            const calc::TerrainColumn front = calc::terrain_column(stand, seed);
+            const float ground = calc::surface_height(front, seed);
+            const bool dry = ground > 1.0f && (front.water.kind == calc::InlandWater::NONE || ground > front.water.level + 0.3f);
+            const float top = calc::terrain_column(xz + cliff.line.inward * 300.0f, seed).height;
+
+            // the foot in sight
+            if (!dry || top - ground < 0.85f * HIGH) return std::nullopt;
+            return SpawnPoint{.eye = {stand.x, ground + eyeHeight, stand.y}, .lookAt = {xz.x, glm::mix(ground, top, 0.45f), xz.y}};
+        };
+        for (int ring = 0; ring <= RINGS; ++ring) {
+            for (int z = -ring; z <= ring; ++z) {
+                // the inner rows of a ring have two points
+                const int step = ring == 0 || std::abs(z) == ring ? 1 : 2 * ring;
+                for (int x = -ring; x <= ring; x += step) {
+                    if (const auto spot = frontOf(near + glm::vec2(x, z) * STEP)) return spot;
+                }
+            }
+        }
+        return std::nullopt;
     }
 
     /** Debug / capture helper: nearest doline (300 m cells) with a cenote pit in clear karst, viewed from above its rim. */
