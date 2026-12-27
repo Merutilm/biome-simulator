@@ -123,32 +123,34 @@ float caveBump(vec3 chunkPos, ivec3 chunk, ivec3 cells, uint seed) {
     return h + 0.35 * (sqrt(h * h + 0.004) - 0.063);
 }
 
-// sharp edges with hollows between them, about -0.45 .. 0.35 (weathered rock, clods); cells as above
-float ridgeBump(vec3 chunkPos, ivec3 chunk, ivec3 cells, uint seed) {
+/**
+ * Slope per cell (xyz) and height (w) of the bumps of a relief. ridged: sharp edges with hollows between them, about
+ * -0.45 .. 0.35 (weathered rock, clods), otherwise like caveBump.
+ */
+vec4 bumpSlope(bool ridged, vec3 chunkPos, ivec3 chunk, ivec3 cells, uint seed) {
     vec3 q = chunkPos * (vec3(cells) / 64.0);
     vec3 fl = floor(q);
-    float h = gradientNoise(chunk * cells + ivec3(fl), q - fl, seed);
-    return 0.38 - sqrt(h * h + 0.0009);
+    vec4 noise = gradientNoiseSlope(chunk * cells + ivec3(fl), q - fl, seed);
+
+    // width of the edges: wide enough for not flickering
+    float bend = sqrt(noise.w * noise.w + (ridged ? 0.003 : 0.004));
+    float turn = noise.w / bend;
+    return ridged ? vec4(-turn * noise.xyz, 0.38 - bend) : vec4((1.0 + 0.35 * turn) * noise.xyz, noise.w + 0.35 * (bend - 0.063));
 }
 
 /**
  * One size of relief below the 2 m grid: adds the slope of its bumps to gradient and darkens the grooves (cavity).
- * ridged: ridgeBump instead of caveBump, cells: bumps per 64 m along each axis, steepness: slope of the flanks across
+ * ridged: see bumpSlope, cells: bumps per 64 m along each axis, steepness: slope of the flanks across
  * the narrowest axis, fade: distance (m) where it is gone (smaller than a pixel).
  */
 void addRelief(bool ridged, vec3 chunkPos, ivec3 chunk, ivec3 cells, uint seed, float steepness, float fade, float relDistance,
                inout vec3 gradient, inout float cavity) {
     float strength = 1.0 - smoothstep(0.4 * fade, fade, relDistance);
     if (strength <= 0.0) return;
-    vec3 e = 0.12 * 64.0 / vec3(cells);
     vec3 aspect = vec3(cells) / float(max(cells.x, max(cells.y, cells.z)));
-#define RELIEF_AT(q) (ridged ? ridgeBump(q, chunk, cells, seed) : caveBump(q, chunk, cells, seed))
-    float h = RELIEF_AT(chunkPos);
-    vec3 ahead = vec3(RELIEF_AT(chunkPos + vec3(e.x, 0, 0)), RELIEF_AT(chunkPos + vec3(0, e.y, 0)),
-                      RELIEF_AT(chunkPos + vec3(0, 0, e.z)));
-#undef RELIEF_AT
-    gradient += (ahead - h) / 0.12 * aspect * steepness * strength;
-    cavity *= 1.0 - 0.75 * min(steepness, 0.6) * strength * (1.0 - smoothstep(-0.25, 0.15, h));
+    vec4 bump = bumpSlope(ridged, chunkPos, chunk, cells, seed);
+    gradient += bump.xyz * aspect * steepness * strength;
+    cavity *= 1.0 - 0.75 * min(steepness, 0.6) * strength * (1.0 - smoothstep(-0.25, 0.15, bump.w));
 }
 
 // normal n bent by the gradient of a height field on the surface

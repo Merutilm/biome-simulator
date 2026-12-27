@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Terrain density d(p): positive = solid. Mirrors src/terrain/Density.hpp line by line (CPU reference).
 // Any change here must be applied there too, or the CPU/GPU validation fails.
@@ -53,6 +53,45 @@ float gradientNoise(ivec3 cell, vec3 f, uint seed) {
 float gradientNoise(vec3 p, uint seed) {
     vec3 fl = floor(p);
     return gradientNoise(ivec3(fl), p - fl, seed);
+}
+
+/** The edge direction of a hash: gradDot(h, f) == dot(gradDirection(h), f). */
+vec3 gradDirection(uint h) {
+    uint axis = h % 3u;
+    vec3 signs = vec3((uvec3(h, h >> 1, h >> 2) & 4u) >> 1) - 1.0;
+    return vec3(axis == 0u ? 0.0 : signs.x, axis == 1u ? 0.0 : signs.y, axis == 2u ? 0.0 : signs.z);
+}
+
+/**
+ * gradientNoise and its exact derivative: xyz = gradient per lattice cell, w = value. Costs little more than the value,
+ * differences of neighbouring values cost three or four times as much. Only for shading: no mirror in Density.hpp.
+ */
+vec4 gradientNoiseSlope(ivec3 cell, vec3 f, uint seed) {
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec3 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    vec4 weights = vec4((1.0 - u.y) * (1.0 - u.z), u.y * (1.0 - u.z), (1.0 - u.y) * u.z, u.y * u.z);
+
+    // values at the corners (y, z) = 00, 10, 01, 11: at x = 0 and x = 1
+    vec4 low, high;
+    vec3 slope = vec3(0.0);
+    for (int i = 0; i < 4; ++i) {
+        ivec3 corner = ivec3(0, i & 1, i >> 1);
+        vec3 d0 = gradDirection(hashLattice(cell + corner, seed));
+        vec3 d1 = gradDirection(hashLattice(cell + corner + ivec3(1, 0, 0), seed));
+        vec3 from = f - vec3(corner);
+        low[i] = dot(d0, from);
+        high[i] = dot(d1, from) - d1.x;
+        slope += weights[i] * mix(d0, d1, u.x);
+    }
+    vec4 across = mix(low, high, u.x);
+    slope += du * vec3(dot(high - low, weights), mix(across.y - across.x, across.w - across.z, u.z),
+                       mix(across.z - across.x, across.w - across.y, u.y));
+    return vec4(slope, dot(across, weights));
+}
+
+vec4 gradientNoiseSlope(vec3 p, uint seed) {
+    vec3 fl = floor(p);
+    return gradientNoiseSlope(ivec3(fl), p - fl, seed);
 }
 
 float fbm(vec3 p, int octaves, uint seed) {

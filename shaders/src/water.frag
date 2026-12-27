@@ -6,7 +6,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Sea surface: Gerstner normal (vertex) + fine noise ripples, Schlick Fresnel (F0 = 0.02), sun glint, and ray-traced
 // reflections: the reflected ray is tested against the terrain TLAS; a hit is shaded like the terrain itself
@@ -160,18 +160,14 @@ void main() {
     }
 
     // fine ripples on top of the Gerstner swell, fading with distance (no filtering: avoids horizon sparkle)
-    float e = 0.15;
-    vec3 q = vec3(p.xz * 0.35, t * 0.6);
-    float hx = gradientNoise(q + vec3(e, 0, 0), 77u) - gradientNoise(q - vec3(e, 0, 0), 77u);
-    float hz = gradientNoise(q + vec3(0, e, 0), 77u) - gradientNoise(q - vec3(0, e, 0), 77u);
+    vec2 ripple = gradientNoiseSlope(vec3(p.xz * 0.35, t * 0.6), 77u).xy;
     // still swamp water, calm lakes, rivers in between (the sea has the Gerstner swell on top)
     float rippleFade = (1.0 - smoothstep(40.0, 250.0, length(inRelPos))) * (swamp ? 0.12 : river ? 0.45 : 1.0);
     // far away (no geometry waves): broad noise waves keep the surface from looking like glass
-    vec3 qf = vec3(p.xz * 0.06, t * 0.15);
-    float fx = gradientNoise(qf + vec3(e, 0, 0), 78u) - gradientNoise(qf - vec3(e, 0, 0), 78u);
-    float fz = gradientNoise(qf + vec3(0, e, 0), 78u) - gradientNoise(qf - vec3(0, e, 0), 78u);
+    vec2 swell = gradientNoiseSlope(vec3(p.xz * 0.06, t * 0.15), 78u).xy;
     float farFade = (1.0 - inWaveFade) * (1.0 - smoothstep(1500.0, 5000.0, length(inRelPos)));
-    vec3 n = normalize(normalize(inNormal) + vec3(-hx, 0.0, -hz) * 0.12 * rippleFade + vec3(-fx, 0.0, -fz) * 0.18 * farFade);
+    vec2 slope = ripple * 0.036 * rippleFade + swell * 0.054 * farFade;
+    vec3 n = normalize(normalize(inNormal) - vec3(slope.x, 0.0, slope.y));
 
     if (river) n = normalize(n - vec3(stirredSlope.x, 0.0, stirredSlope.y));
 
@@ -200,7 +196,7 @@ void main() {
     vec3 color;
     if (!inland && (cameraFlags(scene) & CAMERA_IN_WATER) != 0u) {
         // seen from below: the sky through the waves, total internal reflection beyond ~49 degrees
-        vec3 below = -normalize(n + vec3(-hx, 0.0, -hz) * 0.18 * rippleFade);
+        vec3 below = -normalize(n - vec3(ripple.x, 0.0, ripple.y) * 0.054 * rippleFade);
         color = waterGlow(reflect(-v, below), SEA_LEVEL, sky);
         vec3 leaving = refract(-v, below, 1.33);
         if (leaving != vec3(0.0)) {
