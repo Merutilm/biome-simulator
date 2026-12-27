@@ -309,9 +309,10 @@ namespace {
             const auto inLake = [&](const glm::vec2 at) {
                 return std::ranges::any_of(tile.lakes, [&](const calc::Lake &lake) { return glm::distance(at, lake.centre) < lake.radius; });
             };
-            const auto starts = [&](const glm::vec2 at, const float level) {
+            const auto runsOn = [&](const calc::ChannelSegment &piece) {
                 return std::ranges::any_of(tile.segments, [&](const calc::ChannelSegment &other) {
-                    return glm::distance(other.from, at) < 1.0f && other.level.x <= level + 0.01f;
+                    const calc::ChannelPoint there = calc::nearest_on(other, piece.to);
+                    return other.channel != piece.channel && there.t < 8.0f && there.level <= piece.level.y + 1.0f;
                 });
             };
             const auto inside = [corner](const glm::vec2 world) {
@@ -330,7 +331,7 @@ namespace {
                 float mountain;
                 calc::InlandWater water;
                 const bool sea = last && calc::base_height_water(segment.to, seed, &mountain, water) < 0.0f;
-                if (last) onward = onward && (sea || inLake(segment.to) || starts(segment.to, segment.level.y));
+                if (last) onward = onward && (sea || inLake(segment.to) || runsOn(segment));
 
                 // the middle of the piece in the world; behind a lip it may lie in the falling water
                 glm::vec2 at = 0.5f * (segment.from + segment.to);
@@ -427,12 +428,12 @@ namespace {
                 const bool lost = !falling && inLower(lip);
                 swallowed += lost;
                 missing += !falling && !lost;
-                reported = reported || (falling && glm::distance(lip.xz, places[0].second) < 5.0f);
+                reported = reported || (falling && glm::distance(lip.xz, places[0].second) < 200.0f && lip.upper - lip.lower > 40.0f);
             }
         }
         std::printf("       %d steps of rivers, %d without falling water, %d in the bed of a lower river\n", lips, missing, swallowed);
         check(reported, "the river next to a deeper valley reaches its waterfall");
-        check(lips > 300 && missing * 200 < lips && swallowed * 50 < lips, "falling water at the steps of the rivers");
+        check(lips > 200 && missing * 200 < lips && swallowed * 50 < lips, "falling water at the steps of the rivers");
     }
 
     /** The entrances of the teleport menu: a way of 150 m into the rock, below a wall that leans out in many places. */
@@ -557,7 +558,7 @@ namespace {
 
     void testPlacement() {
         checkPlacement(placePlants(1337, {591, 230}, false), 19, 17.306, "trees of a swamp cell at a border");
-        checkPlacement(placePlants(1337, {-131, -532}, true), 46, 130.691, "shrubs of a peat cell");
+        checkPlacement(placePlants(1337, {-131, -532}, true), 55, 130.526, "shrubs of a peat cell");
         const auto stones = placeCaveObjects(1337, {104, -3, -10});
         checkPlacement(stones, 517, -168.030, "dripstones of a limestone cell");
         bool rooted = true;

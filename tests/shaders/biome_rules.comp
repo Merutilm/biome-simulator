@@ -44,7 +44,7 @@ void main() {
     if (i >= count) return;
     RuleInput r = inputs[i];
     BiomeZone zone = BiomeZone(r.first, r.second, r.zoneBlend, r.zoneLevel);
-    InlandWater water = InlandWater(r.waterLevel, r.waterWeight, r.waterWeight > 0.0 ? WATER_LAKE : WATER_NONE, r.waterWeight);
+    InlandWater water = InlandWater(r.waterLevel, r.waterWeight, r.waterWeight > 0.0 ? WATER_LAKE : WATER_NONE, r.waterWeight, vec2(0.0));
     BiomeSample s = biomeSample(r.height, r.upY, r.temperatureSea, r.humidity, zone, water);
     outputs[i] = RuleOutput(s.primary, s.secondary, s.blend, zoneBiomeOf(r.temperatureSea, r.zoneLevel, r.humidity, r.geology));
 }

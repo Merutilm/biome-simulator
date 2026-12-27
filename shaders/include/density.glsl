@@ -512,6 +512,9 @@ struct InlandWater {
 
     // 0 .. 1, at and near a river or a lake: the cliffs and the relief of the zones keep away from it
     float reach;
+
+    // m/s, 0 in still water
+    vec2 flow;
 };
 
 // cliffs: metres around their line where the wall can stand
@@ -713,9 +716,15 @@ struct ChannelPoint {
 
     // against the flow, unit length
     vec2 upstream;
+
+    // m/s
+    float speed;
 };
 
-const ChannelPoint NO_CHANNEL = ChannelPoint(1e9, 1.0, 0.0, 1e6, 0.0, 0.0, vec2(1.0, 0.0));
+const ChannelPoint NO_CHANNEL = ChannelPoint(1e9, 1.0, 0.0, 1e6, 0.0, 0.0, vec2(1.0, 0.0), 0.0);
+
+/** m/s, of the water of a river that falls slope m per m. */
+float riverSpeed(float slope) { return 0.3 + 14.0 * sqrt(max(slope, 0.0)); }
 
 ChannelPoint nearestOn(Segment segment, vec2 xz, vec2 warp) {
     // from the start of the piece: far from the origin the sum of place and warp would be rounded
@@ -725,7 +734,7 @@ ChannelPoint nearestOn(Segment segment, vec2 xz, vec2 warp) {
     float u = clamp(dot(at, d) / square, 0.0, 1.0);
     return ChannelPoint(distance(at, u * d), mix(segment.halfWidth.x, segment.halfWidth.y, u),
                         mix(segment.level.x, segment.level.y, u), mix(segment.lip.x, segment.lip.y, u), segment.upper,
-                        segment.lower, -d / sqrt(square));
+                        segment.lower, -d / sqrt(square), riverSpeed((segment.level.x - segment.level.y) / sqrt(square)));
 }
 
 /** The channels around a point, one after the other. */
@@ -820,7 +829,7 @@ void addChannel(ChannelPoint at, float land, float shift, inout ChannelSum sum, 
 
 /** The streams, rivers and lakes of the net carved into the land. fall: rise > 0 at a waterfall. */
 float carveWater(vec2 xz, float land, uint seed, out InlandWater water, out Cliff fall) {
-    water = InlandWater(-1e9, 0.0, WATER_NONE, 0.0);
+    water = InlandWater(-1e9, 0.0, WATER_NONE, 0.0, vec2(0.0));
     fall = NO_CLIFF;
     uvec4 nearby = waterNearby(xz);
     float h = land;
@@ -836,6 +845,10 @@ float carveWater(vec2 xz, float land, uint seed, out InlandWater water, out Clif
     ChannelSum sum = ChannelSum(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, h, 0.0, 0.0, NO_CLIFF);
     ChannelPoint nearest = NO_CHANNEL;
     uint channel = ~0u;
+
+    // the mean of the pieces around: it turns gently from one to the next
+    vec2 flow = vec2(0.0);
+    float pieces = 0.0, lake = water.weight;
     [[dont_unroll]] for (uint i = 0u; i <= nearby.y; ++i) {
         // behind the last piece of a channel
         bool end = i == nearby.y;
@@ -848,8 +861,12 @@ float carveWater(vec2 xz, float land, uint seed, out InlandWater water, out Clif
             ChannelPoint here = nearestOn(segment, xz, warp);
             if (here.t < nearest.t) nearest = here;
             channel = segment.channel;
+            float near = 1.0 / (1.0 + 0.01 * here.t * here.t);
+            flow -= near * near * here.speed * here.upstream;
+            pieces += near * near;
         }
     }
+    water.flow = flow * ((1.0 - lake) / max(pieces, 1e-9));
     float low = min(sum.fill, sum.bank);
     float own = min(mix(sum.own, min(sum.own, sum.ownNext), sum.insideNext), 0.0);
     float cut = mix(sum.cut, max(sum.cut, own), sum.inside);

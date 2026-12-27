@@ -9,7 +9,7 @@
 
 struct FallingPlace {
     vec4 lip;       // x, upper water level, z of the middle of the lip; w: half the width (m)
-    vec4 direction; // xy: horizontal, into the rock; z: lower water level; w: 0 waterfall, 1 surf
+    vec4 direction; // xy: horizontal, into the rock; z: lower water level; w: 1 surf, 0 waterfall, -1 .. 0 waterfall, frozen by that share
 };
 
 const int MAX_FALLING_PLACES = 48;
@@ -18,6 +18,9 @@ layout (std430, set = 0, binding = FALLING_BINDING) readonly buffer FallingPlace
 
 /** Index of the header of a list, lip.x: number of falls, lip.y: of surf, lip.z: state of the sea (0 .. 1); the falls follow, then the surf. */
 int fallingHeader(int list) { return list * (MAX_FALLING_PLACES + 1); }
+
+/** How much of a waterfall is ice, 0 .. 1. */
+float frozenShare(FallingPlace fall) { return clamp(-fall.direction.w, 0.0, 1.0); }
 
 /** m from the lip to the foot of the falling water, fall_reach in Density.hpp. */
 float fallingReach(float drop) { return sqrt(max(drop, 0.0)); }
@@ -54,7 +57,7 @@ float poolStrength(vec2 xz, FallingPlace fall) {
     float below = -dot(from, into) - fallingReach(drop);
     float beside = abs(dot(from, vec2(-into.y, into.x))) - fall.lip.w;
     if (below < -fallingReach(drop) - 1.0) return 0.0;
-    return exp(-max(below, 0.0) / (8.0 + 0.9 * drop)) * (1.0 - smoothstep(0.0, 14.0, beside));
+    return (1.0 - frozenShare(fall)) * exp(-max(below, 0.0) / (8.0 + 0.9 * drop)) * (1.0 - smoothstep(0.0, 14.0, beside));
 }
 
 /** Water of a pool: its height over the level (m) and how broken its surface is (about -1 .. 1, for the foam). */

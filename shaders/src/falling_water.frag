@@ -19,6 +19,8 @@ layout (location = 1) in vec4 inSheet;
 layout (location = 2) in vec3 inLight;
 layout (location = 3) flat in float inKind;
 layout (location = 4) in vec2 inCorner;
+layout (location = 5) in float inIce;
+layout (location = 6) flat in vec2 inInto;
 layout (location = 0) out vec4 outColor;
 
 void main() {
@@ -60,7 +62,7 @@ void main() {
     // above the lip it is still the river (water.frag): dark, and the sky in it
     float calm = smoothstep(1.5, 9.0, inCorner.y);
     if (calm > 0.0) {
-        vec2 xz = inRelPos.xz + cameraWorld(scene).xz;
+        vec2 xz = inRelPos.xz + cameraWorld(scene).xz + 2.0 * t * inInto;
         vec2 slope = 0.05 * gradientNoiseSlope(vec3(xz * 0.06, t * 0.15), 78u).xy + 0.016 * gradientNoiseSlope(vec3(xz * 0.35, t * 0.6), 77u).xy;
         vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y)), v = normalize(-inRelPos);
         vec3 r = reflect(-v, n);
@@ -71,5 +73,21 @@ void main() {
         white *= 1.0 - calm;
     }
     vec3 color = mix(body, vec3(0.86, 0.90, 0.93) * inLight, white);
+    if (inIce > 0.0) {
+        // m below the lip, from the time the water would have needed
+        float below = 4.905 * inSheet.y * inSheet.y;
+        float columns = gradientNoise(vec3(across * 0.9, below * 0.06, 7.5), 120u);
+        float icicles = gradientNoise(vec3(across * 3.4 + 1.5 * columns, below * 0.16, 8.5), 121u);
+        float grain = gradientNoise(vec3(across * 2.0, below * 1.1, 9.5), 122u);
+
+        // white with air bubbles and rime, blue where it is thick and clear; dark between the columns
+        vec3 albedo = mix(vec3(0.34, 0.56, 0.68), vec3(0.84, 0.90, 0.94), smoothstep(-0.35, 0.45, 0.7 * columns + 0.5 * grain + 0.35 * icicles));
+        float shade = 0.55 + 0.45 * smoothstep(-0.5, 0.3, columns + 0.9 * icicles);
+        color = mix(color, albedo * shade * inLight, inIce);
+
+        // above the lip the ice of the river
+        color = mix(color, vec3(0.70, 0.78, 0.84) * inLight, calm * inIce);
+        solid = mix(solid, smoothstep(-0.62, -0.42, icicles + 0.6 * columns - 0.25 * inSheet.z), inIce * (1.0 - calm));
+    }
     outColor = vec4(sceneFog(color, inRelPos, scene), solid * inSheet.w);
 }

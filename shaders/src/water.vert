@@ -20,6 +20,7 @@ layout (push_constant) uniform Push { ScenePush scene; };
 #include "surface_cache.glsl"
 #define FALLING_BINDING 10
 #include "falling_water.glsl"
+#include "river_flow.glsl"
 
 layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec3 outWorldPos;
@@ -73,14 +74,25 @@ void main() {
             FallingPlace fall = fallingPlaces[outFalls + k];
             vec2 into = fall.direction.xy, from = xz - fall.lip.xz;
             float along = dot(from, into);
-            bool foot = along < 1.5 * size && along > -160.0 && abs(dot(from, vec2(-into.y, into.x))) < fall.lip.w + 60.0;
-            if (foot && level < fall.lip.y + 1.0) {
+            float reach = fallingReach(fall.lip.y - fall.direction.z), across = abs(dot(from, vec2(-into.y, into.x)));
+            if (along >= 1.5 * size || along < -160.0 || across >= fall.lip.w + 60.0) continue;
+
+            // only where the water falls: another river may run beside the pool, higher than it
+            if (along > -reach - 4.0 - 1.5 * size && across < fall.lip.w + 6.0 + 1.5 * size && level < fall.lip.y + 1.0) {
                 level = min(level, fall.direction.z);
+            }
+            if (level < fall.direction.z + 0.6) {
 
                 // farther away the grid is too coarse for them, their normals stay (water.frag)
                 float strength = poolStrength(xz, fall) * (1.0 - smoothstep(60.0, 140.0, dist));
                 if (strength > 0.01) outLift = poolWave(xz, fall, strength, scene.cameraFrac.w).height;
             }
+        }
+
+        // the waves of the rapids near the camera; where they may be frozen the ice lies flat (water.frag)
+        if (river && dist < 90.0 && column.temperature - 0.0065 * max(level, 0.0) > -2.0) {
+            float rapid = rapidShare(length(flowAt(xz))) * smoothstep(0.2, 1.0, level - base);
+            if (rapid > 0.0) outLift += rapidWave(xz, scene.cameraFrac.w, rapid).z * (1.0 - smoothstep(50.0, 90.0, dist));
         }
         world = vec3(xz.x, level + outLift, xz.y);
         normal = vec3(0.0, 1.0, 0.0);

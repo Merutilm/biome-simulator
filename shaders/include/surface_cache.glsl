@@ -13,6 +13,9 @@
 const int SURFACE_SIZE = 512;   // SurfaceCache::SIZE: texels per side
 const int SURFACE_LEVELS = 9;   // SurfaceCache::LEVELS: texels of 1, 2, 4 .. 256 m
 const float SURFACE_REACH = 240.0; // texels around the camera that are always filled
+
+// SurfaceCache::FLOW_LEVELS: the finest levels, whose layers with the flow of the rivers lie behind those of the zones
+const int FLOW_LEVELS = 4;
 const int CLOUD_SHADOW_LEVELS = 2;
 const float CLOUD_SHADOW_TEXEL[2] = float[](16.0, 128.0); // m, SurfaceCache::CLOUD_TEXEL
 const float CLOUD_SHADOW_REACH = 200.0;
@@ -51,6 +54,9 @@ SurfaceSample surfaceAt(vec2 xz) {
     s.water.weight = climate.w;
     s.water.kind = climate.w > 0.0 ? WATER_RIVER : WATER_NONE;
     s.water.reach = 0.0;
+
+    // flowAt
+    s.water.flow = vec2(0.0);
     s.water.level = climate.w > 0.0 ? textureLod(surfaceHeights, vec3(uv, float(2 * level + 1)), 0.0).r : -1e9;
 
     // not filtered: the biomes are numbers
@@ -58,6 +64,15 @@ SurfaceSample surfaceAt(vec2 xz) {
     vec4 zone = texelFetch(surfaceClimate, ivec3(texel, SURFACE_LEVELS + level), 0);
     s.zone = BiomeZone(uint(zone.x), uint(zone.y), zone.z, zone.w);
     return s;
+}
+
+/** m/s, flow of the rivers; 0 beyond some 2 km and in still water. */
+vec2 flowAt(vec2 xz) {
+    vec2 d = abs(xz - cameraWorld(scene).xz);
+    int level = max(int(ceil(log2(max(d.x, d.y) / SURFACE_REACH))), 0);
+    if (level >= FLOW_LEVELS) return vec2(0.0);
+    vec2 uv = fract((xz / float(1 << level) + 0.5) / float(SURFACE_SIZE));
+    return textureLod(surfaceClimate, vec3(uv, float(2 * SURFACE_LEVELS + level)), 0.0).xy;
 }
 
 /** The lowest ground around xz as far as a cliff may hang over it (height: the ground at xz itself). */

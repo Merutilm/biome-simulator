@@ -479,6 +479,9 @@ namespace merutilm::biome::calc {
 
         // 0 .. 1, at and near a river or a lake: the cliffs and the relief of the zones keep away from it
         float reach = 0.0f;
+
+        // m/s, 0 in still water
+        glm::vec2 flow = {};
     };
 
     // cliffs: metres around their line where the wall can stand
@@ -637,7 +640,13 @@ namespace merutilm::biome::calc {
 
         // against the flow, unit length
         glm::vec2 upstream = {1.0f, 0.0f};
+
+        // m/s
+        float speed = 0.0f;
     };
+
+    /** m/s, of the water of a river that falls slope m per m. */
+    inline float river_speed(const float slope) { return 0.3f + 14.0f * std::sqrt(std::max(slope, 0.0f)); }
 
     inline ChannelPoint nearest_on(const ChannelSegment &segment, const glm::vec2 xz, const glm::vec2 warp = {}) {
         // from the start of the piece: far from the origin the sum of place and warp would be rounded
@@ -651,7 +660,8 @@ namespace merutilm::biome::calc {
                 .lip = glm::mix(segment.lip.x, segment.lip.y, u),
                 .upper = segment.upper,
                 .lower = segment.lower,
-                .upstream = -d / std::sqrt(square)};
+                .upstream = -d / std::sqrt(square),
+                .speed = river_speed((segment.level.x - segment.level.y) / std::sqrt(square))};
     }
 
     /** The channels around a point, one after the other. */
@@ -778,6 +788,11 @@ namespace merutilm::biome::calc {
         ChannelSum sum = {.bed = h};
         ChannelPoint nearest;
         uint32_t channel = ~0u;
+
+        // the mean of the pieces around: it turns gently from one to the next
+        glm::vec2 flow = {};
+        float pieces = 0.0f;
+        const float lake = water.weight;
         for (size_t i = 0; i <= nearby.channels.size(); ++i) {
             // behind the last piece of a channel
             const bool end = i == nearby.channels.size();
@@ -790,8 +805,12 @@ namespace merutilm::biome::calc {
                 const ChannelPoint here = nearest_on(segment, xz, warp);
                 if (here.t < nearest.t) nearest = here;
                 channel = segment.channel;
+                const float near = 1.0f / (1.0f + 0.01f * here.t * here.t);
+                flow -= near * near * here.speed * here.upstream;
+                pieces += near * near;
             }
         }
+        water.flow = flow * ((1.0f - lake) / std::max(pieces, 1e-9f));
         const float low = std::min(sum.fill, sum.bank);
         const float own = std::min(glm::mix(sum.own, std::min(sum.own, sum.ownNext), sum.insideNext), 0.0f);
         const float cut = glm::mix(sum.cut, std::max(sum.cut, own), sum.inside);

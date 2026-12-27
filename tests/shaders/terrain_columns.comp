@@ -35,7 +35,9 @@ struct ColumnValues {
     uint primary;
     uint secondary;
     uint waterKind;
-    uint unused;
+    float flowX;
+    float flowZ;
+    uint unused[3];
     float caves[8];
 };
 
@@ -68,6 +70,8 @@ void main() {
     c.waterWeight = water.weight;
     c.waterReach = water.reach;
     c.waterKind = water.kind;
+    c.flowX = water.flow.x;
+    c.flowZ = water.flow.y;
     c.cliffLow = cliff.low;
     c.cliffRise = cliff.rise;
     c.cliffDistance = cliff.line.distance;
@@ -78,7 +82,7 @@ void main() {
     c.primary = biome.primary;
     c.secondary = biome.secondary;
     c.blend = biome.blend;
-    c.unused = 0u;
+    c.unused = uint[3](0u, 0u, 0u);
     CaveSurroundings above = caveSurroundings(c.temperatureSea, c.humidity, zone, c.height);
     CaveShares s = caveShares(vec3(xz.x, c.height - caveDepth, xz.y), caveDepth, above, seed);
     c.caves = float[8](s.dripstone, s.granite, s.crystal, s.basalt, s.lava, s.hall, s.mushroom, s.ice);

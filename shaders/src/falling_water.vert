@@ -29,6 +29,12 @@ layout (location = 3) flat out float outKind;  // 0 sheet, 1 mist, 2 drops
 // sheet: x: how much water passes, y: m above the lip
 layout (location = 4) out vec2 outCorner;
 
+// sheet: 0 water .. 1 ice
+layout (location = 5) out float outIce;
+
+// against the flow of the river above it, unit length
+layout (location = 6) flat out vec2 outInto;
+
 // GPCFallingWater
 const int ACROSS = 48;
 const int DOWN = 28;
@@ -97,6 +103,7 @@ void puff(int id, FallingPlace place, vec2 corner) {
     } else if (drops) {
         // the falling water throws up drops from the pool
         float drop = place.lip.y - place.direction.z;
+        if (e < 1.4 * frozenShare(place)) return;
         float speed = sqrt(drop) * (0.7 + 1.1 * c);
         float flight = 2.0 * speed / 9.81;
         float life = fract(t / flight + b);
@@ -113,7 +120,7 @@ void puff(int id, FallingPlace place, vec2 corner) {
         vec2 xz = place.lip.xz + side * across - into * (fallingReach(drop) + (0.3 + 0.7 * a) * (2.0 + 0.6 * drop) * life);
         world = vec3(xz.x, place.direction.z + 0.6 + (0.15 + 0.4 * b) * drop * life, xz.y);
         radius = mix(2.0, 4.0 + 0.26 * drop, life) * mix(0.45, 1.0, wide);
-        alpha = 0.34 * sin(3.14159 * life) * (1.0 - 0.5 * life) * mix(0.3, 1.0, wide);
+        alpha = 0.34 * (1.0 - frozenShare(place)) * sin(3.14159 * life) * (1.0 - 0.5 * life) * mix(0.3, 1.0, wide);
     }
     vec3 rel = world - cameraWorld(scene);
     float distance = length(rel);
@@ -139,6 +146,8 @@ void main() {
     outLight = vec3(0.0);
     outKind = 0.0;
     outCorner = vec2(0.0);
+    outIce = 0.0;
+    outInto = vec2(0.0);
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // culled unless drawn
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) return;
     FallingPlace place = fallingPlaces[gl_InstanceIndex];
@@ -163,8 +172,20 @@ void main() {
     float w = max(grid.y - APRON, 0.0) / (1.0 - APRON);
     float along = grid.y < APRON ? apron * (1.0 - grid.y / APRON) : -reach * w;
     float t = scene.cameraFrac.w;
-    along += 1.1 * w * gradientNoise(vec3(across * 0.35, w * 2.0 - t * 0.5, 0.5), 93u);
     vec2 into = place.direction.xy;
+
+    // how much of the river passes here: strong streams, thin veils, and rock that stays dry
+    vec2 beside = place.lip.xz + vec2(-into.y, into.x) * across;
+    float flow = 0.75 + 1.5 * gradientNoise(vec3(beside / 9.0, 0.5), 100u) + 0.8 * gradientNoise(vec3(beside / 2.7, 1.5), 101u);
+    flow *= smoothstep(0.0, 4.0, place.lip.w + 1.5 - abs(across));
+
+    // the thin veils and the edges freeze first, the strongest stream last; the river above it: water.frag
+    float frost = frozenShare(place);
+    float ice = smoothstep(0.0, 0.35, 1.7 * frost - clamp(flow, 0.0, 1.3)) * smoothstep(0.0, 0.05, frost);
+    along += 1.1 * w * (1.0 - ice) * gradientNoise(vec3(across * 0.35, w * 2.0 - t * 0.5, 0.5), 93u);
+
+    // columns that have grown out from the rock, on a foot of ice
+    if (ice > 0.0) along = mix(along, 0.75 * along - w * (0.8 + 2.2 * w * w * w + 2.4 * max(gradientNoise(vec3(beside * 0.5, 1.5 * w), 119u), -0.2)), step(0.001, w) * ice);
 
     // the lip lies where lipShift moved it in the terrain
     vec2 across2 = vec2(-into.y, into.x) * across;
@@ -173,9 +194,8 @@ void main() {
     vec2 xz = lip + into * along;
     vec3 rel = vec3(xz.x, place.lip.y + 0.04 - (drop + 0.4) * w * w, xz.y) - cameraWorld(scene);
     outRelPos = rel;
-    // how much of the river passes here: strong streams, thin veils, and rock that stays dry
-    float flow = 0.75 + 1.5 * gradientNoise(vec3((place.lip.xz + across2) / 9.0, 0.5), 100u) + 0.8 * gradientNoise(vec3((place.lip.xz + across2) / 2.7, 1.5), 101u);
-    flow *= smoothstep(0.0, 4.0, place.lip.w + 1.5 - abs(across));
+    outIce = ice;
+    outInto = into;
     outCorner = vec2(clamp(flow, 0.0, 1.0), max(along, 0.0));
     outSheet = vec4(across, w * sqrt(2.0 * drop / 9.81), w, 1.0 - smoothstep(0.56 * apron, apron, along));
     outLight = waterLight(rel - vec3(into.x, 0.0, into.y) * 1.5);

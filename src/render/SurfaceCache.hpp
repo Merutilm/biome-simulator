@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -30,6 +30,9 @@ namespace merutilm::biome {
         static constexpr int LEVELS = 9;  // SURFACE_LEVELS: texels of 1, 2, 4 .. 256 m
         static constexpr int CLOUD_LEVELS = 2;
 
+        // FLOW_LEVELS: the finest levels know how the rivers flow
+        static constexpr int FLOW_LEVELS = 4;
+
         // layers behind the cloud shadow: wetness of the ground and rain, texels of RAIN_TEXEL (surface_cache.glsl)
         static constexpr int RAIN_LAYERS = 2;
         static constexpr int CLOUD_ROWS = 32; // rows of the cloud shadow per frame
@@ -38,7 +41,8 @@ namespace merutilm::biome {
         vkh::Engine &engine;
         vkh::ImageContext heights{};
 
-        // LEVELS layers of the climate, then as many of the biome zones
+        // LEVELS layers of the climate, as many of the biome zones, FLOW_LEVELS of the flow of the rivers
+        static constexpr int CLIMATE_LAYERS = 2 * LEVELS + FLOW_LEVELS;
         vkh::ImageContext climate{};
         vkh::ImageContext cloudShadow{};
         std::array<glm::ivec2, LEVELS> origins = {}; // world texel of the corner of each level

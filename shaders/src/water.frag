@@ -28,6 +28,7 @@ layout (set = 0, binding = 3) uniform accelerationStructureEXT tlas;
 #include "water_waves.glsl"
 #define FALLING_BINDING 10
 #include "falling_water.glsl"
+#include "river_flow.glsl"
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec3 inWorldPos;
@@ -104,6 +105,10 @@ void main() {
     bool swamp = inland && inSwamp >= 0.5;
     bool river = inland && !swamp;
     if (river && inRiver < 0.5) discard; // coarse far grid cells: water ends halfway to a dry vertex
+
+    // the grid climbs a cliff beside a waterfall to the dry ground above it: no water stands so steep
+    vec3 resting = vec3(inRelPos.x, inRelPos.y - inLift, inRelPos.z), up = cross(dFdx(resting), dFdy(resting));
+    if (river && abs(up.y) < 0.75 * length(up)) discard;
     vec3 p = inWorldPos;
     float t = scene.cameraFrac.w;
 
@@ -140,6 +145,11 @@ void main() {
     vec2 stirredSlope = vec2(dFdx(stirred) * dy.y - dFdy(stirred) * dx.y, dFdy(stirred) * dx.x - dFdx(stirred) * dy.x);
     stirredSlope = clamp(stirredSlope / (abs(area) > 1e-9 ? area : 1e-9), -1.5, 1.5) * (1.0 - smoothstep(150.0, 600.0, length(inRelPos)));
 
+    // the river: slower over its shallow banks
+    vec2 flow = river ? flowAt(p.xz) * (0.35 + 0.65 * smoothstep(0.0, 1.2, p.y - inLift - column.height)) : vec2(0.0);
+    float rapid = rapidShare(length(flow));
+    bool flowing = dot(flow, flow) > 0.01;
+
     SkyLight sky = SKY_LIGHT;
     vec3 sunDir = sky.sunDir;
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
@@ -151,7 +161,10 @@ void main() {
         float floes = inland ? 1.0 : smoothstep(0.05, 0.25, gradientNoise(vec3(p.xz * 0.004, 6.1), 86u) +
                                                              0.35 * gradientNoise(vec3(p.xz * 0.03, 7.1), 87u) +
                                                              0.12 * (-7.0 - airT));
-        bool frozen = airT < (inland ? -2.0 : -7.0) && floes > 0.5;
+
+        // swift water and the pool of a waterfall stay open longer
+        float freezes = river ? -2.0 - 5.0 * rapid - 6.0 * smoothstep(0.05, 0.4, broken) : inland ? -2.0 : -7.0;
+        bool frozen = airT < freezes && floes > 0.5;
         if (frozen && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
             float snow = smoothstep(-0.2, 0.5, gradientNoise(vec3(p.xz * 0.02, 8.1), 88u) + 0.05 * (-airT - 2.0));
             outColor = vec4(sceneFog(shadeIce(p, inRelPos, sunDir, snow), inRelPos, scene), 1.0);
@@ -160,13 +173,24 @@ void main() {
     }
 
     // fine ripples on top of the Gerstner swell, fading with distance (no filtering: avoids horizon sparkle)
-    vec2 ripple = gradientNoiseSlope(vec3(p.xz * 0.35, t * 0.6), 77u).xy;
+    FlowPhase phase;
+    if (flowing) phase = flowPhase(p.xz, flow, t);
+    vec2 ripple = flowing ? flowNoise(p.xz, 0.35, t * 0.35, phase, 77u).xy : gradientNoiseSlope(vec3(p.xz * 0.35, t * 0.6), 77u).xy;
     // still swamp water, calm lakes, rivers in between (the sea has the Gerstner swell on top)
-    float rippleFade = (1.0 - smoothstep(40.0, 250.0, length(inRelPos))) * (swamp ? 0.12 : river ? 0.45 : 1.0);
+    float rippleFade = (1.0 - smoothstep(40.0, 250.0, length(inRelPos))) * (swamp ? 0.12 : river ? 0.45 + 0.35 * smoothstep(0.5, 2.0, length(flow)) + 1.6 * rapid : 1.0);
     // far away (no geometry waves): broad noise waves keep the surface from looking like glass
-    vec2 swell = gradientNoiseSlope(vec3(p.xz * 0.06, t * 0.15), 78u).xy;
+    vec3 swell = flowing ? flowNoise(p.xz, 0.09, t * 0.1, phase, 78u) : gradientNoiseSlope(vec3(p.xz * 0.06, t * 0.15), 78u).xyw;
     float farFade = (1.0 - inWaveFade) * (1.0 - smoothstep(1500.0, 5000.0, length(inRelPos)));
-    vec2 slope = ripple * 0.036 * rippleFade + swell * 0.054 * farFade;
+    vec2 slope = ripple * 0.036 * rippleFade + swell.xy * 0.054 * farFade;
+    if (rapid > 0.0) {
+        // waves that stand while the water runs through them, white behind their crests and in flecks that drift away
+        vec3 wave = rapidWave(p.xz, t, rapid);
+        slope += wave.xy * (1.0 - smoothstep(200.0, 700.0, length(inRelPos)));
+        float away = length(inRelPos);
+        float streaks = away < 300.0 ? flowStreaks(p.xz, flow, 1.5, t * 0.2, phase, 117u) : 0.0;
+        float crest = 1.8 * wave.z / max(rapid, 0.1);
+        white = max(white, rapid * (0.62 * smoothstep(0.0, 0.7, crest + 1.6 * streaks + 0.8 * swell.z) + 0.25 * smoothstep(0.25, 0.6, crest)));
+    }
     vec3 n = normalize(normalize(inNormal) - vec3(slope.x, 0.0, slope.y));
 
     if (river) n = normalize(n - vec3(stirredSlope.x, 0.0, stirredSlope.y));
@@ -219,11 +243,11 @@ void main() {
     // no ray for a reflection that hardly shows: under foam or straight from above
     bool traced = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) == 0u && fresnel * (1.0 - 0.9 * white) > 0.03;
 
-    // the steep waves of a pool or a storm scatter the rays in all directions (4 ms): grey sky, at a pool dark banks
+    // the steep waves of a pool, a rapid or a storm scatter the rays in all directions (4 ms): grey sky, at a pool dark banks
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(t * 60.0), 64.0), vec2(0.06711056, 0.00583715))));
-    bool scattered = broken > 0.08 + 0.1 * grain || sea > 0.3 + 0.4 * grain;
+    bool scattered = broken > 0.08 + 0.1 * grain || rapid > 0.25 + 0.5 * grain || sea > 0.3 + 0.4 * grain;
     vec3 reflection = traced && !scattered ? reflectedRadiance(inRelPos, r, sky) : skyColor(r, sky);
-    if (broken > 0.0 && scattered) reflection = mix(vec3(0.05, 0.08, 0.04) * SKY_AMBIENT, reflection, smoothstep(0.12, 0.6, r.y));
+    if (max(broken, rapid) > 0.0 && scattered) reflection = mix(vec3(0.05, 0.08, 0.04) * SKY_AMBIENT, reflection, smoothstep(0.12, 0.6, r.y));
 
     // sun glint (GGX-ish lobe) gated by the sun's visibility from the water
     vec3 keyDir = KEY_DIR;
@@ -273,9 +297,11 @@ void main() {
     }
     if (white > 0.0 || shore.foam > 0.0 || wall > 0.0) {
         // the white of the breaking waves and of the backwash, torn into laces
-        float broad = gradientNoise(vec3(p.xz * 0.45, t * 0.10), 80u);
+        float broad = flowing ? flowValue(p.xz, 0.45, t * 0.10, phase, 80u) : gradientNoise(vec3(p.xz * 0.45, t * 0.10), 80u);
         vec2 bent = p.xz + 0.9 * broad;
-        float web = 1.0 - 2.6 * min(abs(gradientNoise(vec3(bent * 0.75, t * 0.16), 81u)), abs(gradientNoise(vec3(bent * 1.9, 9.0 + t * 0.22), 82u)) + 0.06);
+        float coarse = flowing ? flowValue(bent, 0.75, t * 0.16, phase, 81u) : gradientNoise(vec3(bent * 0.75, t * 0.16), 81u);
+        float thin = flowing ? flowValue(bent, 1.9, 9.0 + t * 0.22, phase, 82u) : gradientNoise(vec3(bent * 1.9, 9.0 + t * 0.22), 82u);
+        float web = 1.0 - 2.6 * min(abs(coarse), abs(thin) + 0.06);
         float lace = 0.55 * web + 0.6 * broad;
 
         // dense at the front, then ever thinner threads

@@ -32,7 +32,7 @@ namespace merutilm::biome {
             // x, upper water level, z of the middle of the lip; w: half the width (m)
             glm::vec4 lip;
 
-            // xy: horizontal, into the rock; z: lower water level; w: 0 waterfall, 1 surf
+            // xy: horizontal, into the rock; z: lower water level; w: 1 surf, 0 waterfall, -1 .. 0 waterfall, frozen by that share
             glm::vec4 direction;
         };
 

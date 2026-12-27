@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "SurfaceCache.hpp"
@@ -32,7 +32,7 @@ namespace merutilm::biome {
                            .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
         };
         heights = create(VK_FORMAT_R32_SFLOAT, 2 * LEVELS);
-        climate = create(VK_FORMAT_R16G16B16A16_SFLOAT, 2 * LEVELS);
+        climate = create(VK_FORMAT_R16G16B16A16_SFLOAT, CLIMATE_LAYERS);
         cloudShadow = create(VK_FORMAT_R32_SFLOAT, CLOUD_LEVELS + RAIN_LAYERS);
         current = this;
     }
@@ -104,13 +104,13 @@ namespace merutilm::biome {
         seed = worldSeed;
         if (rectangles.empty()) return;
         cmdTransition(cbh, heights, 2 * LEVELS, true, initialized);
-        cmdTransition(cbh, climate, 2 * LEVELS, true, initialized);
+        cmdTransition(cbh, climate, CLIMATE_LAYERS, true, initialized);
         for (const SurfaceFillPush &rectangle: rectangles) {
             fill.setRectangle(rectangle);
             fill.cmdRender(cbh, frameIndex, {});
         }
         cmdTransition(cbh, heights, 2 * LEVELS, false, true);
-        cmdTransition(cbh, climate, 2 * LEVELS, false, true);
+        cmdTransition(cbh, climate, CLIMATE_LAYERS, false, true);
     }
 
     void SurfaceCache::cmdUpdateClouds(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene,

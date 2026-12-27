@@ -428,12 +428,12 @@ namespace merutilm::biome::calc {
         };
 
         /**
-         * The water along a channel, from its start on: below the ground everywhere, never rising, at most as steep as rapids
-         * between the waterfalls. ground: at equal steps along the channel of this length. startRest, endRest: m without a
-         * waterfall at its ends.
+         * The water along a channel, from its start on: below the ground everywhere, never rising, at most as steep as
+         * rapids (slope: their mean) between the waterfalls. ground: at equal steps along the channel of this length. startRest, endRest:
+         * m without a waterfall at its ends.
          */
-        std::vector<Mark> layLevels(const std::vector<float> &ground, const float length, const float first, const float last, const float startRest, const float endRest, const uint32_t seed, const uint32_t salt) {
-            constexpr float RAPIDS = 0.012f, SPACING = 60.0f;
+        std::vector<Mark> layLevels(const std::vector<float> &ground, const float length, const float first, const float last, const float slope, const float startRest, const float endRest, const uint32_t seed, const uint32_t salt) {
+            constexpr float SPACING = 60.0f;
             const int steps = static_cast<int>(ground.size()) - 1;
             const float ds = length / static_cast<float>(steps);
             std::vector<float> limit(ground.size());
@@ -448,13 +448,18 @@ namespace merutilm::biome::calc {
             uint32_t count = 0;
             const auto nextDrop = [&] {
                 const float u = static_cast<float>(hash_lattice({static_cast<int>(salt), 31, static_cast<int>(count++)}, seed + 183u) & 255u) / 255.0f;
-                return 5.0f + 32.0f * u * u;
+
+                // m, lower steps are rapids
+                return 8.0f + 30.0f * u * u;
             };
             std::vector<Mark> marks = {{length, last, last}};
             float level = last, drop = nextDrop(), above = length + SPACING - endRest;
             for (int i = steps - 1; i > 0; --i) {
                 const float s = ds * static_cast<float>(i);
-                level = std::min(limit[i], level + RAPIDS * ds);
+
+                // calm reaches between the rapids
+                const float swift = 0.65f - 0.65f * std::cos(s / 40.0f + static_cast<float>(salt & 63u));
+                level = std::min(limit[i], level + slope * swift * ds);
                 Mark mark = {.s = s, .upper = level, .lower = level};
                 if (limit[i] - level >= drop && above - s >= SPACING && s >= startRest) {
                     mark.upper = level = limit[i];
@@ -485,45 +490,196 @@ namespace merutilm::biome::calc {
             return marks;
         }
 
-        /** The channel from a node to the next one. */
-        void addChannel(const Net &net, const glm::ivec2 at, const std::optional<Lake> &start, Course &course) {
-            const uint32_t seed = net.seed;
-            const glm::ivec2 to = at + net.flows[at].next;
-            const Node &from = net.nodes[at], &next = net.nodes[to];
-            const std::vector<glm::vec2> line = layCourse(from.xz, next.xz, seed);
-            std::vector<float> along(line.size(), 0.0f);
-            for (size_t i = 1; i < line.size(); ++i) along[i] = along[i - 1] + glm::distance(line[i - 1], line[i]);
-            const float length = along.back();
-            const auto pointAt = [&](const float s) {
+        /** The centre line of a channel. */
+        struct Way {
+            std::vector<glm::vec2> line = {};
+
+            // m from its start to each of the points
+            std::vector<float> along = {};
+
+            Way() = default;
+
+            explicit Way(std::vector<glm::vec2> points) : line(std::move(points)), along(line.size(), 0.0f) {
+                for (size_t i = 1; i < line.size(); ++i) along[i] = along[i - 1] + glm::distance(line[i - 1], line[i]);
+            }
+
+            [[nodiscard]] float length() const { return along.back(); }
+
+            [[nodiscard]] glm::vec2 pointAt(const float s) const {
                 size_t i = 1;
                 while (i + 1 < line.size() && along[i] < s) ++i;
                 return glm::mix(line[i - 1], line[i], glm::clamp((s - along[i - 1]) / std::max(along[i] - along[i - 1], 1e-3f), 0.0f, 1.0f));
+            }
+
+            /** m along the line to its point nearest to at; away: m between the two. */
+            [[nodiscard]] float nearest(const glm::vec2 at, float &away) const {
+                float s = 0.0f;
+                away = 1e9f;
+                for (size_t i = 1; i < line.size(); ++i) {
+                    const glm::vec2 d = line[i] - line[i - 1];
+                    const float u = glm::clamp(glm::dot(at - line[i - 1], d) / std::max(glm::dot(d, d), 1e-4f), 0.0f, 1.0f);
+                    const float here = glm::distance(at, line[i - 1] + u * d);
+                    if (here < away) {
+                        away = here;
+                        s = glm::mix(along[i - 1], along[i], u);
+                    }
+                }
+                return s;
+            }
+        };
+
+        /** A channel with its water, before it is cut into pieces. */
+        struct Laid {
+            Way way = {};
+            std::vector<Mark> marks = {};
+
+            // m, half its width at both ends, and how far it runs before it reaches the sea
+            float half0 = 0;
+            float half1 = 0;
+            float shore = 0;
+
+            [[nodiscard]] float halfAt(const float s) const { return glm::mix(half0, half1, s / way.length()); }
+
+            [[nodiscard]] float levelAt(const float s) const {
+                size_t i = 1;
+                while (i + 1 < marks.size() && marks[i].s < s) ++i;
+                const Mark &a = marks[i - 1], &b = marks[i];
+                return glm::mix(a.lower, b.upper, glm::clamp((s - a.s) / std::max(b.s - a.s, 1e-3f), 0.0f, 1.0f));
+            }
+        };
+
+        /** The nodes whose channels run to the same one as that of at and carry more water: it may join them on the way. */
+        std::vector<glm::ivec2> greaterBeside(const Net &net, const glm::ivec2 at) {
+            const glm::ivec2 node = at + net.flows[at].next;
+            const auto rank = [&](const glm::ivec2 from) { return std::tuple(net.water[from], from.x, from.y); };
+            std::vector<glm::ivec2> out;
+            for (const glm::ivec2 side: SIDES) {
+                const glm::ivec2 from = node + side;
+                if (net.carries(from) && net.flows[from].next == -side && rank(from) > rank(at)) out.push_back(from);
+            }
+            return out;
+        }
+
+        /** The channels laid so far, by the node they start at. */
+        using LaidChannels = std::map<std::pair<int, int>, Laid>;
+
+        /**
+         * Shortens a tributary to where it first touches the bed of the river, a little downstream: side by side the two would
+         * cut into each other. lowest: ground (m) along the tributary up to s. m along the river to the mouth; < 0: they only meet at
+         * the node.
+         */
+        template<typename Lowest>
+        float joinRiver(Way &way, const Laid &river, const float half, const Lowest &lowest) {
+
+            // m between two tries, from the start, between the mouth and a waterfall or the end of the river, and
+            // upstream at most to a mouth above a waterfall
+            constexpr float STEP = 16.0f, FIRST = 150.0f, CLEAR = 45.0f, BACK = 110.0f;
+            const float last = std::min(river.way.length(), river.shore) - CLEAR;
+
+            // below a waterfall in the way, or else above it; < 0: nowhere
+            const auto mouthAt = [&](const float beside, const float away, const float highest) {
+                float below = beside + std::max(1.5f * away, 20.0f), above = below;
+                for (const Mark &mark: river.marks) {
+                    if (!mark.lip || std::abs(mark.s - below) >= CLEAR) continue;
+                    above = std::min(above, mark.s - CLEAR);
+                    below = mark.s + CLEAR;
+                }
+                if (below < last && river.levelAt(below) < highest) return below;
+                return above >= std::max(beside - BACK, 0.0f) && above < last && river.levelAt(above) < highest ? above : -1.0f;
             };
+            for (float s = FIRST; s < way.length() - CLEAR; s += STEP) {
+                float away;
+                const float beside = river.way.nearest(way.pointAt(s), away);
+                const float mouth = away < river.halfAt(beside) + half + 12.0f ? mouthAt(beside, away, lowest(s) - 1.5f) : -1.0f;
+                if (mouth >= 0.0f) {
+
+                    // it leaves its course early enough to flow into the river, not against it
+                    const float turn = mouth < beside + away ? std::max(s - (beside - mouth) - 1.5f * away, 0.5f * FIRST) : s;
+                    std::vector<glm::vec2> line;
+                    for (size_t i = 0; i < way.line.size() && way.along[i] < turn - 8.0f; ++i) line.push_back(way.line[i]);
+                    line.push_back(way.pointAt(turn));
+                    line.push_back(river.way.pointAt(mouth));
+                    way = Way(std::move(line));
+                    return mouth;
+                }
+            }
+            return -1.0f;
+        }
+
+        /** The channel from a node to the next one, or into the river it joins before that. */
+        const Laid &layChannel(const Net &net, const glm::ivec2 at, LaidChannels &known) {
+            if (const auto found = known.find({at.x, at.y}); found != known.end()) return found->second;
+            const std::optional<Lake> start = net.lakeAt(at);
+            const uint32_t seed = net.seed;
+            const glm::ivec2 to = at + net.flows[at].next;
+            const Node &from = net.nodes[at], &next = net.nodes[to];
+            Laid out = {.way = Way(layCourse(from.xz, next.xz, seed))};
+            constexpr int GROUND_STEPS = 48;
+            std::vector<float> coarse(GROUND_STEPS + 1);
+            const auto survey = [&] {
+                for (int i = 0; i <= GROUND_STEPS; ++i) coarse[i] = groundAt(out.way.pointAt(out.way.length() * static_cast<float>(i) / GROUND_STEPS), seed);
+            };
+            survey();
 
             // inside of the lakes at the ends the water lies as high as they do
             const std::optional<Lake> end = net.flows[to].next == glm::ivec2(0) || next.lake > 0.0f ? net.lakeAt(to) : std::nullopt;
-            const float last = end ? end->level : next.height < 0.0f ? 0.1f : net.flows[to].level;
-            const float first = std::max(start ? start->level : net.flows[at].level, last);
-            constexpr int GROUND_STEPS = 48;
-            std::vector<float> coarse(GROUND_STEPS + 1);
-            for (int i = 0; i <= GROUND_STEPS; ++i) coarse[i] = groundAt(pointAt(length * static_cast<float>(i) / GROUND_STEPS), seed);
+            float last = end ? end->level : next.height < 0.0f ? 0.1f : net.flows[to].level;
+            const float source = start ? start->level : net.flows[at].level;
+            out.half0 = halfWidthOf(net.water[at]);
+            out.half1 = next.height < 0.0f ? 1.3f * out.half0 : std::max(halfWidthOf(net.water[to]), out.half0);
+            const bool joins = !end && next.height >= 0.0f;
+            RiverProfile river = {.land = next.height, .halfWidth = halfWidthOf(net.water[to])};
+            const std::vector<glm::ivec2> greater = joins ? greaterBeside(net, at) : std::vector<glm::ivec2>();
+            if (!greater.empty()) {
+                out.half1 = 1.1f * out.half0;
+                const Way whole = out.way;
+                const auto lowest = [&](const float s) {
+                    const auto steps = static_cast<int>(std::ceil(s / whole.length() * GROUND_STEPS));
+                    return std::min(source, *std::min_element(coarse.begin(), coarse.begin() + std::min(steps, GROUND_STEPS) + 1));
+                };
+
+                // the one it touches first
+                for (const glm::ivec2 other: greater) {
+                    const Laid &into = layChannel(net, other, known);
+                    Way way = whole;
+                    const float mouth = joinRiver(way, into, out.half0, lowest);
+                    if (mouth >= 0.0f && way.length() < out.way.length()) {
+                        out.way = std::move(way);
+                        last = into.levelAt(mouth);
+                        river.halfWidth = into.halfAt(mouth);
+                    }
+                }
+                survey();
+                river.land = coarse.back();
+            }
+            const float length = out.way.length(), first = std::max(source, last);
             const int steps = static_cast<int>(std::ceil(length / 8.0f));
             std::vector<float> ground(steps + 1);
-            float shore = length;
+            out.shore = length;
             for (int i = 0; i <= steps; ++i) {
                 const float s = length * static_cast<float>(i) / static_cast<float>(steps), u = s / length * GROUND_STEPS;
                 const int k = std::min(static_cast<int>(u), GROUND_STEPS - 1);
                 ground[i] = glm::mix(coarse[k], coarse[k + 1], u - static_cast<float>(k));
                 if (start && s < 1.45f * start->radius) ground[i] = std::max(ground[i], first + 2.0f);
-                if (ground[i] < -3.0f) shore = std::min(shore, s);
+                if (ground[i] < -3.0f) out.shore = std::min(out.shore, s);
             }
 
             // the falls keep off the basins of the lakes, and off the valley of the river at the end: it would cut away the bed above them
             const auto restAt = [length](const std::optional<Lake> &lake) { return lake ? std::min(1.7f * lake->radius + 10.0f, 0.5f * length) : 34.0f; };
-            const RiverProfile river = {.land = next.height, .halfWidth = halfWidthOf(net.water[to])};
-            const bool joins = !end && next.height >= 0.0f;
             const float endRest = joins ? std::min(river_valley(river, last) + 30.0f, 0.5f * length) : restAt(end);
-            const std::vector<Mark> marks = layLevels(ground, length, first, last, restAt(start), endRest, seed, hash_lattice({static_cast<int>(from.xz.x), 27, static_cast<int>(from.xz.y)}, seed));
+
+            // streams are steeper than rivers
+            const float slope = glm::mix(0.035f, 0.012f, glm::smoothstep(4.0f, 30.0f, out.half0));
+            const uint32_t salt = hash_lattice({static_cast<int>(from.xz.x), 27, static_cast<int>(from.xz.y)}, seed);
+            out.marks = layLevels(ground, length, first, last, slope, restAt(start), endRest, seed, salt);
+            return known.emplace(std::pair(at.x, at.y), std::move(out)).first->second;
+        }
+
+        /** Adds the channel that starts at a node to the course. */
+        void addChannel(const Net &net, const glm::ivec2 at, LaidChannels &known, Course &course) {
+            const Laid &laid = layChannel(net, at, known);
+            const std::vector<Mark> &marks = laid.marks;
+            const bool hasLake = net.lakeAt(at).has_value();
 
             // pieces of some 60 m, cut at the lips and in the middle between two of them
             std::vector<size_t> lips, cuts = {0};
@@ -538,17 +694,15 @@ namespace merutilm::biome::calc {
                 if (marks[i].lip || between || marks[i].s - marks[cuts.back()].s >= 56.0f) cuts.push_back(i);
             }
             cuts.push_back(marks.size() - 1);
-            const float half0 = halfWidthOf(net.water[at]);
-            const float half1 = next.height < 0.0f ? 1.3f * half0 : std::max(halfWidthOf(net.water[to]), half0);
             const auto halfAt = [&](const float s) {
-                const float spring = start || !net.isSource(at) ? 1.0f : glm::smoothstep(0.0f, 300.0f, s + 20.0f);
-                return glm::mix(half0, half1, s / length) * spring;
+                const float spring = hasLake || !net.isSource(at) ? 1.0f : glm::smoothstep(0.0f, 300.0f, s + 20.0f);
+                return laid.halfAt(s) * spring;
             };
             std::vector<ChannelSegment> &segments = course.channels.emplace_back();
-            for (size_t k = 0; k + 1 < cuts.size() && marks[cuts[k]].s < shore; ++k) {
+            for (size_t k = 0; k + 1 < cuts.size() && marks[cuts[k]].s < laid.shore; ++k) {
                 const Mark &a = marks[cuts[k]], &b = marks[cuts[k + 1]];
-                ChannelSegment segment = {.from = pointAt(a.s),
-                                          .to = pointAt(b.s),
+                ChannelSegment segment = {.from = laid.way.pointAt(a.s),
+                                          .to = laid.way.pointAt(b.s),
                                           .level = {a.lower, b.upper},
                                           .halfWidth = {halfAt(a.s), halfAt(b.s)}};
                 float nearest = 1e9f;
@@ -569,11 +723,12 @@ namespace merutilm::biome::calc {
         Course makeCourse(const glm::ivec2 tile, const uint32_t seed) {
             const Net net(tile, seed);
             Course course;
+            LaidChannels known;
             for (int i = 0; i < TILE_NODES * TILE_NODES; ++i) {
                 const glm::ivec2 at = {i % TILE_NODES, i / TILE_NODES};
                 const std::optional<Lake> lake = net.lakeAt(at);
                 if (lake) course.lakes.push_back(*lake);
-                if (net.carries(at) && net.flows[at].next != glm::ivec2(0)) addChannel(net, at, lake, course);
+                if (net.carries(at) && net.flows[at].next != glm::ivec2(0)) addChannel(net, at, known, course);
             }
             return course;
         }

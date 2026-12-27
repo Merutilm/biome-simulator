@@ -75,10 +75,12 @@ namespace {
         uint32_t primary = 0;
         uint32_t secondary = 0;
         uint32_t waterKind = 0;
-        uint32_t unused = 0;
+        float flowX = 0;
+        float flowZ = 0;
+        uint32_t unused[3] = {};
         std::array<float, static_cast<size_t>(CaveBiome::COUNT)> caves = {};
     };
-    static_assert(sizeof(ColumnValues) == 28 * sizeof(float));
+    static_assert(sizeof(ColumnValues) == 32 * sizeof(float));
 
     struct ColumnPush {
         uint32_t seed;
@@ -217,6 +219,8 @@ namespace {
                 .primary = static_cast<uint32_t>(biome.primary),
                 .secondary = static_cast<uint32_t>(biome.secondary),
                 .waterKind = column.water.kind,
+                .flowX = column.water.flow.x,
+                .flowZ = column.water.flow.y,
                 .caves = climate::cave_shares({xz.x, column.height - CAVE_DEPTH, xz.y}, CAVE_DEPTH, above, seed).shares};
     }
 
@@ -276,6 +280,8 @@ namespace {
         add("water reach", &ColumnValues::waterReach, 0.01f);
         if (std::min(cpu.waterWeight, gpu.waterWeight) > 0.01f) {
             add("water level (m)", &ColumnValues::waterLevel, 0.1f);
+            add("flow (m/s)", &ColumnValues::flowX, 0.05f);
+            add("flow, z (m/s)", &ColumnValues::flowZ, 0.05f);
             differences["water kind"].add(static_cast<float>(cpu.waterKind), static_cast<float>(gpu.waterKind), place, p, 0.0f);
         }
         add("cliff rise (m)", &ColumnValues::cliffRise, 0.1f);
