@@ -11,6 +11,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp>
+#include <vulkan-helper/engine/executor/ScopedPipelineBarrierRecorder.hpp>
+#include <vulkan-helper/util/BufferImageContextUtils.hpp>
 #include <vulkan-helper/util/Constants.hpp>
 #include "../terrain/Density.hpp"
 #include "CavePlacement.hpp"
@@ -37,27 +40,28 @@ namespace merutilm::biome {
             }
             return true;
         }
+
+        constexpr VkMemoryPropertyFlags HOST = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     } // namespace
 
-    VegetationLibrary::VegetationLibrary(vkh::Engine &engine, TerrainAccel &accel, const uint32_t worldSeed) :
-        engine(engine), accel(accel), seed(worldSeed) {
+    VegetationLibrary::VegetationLibrary(vkh::Engine &engine, vkh::WindowContext &wc, TerrainAccel &accel, const uint32_t worldSeed) :
+        engine(engine), wc(wc), accel(accel), seed(worldSeed) {
         vkh::Core &core = engine.getCore();
-        constexpr VkMemoryPropertyFlags HOST = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         vertexBuffer = vkh::BufferContext::createContext(
                 core, {.size = sizeof(VegetationVertex) * VERTEX_CAPACITY,
-                       .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
-                       .properties = HOST});
+                       .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
+                       .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
         indexBuffer = vkh::BufferContext::createContext(
                 core, {.size = sizeof(uint32_t) * INDEX_CAPACITY,
-                       .usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT | vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
-                       .properties = HOST});
+                       .usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
+                       .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
         instanceBuffer = vkh::BufferContext::createContext(
                 core, {.size = sizeof(VegetationInstanceGpu) * Constants::MAX_VEGETATION_DRAWS *
                                vkh::Constants::MAX_FRAMES_IN_FLIGHT,
                        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                        .properties = HOST});
-        vkh::BufferContext::mapMemory(core, vertexBuffer);
-        vkh::BufferContext::mapMemory(core, indexBuffer);
         vkh::BufferContext::mapMemory(core, instanceBuffer);
         meshes.resize(meshIndex(static_cast<uint32_t>(defaultSpecies().size()), 0, 0));
         if (const char *clear = std::getenv("BIOME_SIM_CLEAR_RADIUS")) clearRadius = static_cast<float>(std::atof(clear));
@@ -260,10 +264,7 @@ namespace merutilm::biome {
         m.indexCount = static_cast<uint32_t>(generated.indices.size());
         m.height = generated.height;
         m.radius = generated.radius;
-        std::memcpy(vertexBuffer.mappedMemory + sizeof(VegetationVertex) * verticesUsed, generated.vertices.data(),
-                    sizeof(VegetationVertex) * generated.vertices.size());
-        std::memcpy(indexBuffer.mappedMemory + sizeof(uint32_t) * indicesUsed, generated.indices.data(),
-                    sizeof(uint32_t) * generated.indices.size());
+        if (generated.triangles() > 0) uploadMesh(generated);
         verticesUsed += static_cast<uint32_t>(generated.vertices.size());
         indicesUsed += static_cast<uint32_t>(generated.indices.size());
         stats.meshBytes = static_cast<uint64_t>(verticesUsed) * sizeof(VegetationVertex) +
@@ -288,6 +289,34 @@ namespace merutilm::biome {
         }
         m.generated = true;
         return true;
+    }
+
+    void VegetationLibrary::uploadMesh(const VegetationMesh &generated) const {
+        vkh::Core &core = engine.getCore();
+        const auto staged = [&core]<typename T>(const std::vector<T> &data) {
+            vkh::BufferContext staging = vkh::BufferContext::createContext(
+                    core, {.size = sizeof(T) * data.size(), .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT, .properties = HOST});
+            vkh::BufferContext::mapMemory(core, staging);
+            vkh::BufferContext::fill(staging, data);
+            return staging;
+        };
+        const vkh::BufferContext vertices = staged(generated.vertices);
+        const vkh::BufferContext indices = staged(generated.indices);
+        {
+            const vkh::ScopedNewCommandBufferExecutor executor(core, wc.getCommandPool());
+            const vkh::CommandBuffer &commandBuffer = executor.getCommandBuffer();
+            vkh::BufferImageContextUtils::cmdCopyBuffer(commandBuffer, vertices, vertexBuffer, sizeof(VegetationVertex) * verticesUsed);
+            vkh::BufferImageContextUtils::cmdCopyBuffer(commandBuffer, indices, indexBuffer, sizeof(uint32_t) * indicesUsed);
+            vkh::ScopedPipelineBarrierRecorder barrier(commandBuffer.getCommandBufferHandle());
+            barrier.cmdMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDEX_READ_BIT,
+                                     VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
+                                             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR);
+        }
+
+        // the copy has completed
+        vkh::BufferContext::destroyContext(core, vertices);
+        vkh::BufferContext::destroyContext(core, indices);
     }
 
     VegetationLibrary::Mesh &VegetationLibrary::mesh(const uint32_t species, const uint32_t variant, const uint32_t lod) {

@@ -33,7 +33,7 @@ namespace merutilm::biome {
      * instances whose mesh is not ready yet fall back to another ready LOD or wait.
      * Drawing: per frame, LOD by distance, frustum culling, grouped by mesh into instanced draws.
      * Shadows: instances near the camera go into the TLAS (LOD 0 BLAS within LOD0_DISTANCE, LOD 1 BLAS beyond).
-     * Meshes live in host-visible pools for now (device-local staging comes with the streaming work).
+     * Meshes live in device-local pools: both passes read them in every frame, over PCIe that took 2 .. 4.5 ms.
      */
     class VegetationLibrary {
     public:
@@ -121,6 +121,7 @@ namespace merutilm::biome {
         };
 
         vkh::Engine &engine;
+        vkh::WindowContext &wc;
         TerrainAccel &accel;
         uint32_t seed;
         vkh::BufferContext vertexBuffer = {};
@@ -161,8 +162,11 @@ namespace merutilm::biome {
 
         bool generateMesh(uint32_t index);
 
+        /** Copies a mesh to the end of the pools (verticesUsed, indicesUsed) and waits for it. */
+        void uploadMesh(const VegetationMesh &generated) const;
+
     public:
-        VegetationLibrary(vkh::Engine &engine, TerrainAccel &accel, uint32_t worldSeed);
+        VegetationLibrary(vkh::Engine &engine, vkh::WindowContext &wc, TerrainAccel &accel, uint32_t worldSeed);
 
         ~VegetationLibrary();
 

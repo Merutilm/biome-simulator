@@ -233,7 +233,7 @@ namespace merutilm::biome {
     void BiomeSimApp::createVegetation() {
         grass.reset();
         vegetation.reset();
-        vegetation = std::make_unique<VegetationLibrary>(*engine, streamer->getAccel(), streamer->getSeed());
+        vegetation = std::make_unique<VegetationLibrary>(*engine, *rootWindowContext, streamer->getAccel(), streamer->getSeed());
         renderer->bindVegetation(*vegetation);
         grass = std::make_unique<GrassSystem>(*engine, *rootWindowContext, *streamer, streamer->getSeed());
         renderer->bindGrass(*grass);
