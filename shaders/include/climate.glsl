@@ -251,6 +251,15 @@ float groundShare(BiomeSample s, uint biome) {
 /** Share of the ground with the red beds. */
 float badlandsWeight(BiomeSample s) { return max(groundShare(s, BIOME_BADLANDS), groundShare(s, BIOME_CANYON)); }
 
+/** How green a colour is, 0 .. 1: 0 for straw, soil and flowers. */
+float greenness(vec3 color) { return smoothstep(0.0, 0.3, (color.g - color.r) / max(color.g, 1e-3)); }
+
+/**
+ * Light that grass of a colour reflects. The colours of the tufts and the meadows name a hue: green blades reflect some
+ * 10 % of the green light like the leaves of the trees (LEAF_REFLECTANCE in vegetation.frag), straw about 30 %.
+ */
+vec3 grassReflectance(vec3 color) { return color * mix(0.65, 0.5, greenness(color)); }
+
 /** Noise terms of biomeGround at one point: the same for every biome. */
 struct GroundNoise {
     float clumps; // 4 m clumps
@@ -342,8 +351,13 @@ vec3 biomeGround(uint biome, GroundNoise noise, float relDistance) {
         default: a = vec3(0.35, 0.33, 0.30); break;
     }
     a *= (0.86 + 0.28 * clumps) * speck;
+
+    // the ground under grass and moss has the brightness of the blades: no ring where the tufts end
+    float overgrown = clamp(GRASS_DENSITY[biome] / 20.0, 0.0, 1.0);
+    a = mix(a, grassReflectance(a), max(overgrown, greenness(a)));
+
     // under a grass layer the ground shows through shaded gaps near the camera (blades exist there)
-    float grass = clamp(GRASS_DENSITY[biome] / 20.0, 0.0, 1.0) * (1.0 - smoothstep(110.0, 150.0, relDistance));
+    float grass = overgrown * (1.0 - smoothstep(110.0, 150.0, relDistance));
     a = mix(a, a * vec3(0.45, 0.5, 0.4), 0.6 * grass);
     return a;
 }

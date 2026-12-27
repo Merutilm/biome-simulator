@@ -80,6 +80,9 @@ void main() {
     // blossom, snow (leafBlue in vegetation_common.glsl): they have none of the green of the texture
     float blossom = leaf && !grass ? smoothstep(0.75, 1.0, inAlbedo.b / max(inAlbedo.g, 0.02)) : 0.0;
     if (leaf && !grass && !inCave) albedo *= mix(LEAF_REFLECTANCE, BLOSSOM_REFLECTANCE, blossom);
+
+    // not the seagrass, which is dark already
+    if (leaf && grass && pw.y > SEA_LEVEL) albedo = grassReflectance(albedo);
     if (leaf && card < 3u) {
         int layer = MAT_LEAF_BROAD + int(card);
         leafTex = texture(matAlbedo, vec3(inUv, float(layer)));
