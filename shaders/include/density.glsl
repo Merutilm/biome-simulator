@@ -1014,9 +1014,13 @@ float zoneRelief(vec2 xz, float height, float flatHeight, float reach, ZoneGroun
     }
 }
 
+// m to the neighbours that give the slope of the noise of a line: with less the rounding, which grows with the distance from
+// the origin, would move the cliffs against those of the C++ side
+const float LINE_STEP = 32.0;
+
 /** canyon: two walls that face each other, 120 .. 240 m apart; else a single line. */
 CliffLine cliffLine(vec2 xz, bool canyon, uint seed) {
-    const float SCALE = 7000.0, E = 8.0;
+    const float SCALE = 7000.0, E = LINE_STEP;
     float offset = canyon ? 34.5 : 33.5;
 
     // the point and two neighbours, a loop for the shader compiler: one copy of the noise
@@ -1083,7 +1087,7 @@ float wallCourse(vec2 xz, vec2 turn, uint seed) {
 /** The nearest line of the walls: noise is the distance in WALL_SPACING, block: number of the raised land behind it. Some blocks rise
  * on the one side, some on the other. */
 CliffLine wallLine(vec2 xz, uint dice, uint seed, out int block) {
-    const float E = 8.0;
+    const float E = LINE_STEP;
     float angle = 6.2831853 * float((dice >> 16) & 255u) / 256.0;
     vec2 turn = vec2(cos(angle), sin(angle));
 

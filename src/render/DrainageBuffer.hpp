@@ -5,9 +5,9 @@
 #pragma once
 #include <future>
 #include <glm/glm.hpp>
-#include <vector>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/BufferContext.hpp>
+#include "../terrain/WaterNet.hpp"
 
 namespace vkh = merutilm::vkh;
 
@@ -18,13 +18,6 @@ namespace merutilm::biome {
      * (WaterNet in density.glsl). It is put together in the background and replaced once the point entered another tile.
      */
     class DrainageBuffer {
-        /** What the buffer holds, as the shaders read it. */
-        struct Contents {
-            glm::ivec2 centre = {};
-            uint32_t seed = 0;
-            std::vector<glm::uvec4> words = {};
-        };
-
         // the largest net of 5 x 5 tiles seen: 10 MiB
         static constexpr size_t BYTES_PER_TILE = 700 << 10;
         vkh::Engine &engine;
@@ -33,7 +26,7 @@ namespace merutilm::biome {
         // tiles along a side, odd
         int side;
         vkh::BufferContext buffer{};
-        std::future<Contents> pending = {};
+        std::future<WaterNet> pending = {};
         bool filled = false;
         glm::ivec2 centre = {};
         uint32_t seed = 0;
@@ -59,9 +52,6 @@ namespace merutilm::biome {
         bool follow(glm::vec2 xz, uint32_t worldSeed, bool wait);
 
     private:
-        /** Computes the tiles on several threads and puts them together. */
-        static Contents assemble(glm::ivec2 centre, uint32_t seed, int side, size_t capacity);
-
-        void upload(const Contents &contents);
+        void upload(const WaterNet &net);
     };
 } // namespace merutilm::biome

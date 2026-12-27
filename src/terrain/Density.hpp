@@ -974,9 +974,13 @@ namespace merutilm::biome::calc {
         }
     }
 
+    // m to the neighbours that give the slope of the noise of a line: with less the rounding, which grows with the distance from
+    // the origin, would move the cliffs of the shaders against these
+    inline constexpr float LINE_STEP = 32.0f;
+
     /** canyon: two walls that face each other, 120 .. 240 m apart; else a single line. */
     inline CliffLine cliff_line(const glm::vec2 xz, const bool canyon, const uint32_t seed) {
-        constexpr float SCALE = 7000.0f, E = 8.0f;
+        constexpr float SCALE = 7000.0f, E = LINE_STEP;
         const float offset = canyon ? 34.5f : 33.5f;
         const float n = fbm(glm::vec3(xz / SCALE, offset), 5, seed + 160u);
         const float nx = fbm(glm::vec3((xz + glm::vec2(E, 0.0f)) / SCALE, offset), 5, seed + 160u);
@@ -1039,7 +1043,7 @@ namespace merutilm::biome::calc {
     /** The nearest line of the walls: noise is the distance in WALL_SPACING, block: number of the raised land behind it. Some blocks rise
      * on the one side, some on the other. */
     inline CliffLine wall_line(const glm::vec2 xz, const uint32_t dice, const uint32_t seed, int &block) {
-        constexpr float E = 8.0f;
+        constexpr float E = LINE_STEP;
         const float angle = 6.2831853f * static_cast<float>((dice >> 16) & 255u) / 256.0f;
         const glm::vec2 turn = {std::cos(angle), std::sin(angle)};
         const float n = wall_course(xz, turn, seed);

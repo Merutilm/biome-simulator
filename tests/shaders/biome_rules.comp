@@ -1,0 +1,50 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2026-12-28.
+//
+// The biome of invented places, for the comparison with the C++ mirror (tests/mirror_tests.cpp).
+
+#include "terrain_common.glsl"
+#include "density.glsl"
+#include "climate.glsl"
+
+layout (local_size_x = 64) in;
+
+// RuleInput in mirror_tests.cpp
+struct RuleInput {
+    float height;
+    float upY;
+    float temperatureSea;
+    float humidity;
+    float zoneBlend;
+    float zoneLevel;
+    float waterWeight;
+    float waterLevel;
+    float geology;
+    uint first;
+    uint second;
+};
+
+// RuleOutput in mirror_tests.cpp
+struct RuleOutput {
+    uint primary;
+    uint secondary;
+    float blend;
+    uint zone;
+};
+
+layout (std430, set = 0, binding = 0) readonly buffer Inputs { RuleInput inputs[]; };
+layout (std430, set = 0, binding = 1) writeonly buffer Outputs { RuleOutput outputs[]; };
+layout (push_constant) uniform Push { uint count; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    RuleInput r = inputs[i];
+    BiomeZone zone = BiomeZone(r.first, r.second, r.zoneBlend, r.zoneLevel);
+    InlandWater water = InlandWater(r.waterLevel, r.waterWeight, r.waterWeight > 0.0 ? WATER_LAKE : WATER_NONE, r.waterWeight);
+    BiomeSample s = biomeSample(r.height, r.upY, r.temperatureSea, r.humidity, zone, water);
+    outputs[i] = RuleOutput(s.primary, s.secondary, s.blend, zoneBiomeOf(r.temperatureSea, r.zoneLevel, r.humidity, r.geology));
+}

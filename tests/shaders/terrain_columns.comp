@@ -1,0 +1,86 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2026-12-28.
+//
+// What the shaders compute for single places, for the comparison with the C++ mirror (tests/mirror_tests.cpp).
+
+#include "terrain_common.glsl"
+#define WATER_NET_BINDING 1
+#include "density.glsl"
+#include "climate.glsl"
+#include "cave_biome.glsl"
+
+layout (local_size_x = 16) in;
+
+// ColumnValues in mirror_tests.cpp
+struct ColumnValues {
+    float height;
+    float mountain;
+    float swamp;
+    float calm;
+    float mantleCeiling;
+    float waterLevel;
+    float waterWeight;
+    float waterReach;
+    float cliffLow;
+    float cliffRise;
+    float cliffDistance;
+    float mouthOpen;
+    float temperatureSea;
+    float humidity;
+    float zoneLevel;
+    float blend;
+    uint primary;
+    uint secondary;
+    uint waterKind;
+    uint unused;
+    float caves[8];
+};
+
+layout (push_constant) uniform Push {
+    uint seed;
+    uint count;
+
+    // m below the ground, where the biome of the caves is asked for
+    float caveDepth;
+};
+
+layout (std430, set = 0, binding = 0) readonly buffer Places { vec2 places[]; };
+layout (std430, set = 0, binding = 2) writeonly buffer Columns { ColumnValues columns[]; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    vec2 xz = places[i];
+    ColumnValues c;
+    InlandWater water;
+    Cliff cliff;
+    ZoneGround ground;
+    c.height = baseHeightWater(xz, seed, c.mountain, water, cliff, ground);
+    TerrainColumn column = terrainColumn(xz, seed);
+    c.swamp = column.swamp;
+    c.calm = column.calm;
+    c.mantleCeiling = column.mantleCeiling;
+    c.mouthOpen = column.mouth.open;
+    c.waterLevel = water.level;
+    c.waterWeight = water.weight;
+    c.waterReach = water.reach;
+    c.waterKind = water.kind;
+    c.cliffLow = cliff.low;
+    c.cliffRise = cliff.rise;
+    c.cliffDistance = cliff.line.distance;
+    c.temperatureSea = climateTemperatureSea(xz, seed, c.zoneLevel);
+    c.humidity = climateHumidity(xz, seed);
+    BiomeZone zone = zoneAt(xz, c.zoneLevel, seed);
+    BiomeSample biome = biomeSample(c.height, 1.0, c.temperatureSea, c.humidity, zone, water);
+    c.primary = biome.primary;
+    c.secondary = biome.secondary;
+    c.blend = biome.blend;
+    c.unused = 0u;
+    CaveSurroundings above = caveSurroundings(c.temperatureSea, c.humidity, zone, c.height);
+    CaveShares s = caveShares(vec3(xz.x, c.height - caveDepth, xz.y), caveDepth, above, seed);
+    c.caves = float[8](s.dripstone, s.granite, s.crystal, s.basalt, s.lava, s.hall, s.mushroom, s.ice);
+    columns[i] = c;
+}

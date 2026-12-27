@@ -19,7 +19,8 @@ Created by Claude Opus 5.5 on 2026-12-22.
 
 Everything a build makes stays in its cmake-build-* directory: bin/BiomeSim, shaders/out/, res/ (a copy).
 
-CPU tests (no GPU needed): cmake --build cmake-build-release --target BiomeSimTests && ctest --test-dir cmake-build-release
+CPU tests (no GPU needed): cmake --build cmake-build-release --target BiomeSimTests && ctest --test-dir cmake-build-release -R placement
+The same world in C++ and in the shaders (GPU, no window, 40 s): cmake --build cmake-build-release --target BiomeSimMirrorTests && ctest --test-dir cmake-build-release -R mirror
 
 Requires glslangValidator (shaders/compile.sh runs as part of the build).
 

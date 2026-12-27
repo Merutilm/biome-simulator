@@ -60,6 +60,35 @@ foreach(PART RANGE 3)
     add_test(NAME placement${PART} COMMAND BiomeSimTests ${PART} 4)
 endforeach()
 
+# C++ and shaders must compute the same world (on the GPU, no window): cmake --build <dir> --target BiomeSimMirrorTests
+file(GLOB BIOME_SIM_SHADER_INCLUDES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shaders/include/*.glsl)
+set(BIOME_SIM_TEST_SHADERS)
+foreach(SHADER terrain_columns.comp biome_rules.comp)
+    set(SPIRV ${BIOME_SIM_RUN_DIR}/shaders/out/${SHADER}.spv)
+    add_custom_command(OUTPUT ${SPIRV}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${BIOME_SIM_RUN_DIR}/shaders/out
+            COMMAND glslangValidator --target-env vulkan1.2 -I${CMAKE_SOURCE_DIR}/shaders/include -o ${SPIRV} ${CMAKE_SOURCE_DIR}/tests/shaders/${SHADER}
+            DEPENDS ${CMAKE_SOURCE_DIR}/tests/shaders/${SHADER} ${BIOME_SIM_SHADER_INCLUDES}
+            VERBATIM)
+    list(APPEND BIOME_SIM_TEST_SHADERS ${SPIRV})
+endforeach()
+add_executable(BiomeSimMirrorTests EXCLUDE_FROM_ALL
+        ${CMAKE_SOURCE_DIR}/tests/mirror_tests.cpp
+        ${CMAKE_SOURCE_DIR}/tests/HeadlessCompute.cpp
+        ${CMAKE_SOURCE_DIR}/src/terrain/Drainage.cpp
+        ${CMAKE_SOURCE_DIR}/src/terrain/WaterNet.cpp
+        ${CMAKE_SOURCE_DIR}/src/terrain/Waterfalls.cpp
+        ${BIOME_SIM_TEST_SHADERS})
+add_dependencies(BiomeSimMirrorTests BiomeSimShaders)
+find_package(Vulkan REQUIRED)
+target_link_libraries(BiomeSimMirrorTests PRIVATE Vulkan::Vulkan)
+target_include_directories(BiomeSimMirrorTests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include)
+target_compile_options(BiomeSimMirrorTests PRIVATE -ffp-contract=off)
+add_test(NAME mirror COMMAND BiomeSimMirrorTests)
+set_tests_properties(mirror PROPERTIES SKIP_RETURN_CODE 77)
+
 # NVIDIA DLSS (NGX). The SDK is not redistributed here: clone https://github.com/NVIDIA/DLSS and point
 # BIOME_SIM_DLSS_SDK at it. At run time libnvidia-ngx-dlss.so.* (SDK lib/Linux_x86_64/rel) must be next to the binary.
 option(BIOME_SIM_DLSS "Build the DLSS upscaler (needs the DLSS SDK)" OFF)
