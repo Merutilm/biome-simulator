@@ -199,8 +199,9 @@ namespace merutilm::biome {
                     requested[static_cast<size_t>(job.layer)].insert(job.key);
                     jobs.push_back(job);
                 }
-                // the plants first: the caves take longer and are mostly out of sight
-                std::ranges::stable_partition(jobs, [](const Job &j) { return j.layer != Layer::CAVES; });
+                // first what is in sight: the caves for a camera in them, otherwise the plants
+                const bool inCaves = cameraDepth > IN_CAVES_DEPTH;
+                std::ranges::stable_partition(jobs, [inCaves](const Job &j) { return (j.layer == Layer::CAVES) == inCaves; });
             }
             wake.notify_one();
         }

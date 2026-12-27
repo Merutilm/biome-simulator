@@ -94,7 +94,7 @@ vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow) {
     vec3 r = reflect(-v, n);
     lit = mix(lit, skyColor(r, SKY_LIGHT), fresnel * (1.0 - snow) * 0.5);
     float sparkle = pow(max(dot(normalize(v + sunDir), n), 0.0), 400.0) * 8.0 * (1.0 - snow) * sun;
-    return lit + SUN_COLOR * sparkle + headlampLight(rel, rel, n, n, v, albedo, 0.4, vec3(0.02));
+    return lit + SUN_COLOR * sparkle + headlampLight(rel, rel, n, n, v, albedo, 0.4, vec3(0.02), 0.0);
 }
 
 void main() {
@@ -239,7 +239,7 @@ void main() {
     deep = mix(deep, sediment, shallow * stir * (swamp ? 0.5 : 0.85));
     float keyVis = cloudShadow(p, keyDir); // clouds in front of the sun, at night of the moon
     color = mix(deep, reflection, fresnel) + KEY_COLOR * glint * fresnel * keyVis * (1.0 - sky.overcast);
-    color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02));
+    color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02), 0.0);
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
 

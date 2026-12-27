@@ -1072,6 +1072,20 @@ namespace merutilm::biome {
 
         // ---------------- crystals, basalt columns ----------------
 
+        /** Flat face with its own normal, turned away from inside. */
+        void addFace(MeshBuilder &mb, const std::initializer_list<glm::vec3> points, const glm::vec3 inside, const glm::vec3 color) {
+            const glm::vec3 *p = points.begin();
+            glm::vec3 n = glm::cross(p[1] - p[0], p[2] - p[0]);
+            const bool turned = glm::dot(n, p[0] - inside) < 0.0f;
+            if (turned) n = -n;
+            const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
+            for (const glm::vec3 q: points) mb.vertex(q, n, color, VegetationMaterial::BARK);
+            for (uint32_t i = 1; i + 1 < points.size(); ++i) {
+                if (turned) mb.triangle(first, first + i + 1, first + i);
+                else mb.triangle(first, first + i, first + i + 1);
+            }
+        }
+
         /** Six-sided prism from root along axis, flat faces. tip: height of its point (0: a flat top). */
         void addPrism(MeshBuilder &mb, const glm::vec3 root, const glm::vec3 axis, const float length, const float radius,
                       const float tip, const float turn, const glm::vec3 color) {
@@ -1084,19 +1098,7 @@ namespace merutilm::biome {
                 const float r = radius * (1.0f + 0.16f * std::sin(static_cast<float>(k % 6) * 2.4f + turn * 5.0f));
                 return root + axis * along + (side * std::cos(a) + other * std::sin(a)) * r;
             };
-            const auto face = [&](const std::initializer_list<glm::vec3> points) {
-                const glm::vec3 *p = points.begin();
-                const glm::vec3 inside = root + axis * (0.5f * length);
-                glm::vec3 n = glm::cross(p[1] - p[0], p[2] - p[0]);
-                const bool turned = glm::dot(n, p[0] - inside) < 0.0f;
-                if (turned) n = -n;
-                const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
-                for (const glm::vec3 q: points) mb.vertex(q, n, color, VegetationMaterial::BARK);
-                for (uint32_t i = 1; i + 1 < points.size(); ++i) {
-                    if (turned) mb.triangle(first, first + i + 1, first + i);
-                    else mb.triangle(first, first + i, first + i + 1);
-                }
-            };
+            const auto face = [&](const std::initializer_list<glm::vec3> points) { addFace(mb, points, root + axis * (0.5f * length), color); };
             const float shoulder = length - tip;
             const glm::vec3 point = root + axis * length;
             for (int k = 0; k < 6; ++k) {
@@ -1108,39 +1110,73 @@ namespace merutilm::biome {
             }
         }
 
-        /**
-         * About 1 m high: crystals that fan out from one root (s.kind CRYSTAL; s.hanging: downward), or a group of broken
-         * basalt columns side by side. The same at every distance: 150 - 250 triangles.
-         */
-        void buildPrisms(MeshBuilder &mb, const TreeSpecies &s, Rng &rng) {
-            if (s.kind == InstanceKind::CRYSTAL) {
-                const int count = 6 + static_cast<int>(rng.uniform(0, 7));
-                const float up = s.hanging ? -1.0f : 1.0f;
-                for (int i = 0; i < count; ++i) {
-                    const float lean = i == 0 ? rng.uniform(0.0f, 0.25f) : rng.uniform(0.25f, 1.15f), around = rng.uniform(0, 2 * PI);
-                    const glm::vec3 axis = {std::sin(lean) * std::cos(around), up * std::cos(lean), std::sin(lean) * std::sin(around)};
-                    const float length = i == 0 ? 1.1f : rng.uniform(0.35f, 0.9f);
-                    const float radius = length * rng.uniform(0.07f, 0.15f);
-                    addPrism(mb, axis * -0.1f, axis, length, radius, radius * rng.uniform(1.2f, 2.2f), rng.uniform(0, 2 * PI),
-                             s.barkColor * rng.uniform(0.8f, 1.2f));
-                }
-            } else {
-                constexpr float RADIUS = 0.17f;
-                const glm::vec2 slant = {rng.uniform(-0.6f, 0.6f), rng.uniform(-0.6f, 0.6f)};
-                for (int row = -2; row <= 2; ++row) {
-                    for (int k = -2; k <= 2; ++k) {
-                        const glm::vec2 at = glm::vec2((static_cast<float>(k) + (row & 1 ? 0.5f : 0.0f)) * 1.76f, static_cast<float>(row) * 1.52f) * RADIUS;
-                        const float outside = glm::length(at) / (3.6f * RADIUS);
-                        if (rng.uniform(0.35f, 1.0f) < outside) continue;
-                        const float height = std::clamp(0.62f + glm::dot(slant, at) - 0.35f * outside + rng.uniform(-0.2f, 0.38f), 0.08f, 1.0f);
-                        const glm::vec3 axis = glm::normalize(glm::vec3(rng.uniform(-0.03f, 0.03f), 1, rng.uniform(-0.03f, 0.03f)));
-                        addPrism(mb, {at.x, -0.3f, at.y}, axis, height + 0.3f, RADIUS * 0.99f, 0.0f, 0.5235988f + rng.uniform(-0.04f, 0.04f),
-                                 s.barkColor * rng.uniform(0.8f, 1.2f));
-                    }
-                }
+        /** About 1 m high: crystals that fan out from one root (s.hanging: downward). The same at every distance. */
+        void buildCrystals(MeshBuilder &mb, const TreeSpecies &s, Rng &rng) {
+            const int count = 6 + static_cast<int>(rng.uniform(0, 7));
+            const float up = s.hanging ? -1.0f : 1.0f;
+            for (int i = 0; i < count; ++i) {
+                const float lean = i == 0 ? rng.uniform(0.0f, 0.25f) : rng.uniform(0.25f, 1.15f), around = rng.uniform(0, 2 * PI);
+                const glm::vec3 axis = {std::sin(lean) * std::cos(around), up * std::cos(lean), std::sin(lean) * std::sin(around)};
+                const float length = i == 0 ? 1.1f : rng.uniform(0.35f, 0.9f);
+                const float radius = length * rng.uniform(0.07f, 0.15f);
+                addPrism(mb, axis * -0.1f, axis, length, radius, radius * rng.uniform(1.2f, 2.2f), rng.uniform(0, 2 * PI),
+                         s.barkColor * rng.uniform(0.8f, 1.2f));
             }
 
             // hanging ones, too
+            mb.mesh.height = 1.0f;
+        }
+
+        /**
+         * BASALT_PATCH columns side by side, their tops 0 .. 1 m high, their feet 3 m below. The outline is that of a
+         * regular lattice (patches fit together, turned by any multiple of 60 degrees), the corners inside are shifted.
+         * lod > 0: without the worn rims.
+         */
+        void buildBasalt(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const uint32_t lod) {
+            constexpr int RINGS = 2;
+            constexpr float FOOT = -3.0f, CORNER = BASALT_PITCH * 0.57735027f;
+            const auto seed = static_cast<int>(rng.uniform(0, 1e6f));
+            const auto centre = [](const int q, const int r) {
+                return BASALT_PITCH * glm::vec2(static_cast<float>(q) + 0.5f * static_cast<float>(r), 0.8660254f * static_cast<float>(r));
+            };
+            const auto inPatch = [](const int q, const int r) { return std::max({std::abs(q), std::abs(r), std::abs(q + r)}) <= RINGS; };
+            const auto corner = [&](const int q, const int r, const int k) {
+                const float a = 0.5235988f + static_cast<float>(k) * 1.0471976f;
+                const glm::vec2 at = centre(q, r) + CORNER * glm::vec2(std::cos(a), std::sin(a));
+
+                // the two other columns that meet here
+                constexpr std::array<glm::ivec2, 6> SIDES = {{{1, 0}, {0, 1}, {-1, 1}, {-1, 0}, {0, -1}, {1, -1}}};
+                const glm::ivec2 one = SIDES[k], two = SIDES[(k + 1) % 6];
+                if (!inPatch(q + one.x, r + one.y) || !inPatch(q + two.x, r + two.y)) return at;
+                const uint32_t h = calc::hash_lattice({static_cast<int>(std::lround(at.x * 50.0f)), static_cast<int>(std::lround(at.y * 50.0f)), seed}, 176u);
+                return at + 0.42f * CORNER * (glm::vec2(h & 0xFFFFu, h >> 16) / 65535.0f - 0.5f);
+            };
+            for (int r = -RINGS; r <= RINGS; ++r) {
+                for (int q = -RINGS; q <= RINGS; ++q) {
+                    if (!inPatch(q, r)) continue;
+                    const float broken = rng.uniform(0, 1);
+                    const float height = broken < 0.12f ? 0.02f : broken > 0.90f ? rng.uniform(0.75f, 1.0f) : rng.uniform(0.15f, 0.70f);
+                    const glm::vec3 color = s.barkColor * rng.uniform(0.75f, 1.3f);
+                    const glm::vec2 slant = {rng.uniform(-0.10f, 0.10f), rng.uniform(-0.10f, 0.10f)};
+                    const glm::vec2 axis = centre(q, r);
+                    const float rim = lod == 0 ? 0.045f : 0.0f;
+                    std::array<glm::vec3, 6> foot, shoulder, top;
+                    for (int k = 0; k < 6; ++k) {
+                        const glm::vec2 out = 0.985f * (corner(q, r, k) - axis);
+                        const float level = height + glm::dot(slant, out);
+                        foot[k] = {axis.x + out.x, FOOT, axis.y + out.y};
+                        shoulder[k] = {axis.x + out.x, level - rim, axis.y + out.y};
+                        top[k] = {axis.x + out.x * (1.0f - 2.0f * rim), level, axis.y + out.y * (1.0f - 2.0f * rim)};
+                    }
+                    const glm::vec3 inside = {axis.x, height - 0.5f, axis.y};
+                    for (int k = 0; k < 6; ++k) {
+                        const int next = (k + 1) % 6;
+                        addFace(mb, {foot[k], foot[next], shoulder[next], shoulder[k]}, inside, color);
+                        if (lod == 0) addFace(mb, {shoulder[k], shoulder[next], top[next], top[k]}, inside, color * 1.25f);
+                    }
+                    addFace(mb, {top[0], top[1], top[2], top[3], top[4], top[5]}, inside, color);
+                }
+            }
             mb.mesh.height = 1.0f;
         }
 
@@ -1792,7 +1828,7 @@ namespace merutilm::biome {
             };
             prism("수정", InstanceKind::CRYSTAL, {0.7f, 0.7f, 0.7f}, false);
             prism("매달린 수정", InstanceKind::CRYSTAL, {0.7f, 0.7f, 0.7f}, true);
-            prism("현무암 주상절리", InstanceKind::DRY_ROCK, {0.075f, 0.075f, 0.085f}, false);
+            prism("현무암 주상절리", InstanceKind::DRY_ROCK, {0.016f, 0.016f, 0.016f}, false);
             TreeSpecies &fallen = variant("큰 바위", "동굴 바위", {0, 0, 0}, {0.44f, 0.39f, 0.37f});
             fallen.barkColor = {0.44f, 0.39f, 0.37f};
             fallen.cave = true;
@@ -2010,7 +2046,10 @@ namespace merutilm::biome {
             case TreeArchetype::HEWN_STONE: buildHewnStone(mb, species, rng, height, lod); break;
             case TreeArchetype::LOG: buildLog(mb, species, rng, height, lod); break;
             case TreeArchetype::DRIPSTONE: buildDripstone(mb, species, rng, lod); break;
-            case TreeArchetype::PRISMS: buildPrisms(mb, species, rng); break;
+            case TreeArchetype::PRISMS:
+                if (species.kind == InstanceKind::CRYSTAL) buildCrystals(mb, species, rng);
+                else buildBasalt(mb, species, rng, lod);
+                break;
             case TreeArchetype::BAMBOO: buildBamboo(mb, species, rng, height, lod); break;
         }
         return std::move(mb.mesh);

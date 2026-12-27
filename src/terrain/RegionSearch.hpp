@@ -189,11 +189,13 @@ namespace merutilm::biome {
             };
 
             // a step away from the walls on every side: closer, the eye may lie behind the mesh
+            // (basalt: tall columns stand at the walls)
+            const float free = target == CaveBiome::BASALT ? 4.5f : 2.5f;
             const auto clear = [&](const glm::vec3 p) {
                 bool open = true;
                 for (int k = 0; k < 8 && open; ++k) {
                     const float a = static_cast<float>(k) * 0.7853982f;
-                    open = calc::terrain_density(p + glm::vec3(std::cos(a), 0, std::sin(a)) * 2.5f, seed) < 0.0f;
+                    open = calc::terrain_density(p + glm::vec3(std::cos(a), 0, std::sin(a)) * free, seed) < 0.0f;
                 }
                 return open;
             };

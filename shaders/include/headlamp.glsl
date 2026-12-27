@@ -36,17 +36,27 @@ vec3 headlampBeam(vec3 relPos, out vec3 l, out float d) {
 }
 
 #ifndef HEADLAMP_BEAM_ONLY
+/** Light of the lamp that comes back from the walls around, 0 .. 1 of enclosed: reaches the sides turned away from the lamp. */
+vec3 headlampBounce(vec3 relPos, vec3 n, vec3 geomN, float enclosed) {
+    vec3 forward = normalize(vec3(scene.viewProj[0][3], scene.viewProj[1][3], scene.viewProj[2][3]));
+    float d = length(relPos);
+    if (enclosed <= 0.0 || d >= HEADLAMP_RANGE) return vec3(0.0);
+    float cone = smoothstep(0.2, 0.9, dot(relPos / max(d, 1e-3), forward));
+    float window = 1.0 - pow(d / HEADLAMP_RANGE, 4.0);
+    return HEADLAMP_INTENSITY * vec3(1.0, 0.90, 0.78) * 0.28 * enclosed * cone * window * window * (0.6 + 0.4 * dot(n, geomN)) / (d * d + 60.0);
+}
+
 /**
- * Reflected headlamp light at relPos. rayPos: the same point where the TLAS has it (plants: before the wind).
- * 0 without a ray when the lamp is off, out of range or behind the surface.
+ * Reflected headlamp light at relPos. rayPos: the same point where the TLAS has it (plants: before the wind),
+ * enclosed: 1 in a cave (headlampBounce). No ray when the lamp is off, out of range or behind the surface.
  */
-vec3 headlampLight(vec3 relPos, vec3 rayPos, vec3 n, vec3 geomN, vec3 v, vec3 albedo, float roughness, vec3 f0) {
+vec3 headlampLight(vec3 relPos, vec3 rayPos, vec3 n, vec3 geomN, vec3 v, vec3 albedo, float roughness, vec3 f0, float enclosed) {
     if ((cameraFlags(scene) & RENDER_HEADLAMP) == 0u) return vec3(0.0);
     vec3 l;
     float d;
     vec3 light = headlampBeam(relPos, l, d);
-    float ndl = max(dot(n, l), 0.0);
-    if (light.r * ndl <= 0.0) return vec3(0.0);
+    vec3 bounce = albedo * headlampBounce(relPos, n, geomN, enclosed);
+    if (light.r * max(dot(n, l), dot(geomN, l)) <= 0.0) return bounce;
     if ((cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u) {
         vec3 side = dot(geomN, l) >= 0.0 ? geomN : -geomN;
         vec3 origin = rayPos + side * (0.03 + d * 2e-4) + l * 0.02;
@@ -56,9 +66,12 @@ vec3 headlampLight(vec3 relPos, vec3 rayPos, vec3 n, vec3 geomN, vec3 v, vec3 al
                               origin + scene.cameraFrac.xyz, 0.0, normalize(ray), length(ray));
         while (rayQueryProceedEXT(q)) {
         }
-        if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT) return vec3(0.0);
+        if (rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT) return bounce;
     }
-    return light * (albedo * ndl + ggxSpecular(n, v, l, roughness, f0));
+
+    // the relief is finer than what the normal shows, no edge of it is as sharp as a lamp beside the eye would draw it
+    float diffuse = mix(roughDiffuse(n, v, l), roughDiffuse(geomN, v, l), 0.35);
+    return bounce + light * (albedo * diffuse + ggxSpecular(n, v, l, roughness, f0));
 }
 #endif
 

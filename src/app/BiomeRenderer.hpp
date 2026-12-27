@@ -44,6 +44,9 @@ namespace merutilm::biome {
         bool scotopic = true;       // rod vision at night
         bool particles = true;      // floating dust motes
         float dt = 1.0f / 60.0f;    // adaptation time step (s)
+
+        // least luminance the eye adapts to: it stays partly closed in the dark
+        float exposureFloor = 0.065f;
         bool resetExposure = false; // jump to the measured luminance (first frame, teleports)
         // realism options
         bool taa = true;             // temporal anti-aliasing / TAAU (sub-pixel jitter + history)

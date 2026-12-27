@@ -480,7 +480,8 @@ namespace merutilm::biome {
                 lastBloomExtent = extent;
                 exposurePass->writeAll(); // recreated shared images
             }
-            exposurePass->setParams({post.dt, post.autoExposure ? 1.0f : 0.0f, post.compensation, post.resetExposure ? 1.0f : 0.0f});
+            exposurePass->setParams({post.dt, post.autoExposure ? 1.0f : 0.0f, post.compensation, post.resetExposure ? 1.0f : 0.0f,
+                                     post.exposureFloor});
             exposurePass->cmdRender(cbh, frameIndex, {});
             vkh::ScopedPipelineBarrierRecorder barrier(cbh);
             barrier.cmdMemoryBarrier(VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_HOST_READ_BIT,

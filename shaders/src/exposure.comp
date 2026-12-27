@@ -1,6 +1,7 @@
 #version 460
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Eye adaptation ("pupil"): centre-weighted log-average luminance of the 1/32 bloom level, then exponential adaptation
 // toward it - fast toward brighter scenes (pupil constricts, ~0.4 s), slow toward darker ones (~2.5 s).
@@ -21,6 +22,7 @@ layout (push_constant) uniform Push {
     float autoEnabled;   // 0: manual
     float compensation;  // EV
     float reset;         // 1: jump to the target (first frame, teleports)
+    float floor;         // least luminance the eye adapts to: it stays partly closed
 } pc;
 
 shared float sums[256];
@@ -50,7 +52,7 @@ void main() {
     // forest with sun patches is not exposed for the shade alone, so the patches do not burn out)
     float logAverage = exp(sums[0] / weights[0]);
     float mean = linear[0] / weights[0];
-    float target = clamp(sqrt(logAverage * max(mean, logAverage)), 0.065, 12.0); // floor: the eye stays partly closed
+    float target = clamp(sqrt(logAverage * max(mean, logAverage)), pc.floor, 12.0);
     float adapted = state.adapted;
     if (pc.reset > 0.5 || !(adapted > 0.0) || isinf(adapted)) {
         adapted = target;

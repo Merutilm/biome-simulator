@@ -42,6 +42,9 @@ namespace merutilm::biome {
         static constexpr double SHRUB_RADIUS = 240.0;
         static constexpr double CAVE_RADIUS = 100.0;
         static constexpr double CAVE_MAX_ALTITUDE = 5.0; // m above the ground where they are still placed
+
+        // depth of the camera (m) from which on the caves are placed before the plants
+        static constexpr double IN_CAVES_DEPTH = 15.0;
         static constexpr float LOD0_DISTANCE = 45.0f;
         static constexpr float LOD1_DISTANCE = 200.0f;
         static constexpr float LOD2_DISTANCE = 380.0f; // the smaller plants have no LOD 3

@@ -251,15 +251,20 @@ namespace merutilm::biome {
                                     smooth(0.05f, 0.35f, fbm(u, v, 4, 2, 19u));
                 const float ridged = 1.0f - std::abs(fbm(u, v, 6, 5, 20u));
                 const float grain = gnoise(u, v, 160, 16u);
+
+                // small pits where grains fell out, short cracks between the bumps
+                const Cell hole = worley(u, v, 70, 28u);
+                const float pit = (1.0f - smooth(0.08f, 0.36f, hole.f1)) * smooth(0.05f, 0.55f, fbm(u, v, 9, 3, 29u));
+                const float fissure = (1.0f - smooth(0.0f, 0.05f, std::abs(fbm(u, v, 7, 5, 30u, 0.6f)))) * smooth(0.0f, 0.4f, fbm(u, v, 5, 2, 36u));
                 const float plateTilt = static_cast<float>(plates.id & 0xFF) / 255.0f;
                 c.height[i] = std::clamp(0.5f + 0.35f * f + 0.18f * ridged * ridged - 0.12f + 0.08f * (plateTilt - 0.5f) -
-                                                 0.3f * joint, 0.0f, 1.0f);
+                                                 0.10f * joint - 0.05f * pit - 0.08f * fissure + 0.025f * grain, 0.0f, 1.0f);
                 glm::vec3 base = mix3(glm::vec3(0.30f, 0.29f, 0.27f), glm::vec3(0.47f, 0.44f, 0.40f), 0.5f + 0.5f * f);
                 base = mix3(base, glm::vec3(0.42f, 0.33f, 0.25f), smooth(0.2f, 0.6f, macro) * 0.4f); // iron staining
-                base *= 0.88f + 0.2f * grain + 0.08f * (plateTilt - 0.5f);
+                base *= 0.88f + 0.26f * grain + 0.08f * (plateTilt - 0.5f);
                 const float lichen = smooth(0.5f, 0.68f, fbm(u, v, 12, 3, 17u)) * smooth(0.45f, 0.7f, c.height[i]);
                 base = mix3(base, glm::vec3(0.52f, 0.52f, 0.40f), lichen * 0.55f);
-                base *= 1.0f - 0.4f * joint - 0.25f * smooth(0.45f, 0.2f, c.height[i]);
+                base *= 1.0f - 0.2f * joint - 0.25f * std::max(pit, fissure) - 0.25f * smooth(0.45f, 0.2f, c.height[i]);
                 c.albedo[i] = base;
                 c.rough[i] = 0.72f + 0.15f * (0.5f + 0.5f * grain) - 0.1f * lichen;
             });

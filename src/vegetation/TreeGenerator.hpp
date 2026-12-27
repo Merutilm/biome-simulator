@@ -105,6 +105,9 @@ namespace merutilm::biome {
         bool hanging = false;
     };
 
+    /** Distance between the axes of the basalt columns (m); 19 of them make a patch (BASALT_COLUMNS). */
+    static constexpr float BASALT_PITCH = 0.8f;
+
     /** Index of a species of the caves in defaultSpecies(). */
     uint32_t caveSpecies(CaveSpecies species);
 

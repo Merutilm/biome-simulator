@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 
 #pragma once
@@ -15,6 +16,9 @@ namespace merutilm::biome {
         float autoEnabled;
         float compensation; // EV
         float reset;
+
+        // least luminance the eye adapts to
+        float floor;
     };
 
     /**

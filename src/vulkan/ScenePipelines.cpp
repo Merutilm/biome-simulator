@@ -43,6 +43,10 @@ namespace merutilm::biome {
             info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
             info.addressModeU = info.addressModeV = info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
             info.maxLod = VK_LOD_CLAMP_NONE;
+
+            // ground seen at a flat angle stays sharp
+            info.anisotropyEnable = VK_TRUE;
+            info.maxAnisotropy = 8;
             return info;
         }
     } // namespace

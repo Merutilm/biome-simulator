@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Surface materials: two 2D texture arrays (procedurally baked, src/render/MaterialBake.cpp; same layout as scanned
 // PBR sets so they can be swapped in):
@@ -148,6 +148,11 @@ Surface triplanarMaterials(vec3 pos, vec3 n, vec3 dpdx, vec3 dpdy, ivec3 chunk, 
     bw = max(bw - 0.03, 0.0);
     bw /= bw.x + bw.y + bw.z;
 
+    // within a few metres the texels are bigger than the pixels: the same texture once more, DETAIL_SCALE times finer
+    const float DETAIL_SCALE = 5.0;
+    float footprint = min(length(dpdx), length(dpdy));
+    float closeUp = footprint > 0.0 ? detail * (1.0 - smoothstep(0.003, 0.012, footprint)) : 0.0;
+
     vec3 albedo[4];
     float height[4];
     vec4 surf[4];
@@ -170,6 +175,14 @@ Surface triplanarMaterials(vec3 pos, vec3 n, vec3 dpdx, vec3 dpdy, ivec3 chunk, 
             vec2 dv = (a == 0 ? dpdy.zy : (a == 1 ? dpdy.xz : dpdy.xy)) * inv;
             ivec2 tb = a == 0 ? tileBase.zy : (a == 1 ? tileBase.xz : tileBase.xy);
             MatTap t = stochastic ? materialStochastic(uv * inv, tb, layer, du, dv) : materialTap(uv * inv, layer, du, dv);
+            if (closeUp * bw[a] > 0.1) {
+                MatTap fine = materialTap(uv * inv * DETAIL_SCALE, layer, du * DETAIL_SCALE, dv * DETAIL_SCALE);
+                vec3 grain = fine.albedoHeight.rgb / max(materialMean(layer), vec3(0.02));
+                t.albedoHeight.rgb *= mix(vec3(1.0), grain, 0.7 * closeUp);
+                t.albedoHeight.a += 0.3 * closeUp * (fine.albedoHeight.a - 0.5);
+                t.surface.xy += 0.5 * closeUp * (fine.surface.xy - 0.5);
+                t.surface.a *= mix(1.0, fine.surface.a, closeUp);
+            }
             albedo[l] += bw[a] * t.albedoHeight.rgb;
             height[l] += bw[a] * t.albedoHeight.a;
             surf[l] += bw[a] * t.surface;
@@ -210,6 +223,27 @@ Surface triplanarMaterials(vec3 pos, vec3 n, vec3 dpdx, vec3 dpdy, ivec3 chunk, 
 }
 
 // ---------------- BRDF ----------------
+
+/**
+ * Diffuse light of a rough surface, in place of n.l (Oren-Nayar in the form of Fujii 2012): rock and soil lit from
+ * where one looks hardly darken toward their rims, unlike smooth plastic.
+ */
+float roughDiffuse(vec3 n, vec3 v, vec3 l) {
+    const float SIGMA = 0.3;
+    const float A = 1.0 / (1.0 + (0.5 - 2.0 / (3.0 * 3.14159265)) * SIGMA);
+    float ndl = max(dot(n, l), 0.0);
+    float ndv = max(dot(n, v), 0.0);
+    float s = dot(l, v) - ndl * ndv;
+
+    // at least 0.6: the light has to fade out where the surface turns away
+    return ndl * A * (1.0 + SIGMA * s / (s > 0.0 ? max(max(ndl, ndv), 0.6) : 1.0));
+}
+
+/** Shading normal that faces the eye again where the relief has turned it away (such a flank could not be seen). */
+vec3 visibleNormal(vec3 n, vec3 v) {
+    float away = dot(n, v) - 0.08;
+    return away < 0.0 ? normalize(n - away * v) : n;
+}
 
 /** GGX specular times n.l, in the scene's light units (Lambert diffuse = albedo * E, i.e. includes pi). */
 vec3 ggxSpecular(vec3 n, vec3 v, vec3 l, float roughness, vec3 f0) {

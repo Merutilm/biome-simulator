@@ -100,6 +100,10 @@ void main() {
         albedo = mix(vec3(0.30), crystalColor(pw), 0.6) * (0.8 + 0.2 * inAlbedo.r);
         roughness = 0.12;
     } else if (inMaterial == MATERIAL_BARK && rock) {
+        // the few bits of the vertex colour turn dark greys yellow or violet: brightness only
+        bool basalt = dry && inAlbedo.g < 0.36;
+        if (basalt) albedo = inAlbedo.g * inAlbedo.g * vec3(1.0, 0.98, 1.0);
+
         // boulders: triplanar rock layer tinted by the vertex colour
         vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(0.0), vec4(0.0), vec4(0.0));
         Surface srf = triplanarMaterials(chunkPos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz,
@@ -108,7 +112,11 @@ void main() {
         n = srf.normal;
         roughness = srf.roughness;
         cavity = srf.ao;
-        if (!inCave || dry) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, 0.45, 1.0, distance, cavity);
+        if (!inCave || dry) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, basalt ? 0.18 : 0.45, 1.0, distance, cavity);
+        if (basalt) {
+            n = vesicles(chunkPos, scene.cameraChunk.xyz, n, 1.0, distance, albedo, cavity);
+            roughness = 0.70;
+        }
         if (inCave && !dry) {
             // ice is smoother than the rock
             vec3 rough = caveRoughness(chunkPos, scene.cameraChunk.xyz, n, distance, cavity);
@@ -116,6 +124,7 @@ void main() {
             // water runs over all of them: never quite dry
             caveSurface(pw, geomN, max(caveWetness(pw, uint(scene.cameraChunk.w)), 0.5), albedo, n, roughness);
             if (ice) roughness = 0.14;
+            else albedo *= flowstone(pw);
         }
         // none on ice
         float moss = inCave || inAlbedo.b > 0.8 ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
@@ -187,6 +196,8 @@ void main() {
         return;
     }
 
+    if (rock) n = visibleNormal(n, -inRelPos / max(distance, 1e-3));
+
     vec3 sunDir = KEY_DIR; // the moon at night
     vec3 p = pw;
     float visibility = 0.0;
@@ -231,7 +242,7 @@ void main() {
         color += reflectedAmbient(inRelPos, reflect(-v, n), underground) *
                  envBrdfApprox(vec3(0.04), roughness, max(dot(n, v), 1e-3)) * cavity * (1.0 - smoothstep(0.35, 0.6, roughness));
     }
-    color += headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04));
+    color += headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04), underground);
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) color = vec3(0.5) * ambient;
     if (grass) color = submergedView(color, inRelPos, p, scene);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);

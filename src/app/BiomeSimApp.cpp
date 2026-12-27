@@ -921,6 +921,11 @@ namespace merutilm::biome {
             post.lensFlare = settings.graphics.lensFlare ? 1.0f : 0.0f;
             post.autoExposure = settings.graphics.autoExposure;
             post.compensation = settings.graphics.exposureCompensation;
+
+            // a lamp in a cave: the eye is used to the lamp, so that black rock stays black instead of being lifted to grey
+            if (settings.graphics.headlamp) {
+                post.exposureFloor = glm::mix(post.exposureFloor, 0.13f, glm::smoothstep(5.0f, 20.0f, static_cast<float>(cameraDepth)));
+            }
             post.particles = settings.graphics.particles;
             post.taa = settings.graphics.taa;
             post.dlss = settings.graphics.upscaler == SimSettings::Graphics::Upscaler::DLSS && dlss.available();

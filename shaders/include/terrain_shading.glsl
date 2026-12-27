@@ -86,7 +86,7 @@ vec3 strataAlbedo(vec3 p, CaveShares cave) {
     float layers = gradientNoise(vec3(p.x / 40.0, p.y / 1.5, p.z / 40.0), 53u) * 0.5 + 0.5; // thin bedding planes
     vec3 limestone = mix(vec3(0.36, 0.34, 0.30), vec3(0.44, 0.41, 0.36), layers);
     vec3 granite = mix(vec3(0.40, 0.33, 0.31), vec3(0.50, 0.44, 0.41), smoothstep(0.55, 0.75, speck));
-    vec3 basalt = mix(vec3(0.10, 0.10, 0.12), vec3(0.16, 0.16, 0.18), speck);
+    vec3 basalt = mix(vec3(0.018, 0.017, 0.018), vec3(0.036, 0.034, 0.035), speck);
     vec3 hot = mix(vec3(0.08, 0.05, 0.045), vec3(0.14, 0.08, 0.06), speck);
     vec3 a = mix(limestone, granite, smoothstep(1200.0, 1800.0, y));
     a = mix(a, basalt, smoothstep(5600.0, 6400.0, y));
@@ -96,6 +96,11 @@ vec3 strataAlbedo(vec3 p, CaveShares cave) {
     vec3 blueIce = mix(vec3(0.24, 0.50, 0.66), vec3(0.50, 0.74, 0.86), layers);
     a = a * (1.0 - own) + granite * cave.granite + basalt * cave.basalt + hot * cave.lava + blueIce * cave.ice;
     a *= 1.0 - 0.45 * cave.crystal;
+
+    // rust and dark deposits of the water that seeps out
+    float seep = gradientNoise(p / vec3(2.6, 5.0, 2.6), 174u) + 0.5 * gradientNoise(p / vec3(0.7, 1.6, 0.7), 175u);
+    vec3 stain = mix(vec3(1.0), vec3(1.02, 0.86, 0.70), smoothstep(0.05, 0.55, seep)) * (1.0 - 0.45 * smoothstep(0.10, 0.55, -seep));
+    a *= mix(stain, vec3(1.0), 0.8 * max(max(cave.ice, cave.lava), 0.8 * cave.basalt));
     return mix(a, hot, smoothstep(10600.0, 11400.0, y));
 }
 
@@ -176,7 +181,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float underground = smoothstep(6.0, 18.0, depth);
     CaveShares cave = NO_CAVE;
     if (depth > 4.0) cave = caveShares(p, depth, caveSurroundings(column.temperature, column.humidity, column.zone, column.height), seed);
-    vec3 e = emission(p, n, depth, t, cave);
+    Melt melt;
+    vec3 e = emission(p, n, depth, t, cave, melt);
+
+    // slope of the skin of the lava along the picture
+    vec2 meltSlope = textured ? vec2(dFdx(melt.height), dFdy(melt.height)) : vec2(0.0);
 
     vec3 geomN = n;
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
@@ -277,12 +286,17 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float ground = (1.0 - rockW) * (1.0 - snowCover);
     vec4 weights = vec4(ground * (1.0 - blend) * (1.0 - 0.8 * litter), ground * blend * (1.0 - 0.8 * litter), rockW,
                         snowCover > 0.0 ? snowCover * (1.0 - rockW * 0.5) : ground * 0.8 * litter);
-    if (deep) {
+    float mossy = 0.0; // share of the moss in the caves
+    if (deep && melt.cover > 0.99) {
+        // nothing of the rock is left to see
+        weights = vec4(0.0, 0.0, 1.0, 0.0);
+    } else if (deep) {
         // on the bare rock: moss on what faces up, and black lava or the rubble of the granite
         float lying = smoothstep(0.35, 0.75, n.y);
         float moss = cave.mushroom * smoothstep(-0.35, 0.05, gradientNoise(p / 7.0, 165u) + 0.6 * lying - 0.25);
         float rubble = cave.granite * lying * smoothstep(-0.05, 0.25, gradientNoise(p / 11.0, 166u));
         bool molten = cave.lava > rubble;
+        mossy = moss;
         layers.xy = ivec2(MAT_MOSS, molten ? MAT_LAVA_ROCK : MAT_GRAVEL);
         weights = vec4(moss, molten ? cave.lava : rubble, 0.0, 0.0);
         weights.z = max(1.0 - weights.x - weights.y, 0.0);
@@ -290,7 +304,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         tint1 = molten ? vec3(0.085, 0.066, 0.060) : rockTint * 0.85;
     }
     vec4 tints[4] = vec4[4](vec4(tint0, 1.0), vec4(tint1, 1.0), vec4(rockTint, 1.0), vec4(1.0, 1.0, 1.0, 0.0));
-    float texDetail = textured ? 1.0 - smoothstep(250.0, 1200.0, relDistance) : 0.0;
+    float texDetail = textured && melt.cover <= 0.99 ? 1.0 - smoothstep(250.0, 1200.0, relDistance) : 0.0;
     vec3 chunkPos = relPos + scene.cameraFrac.xyz;
     Surface surf = triplanarMaterials(chunkPos, n, dpdx, dpdy, scene.cameraChunk.xyz, layers, weights, tints, texDetail,
                                       relDistance < 220.0);
@@ -333,16 +347,21 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         float broken = cave.granite + cave.basalt;
         if (textured) {
             // washed out limestone, granite broken along its joints, columns of basalt, ice that the air has polished
-            float washed = underground * (1.0 - cave.granite - 0.65 * cave.basalt) * (1.0 - 0.6 * cave.ice);
+            float washed = underground * (1.0 - cave.granite - 0.65 * cave.basalt) * (1.0 - 0.6 * cave.ice) * (1.0 - 0.6 * mossy) * (1.0 - melt.cover);
             if (washed > 0.02) n = normalize(mix(n, caveRoughness(chunkPos, scene.cameraChunk.xyz, n, relDistance, cavity), washed));
             if (cave.granite > 0.02) {
                 n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, 0.5 * cave.granite * underground, 1.0, relDistance, cavity);
             }
-            n = basaltColumns(chunkPos, scene.cameraChunk.xyz, n, cave.basalt * underground, relDistance, albedo, cavity);
+            n = basaltColumns(chunkPos, scene.cameraChunk.xyz, n, geomN, cave.basalt * underground, relDistance, albedo, cavity);
+            float porous = underground * max(cave.basalt, 0.7 * cave.lava) * (1.0 - melt.cover);
+            if (porous > 0.02) n = vesicles(chunkPos, scene.cameraChunk.xyz, n, porous, relDistance, albedo, cavity);
         }
 
         // the hot rock is dry, granite and basalt let little water through, in the ice it is frozen
         float wetness = caveWetness(p, seed) * (1.0 - heatAt(p.y)) * underground * (1.0 - 0.6 * broken) * (1.0 - cave.lava) * (1.0 - cave.ice);
+
+        // moss soaks it up
+        wetness *= 1.0 - 0.9 * mossy;
         if (cave.ice > 0.0) {
             // snow blown in and rime on what faces up, clear ice on the walls
             float rime = smoothstep(0.55, 0.85, geomN.y) * smoothstep(-0.2, 0.2, gradientNoise(p / 5.0, 168u));
@@ -352,6 +371,18 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         caveSurface(p, geomN, wetness, albedo, n, roughness);
         cavity = mix(1.0, cavity, underground);
         albedo *= mix(1.0, cavity, 0.5); // grooves stay darker under the headlamp, too
+
+        // lava: a tough black skin with a dull shine, wrinkled where it is dragged along
+        if (melt.cover > 0.0) {
+            vec3 r1 = cross(dpdy, geomN);
+            vec3 r2 = cross(geomN, dpdx);
+            float det = dot(dpdx, r1);
+            vec3 slopes = textured && abs(det) > 1e-9 ? (r1 * meltSlope.x + r2 * meltSlope.y) / det : vec3(0.0);
+            slopes *= min(1.0, 0.9 / max(length(slopes), 1e-3));
+            n = normalize(mix(n, geomN - slopes, melt.cover));
+            albedo = mix(albedo, vec3(0.008, 0.007, 0.007), melt.cover);
+            roughness = mix(roughness, 0.52, melt.cover);
+        }
     }
     // wet ground: swamps, shorelines, seabed near the surface
     float wet = max(bs.primary == BIOME_SWAMP || bs.primary == BIOME_PEAT_BOG || bs.primary == BIOME_MANGROVE ? 1.0 - bs.blend : 0.0, 1.0 - smoothstep(0.3, 1.5, p.y - SEA_LEVEL));
@@ -383,6 +414,8 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         cavity = mix(cavity, 1.0, pool);
     }
 
+    if (textured) n = visibleNormal(n, -relPos / max(relDistance, 1e-3));
+
     vec3 sunDir = KEY_DIR; // the moon at night
     float day = daylight(normalize(scene.sunDir.xyz));
     float facing = smoothstep(-0.05, 0.1, dot(geomN, sunDir));
@@ -411,13 +444,13 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     vec3 sunLight = KEY_COLOR * waterAbsorb * visibility * open;
     vec3 v = -relPos / max(relDistance, 1e-3);
     float f0 = snowCover > 0.5 ? 0.02 : 0.04;
-    vec3 color = albedo * (sunLight * ndl + ambient) + e;
+    vec3 color = albedo * (sunLight * roughDiffuse(n, v, sunDir) * facing + ambient) + e;
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) return vec3(0.5) * ambient; // indirect light only
     color += sunLight * ggxSpecular(n, v, sunDir, roughness, vec3(f0)) * facing;
     if (textured && snowCover > 0.5 && underground <= 0.0 && visibility > 0.0) {
         color += sunLight * ndl * 6.0 * (1.0 - ice) * snowGlints(chunkPos, scene.cameraChunk.xyz, v, sunDir, relDistance);
     }
-    color += headlampLight(inRelPos, inRelPos, n, geomN, v, albedo, roughness, vec3(f0)) * waterAbsorb;
+    color += headlampLight(inRelPos, inRelPos, n, geomN, v, albedo, roughness, vec3(f0), underground) * waterAbsorb;
     // sky reflection on wet / smooth ground
     if (roughness < 0.6) {
         vec3 r = reflect(-v, n);

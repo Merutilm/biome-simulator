@@ -26,7 +26,7 @@ layout (set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 #define SURFACE_BINDING 1
 #include "clouds.glsl"
 #include "climate.glsl"
-#include "cave_biome.glsl"
+#include "cave.glsl"
 #include "underwater.glsl"
 #define HEADLAMP_BEAM_ONLY
 #include "headlamp.glsl"
@@ -57,6 +57,27 @@ vec3 hash3(uint i) {
 vec3 wrapped(vec3 start, vec3 drift, float box) {
     vec3 chunk = mod(vec3(scene.cameraChunk.xyz) * 64.0, box);
     return mod(start * box + drift - chunk - scene.cameraFrac.xyz + box * 0.5, box) - box * 0.5;
+}
+
+/**
+ * Corner of a quad stretched from rel to tail. radius: in m, minNdc: least half width; coverage: share of the quad that
+ * the streak really covers. w = 0: behind the camera.
+ */
+vec4 streakCorner(vec3 rel, vec3 tail, float radius, float minNdc, vec2 corner, out float coverage) {
+    vec4 c0 = scene.viewProj * vec4(rel, 1.0);
+    vec4 c1 = scene.viewProj * vec4(tail, 1.0);
+    coverage = 0.0;
+    if (c0.w <= 0.1 || c1.w <= 0.1) return vec4(0.0);
+    float aspect = abs(scene.viewProj[1][1] / scene.viewProj[0][0]);
+    vec2 n0 = c0.xy / c0.w, n1 = c1.xy / c1.w;
+    float trueNdc = radius * abs(scene.viewProj[1][1]) / c0.w * 2.0;
+    float width = max(trueNdc, minNdc);
+    vec2 along = n1 - n0;
+    vec2 axis = length(along * vec2(aspect, 1.0)) > 1e-5 ? normalize(along * vec2(aspect, 1.0)) : vec2(0.0, 1.0);
+    vec2 side = vec2(-axis.y, axis.x);
+    vec2 ndc = 0.5 * (n0 + n1) + 0.5 * along * corner.y + vec2(side.x / aspect, side.y) * width * corner.x;
+    coverage = (trueNdc * trueNdc) / (width * width);
+    return vec4(ndc * c0.w, c0.z, c0.w);
 }
 
 const uint PRECIP_PARTICLES = 12288u; // GPCParticles::PRECIP_PARTICLES
@@ -114,22 +135,13 @@ void precipitationParticle(uint id, vec2 corner) {
     if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT) return;
 
     vec3 light = SKY_AMBIENT + KEY_COLOR * 0.25;
-    vec4 c0 = scene.viewProj * vec4(rel, 1.0);
+
     // rain: a streak over the exposure time (1/60 s); snow: a round flake
-    vec4 c1 = scene.viewProj * vec4(rel - (driven ? streak * mix(0.002, 0.012, g.y * g.y) : snow ? vec3(0.0) : vel * 0.022), 1.0);
-    if (c0.w <= 0.1 || c1.w <= 0.1) return;
-    float aspect = abs(scene.viewProj[1][1] / scene.viewProj[0][0]);
-    vec2 n0 = c0.xy / c0.w, n1 = c1.xy / c1.w;
+    vec3 tail = rel - (driven ? streak * mix(0.002, 0.012, g.y * g.y) : snow ? vec3(0.0) : vel * 0.022);
     float radius = driven ? mix(0.004, 0.016, h.y * h.y) : snow ? 0.006 : 0.0009;
-    float trueNdc = radius * abs(scene.viewProj[1][1]) / c0.w * 2.0;
-    float width = max(trueNdc, MIN_NDC * (snow ? 1.0 : 0.7));
-    vec2 along = n1 - n0;
-    vec2 axis = length(along * vec2(aspect, 1.0)) > 1e-5 ? normalize(along * vec2(aspect, 1.0)) : vec2(0.0, 1.0);
-    vec2 side = vec2(-axis.y, axis.x);
-    vec2 centre = 0.5 * (n0 + n1);
-    vec2 half_ = along * 0.5;
-    vec2 ndc = centre + half_ * corner.y + vec2(side.x / aspect, side.y) * width * corner.x;
-    float coverageRatio = (trueNdc * trueNdc) / (width * width);
+    float coverageRatio;
+    vec4 place = streakCorner(rel, tail, radius, MIN_NDC * (snow ? 1.0 : 0.7), corner, coverageRatio);
+    if (place.w <= 0.0) return;
     outCorner = snow && !driven ? corner : vec2(corner.x, 0.0);
     outColor = light * fade * (snow ? 1.4 * coverageRatio + 0.25 : 0.10) * (0.6 + 0.8 * h.x);
     if (storm > 0.0) {
@@ -145,7 +157,7 @@ void precipitationParticle(uint id, vec2 corner) {
         outColor *= mix(1.0, smoothstep(0.0, 0.05, sky.moonLight), nightFactor(sky.sunDir)); // no moon: nothing to see
         outColor *= mix(0.8, 3.0, g.z * g.z) * exp(min(density * (d + behind), BLIZZARD_MAX_DEPTH) - min(density * d, BLIZZARD_MAX_DEPTH));
     }
-    gl_Position = vec4(ndc * c0.w, c0.z, c0.w);
+    gl_Position = place;
 }
 
 /** Round spot at rel. radius: in m; a spot smaller than a pixel is drawn larger and dimmer. */
@@ -225,6 +237,51 @@ void firefly(uint id, vec2 corner) {
     drawSpot(rel, corner, max(0.008, 0.0017 * length(rel)), vec3(0.62, 1.0, 0.16) * 1.2 * glow * night * fade);
 }
 
+const uint LAVA_SPARKS = 5400u;
+const uint SPARKS_PER_BURST = 15u;
+const float LAVA_BOX = 38.0;
+
+/** Drops spat out of the lava: every burst picks a place on the lava around the camera, its drops fly in arcs and cool down. */
+void lavaSpark(uint id, vec2 corner, vec3 cam, CaveShares cave) {
+    float t = scene.cameraFrac.w;
+    uint burst = id / SPARKS_PER_BURST;
+    vec3 b = hash3(burst ^ 0x3C6EF372u);
+    float period = 1.8 + 2.6 * b.x;
+    float turn = floor(t / period + b.y);
+    float age = (fract(t / period + b.y)) * period;
+    vec3 g = hash3(id ^ 0x1B873593u ^ (uint(turn) * 0x9E3779B9u));
+    age -= 0.25 * g.z * g.z; // not all at once
+    if (age <= 0.0 || age > 1.6) return;
+
+    // the lava under that place
+    vec3 rel = wrapped(hash3(burst ^ (uint(turn) * 0x85EBCA6Bu)), vec3(0.0), LAVA_BOX);
+    float fade = smoothstep(LAVA_BOX * 0.5, LAVA_BOX * 0.42, length(rel.xz));
+    rel.y = 2.0;
+    if (fade <= 0.0 || lavaCover(cam + rel, cave) <= 0.0 && lavaCover(cam + rel - vec3(0.0, 8.0, 0.0), cave) <= 0.0) return;
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, TERRAIN_RAY_MASK, rel + scene.cameraFrac.xyz, 0.0, vec3(0.0, -1.0, 0.0), 30.0);
+    while (rayQueryProceedEXT(query)) {
+    }
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return;
+    rel.y -= rayQueryGetIntersectionTEXT(query, true);
+    if (lavaCover(cam + rel, cave) < 0.5) return;
+
+    float angle = 6.2831853 * g.x;
+    float force = 0.45 + 0.55 * b.z;
+    vec3 velocity = vec3(cos(angle) * 1.7 * g.y, 2.0 + 4.0 * g.z, sin(angle) * 1.7 * g.y) * force;
+    rel += velocity * age - vec3(0.0, 4.9 * age * age, 0.0);
+    velocity.y -= 9.8 * age;
+    if (age > 2.0 * force * (2.0 + 4.0 * g.z) / 9.8) return; // back in the lava
+
+    float hot = exp(-1.3 * age);
+    float coverage;
+    float size = mix(0.010, 0.045, g.y * g.y * g.y);
+    vec4 place = streakCorner(rel, rel - velocity * 0.022, max(size, 0.0018 * length(rel)), MIN_NDC, corner, coverage);
+    if (place.w <= 0.0) return;
+    outColor = vec3(1.0, 0.10 + 0.45 * hot, 0.12 * hot * hot) * 11.0 * hot * fade * coverage;
+    gl_Position = place;
+}
+
 // spores that sink through the caves of the mushrooms, sparks that rise above the lava
 void caveParticle(uint id, vec2 corner) {
     vec3 cam = cameraWorld(scene);
@@ -235,6 +292,10 @@ void caveParticle(uint id, vec2 corner) {
     vec3 g = hash3(id ^ 0x2c1b3c6du);
     float t = scene.cameraFrac.w;
     bool spark = float(id % 64u) / 64.0 >= cave.mushroom;
+    if (cave.lava > 0.05 && id < LAVA_SPARKS) {
+        lavaSpark(id, corner, cam, cave);
+        return;
+    }
     float abundance = spark ? 0.25 * cave.lava : cave.mushroom;
     if (g.x > abundance) return;
     vec3 wander = vec3(sin(t * 0.17 + g.y * 40.0) + 0.05 * t, 0.0, cos(t * 0.13 + g.z * 40.0) + 0.03 * t) * 0.5;
