@@ -4,10 +4,11 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Terrain fragment: shading in terrain_shading.glsl (shared with the water reflections), then fog.
 
+#include "terrain_common.glsl"
 #include "scene_common.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
@@ -26,6 +27,12 @@ layout (location = 0) out vec4 outColor;
 
 void main() {
     bool final;
-    vec3 color = shadeTerrainEx(inRelPos, normalize(inNormal), dFdx(inRelPos), dFdy(inRelPos), true, final);
+    vec3 dpdx = dFdx(inRelPos);
+    vec3 dpdy = dFdy(inRelPos);
+    vec3 across = cross(dpdx, dpdy);
+
+    // the side that is seen is the outer one
+    vec3 n = supportedNormal(normalize(inNormal), dot(across, inRelPos) > 0.0 ? -across : across);
+    vec3 color = shadeTerrainEx(inRelPos, n, dpdx, dpdy, true, final);
     outColor = vec4(final ? color : sceneFog(color, inRelPos, scene), 1.0);
 }

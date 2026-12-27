@@ -63,10 +63,12 @@ vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
     vec2 bary = rayQueryGetIntersectionBarycentricsEXT(query, true);
     uvec4 mesh = chunks[slot].mesh;
     uint base = (mesh.y + primitive) * 3u;
-    vec3 n0 = decodeNormal(vertices[mesh.x + uint(indices[base])].normalOct);
-    vec3 n1 = decodeNormal(vertices[mesh.x + uint(indices[base + 1u])].normalOct);
-    vec3 n2 = decodeNormal(vertices[mesh.x + uint(indices[base + 2u])].normalOct);
-    vec3 n = normalize(n0 * (1.0 - bary.x - bary.y) + n1 * bary.x + n2 * bary.y);
+    PackedVertex v0 = vertices[mesh.x + uint(indices[base])];
+    PackedVertex v1 = vertices[mesh.x + uint(indices[base + 1u])];
+    PackedVertex v2 = vertices[mesh.x + uint(indices[base + 2u])];
+    vec3 n = normalize(decodeNormal(v0.normalOct) * (1.0 - bary.x - bary.y) + decodeNormal(v1.normalOct) * bary.x +
+                       decodeNormal(v2.normalOct) * bary.y);
+    n = supportedNormal(n, cross(v1.local - v0.local, v2.local - v0.local));
 
     vec3 hitRel = rel + r * t;
     bool final;

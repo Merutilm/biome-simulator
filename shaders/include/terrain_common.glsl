@@ -123,4 +123,16 @@ vec3 decodeNormal(uint packed) {
     return normalize(n);
 }
 
+/**
+ * Smooth normal n of a terrain triangle, led back to the triangle's own normal where the two disagree. The density
+ * gradient at a sharp edge or in a gap about one voxel wide can point across the surface or even into the rock, and
+ * such a triangle would stay black in any light. across = outward normal of the triangle, of any length.
+ */
+vec3 supportedNormal(vec3 n, vec3 across) {
+    float size = length(across);
+    if (size <= 0.0) return n;
+    vec3 facet = across / size;
+    return normalize(mix(facet, n, smoothstep(-0.1, 0.6, dot(n, facet))));
+}
+
 #endif
