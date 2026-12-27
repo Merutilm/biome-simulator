@@ -230,7 +230,11 @@ void main() {
     // sun glint (GGX-ish lobe) gated by the sun's visibility from the water
     vec3 keyDir = KEY_DIR;
     vec3 h = normalize(v + keyDir); // the moon's glitter path at night
-    float glint = pow(max(dot(n, h), 0.0), 900.0) * 60.0;
+
+    // the ripples that fade with the distance still scatter the light: a wider lobe of the same energy
+    float unresolved = smoothstep(40.0, 250.0, length(inRelPos)) * (swamp ? 0.12 : river ? 0.45 : 1.0);
+    float sharpness = mix(900.0, 90.0, unresolved);
+    float glint = pow(max(dot(n, h), 0.0), sharpness) * 0.066 * (sharpness + 8.0);
     // shallows: water depth over the (base) terrain -> sediment turbidity, clearer water, shore foam
     float waterDepth = max(p.y - column.height, 0.0); // the bed of rivers and lakes is carved into the height
     float shallow = 1.0 - smoothstep(0.0, 7.0, waterDepth);
@@ -238,7 +242,11 @@ void main() {
     float stir = 0.6 + 0.4 * gradientNoise(vec3(p.xz * 0.05, t * 0.05), 79u);
     deep = mix(deep, sediment, shallow * stir * (swamp ? 0.5 : 0.85));
     float keyVis = cloudShadow(p, keyDir); // clouds in front of the sun, at night of the moon
-    color = mix(deep, reflection, fresnel) + KEY_COLOR * glint * fresnel * keyVis * (1.0 - sky.overcast);
+    glint *= fresnel * keyVis * (1.0 - sky.overcast);
+
+    // no glitter in the shadow of cliffs, trees and bridges; the ray is only worth it where it would show
+    if (glint > 0.002 && KEY_ON) glint *= sunVisibility(inRelPos, vec3(0.0, 1.0, 0.0), keyDir);
+    color = mix(deep, reflection, fresnel) + KEY_COLOR * glint;
     color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02), 0.0);
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
