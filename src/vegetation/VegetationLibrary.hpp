@@ -32,13 +32,17 @@ namespace merutilm::biome {
      * Meshes: generated on first use per (species, variant, LOD) on the main thread within a per-frame budget;
      * instances whose mesh is not ready yet fall back to another ready LOD or wait.
      * Drawing: per frame, LOD by distance, frustum culling, grouped by mesh into instanced draws.
-     * Shadows: instances near the camera go into the TLAS (BLAS of the drawn LOD, at most LOD 2).
+     * Shadows: instances near the camera go into the TLAS (BLAS of the drawn LOD).
      * Meshes live in device-local pools: both passes read them in every frame, over PCIe that took 2 .. 4.5 ms.
      */
     class VegetationLibrary {
     public:
         static constexpr double CELL_SIZE = 64.0; // = PLANT_CELL = CAVE_CELL
         static constexpr double TREE_RADIUS = 720.0;
+
+        // m, horizontal: between these the trees give way to the impostors one by one (also in far_trees.vert)
+        static constexpr float IMPOSTORS_FROM = 520.0f;
+        static constexpr float IMPOSTORS_ONLY = 700.0f;
         static constexpr double SHRUB_RADIUS = 240.0;
         static constexpr double CAVE_RADIUS = 100.0;
         static constexpr double CAVE_MAX_ALTITUDE = 5.0; // m above the ground where they are still placed
@@ -55,7 +59,10 @@ namespace merutilm::biome {
         static constexpr float SHRUB_LOD1_DISTANCE = 80.0f;
         static constexpr float CAVE_LOD0_DISTANCE = 12.0f;
         static constexpr float CAVE_LOD1_DISTANCE = 35.0f;
-        static constexpr float TREE_SHADOW_DISTANCE = 260.0f;
+
+        // m: every tree casts shadows; up to here the ones out of sight, too, beyond only those around the picture
+        static constexpr float ALL_CASTERS_DISTANCE = 260.0f;
+        static constexpr float CASTER_MARGIN = 120.0f;
         static constexpr float SHRUB_SHADOW_DISTANCE = 60.0f;
         static constexpr float CAVE_SHADOW_DISTANCE = 60.0f;
         static constexpr uint32_t VERTEX_CAPACITY = 6u << 20; // 96 MiB

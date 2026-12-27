@@ -213,7 +213,10 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float cover = deep ? 0.0 : mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend);
     float canopyFar = smoothstep(560.0, 820.0, relDistance) * cover * smoothstep(3.0, 6.0, p.y) * (1.0 - smoothstep(0.35, 0.6, slope));
     vec3 canopy = vec3(0.0);
-    if (canopyFar > 0.0) canopy = canopyColor(bs.primary) * (0.75 + 0.5 * (gradientNoise(vec3(p.xz / 18.0, 4.2), 106u) * 0.5 + 0.5));
+    if (canopyFar > 0.0) {
+        canopy = mix(canopyColor(bs.primary), canopyColor(bs.secondary), bs.blend) *
+                 (0.75 + 0.5 * (gradientNoise(vec3(p.xz / 18.0, 4.2), 106u) * 0.5 + 0.5));
+    }
 
     vec3 silt = mix(vec3(0.24, 0.22, 0.18), vec3(0.12, 0.12, 0.13), smoothstep(200.0, 4000.0, -p.y));
     float siltW = 1.0 - smoothstep(-12.0, -4.0, p.y);
@@ -310,6 +313,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
                                       relDistance < 220.0);
     float roughness = surf.roughness;
     vec3 albedo = mix(surf.albedo, canopy, canopyFar);
+
+    // between the crowns of far_trees.vert, which end at 5.4 km, one looks into the shade
+    albedo *= mix(1.0, 0.4, min(1.5 * canopyFar, 1.0) * (1.0 - smoothstep(4300.0, 5400.0, relDistance)));
     // weathering on exposed rock (surface only): moss on ledges and shaded faces in humid climates, dark water
     // streaks running down steep faces
     if (rockW > 0.05 && strataW < 0.5 && relDistance < 900.0) {

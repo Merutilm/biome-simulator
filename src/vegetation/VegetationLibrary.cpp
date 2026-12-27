@@ -305,8 +305,7 @@ namespace merutilm::biome {
         stats.meshBytes = static_cast<uint64_t>(verticesUsed) * sizeof(VegetationVertex) +
                           static_cast<uint64_t>(indicesUsed) * sizeof(uint32_t);
         ++stats.meshes;
-        // shadow geometry: the LODs with leaf cards (the others are mostly beyond the shadow distance)
-        if (lod < OPAQUE_LOD && generated.triangles() > 0) {
+        if (generated.triangles() > 0) {
             vkh::Core &core = engine.getCore();
             const std::vector<glm::vec3> positions = shadowPositions(generated);
             vkh::BufferContext outline = vkh::BufferContext::createContext(
@@ -416,11 +415,16 @@ namespace merutilm::biome {
                 float lod0, lod1, lod2, lod3, shadow, draw;
             };
             static constexpr Range RANGES[LAYERS] = {
-                    {LOD0_DISTANCE, LOD1_DISTANCE, LOD2_DISTANCE, LOD3_DISTANCE, TREE_SHADOW_DISTANCE, 1e9f},
+                    {LOD0_DISTANCE, LOD1_DISTANCE, LOD2_DISTANCE, LOD3_DISTANCE, 1e9f, 1e9f},
                     {SHRUB_LOD0_DISTANCE, SHRUB_LOD1_DISTANCE, SHRUB_LOD1_DISTANCE, 1e9f, SHRUB_SHADOW_DISTANCE, static_cast<float>(SHRUB_RADIUS)},
                     {CAVE_LOD0_DISTANCE, CAVE_LOD1_DISTANCE, CAVE_LOD1_DISTANCE, 1e9f, CAVE_SHADOW_DISTANCE, 1e9f}};
             const auto &[lod0, lod1, lod2, lod3, shadowDistance, drawDistance] = RANGES[static_cast<size_t>(in.layer)];
             if (distance > drawDistance) return;
+            if (in.layer == Layer::TREES && explicitInstances.empty()) {
+                // the direction the tree is turned to is random: it draws the lot
+                const float turn = in.yaw / 6.2831853f;
+                if (turn < glm::smoothstep(IMPOSTORS_FROM, IMPOSTORS_ONLY, glm::length(glm::vec2(rel.x, rel.z)))) return;
+            }
             const TreeSpecies &species = defaultSpecies()[in.species];
 
             // the small mushrooms are the large ones scaled down: coarser meshes will do sooner
@@ -451,7 +455,7 @@ namespace merutilm::biome {
             const glm::vec3 relChunk = glm::vec3(in.position - chunkOrigin);
             // shadow casters: near instances regardless of the frustum (off-screen trees shade the view)
             if (distance < shadowDistance && tlasCount < tlasCapacity) {
-                const uint32_t shadowIndex = meshIndex(in.species, in.variant, std::min(wantLod, lod1 < lod2 ? 2u : 1u));
+                const uint32_t shadowIndex = meshIndex(in.species, in.variant, lod1 < lod2 ? wantLod : std::min(wantLod, 1u));
                 const Mesh &shadow = meshes[shadowIndex].blas.valid() ? meshes[shadowIndex] : meshes[index];
                 if (shadow.blas.valid()) {
                     const bool glowing = species.kind == InstanceKind::CRYSTAL || species.kind == InstanceKind::MUSHROOM;
@@ -475,12 +479,12 @@ namespace merutilm::biome {
             for (const Instance &in: explicitInstances) process(in);
         } else {
             for (const auto &layer: cells) for (const auto &[key, instances]: layer) {
-                // cell-level frustum / distance skip for far cells (shadow casters are near: always processed)
+                // cell-level frustum / distance skip for far cells
                 const glm::vec3 centre = glm::vec3((key.x + 0.5) * CELL_SIZE - camera.x, 0.0, (key.z + 0.5) * CELL_SIZE - camera.z);
                 const float d = glm::length(glm::vec2(centre.x, centre.z));
-                if (d > TREE_SHADOW_DISTANCE + CELL_SIZE && !instances.empty()) {
+                if (d > ALL_CASTERS_DISTANCE + CELL_SIZE && !instances.empty()) {
                     const glm::vec3 c = glm::vec3(centre.x, static_cast<float>(instances.front().position.y - camera.y), centre.z);
-                    if (!sphereVisible(planes, c, static_cast<float>(CELL_SIZE) * 0.71f + 60.0f)) continue;
+                    if (!sphereVisible(planes, c, static_cast<float>(CELL_SIZE) * 0.71f + CASTER_MARGIN)) continue;
                 }
                 for (const Instance &in: instances) process(in);
             }

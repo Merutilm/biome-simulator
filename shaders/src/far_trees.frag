@@ -65,13 +65,13 @@ void main() {
         if (uv.y > 0.2) trunk = -1.0;
     } else {
         // 1 crown, or up to 4 overlapping crowns for a clump
-        int crowns = clump > 2.5 ? 4 : clump > 1.5 ? 2 : 1;
+        int crowns = clump > 12.0 ? 9 : clump > 2.5 ? 5 : clump > 1.5 ? 2 : 1;
         for (int i = 0; i < crowns; ++i) {
             uint hi = h * (uint(i) * 2654435761u + 1u);
             vec2 centre = crowns == 1 ? vec2(0.0, form == 2u ? 0.78 : 0.62)
                                       : vec2((rand(hi, 3u) - 0.5) * 1.1, (form == 2u ? 0.7 : 0.5) + rand(hi, 11u) * 0.3);
             vec2 size = form == 2u ? vec2(0.95, 0.2) : vec2(0.9, 0.36);
-            if (crowns > 1) size *= vec2(0.55, 0.85) * (0.8 + 0.4 * rand(hi, 19u));
+            if (crowns > 1) size *= vec2(crowns > 5 ? 0.38 : 0.52, 0.85) * (0.8 + 0.4 * rand(hi, 19u));
             vec3 nc;
             float c = crown(uv, form, centre, size, nc);
             if (c > cover) {
@@ -114,8 +114,14 @@ void main() {
         shadow = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
         shadow *= cloudShadow(p, sunDir);
     }
+
+    // sunlit twigs with the shade of the crown between them, some 3 m wide; the mean where they get too small to see
+    vec2 twigs = uv * vec2(4.5 * sqrt(clump), 16.0) / 1.6;
+    float spread = max(fwidth(twigs.x), fwidth(twigs.y));
+    float lit = smoothstep(-0.12, 0.12, gradientNoise(vec3(twigs, float(h & 127u)), 142u));
+    float sunlit = mix(0.15, 1.65, mix(lit, 0.5, smoothstep(0.7, 1.6, spread)));
     float selfShade = mix(0.45, 1.0, clamp(inUV.y * 1.2 + 1.5 * max(view.y, 0.0), 0.0, 1.0)); // inner / lower canopy is darker
     vec3 ambient = skyAmbient(SKY_LIGHT, p.y) * (0.55 + 0.45 * worldN.y) * selfShade;
-    vec3 color = albedo * (KEY_COLOR * wrap * shadow * 0.9 * mix(0.6, 1.0, selfShade) + ambient);
+    vec3 color = albedo * (KEY_COLOR * wrap * shadow * sunlit * mix(0.6, 1.0, selfShade) + ambient);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
 }

@@ -28,7 +28,7 @@ namespace merutilm::biome {
         static constexpr uint32_t MAX_CHUNK_VERTICES = 65535; // uint16 indices
         static constexpr int LATTICE_POINTS = CHUNK_CELLS + 1; // cell corners per axis
         static constexpr uint32_t MAX_CHUNK_SLOTS = 4096;
-        static constexpr uint32_t MAX_VEGETATION_INSTANCES = 8192;       // TLAS (shadow casters)
+        static constexpr uint32_t MAX_VEGETATION_INSTANCES = 24576;      // TLAS (shadow casters)
         static constexpr uint32_t MAX_VEGETATION_DRAWS = 65536;          // drawn instances per frame
         static constexpr uint8_t TERRAIN_RAY_MASK = 0x01;
         static constexpr uint8_t VEGETATION_RAY_MASK = 0x02;
