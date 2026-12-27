@@ -663,6 +663,10 @@ namespace merutilm::biome::calc {
         float inside = 0.0f;
         float insideNext = 0.0f;
 
+        // m, the beds of these two against the land: the valley of a deeper channel does not cut them away
+        float own = 0.0f;
+        float ownNext = 0.0f;
+
         // m, the ground filled up under the first and its banks, and the highest bank of the others. No channel fills the bed of another
         float fill = 0.0f;
         float bank = 0.0f;
@@ -710,10 +714,14 @@ namespace merutilm::biome::calc {
         const float own = open * (1.0f - glm::smoothstep(at.halfWidth, 2.0f * at.halfWidth + 4.0f, at.t)), filled = std::max(bed - land, 0.0f);
         if (own > sum.inside) {
             sum.insideNext = sum.inside;
+            sum.ownNext = sum.own;
             sum.bank = std::max(sum.bank, sum.fill);
             sum.inside = own;
+            sum.own = bed - land;
             sum.fill = filled;
         } else {
+            // two rivers as far inside: the lower bed
+            if (own >= sum.insideNext) sum.ownNext = own > sum.insideNext ? bed - land : std::min(sum.ownNext, bed - land);
             sum.insideNext = std::max(sum.insideNext, own);
             sum.bank = std::max(sum.bank, filled);
         }
@@ -785,7 +793,9 @@ namespace merutilm::biome::calc {
             }
         }
         const float low = std::min(sum.fill, sum.bank);
-        const float carved = h + sum.cut + std::max(glm::mix(sum.fill, low, sum.insideNext), glm::mix(sum.bank, low, sum.inside)) * shore;
+        const float own = std::min(glm::mix(sum.own, std::min(sum.own, sum.ownNext), sum.insideNext), 0.0f);
+        const float cut = glm::mix(sum.cut, std::max(sum.cut, own), sum.inside);
+        const float carved = h + cut + std::max(glm::mix(sum.fill, low, sum.insideNext), glm::mix(sum.bank, low, sum.inside)) * shore;
 
         // the valley of a deeper channel has cut the bed away: the water would hang in the air
         if (water.weight > 0.0f && sum.cut < 0.0f && carved < sum.bed - 2.0f) {

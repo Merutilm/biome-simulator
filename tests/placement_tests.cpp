@@ -394,6 +394,47 @@ namespace {
         check(wide > 10 && wet * 10 > wide * 8, "water above and below the falls");
     }
 
+    /** Every step of the rivers in the net has falling water: none is cut away by the valley of another river. */
+    void testLips() {
+        int lips = 0, swallowed = 0, missing = 0;
+        bool reported = false;
+
+        // the first one: two rivers fall into the same one, 110 m apart
+        const std::array<std::pair<uint32_t, glm::vec2>, 5> places = {
+                {{1337u, {162490.0f, -276930.0f}}, {1337u, {-57000.0f, -69000.0f}}, {3806370u, {-107000.0f, -68000.0f}}, {1u, {0.0f, 0.0f}}, {7u, {0.0f, 0.0f}}}};
+        for (const auto &[seed, place]: places) {
+            constexpr float RADIUS = 6000.0f;
+            const std::vector<Waterfall> falls = waterfallsNear(seed, place, RADIUS + 100.0f);
+            const calc::WaterTile &tile = calc::water_tile(glm::ivec2(glm::floor(place / calc::WATER_TILE)), seed);
+
+            // in the bed of a lower river, that runs beside its tributary before they join: no step there
+            const auto inLower = [&](const calc::ChannelLip &lip) {
+                return std::ranges::any_of(tile.segments, [&](const calc::ChannelSegment &segment) {
+                    const calc::ChannelPoint at = calc::nearest_on(segment, lip.xz);
+                    return at.t < 2.0f * at.halfWidth + 4.0f && at.level < lip.lower - 0.5f && at.upper < lip.upper - 1.0f;
+                });
+            };
+            for (const calc::ChannelLip &lip: tile.lips) {
+
+                // no springs: they have hardly any water; and nothing in the sea
+                const bool counts = glm::distance(lip.xz, place) < RADIUS && lip.upper - lip.lower >= 4.5f && lip.halfWidth > 1.5f && lip.lower > 2.0f;
+                if (!counts) continue;
+                const bool falling = std::ranges::any_of(falls, [&](const Waterfall &fall) {
+                    const float shared = std::min(fall.upper, lip.upper) - std::max(fall.lower, lip.lower);
+                    return glm::distance(fall.lip, lip.xz) < 70.0f && shared > 0.5f * (lip.upper - lip.lower);
+                });
+                ++lips;
+                const bool lost = !falling && inLower(lip);
+                swallowed += lost;
+                missing += !falling && !lost;
+                reported = reported || (falling && glm::distance(lip.xz, places[0].second) < 5.0f);
+            }
+        }
+        std::printf("       %d steps of rivers, %d without falling water, %d in the bed of a lower river\n", lips, missing, swallowed);
+        check(reported, "the river next to a deeper valley reaches its waterfall");
+        check(lips > 300 && missing * 200 < lips && swallowed * 50 < lips, "falling water at the steps of the rivers");
+    }
+
     /** The entrances of the teleport menu: a way of 150 m into the rock, below a wall that leans out in many places. */
     void testCliffs() {
         bool found = true, open = true;
@@ -562,7 +603,7 @@ namespace {
 
 /** Without arguments all tests, otherwise only those of one part: number of the part (from 0), number of parts. */
 int main(const int argc, const char *const *argv) {
-    constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testCaveBiomes, testContinent, testRuins, testCliffs,
+    constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
                                   testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();

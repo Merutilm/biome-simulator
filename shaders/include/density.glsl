@@ -737,6 +737,10 @@ struct ChannelSum {
     float inside;
     float insideNext;
 
+    // m, the beds of these two against the land: the valley of a deeper channel does not cut them away
+    float own;
+    float ownNext;
+
     // m, the ground filled up under the first and its banks, and the highest bank of the others. No channel fills the bed of another
     float fill;
     float bank;
@@ -784,10 +788,14 @@ void addChannel(ChannelPoint at, float land, float shift, inout ChannelSum sum, 
     float own = open * (1.0 - smoothstep(at.halfWidth, 2.0 * at.halfWidth + 4.0, at.t)), filled = max(bed - land, 0.0);
     if (own > sum.inside) {
         sum.insideNext = sum.inside;
+        sum.ownNext = sum.own;
         sum.bank = max(sum.bank, sum.fill);
         sum.inside = own;
+        sum.own = bed - land;
         sum.fill = filled;
     } else {
+        // two rivers as far inside: the lower bed
+        if (own >= sum.insideNext) sum.ownNext = own > sum.insideNext ? bed - land : min(sum.ownNext, bed - land);
         sum.insideNext = max(sum.insideNext, own);
         sum.bank = max(sum.bank, filled);
     }
@@ -825,7 +833,7 @@ float carveWater(vec2 xz, float land, uint seed, out InlandWater water, out Clif
     float shore = (1.0 - water.weight) * smoothstep(0.0, 1.5, h);
     vec2 warp = channelWarp(xz, seed);
     float shift = lipShift(xz, seed);
-    ChannelSum sum = ChannelSum(0.0, 0.0, 0.0, 0.0, 0.0, h, 0.0, 0.0, NO_CLIFF);
+    ChannelSum sum = ChannelSum(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, h, 0.0, 0.0, NO_CLIFF);
     ChannelPoint nearest = NO_CHANNEL;
     uint channel = ~0u;
     [[dont_unroll]] for (uint i = 0u; i <= nearby.y; ++i) {
@@ -843,7 +851,9 @@ float carveWater(vec2 xz, float land, uint seed, out InlandWater water, out Clif
         }
     }
     float low = min(sum.fill, sum.bank);
-    float carved = h + sum.cut + max(mix(sum.fill, low, sum.insideNext), mix(sum.bank, low, sum.inside)) * shore;
+    float own = min(mix(sum.own, min(sum.own, sum.ownNext), sum.insideNext), 0.0);
+    float cut = mix(sum.cut, max(sum.cut, own), sum.inside);
+    float carved = h + cut + max(mix(sum.fill, low, sum.insideNext), mix(sum.bank, low, sum.inside)) * shore;
 
     // the valley of a deeper channel has cut the bed away: the water would hang in the air
     if (water.weight > 0.0 && sum.cut < 0.0 && carved < sum.bed - 2.0) {

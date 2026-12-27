@@ -48,15 +48,18 @@ namespace merutilm::biome {
                 const calc::TerrainColumn bank = columnAt(fall.lip + upstream * WOBBLE + across * side);
                 return bank.height < bank.water.level;
             };
+
+            // m, fine enough for the narrowest streams
+            const float step = glm::clamp(place.halfWidth / 16.0f, 0.25f, 1.0f);
             float left = 0, right = 0;
-            while (right < widest && wet(right + 1.0f)) right += 1.0f;
-            while (left < widest && wet(-left - 1.0f)) left += 1.0f;
+            while (right < widest && wet(right + step)) right += step;
+            while (left < widest && wet(-left - step)) left += step;
             fall.lip += across * (0.5f * (right - left));
             fall.halfWidth = 0.5f * (left + right);
 
             // falling_water.vert moves every point of the lip by lip_shift: without the one of the middle
             fall.lip += upstream * calc::lip_shift(fall.lip, seed);
-            return fall.drop() >= LOWEST && fall.halfWidth > 1.0f ? std::optional(fall) : std::nullopt;
+            return fall.drop() >= LOWEST && fall.halfWidth > 0.5f ? std::optional(fall) : std::nullopt;
         }
     } // namespace
 
