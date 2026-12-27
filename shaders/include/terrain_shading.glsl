@@ -437,7 +437,8 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     vec3 surfaceAmbient = ambientIrradiance(inRelPos, n, geomN, underground) * waterAbsorb;
     // the mantle lava sea lights the cavern ceiling from below
     vec3 lavaBounce = vec3(1.0, 0.30, 0.08) * 0.6 * smoothstep(14300.0, 14900.0, -p.y) * (0.5 - 0.5 * n.y);
-    float ao = surf.ao * cavity * (textured ? rtAmbientOcclusion(inRelPos, geomN, relDistance) : 1.0);
+    float exposed = surf.ao * (textured ? rtAmbientOcclusion(inRelPos, geomN, relDistance) : 1.0);
+    float ao = exposed * cavity;
     vec3 ambient = surfaceAmbient * ao + lavaBounce;
     // without shadow rays nothing tells whether the light gets into a cave: only the depth does
     float open = (cameraFlags(scene) & RENDER_NO_SHADOWS) != 0u ? 1.0 - underground : 1.0;
@@ -450,7 +451,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (textured && snowCover > 0.5 && underground <= 0.0 && visibility > 0.0) {
         color += sunLight * ndl * 6.0 * (1.0 - ice) * snowGlints(chunkPos, scene.cameraChunk.xyz, v, sunDir, relDistance);
     }
-    color += headlampLight(inRelPos, inRelPos, n, geomN, v, albedo, roughness, vec3(f0), underground) * waterAbsorb;
+    color += headlampLight(inRelPos, inRelPos, n, geomN, v, albedo, roughness, vec3(f0), underground * exposed) * waterAbsorb;
     // sky reflection on wet / smooth ground
     if (roughness < 0.6) {
         vec3 r = reflect(-v, n);

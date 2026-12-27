@@ -48,7 +48,7 @@ vec3 headlampBounce(vec3 relPos, vec3 n, vec3 geomN, float enclosed) {
 
 /**
  * Reflected headlamp light at relPos. rayPos: the same point where the TLAS has it (plants: before the wind),
- * enclosed: 1 in a cave (headlampBounce). No ray when the lamp is off, out of range or behind the surface.
+ * enclosed: 1 in a cave x ambient occlusion (headlampBounce). No ray when the lamp is off, out of range or behind the surface.
  */
 vec3 headlampLight(vec3 relPos, vec3 rayPos, vec3 n, vec3 geomN, vec3 v, vec3 albedo, float roughness, vec3 f0, float enclosed) {
     if ((cameraFlags(scene) & RENDER_HEADLAMP) == 0u) return vec3(0.0);

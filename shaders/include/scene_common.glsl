@@ -284,14 +284,23 @@ vec3 skyColor(vec3 dir, SkyLight l) {
     return skyColorAt(dir, l, 0.0);
 }
 
-// ambient irradiance-like sky light at altitude h (hemisphere average of the sky model) + starlight
+/**
+ * Ambient light of the sky at altitude h: cosine-weighted mean of its radiance (+ starlight), in lighting units.
+ * One look at the sky beside the sun gives the scattering of the air, the glow around the sun is added in closed form:
+ * a sample in it would stand for a much larger part of the sky. Fitted to the integral, within 11 % (sun 0 .. 80 degrees, 0 .. 12 km).
+ */
 vec3 skyAmbient(SkyLight l, float h) {
-    vec3 sunDir = l.sunDir;
-    vec3 side = normalize(vec3(sunDir.x, 0.0, sunDir.z) + vec3(1e-4, 0.0, 0.0));
-    vec3 a = 0.5 * skyColorNoDiscAt(vec3(0.0, 1.0, 0.0), l, h) +
-             0.25 * (skyColorNoDiscAt(normalize(side + vec3(0, 0.2, 0)), l, h) +
-                     skyColorNoDiscAt(normalize(-side + vec3(0, 0.2, 0)), l, h));
-    return a * 0.11 + vec3(0.0008, 0.0010, 0.0015);
+    vec3 across = normalize(vec3(-l.sunDir.z, 0.0, l.sunDir.x) + vec3(1e-4, 0.0, 0.0));
+    vec3 air = skyColorNoDiscAt(normalize(across + vec3(0.0, 0.4, 0.0)), l, h);
+
+    float a = max(h, 0.0);
+    float mie = BETA_M * exp(-a / H_M);
+    vec3 column = columnDepth(h);
+    vec3 scattered = 1.0 - exp(-column * min(airMass(l.sunDir.y), 5.0));
+    vec3 glow = SKY_RADIANCE * exp(-column * airMass(max(l.sunDir.y, 0.0) + 0.02)) * mie * MIE_HALO /
+                (BETA_R * exp(-a / H_R) + vec3(mie * 1.11)) * scattered * (max(l.sunDir.y, 0.0) + 0.04) / PI *
+                smoothstep(-0.18, 0.03, l.sunDir.y);
+    return (0.837 * air + 0.720 * underDeck(glow, l, h, 0.4)) * 0.11 + vec3(0.0008, 0.0010, 0.0015);
 }
 
 #define SKY_LIGHT skyLight(scene)

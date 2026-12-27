@@ -226,7 +226,8 @@ void main() {
     vec3 sky = ambientIrradiance(inRelPos, n, geomN, underground) * canopy * cavity;
     // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
     if (leaf && !grass) sky *= 1.0 + 0.35 * leafTex.a;
-    if (!leaf && !grass) sky *= rtAmbientOcclusion(inRestPos, geomN, distance);
+    float exposed = leaf || grass ? canopy : rtAmbientOcclusion(inRestPos, geomN, distance);
+    if (!leaf && !grass) sky *= exposed;
     sky *= absorbed;
     vec3 ambient = sky;
     if (grass && p.y < SEA_LEVEL) {
@@ -242,7 +243,7 @@ void main() {
         color += reflectedAmbient(inRelPos, reflect(-v, n), underground) *
                  envBrdfApprox(vec3(0.04), roughness, max(dot(n, v), 1e-3)) * cavity * (1.0 - smoothstep(0.35, 0.6, roughness));
     }
-    color += headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04), underground);
+    color += headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04), underground * exposed);
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) color = vec3(0.5) * ambient;
     if (grass) color = submergedView(color, inRelPos, p, scene);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
