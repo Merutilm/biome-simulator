@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include "../terrain/Climate.hpp"
 
 namespace merutilm::biome::ui {
 
@@ -62,7 +61,7 @@ namespace merutilm::biome::ui {
         }
     } // namespace
 
-    MapActions drawMapScreen(const UiContext &ui, const MapView &view, const MapStatus &status) {
+    MapActions drawMapScreen(const UiContext &ui, const MapView &view, const MapStatus &status, MapCursor &cursor) {
         const ImGuiIO &io = ImGui::GetIO();
         const ImVec2 size = io.DisplaySize;
         ImDrawList &draw = *ImGui::GetBackgroundDrawList();
@@ -93,14 +92,13 @@ namespace merutilm::biome::ui {
         if (io.WantCaptureMouse || !ImGui::IsMousePosValid()) return actions;
 
         const glm::dvec2 place = toWorld(io.MousePos);
-        const auto x = static_cast<float>(place.x), z = static_cast<float>(place.y);
-        const float height = calc::surface_height(x, z, status.seed);
-        const BiomeSample biome = climate::sample({x, z}, height, 1.0f, status.seed);
-        char text[128];
-        std::snprintf(text, sizeof text, "%s %.0f m     x %.0f, z %.0f", height < 0 ? "수심" : "높이", std::abs(height), place.x, place.y);
-        label(draw, ui, {size.x - margin, size.y - margin}, {1, 1}, FontSize::SMALL, Palette::TEXT_DIM, text);
-        label(draw, ui, {size.x - margin, size.y - margin - 30.0f * ui.scale}, {1, 1}, FontSize::TITLE, Palette::TEXT,
-              BIOME_NAMES_KO[static_cast<size_t>(biome.primary)]);
+        if (const auto &read = cursor.follow(glm::vec2(place), status.seed, view.metresPerPixel <= DrainageBuffer::MAP_DETAIL)) {
+            char text[128];
+            std::snprintf(text, sizeof text, "%s %.0f m     x %.0f, z %.0f", read->height < 0 ? "수심" : "높이", std::abs(read->height), place.x, place.y);
+            label(draw, ui, {size.x - margin, size.y - margin}, {1, 1}, FontSize::SMALL, Palette::TEXT_DIM, text);
+            label(draw, ui, {size.x - margin, size.y - margin - 30.0f * ui.scale}, {1, 1}, FontSize::TITLE, Palette::TEXT,
+                  BIOME_NAMES_KO[static_cast<size_t>(read->biome)]);
+        }
 
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, CLICK_DISTANCE)) {
             actions.view.centre -= glm::dvec2(io.MouseDelta.x, io.MouseDelta.y) * view.metresPerPixel;

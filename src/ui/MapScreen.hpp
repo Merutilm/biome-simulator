@@ -6,6 +6,7 @@
 #pragma once
 #include <optional>
 #include "../render/WorldMap.hpp"
+#include "MapCursor.hpp"
 #include "UiTheme.hpp"
 
 namespace merutilm::biome::ui {
@@ -29,5 +30,5 @@ namespace merutilm::biome::ui {
     };
 
     /** The map over the whole window, with the camera, a scale and the place under the cursor. */
-    MapActions drawMapScreen(const UiContext &ui, const MapView &view, const MapStatus &status);
+    MapActions drawMapScreen(const UiContext &ui, const MapView &view, const MapStatus &status, MapCursor &cursor);
 } // namespace merutilm::biome::ui

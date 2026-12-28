@@ -14,7 +14,7 @@
 namespace merutilm::biome {
 
     WorldMap::WorldMap(vkh::Engine &engine, vkh::WindowContext &wc) :
-        engine(engine), waterNet(engine, wc, 7), coarse({0, 2 * SIDE.y * MapLayer::TILE}, COARSE_SIDE), last({0, 0}, SIDE),
+        engine(engine), waterNet(engine, wc, 7, true), coarse({0, 2 * SIDE.y * MapLayer::TILE}, COARSE_SIDE), last({0, 0}, SIDE),
         current({0, SIDE.y * MapLayer::TILE}, SIDE) {
         image = vkh::ImageContext::createContext(engine.getCore(),
                                                  {.imageType = VK_IMAGE_TYPE_2D,
@@ -33,6 +33,8 @@ namespace merutilm::biome {
     WorldMap::~WorldMap() { vkh::ImageContext::destroyContext(engine.getCore(), image); }
 
     void WorldMap::setView(const MapView &view, const glm::dvec2 window, const uint32_t seed) {
+        adaptToSpeed();
+
         // m; on the grid of the texels, so that they lie on the pixels
         const double texel = view.metresPerPixel * std::max({window.x / (MapLayer::TILE * (SIDE.x - 2)), window.y / 1200.0, 1.0});
         area = {.corner = glm::round((view.centre - window * 0.5 * view.metresPerPixel) / texel) * texel,
@@ -51,10 +53,11 @@ namespace merutilm::biome {
         coarse.cover(area);
         current.cover(area);
         coarse.plan(static_cast<size_t>(COARSE_SIDE.x * COARSE_SIDE.y), texel, waterNet, netVersion, planned);
-        current.plan(TILES_PER_FRAME, texel, waterNet, netVersion, planned);
+        current.plan(tilesPerFrame, texel, waterNet, netVersion, planned);
     }
 
     void WorldMap::cmdUpdate(const VkCommandBuffer cbh, const uint32_t frameIndex, CPCWorldMap &pass) {
+        waterNet.cmdUpload(cbh);
         if (planned.empty()) return;
         SurfaceCache::cmdTransition(cbh, image, 1, true, filled);
         for (const WorldMapPush &tile: planned) {
@@ -64,6 +67,13 @@ namespace merutilm::biome {
         SurfaceCache::cmdTransition(cbh, image, 1, false, true);
         planned.clear();
         filled = true;
+    }
+
+    void WorldMap::adaptToSpeed() {
+        const auto now = std::chrono::steady_clock::now();
+        const bool slow = std::chrono::duration<double>(now - lastFrame).count() > SLOW_FRAME;
+        lastFrame = now;
+        tilesPerFrame = slow ? std::max(tilesPerFrame / 2, MIN_TILES) : std::min(tilesPerFrame + 2, MAX_TILES);
     }
 
     std::vector<MapQuad> WorldMap::getQuads() const {

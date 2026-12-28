@@ -40,6 +40,7 @@ namespace merutilm::biome {
         bool debugOverlay = false;
         bool mapOpen = false;
         MapView mapView = {};
+        ui::MapCursor mapCursor = {};
         std::optional<glm::dvec2> mapTeleport = std::nullopt; // requested place (x, z), see teleportFromMap
         bool quitRequested = false;
         bool regenerateRequested = false;

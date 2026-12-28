@@ -5,6 +5,9 @@
 #pragma once
 #include <future>
 #include <mutex>
+#include <optional>
+#include <utility>
+#include <vector>
 #include <glm/glm.hpp>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/BufferContext.hpp>
@@ -32,7 +35,21 @@ namespace merutilm::biome {
         // tiles along a side, odd
         int side;
         vkh::BufferContext buffer{};
-        std::future<WaterNet> pending = {};
+
+        /** A net in a buffer that the device can copy from. */
+        struct Staged {
+            glm::ivec2 centre;
+            uint32_t seed;
+            vkh::BufferContext staging;
+        };
+        std::future<Staged> pending = {};
+
+        // the buffer is replaced by the frames themselves (cmdUpload) instead of waiting for the device
+        bool byFrames;
+        std::optional<Staged> next = std::nullopt;
+
+        // copied by frames that may still be in flight: how many frames ago
+        std::vector<std::pair<vkh::BufferContext, uint32_t>> copied = {};
 
         // held while the buffer is replaced and while another queue than that of the frames reads it
         std::mutex mutex = {};
@@ -41,7 +58,8 @@ namespace merutilm::biome {
         uint32_t seed = 0;
 
     public:
-        DrainageBuffer(vkh::Engine &engine, vkh::WindowContext &wc, int side);
+        /** byFrames: a net that has arrived is copied by cmdUpload; only the queue of the frames may read the buffer. */
+        DrainageBuffer(vkh::Engine &engine, vkh::WindowContext &wc, int side, bool byFrames = false);
 
         ~DrainageBuffer();
 
@@ -65,7 +83,17 @@ namespace merutilm::biome {
          */
         bool follow(glm::vec2 xz, uint32_t worldSeed, bool wait);
 
+        /** Once per frame, before the shaders that read the net: records the copy of one that has arrived. */
+        void cmdUpload(VkCommandBuffer cbh);
+
     private:
-        void upload(const WaterNet &net);
+        /** Fills a staging buffer; on any thread. */
+        [[nodiscard]] Staged stage(const WaterNet &net) const;
+
+        /** Copies the net to the device and frees its staging buffer. */
+        void upload(Staged &net);
+
+        /** With barriers for the compute shaders before and after it. */
+        void cmdCopy(VkCommandBuffer cbh, const Staged &net) const;
     };
 } // namespace merutilm::biome

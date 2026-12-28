@@ -4,6 +4,7 @@
 //
 
 #pragma once
+#include <chrono>
 #include <vector>
 #include <glm/glm.hpp>
 #include <vulkan-helper/engine/Engine.hpp>
@@ -36,8 +37,9 @@ namespace merutilm::biome {
         static constexpr int WIDTH = MapLayer::TILE * SIDE.x;
         static constexpr int HEIGHT = MapLayer::TILE * (2 * SIDE.y + COARSE_SIDE.y);
 
-        // about 5 ms on an RTX 3050
-        static constexpr size_t TILES_PER_FRAME = 32;
+        // tiles of a frame: about 5 ms on an RTX 3050 at most, fewer while the frames take longer than SLOW_FRAME seconds
+        static constexpr size_t MIN_TILES = 6, MAX_TILES = 32;
+        static constexpr double SLOW_FRAME = 0.02;
 
         // scale of the last map to that of the new one while it is worth showing
         static constexpr double MIN_SCALING = 0.25, MAX_SCALING = COARSE_STEP;
@@ -55,6 +57,10 @@ namespace merutilm::biome {
         MapLayer last;
         MapLayer current;
         MapArea area = {};
+
+        // tiles that a frame may draw now
+        size_t tilesPerFrame = MAX_TILES;
+        std::chrono::steady_clock::time_point lastFrame = {};
 
         // tiles to draw in the next frame
         std::vector<WorldMapPush> planned = {};
@@ -85,5 +91,9 @@ namespace merutilm::biome {
 
         /** What to draw for the view, in this order. */
         [[nodiscard]] std::vector<MapQuad> getQuads() const;
+
+    private:
+        /** Fits tilesPerFrame to the time since the last frame. */
+        void adaptToSpeed();
     };
 } // namespace merutilm::biome

@@ -1123,7 +1123,8 @@ namespace merutilm::biome {
                                                               .position = {camera.position.x, camera.position.z},
                                                               .yaw = camera.yaw,
                                                               .seed = streamer->getSeed(),
-                                                              .clickTeleports = debugOverlay});
+                                                              .clickTeleports = debugOverlay},
+                                                             mapCursor);
             mapView = actions.view;
             mapTeleport = actions.teleport;
         }
