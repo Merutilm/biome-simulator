@@ -29,3 +29,8 @@ Esc 설정 (이동 탭: 바이옴·강·호수·유적으로 순간이동) · F3
 
 ## fonts
 res/fonts: Pretendard (SIL Open Font License 1.1, see Pretendard-LICENSE.txt)
+
+## materials
+materials/: 26 scanned surfaces from Poly Haven (CC0, see materials/LICENSE.txt). The build packs them together with the
+computed layers (tools/material_pack) into res/materials.bin: 32 layers of 1024 x 1024 texels, BC7 with mip levels, 85 MB.
+A new layer: MaterialLayers.hpp, scannedMaterialName (tools/material_pack) and MAT_* in shaders/include/materials.glsl.

@@ -40,6 +40,30 @@ if(NOT BIOME_SIM_RUN_DIR STREQUAL CMAKE_SOURCE_DIR)
     add_dependencies(BiomeSim BiomeSimResources)
 endif()
 
+# the surface materials, compressed once here instead of at every start (3 s on 16 threads)
+add_executable(BiomeSimMaterialPack
+        ${CMAKE_SOURCE_DIR}/tools/material_pack/main.cpp
+        ${CMAKE_SOURCE_DIR}/tools/material_pack/BlockCompression.cpp
+        ${CMAKE_SOURCE_DIR}/tools/material_pack/MaterialBake.cpp
+        ${CMAKE_SOURCE_DIR}/tools/material_pack/MaterialPack.cpp
+        ${CMAKE_SOURCE_DIR}/tools/material_pack/ScannedMaterial.cpp
+        ${CMAKE_SOURCE_DIR}/src/render/MaterialSet.cpp)
+target_include_directories(BiomeSimMaterialPack PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/extern/stb
+        ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include)
+# fast in debug builds, too
+target_compile_options(BiomeSimMaterialPack PRIVATE -O2)
+set_target_properties(BiomeSimMaterialPack PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tools)
+file(GLOB BIOME_SIM_SCANS CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/materials/*.jpg)
+add_custom_command(OUTPUT ${BIOME_SIM_RUN_DIR}/res/materials.bin
+        COMMAND BiomeSimMaterialPack ${CMAKE_SOURCE_DIR}/materials ${BIOME_SIM_RUN_DIR}/res/materials.bin
+        DEPENDS BiomeSimMaterialPack ${BIOME_SIM_SCANS}
+        COMMENT "Packing materials"
+        VERBATIM)
+add_custom_target(BiomeSimMaterials ALL DEPENDS ${BIOME_SIM_RUN_DIR}/res/materials.bin)
+add_dependencies(BiomeSim BiomeSimMaterials)
+
 # CPU tests of the pure functions (no Vulkan): cmake --build <dir> --target BiomeSimTests && ctest --test-dir <dir>
 enable_testing()
 add_executable(BiomeSimTests EXCLUDE_FROM_ALL

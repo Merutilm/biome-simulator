@@ -1947,6 +1947,27 @@ namespace merutilm::biome {
             fallen.barkColor = {0.44f, 0.39f, 0.37f};
             fallen.cave = true;
             fallen.kind = InstanceKind::DRY_ROCK;
+
+            // the scans closest to them. Birches, shrubs, cacti, corals and mushrooms keep the computed bark
+            for (TreeSpecies &t: v) if (t.rock) t.material = MaterialLayer::ROCK;
+            struct Skin {
+                uint32_t material;
+                std::vector<const char *> names;
+            };
+            const std::vector<Skin> skins = {
+                    {MaterialLayer::PINE_BARK, {"소나무", "가문비나무", "전나무", "낙엽송", "눈잣나무", "눈 덮인 가문비"}},
+                    {MaterialLayer::OAK_BARK, {"참나무", "주황 참나무", "이끼 낀 참나무", "아카시아", "건기 활엽수", "올리브나무", "버드나무", "은행나무", "쓰러진 통나무"}},
+                    {MaterialLayer::PALM_BARK, {"야자수", "유카", "나무고사리"}},
+                    {MaterialLayer::REDWOOD_BARK, {"세쿼이아", "낙우송", "사이프러스", "고사목", "유목"}},
+                    {MaterialLayer::PLANE_BARK, {"단풍나무", "붉은 단풍나무", "너도밤나무", "케이폭", "반얀나무", "맹그로브", "바오밥"}},
+                    {MaterialLayer::CHERRY_BARK, {"벚나무"}},
+                    {MaterialLayer::LIMESTONE, {"석회암", "종유석", "석순", "석주", "선돌", "돌기둥", "덮개돌", "부러진 돌기둥", "석재"}},
+                    {MaterialLayer::LAVA_ROCK, {"화산암", "현무암 주상절리"}},
+                    {MaterialLayer::SNOW, {"빙산", "고드름", "얼음 석순", "얼음 기둥"}},
+            };
+            for (const auto &[material, names]: skins) {
+                for (const char *name: names) std::ranges::find(v, std::string(name), &TreeSpecies::name)->material = material;
+            }
             return v;
         }();
         return species;

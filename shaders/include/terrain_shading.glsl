@@ -36,15 +36,16 @@ int biomeGroundLayer(uint biome) {
         case BIOME_BLACK_BEACH:
         case BIOME_DUNES:
         case BIOME_DESERT: return MAT_SAND;
-        case BIOME_RAINFOREST:
+        case BIOME_CANYON: return MAT_RED_SAND;
         case BIOME_CONIFEROUS:
-        case BIOME_AUTUMN:
         case BIOME_REDWOOD:
+        case BIOME_SNOWY_TAIGA: return MAT_FOREST_FLOOR;
+        case BIOME_RAINFOREST:
+        case BIOME_AUTUMN:
         case BIOME_BIRCH:
         case BIOME_GINKGO:
         case BIOME_DRY_FOREST:
         case BIOME_CLOUD_FOREST:
-        case BIOME_SNOWY_TAIGA:
         case BIOME_BAMBOO: return MAT_LITTER;
         case BIOME_FLOWER_MEADOW:
         case BIOME_HEATH:
@@ -64,19 +65,57 @@ int biomeGroundLayer(uint biome) {
         case BIOME_SNOW: return MAT_SNOW;
         case BIOME_SALT_FLAT:
         case BIOME_HOT_SPRINGS: return MAT_SALT;
-        case BIOME_VOLCANIC: return MAT_LAVA_ROCK;
+        case BIOME_VOLCANIC: return MAT_ASH;
         case BIOME_MOSS_TUNDRA:
         case BIOME_MOSS_FOREST:
         case BIOME_TEMPERATE_RAINFOREST:
         case BIOME_PEAT_BOG: return MAT_MOSS;
-        case BIOME_POLAR_DESERT:
-        case BIOME_GRAVEL_DESERT: return MAT_GRAVEL;
+        case BIOME_SWAMP:
+        case BIOME_MANGROVE: return MAT_MUD;
+        case BIOME_ALPINE: return MAT_SCREE;
+        case BIOME_POLAR_DESERT: return MAT_GRAVEL;
+        case BIOME_GRAVEL_DESERT: return MAT_PEBBLES;
+        case BIOME_BADLANDS:
+        case BIOME_RED_SAVANNA: return MAT_LATERITE;
         case BIOME_BAOBAB:
-        case BIOME_RED_SAVANNA:
         case BIOME_CACTUS_DESERT: return MAT_CRACKED;
         default: return MAT_SOIL;
     }
 }
+
+int biomeRockLayer(uint biome) {
+    switch (biome) {
+        case BIOME_CANYON:
+        case BIOME_BADLANDS:
+        case BIOME_TERRACE_STEPPE:
+        case BIOME_RED_SAVANNA: return MAT_BEDDED_ROCK;
+        case BIOME_DESERT:
+        case BIOME_DUNES:
+        case BIOME_OASIS:
+        case BIOME_CACTUS_DESERT:
+        case BIOME_GRAVEL_DESERT:
+        case BIOME_BAOBAB:
+        case BIOME_SAVANNA: return MAT_SANDSTONE;
+        case BIOME_VOLCANIC:
+        case BIOME_BLACK_BEACH: return MAT_LAVA_ROCK;
+        case BIOME_KARST:
+        case BIOME_CORAL_COAST:
+        case BIOME_MEDITERRANEAN: return MAT_LIMESTONE;
+        case BIOME_MOSS_FOREST:
+        case BIOME_CLOUD_FOREST:
+        case BIOME_RAINFOREST:
+        case BIOME_TEMPERATE_RAINFOREST: return MAT_MOSSY_ROCK;
+        default: return MAT_ROCK;
+    }
+}
+
+bool sandy(uint biome) {
+    int layer = biomeGroundLayer(biome);
+    return layer == MAT_SAND || layer == MAT_RED_SAND;
+}
+
+// how far away the ground has a relief of its own (m)
+const float RELIEF_DISTANCE = 16.0;
 
 // the rock of the caves, cave: caveShares there
 vec3 strataAlbedo(vec3 p, CaveShares cave) {
@@ -241,7 +280,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // leaf litter patches under broadleaf / mixed tree cover (near the camera, where trees stand)
     float litter = (layer0 != MAT_LITTER ? cover : 0.0) * (1.0 - siltW) * (1.0 - snowCover);
     if (litter > 0.0) litter *= smoothstep(0.0, 0.35, gradientNoise(vec3(p.xz / 7.0, 9.1), 107u));
-    ivec4 layers = ivec4(layer0, layer1, MAT_ROCK, snowCover > 0.0 ? MAT_SNOW : MAT_LITTER);
+
+    // where two biomes meet the rock of both lies side by side
+    bool foreign = bs.blend > 0.0 && gradientNoise(p / 5.0, 210u) * 0.7 + 0.5 < bs.blend;
+    int rockLayer = biomeRockLayer(foreign ? bs.secondary : bs.primary);
+    ivec4 layers = ivec4(layer0, layer1, rockLayer, snowCover > 0.0 ? MAT_SNOW : MAT_LITTER);
     float ground = (1.0 - rockW) * (1.0 - snowCover);
     vec4 weights = vec4(ground * (1.0 - blend) * (1.0 - 0.8 * litter), ground * blend * (1.0 - 0.8 * litter), rockW,
                         snowCover > 0.0 ? snowCover * (1.0 - rockW * 0.5) : ground * 0.8 * litter);
@@ -256,18 +299,49 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         float rubble = cave.granite * lying * smoothstep(-0.05, 0.25, gradientNoise(p / 11.0, 166u));
         bool molten = cave.lava > rubble;
         mossy = moss;
-        layers.xy = ivec2(MAT_MOSS, molten ? MAT_LAVA_ROCK : MAT_GRAVEL);
+        layers.xyz = ivec3(MAT_MOSS, molten ? MAT_LAVA_ROCK : MAT_GRAVEL,
+                           cave.basalt > 0.5 ? MAT_LAVA_ROCK : (cave.granite > 0.5 ? MAT_ROCK : MAT_LIMESTONE));
         weights = vec4(moss, molten ? cave.lava : rubble, 0.0, 0.0);
         weights.z = max(1.0 - weights.x - weights.y, 0.0);
         tint0 = mix(vec3(0.10, 0.17, 0.06), vec3(0.17, 0.20, 0.07), gradientNoise(p / 2.3, 167u) * 0.5 + 0.5);
         tint1 = molten ? vec3(0.085, 0.066, 0.060) : rockTint * 0.85;
     }
-    vec4 tints[4] = vec4[4](vec4(tint0, 1.0), vec4(tint1, 1.0), vec4(rockTint, 1.0), vec4(1.0, 1.0, 1.0, 0.0));
+    // fallen leaves take on something of the ground they lie on
+    vec4 lying = snowCover > 0.0 ? vec4(0.88, 0.90, 0.94, 1.0) : vec4(mix(vec3(0.085, 0.060, 0.030), tint0, 0.45), 1.0);
+    vec4 tints[4] = vec4[4](vec4(tint0, 1.0), vec4(tint1, 1.0), vec4(rockTint, 1.0), lying);
     float texDetail = textured && melt.cover <= 0.99 ? 1.0 - smoothstep(160.0, 260.0, relDistance) : 0.0;
     vec3 chunkPos = relPos + scene.cameraFrac.xyz;
-    Surface surf = triplanarMaterials(chunkPos, n, dpdx, dpdy, scene.cameraChunk.xyz, layers, weights, tints, texDetail,
+
+    // near the eye the ground really has the relief of its strongest material: hidden parts, shadows of single stones
+    vec3 texturePos = chunkPos;
+    float grainLight = 1.0;
+    float nearby = textured && melt.cover <= 0.99 ? 1.0 - smoothstep(RELIEF_DISTANCE * 0.6, RELIEF_DISTANCE, relDistance) : 0.0;
+    if (nearby > 0.0) {
+        int strongest = 0;
+        for (int l = 1; l < 4; ++l) if (weights[l] > weights[strongest]) strongest = l;
+        float share = weights[strongest] / max(dot(weights, vec4(1.0)), 1e-5);
+        Relief relief = reliefOf(layers[strongest], chunkPos, n, dpdx, dpdy, scene.cameraChunk.xyz, nearby * smoothstep(0.45, 0.7, share), true);
+        if (relief.depth > 0.001) {
+            float height;
+            texturePos = reliefPoint(relief, chunkPos, n, -relPos / max(relDistance, 1e-3), height);
+            if (KEY_ON) grainLight = mix(1.0, reliefShadow(relief, texturePos, height, n, KEY_DIR), nearby);
+        }
+    }
+    Surface surf = triplanarMaterials(texturePos, n, dpdx, dpdy, scene.cameraChunk.xyz, layers, weights, tints, texDetail,
                                       relDistance < 220.0);
     float roughness = surf.roughness;
+
+    // the ledges and cracks of far rock faces: the same scan, 8 times larger
+    float crag = textured && !deep ? rockW * (1.0 - snowCover) * smoothstep(50.0, 160.0, relDistance) * (1.0 - smoothstep(2500.0, 4000.0, relDistance)) : 0.0;
+    if (crag > 0.0) {
+        const int LARGER = 8;
+        vec4 untinted[4] = vec4[4](vec4(1.0), vec4(0.0), vec4(0.0), vec4(0.0));
+        Surface far = triplanarMaterials((chunkPos + 64.0 * vec3(scene.cameraChunk.xyz & (LARGER - 1))) / float(LARGER), n,
+                                         dpdx / float(LARGER), dpdy / float(LARGER), scene.cameraChunk.xyz >> 3,
+                                         ivec4(rockLayer, 0, 0, 0), vec4(1.0, 0.0, 0.0, 0.0), untinted, 1.0, true);
+        surf.albedo *= mix(vec3(1.0), far.albedo * mix(1.0, far.ao, 0.5), 0.8 * crag);
+        surf.normal = normalize(mix(surf.normal, far.normal, crag));
+    }
     vec3 albedo = mix(surf.albedo, canopy, canopyFar);
 
     // farther away the 2 m tiles would show as a grid: uneven ground from a noise that never repeats
@@ -374,7 +448,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // standing water in the hollows; sand lets it seep away
     float pool = 0.0;
     if (textured && rain.x > 0.0 && relDistance < 160.0) {
-        float seepage = mix(biomeGroundLayer(bs.primary) == MAT_SAND ? 1.0 : 0.0, biomeGroundLayer(bs.secondary) == MAT_SAND ? 1.0 : 0.0, bs.blend);
+        float seepage = mix(sandy(bs.primary) ? 1.0 : 0.0, sandy(bs.secondary) ? 1.0 : 0.0, bs.blend);
         pool = puddle(p, geomN.y, rain.x * (1.0 - seepage) * (1.0 - melt.cover)) * (1.0 - smoothstep(110.0, 160.0, relDistance));
     }
     wet *= 1.0 - underground;
@@ -399,11 +473,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float day = daylight(normalize(scene.sunDir.xyz));
     float facing = smoothstep(-0.05, 0.1, dot(geomN, sunDir));
     float ndl = max(dot(n, sunDir), 0.0) * facing;
-    float visibility = 1.0;
+    float visibility = mix(grainLight, 1.0, max(melt.cover, pool));
     // trace only where the sun could contribute (facing it, not deep under water, sun up)
     if (ndl > 0.0 && KEY_ON && (underground > 0.0 || p.y > SEA_LEVEL - 80.0) &&
         (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u) {
-        visibility = sunVisibility(inRelPos, geomN, sunDir);
+        visibility *= sunVisibility(inRelPos, geomN, sunDir);
     }
     if (visibility * ndl > 0.0) visibility *= cloudShadow(p, sunDir);
 

@@ -524,7 +524,7 @@ namespace merutilm::biome {
             // below 0.5: the shader still reads the kind of a plant
             const float bend = kind == InstanceKind::PLANT ? std::min(m.flexibility * in.stretch * in.stretch, 2.0f) / 5.0f : 0.0f;
             visible.push_back({distance, index, {glm::vec4(relChunk, in.yaw),
-                                       glm::vec4(in.scale, in.tint, static_cast<float>(kind) + bend, in.stretch)}});
+                                       glm::vec4(in.scale, 4.0f * static_cast<float>(species.material) + in.tint, static_cast<float>(kind) + bend, in.stretch)}});
         };
 
         if (!explicitInstances.empty()) {

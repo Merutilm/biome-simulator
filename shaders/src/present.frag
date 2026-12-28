@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // TAA output (scene + clouds + forest air) -> camera motion blur -> depth of field -> bloom -> sun glare and lens flare
 // -> eye adaptation exposure -> scotopic shift at night -> halation -> colour grading -> AgX
@@ -39,6 +39,10 @@ layout (location = 0) out vec4 outColor;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
+// contrast on top of the tone curve, 0 .. 1, and how much brighter the brightest parts get
+const float PUNCH = 0.45;
+const float LIFT = 1.07;
+
 /**
  * AgX (Troy Sobotka, polynomial fit by Benjamin Wrensch), result encoded for the display. Compared to ACES the shade keeps
  * its details and bright colours fade out late and evenly, sunlit ground does not turn into a white patch.
@@ -57,7 +61,11 @@ vec3 agx(vec3 hdr, float look) {
     vec3 c = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
     c = pow(max(c, vec3(0.0)), vec3(mix(1.0, 1.6, look)));
     c = max(mix(vec3(dot(c, LUMA)), c, mix(1.0, 1.35, look)), vec3(0.0));
-    return clamp(OUTSET * c, 0.0, 1.0);
+    c = clamp(OUTSET * c, 0.0, 1.0);
+
+    // the curve never quite reaches white: an S-curve around the middle, bright parts gain the most
+    c = mix(c, c * c * (3.0 - 2.0 * c), PUNCH * look);
+    return clamp(c * mix(1.0, LIFT, look), 0.0, 1.0);
 }
 
 float hash12(vec2 p) {
@@ -68,7 +76,7 @@ float hash12(vec2 p) {
 
 const vec3 BLOOM_DAY = vec3(1.15, 0.97, 0.90);
 const vec3 BLOOM_NIGHT = vec3(0.9, 2.2, 6.0);
-const float BLOOM_SATURATION = 2.4; // by day, 1: as in the scene
+const float BLOOM_SATURATION = 1.9; // by day, 1: as in the scene
 
 // out-of-focus ghost: a soft blob without an edge
 float ghost(vec2 d, float radius) {

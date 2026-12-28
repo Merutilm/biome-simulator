@@ -59,7 +59,7 @@ namespace merutilm::biome {
             bool taa = true;                  // temporal anti-aliasing
             float depthOfField = 0.2f;       // aperture (0 = off)
             float motionBlur = 0.5f;          // shutter fraction (0 = off)
-            float vignette = 0.6f;
+            float vignette = 0.35f;
             float filmGrain = 0.2f;
             bool colorGrading = true;
         } graphics;

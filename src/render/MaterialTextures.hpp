@@ -1,9 +1,10 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
-#include "MaterialBake.hpp"
+#include "MaterialSet.hpp"
 
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/ImageContext.hpp>
@@ -12,7 +13,7 @@ namespace vkh = merutilm::vkh;
 
 namespace merutilm::biome {
 
-    /** Owner of the GPU copies; set before the scene pipelines are created (their descriptors sample them). */
+    /** Owner of the GPU copies of MaterialSet; set before the scene pipelines are created (their descriptors sample them). */
     class MaterialTextures {
         vkh::Core &core;
         vkh::ImageContext albedo{};
@@ -20,7 +21,7 @@ namespace merutilm::biome {
         static MaterialTextures *current;
 
     public:
-        MaterialTextures(vkh::Engine &engine, vkh::WindowContext &wc, uint32_t size);
+        MaterialTextures(vkh::Engine &engine, vkh::WindowContext &wc);
 
         ~MaterialTextures();
 
@@ -33,5 +34,10 @@ namespace merutilm::biome {
         [[nodiscard]] const vkh::ImageContext &getSurface() const { return surface; }
 
         static MaterialTextures &get();
+
+    private:
+        /** Array picture of BC7 blocks with their mip levels (MaterialSet), ready to be sampled. */
+        vkh::ImageContext upload(vkh::CommandPool &commandPool, VkFormat format, const MaterialSet &set,
+                                 const std::vector<std::byte> &blocks) const;
     };
 } // namespace merutilm::biome

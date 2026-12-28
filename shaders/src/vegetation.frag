@@ -64,6 +64,7 @@ void main() {
     bool dry = (inKind & 256u) != 0u;
     float underground = inCave ? 1.0 : 0.0;
     uint card = inKind & 3u;
+    int material = int(inKind >> 9); // MAT_* of the bark or the rock
     // leaves carry crown-bent shading normals (both faces shade alike, the canopy reads as a volume): no flip
     vec3 albedo = inAlbedo * inAlbedo; // stored as sqrt (gamma 2)
     float roughness = leaf ? (grass ? 0.8 : 0.5) : 0.85;
@@ -114,8 +115,15 @@ void main() {
 
         // boulders: triplanar rock layer tinted by the vertex colour
         vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(0.0), vec4(0.0), vec4(0.0));
-        Surface srf = triplanarMaterials(chunkPos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz,
-                                         ivec4(MAT_ROCK, 0, 0, 0), vec4(1, 0, 0, 0), tints, texDetail, false);
+        vec3 texturePos = chunkPos;
+        float nearby = 1.0 - smoothstep(6.0, 10.0, distance);
+        if (nearby > 0.0) {
+            Relief relief = reliefOf(material, chunkPos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz, 0.7 * nearby, false);
+            float height;
+            if (relief.depth > 0.001) texturePos = reliefPoint(relief, chunkPos, n, -inRelPos / max(distance, 1e-3), height);
+        }
+        Surface srf = triplanarMaterials(texturePos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz,
+                                         ivec4(material, 0, 0, 0), vec4(1, 0, 0, 0), tints, texDetail, false);
         albedo = srf.albedo;
         n = srf.normal;
         roughness = srf.roughness;
@@ -138,32 +146,22 @@ void main() {
         float moss = inCave || inAlbedo.b > 0.8 ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
         albedo = mix(albedo, vec3(0.10, 0.16, 0.05), moss * 0.7);
     } else if (inMaterial == MATERIAL_BARK) {
-        if (abs(n.y) < 0.75 && texDetail > 0.0) {
-            // bark texture, two vertical projections (u around the stem, v up): 0.5 m x 1.6 m tiles
-            vec2 wxz = pow(abs(n.xz), vec2(4.0));
-            wxz /= wxz.x + wxz.y + 1e-5;
-            vec2 scale = vec2(128.0, 40.0) / 64.0;
-            vec2 uvX = vec2(chunkPos.z, chunkPos.y) * scale;
-            vec2 uvZ = vec2(chunkPos.x, chunkPos.y) * scale;
-            vec4 ax = texture(matAlbedo, vec3(uvX, float(MAT_BARK)));
-            vec4 az = texture(matAlbedo, vec3(uvZ, float(MAT_BARK)));
-            vec4 sx = texture(matSurface, vec3(uvX, float(MAT_BARK)));
-            vec4 sz = texture(matSurface, vec3(uvZ, float(MAT_BARK)));
-            vec3 tex = ax.rgb * wxz.x + az.rgb * wxz.y;
-            albedo *= mix(vec3(1.0), tex / max(materialMean(MAT_BARK), vec3(0.02)), texDetail);
-            // the same bark again, 3.2 x wider and 4 x taller: deep furrows between the ridges of thick trunks
-            vec2 coarse = vec2(40.0, 10.0) / 64.0;
-            vec4 cx = texture(matSurface, vec3(vec2(chunkPos.z, chunkPos.y) * coarse, float(MAT_BARK)));
-            vec4 cz = texture(matSurface, vec3(vec2(chunkPos.x, chunkPos.y) * coarse, float(MAT_BARK)));
-            // whiteout onto the two vertical projections
-            vec2 tx = ((sx.xy * 2.0 - 1.0) * 1.5 + (cx.xy * 2.0 - 1.0) * 1.3) * texDetail;
-            vec2 tz = ((sz.xy * 2.0 - 1.0) * 1.5 + (cz.xy * 2.0 - 1.0) * 1.3) * texDetail;
-            vec3 nx = vec3(tx + n.zy, abs(n.x) * sign(n.x));
-            vec3 nz = vec3(tz + n.xy, abs(n.z) * sign(n.z));
-            n = normalize(nx.zyx * wxz.x + nz.xyz * wxz.y);
-            cavity = mix(1.0, sx.a * cx.a * wxz.x + sz.a * cz.a * wxz.y, texDetail);
-            albedo *= mix(1.0, cavity, 0.5);
-            roughness = 0.9;
+        if ((abs(n.y) < 0.75 || material != MAT_BARK) && texDetail > 0.0) {
+            // furrows that hide each other near the eye
+            vec3 texturePos = chunkPos;
+            float nearby = 1.0 - smoothstep(5.0, 9.0, distance);
+            if (nearby > 0.0) {
+                Relief relief = reliefOf(material, chunkPos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz, nearby, false);
+                float height;
+                if (relief.depth > 0.001) texturePos = reliefPoint(relief, chunkPos, n, -inRelPos / max(distance, 1e-3), height);
+            }
+            vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(0.0), vec4(0.0), vec4(0.0));
+            Surface srf = triplanarMaterials(texturePos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz,
+                                             ivec4(material, 0, 0, 0), vec4(1, 0, 0, 0), tints, texDetail, false);
+            albedo = srf.albedo * mix(1.0, srf.ao, 0.5);
+            n = srf.normal;
+            cavity = srf.ao;
+            roughness = mix(0.9, srf.roughness, texDetail);
         } else if (abs(n.y) >= 0.75) {
             // horizontal bark-material surfaces (mushroom caps, gill undersides): soft mottling
             albedo *= 0.85 + 0.3 * (gradientNoise(pw * 2.2, 203u) * 0.5 + 0.5);

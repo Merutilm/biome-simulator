@@ -592,8 +592,8 @@ namespace merutilm::biome {
     float BiomeSimApp::dreamyLight() const {
         const float sun = sunDirection().y;
 
-        // 0.35 at noon
-        const float low = 1.0f - 0.65f * glm::smoothstep(0.12f, 0.5f, sun);
+        // 0.65 at noon
+        const float low = 1.0f - 0.35f * glm::smoothstep(0.12f, 0.5f, sun);
         const float day = glm::mix(0.35f, low, glm::smoothstep(-0.2f, -0.05f, sun));
         const auto top = static_cast<float>(mistLevel - camera.position.y);
         const float mist = mistLevel > 0.0f ? 0.8f * glm::smoothstep(-40.0f, 10.0f, top) : 0.0f;
@@ -942,7 +942,7 @@ namespace merutilm::biome {
         }
         {
             PostSettings post;
-            post.bloom = settings.graphics.bloom ? 0.05f * settings.graphics.bloomStrength : 0.0f;
+            post.bloom = settings.graphics.bloom ? 0.08f * settings.graphics.bloomStrength : 0.0f;
             post.glare = settings.graphics.glareStrength;
             post.lensFlare = settings.graphics.lensFlare ? 1.0f : 0.0f;
             post.autoExposure = settings.graphics.autoExposure;

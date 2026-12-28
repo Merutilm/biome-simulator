@@ -45,7 +45,7 @@ namespace merutilm::biome {
     } // namespace
 
     void BiomeRenderer::init() {
-        materials = std::make_unique<MaterialTextures>(engine, wc, 512);
+        materials = std::make_unique<MaterialTextures>(engine, wc);
         giVolume = std::make_unique<GiVolume>(engine, wc);
         surfaceCache = std::make_unique<SurfaceCache>(engine);
         fallingWater = std::make_unique<FallingWater>(engine);

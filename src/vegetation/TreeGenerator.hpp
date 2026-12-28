@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "../render/MaterialLayers.hpp"
 #include "../terrain/BiomeTable.hpp"
 #include <glm/glm.hpp>
 
@@ -72,6 +73,7 @@ namespace merutilm::biome {
         float slenderness = 45;               // most height / trunk diameter (single-stem trees, no palms)
         glm::vec3 barkColor = {0.30f, 0.24f, 0.18f};
         bool birchBark = false;               // white bark with dark lenticel bands
+        uint32_t material = MaterialLayer::BARK; // MaterialLayer of the bark, or of the rock
         // leaves
         glm::vec3 leafColor = {0.20f, 0.36f, 0.10f};
         float leafSize = 0.16f;               // m (half length)

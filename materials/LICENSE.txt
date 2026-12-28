@@ -1,0 +1,7 @@
+Scanned surface materials from Poly Haven (https://polyhaven.com), licence CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/). 1K JPG, unchanged; each material as
+<name>_albedo.jpg   (diffuse)
+<name>_normal.jpg   (nor_gl: OpenGL convention, green points up)
+<name>_arm.jpg      (red: ambient occlusion, green: roughness, blue: metal)
+<name>_height.jpg   (displacement)
+Page of a material: https://polyhaven.com/a/<name>
