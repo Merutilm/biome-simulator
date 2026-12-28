@@ -29,6 +29,7 @@ layout (push_constant) uniform Push {
 
 const float SEA = 0.0;
 const int SIDE = 9; // the group and one more row and column, for the slope
+shared float lava[SIDE * SIDE];
 shared vec2 columns[SIDE * SIDE]; // ground height, water level (far below the ground: dry)
 
 void main() {
@@ -38,7 +39,8 @@ void main() {
         float unusedMountain;
         InlandWater water;
         float height = baseHeightWater(at, seed, unusedMountain, water);
-        float level = water.kind != WATER_NONE && water.weight > 0.0 ? water.level : -1e9;
+        float level = water.kind != WATER_NONE && water.kind != WATER_LAVA && water.weight > 0.0 ? water.level : -1e9;
+        lava[k] = water.kind == WATER_LAVA ? water.weight : 0.0;
         columns[k] = vec2(height, height < SEA ? max(level, SEA) : level);
     }
     barrier();
@@ -65,6 +67,8 @@ void main() {
         color = mix(color, mix(canopyColor(biome.primary), canopyColor(biome.secondary), biome.blend), 0.5 * cover);
         color = mix(color, mix(vec3(0.32, 0.30, 0.28), vec3(0.46, 0.19, 0.10), badlandsWeight(biome)), smoothstep(0.8, 0.55, upY));
         color = mix(color, vec3(0.86, 0.89, 0.94), smoothstep(-6.0, -11.0, biome.temperature) * smoothstep(0.45, 0.7, upY));
+        color = mix(color, vec3(0.95, 0.24, 0.03), lava[own]);
+        relief = 1.0 - 0.8 * lava[own];
     }
 
     // a wide spacing flattens the slopes: exaggerated on small scales

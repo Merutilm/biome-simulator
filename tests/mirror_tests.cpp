@@ -501,6 +501,8 @@ namespace {
                 {"waterfall", [=] { return seen(findWaterfall(seed, HERE, EYE)); }},
                 {"river", [=] { return stood(findWaterSpot(seed, HERE, calc::InlandWater::RIVER, EYE, 100.0f)); }},
                 {"lake", [=] { return stood(findWaterSpot(seed, HERE, calc::InlandWater::LAKE, EYE, 100.0f)); }},
+                {"volcano", [=] { return seen(findCrater(seed, HERE, true, EYE)); }},
+                {"crater lake", [=] { return seen(findCrater(seed, HERE, false, EYE)); }},
                 {"valley", [=] { return seen(findValley(seed, HERE, 45.0f)); }},
                 {"rock wall", [=] { return seen(findRockWall(seed, HERE, 70.0f)); }},
                 {"cave mouth", [=] { return seen(findCaveMouth(seed, HERE, EYE)); }},

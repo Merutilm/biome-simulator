@@ -505,6 +505,12 @@ const uint WATER_NONE = 0u;
 const uint WATER_RIVER = 2u;
 const uint WATER_LAKE = 3u;
 
+// no water: the ground itself is molten there as far as the weight says
+const uint WATER_LAVA = 4u;
+
+// a lake in a volcano
+const uint WATER_CRATER = 5u;
+
 struct InlandWater {
     float level;  // water surface height
     float weight; // > 0: draw the water surface here (the carved ground hides it where it is above the level)
@@ -971,7 +977,8 @@ float roomBesideLakes(vec2 xz, uint seed) {
 }
 
 /** Middle and radius of the volcano of a square: the one of three random places that is farthest from the lakes. */
-float volcanoPlace(ivec2 square, float widest, uint seed, out vec2 centre) {
+float volcanoPlace(ivec2 square, uint seed, out vec2 centre) {
+    float widest = 1900.0 + 2300.0 * diceShare(hashLattice(ivec3(square.x, 29, square.y), seed + 180u), 0u, 255u);
     float room = -1.0;
     centre = vec2(1e9);
     [[dont_unroll]] for (int i = 0; i < 3; ++i) {
@@ -988,25 +995,86 @@ float volcanoPlace(ivec2 square, float widest, uint seed, out vec2 centre) {
     return min(room, widest);
 }
 
+// what the crater of a large volcano holds
+const uint CRATER_DRY = 0u;
+const uint CRATER_LAKE = 1u;
+const uint CRATER_LAVA = 2u;
+
+// the lake or the lava fills the crater as far as CRATER_POND of the way to its rim, the ground is shaped up to CRATER_REACH
+const float CRATER_POND = 0.62;
+const float CRATER_REACH = 1.8;
+
+/** The large volcano at a point. */
+struct Volcano {
+    // m, a crater that holds something is left out: craterGround
+    float relief;
+
+    // 0 .. 1, where lava flows down the flank
+    float lava;
+
+    // CRATER_DRY too where no crater is near
+    uint kind;
+
+    // way from the middle of the crater to its rim, 1: on the rim
+    float share;
+
+    // of the crater, m
+    vec2 centre;
+    float rim;
+    float depth;
+    float radius;
+};
+
+const Volcano NO_VOLCANO = Volcano(0.0, 0.0, CRATER_DRY, 1e9, vec2(0.0), 0.0, 0.0, 1.0);
+
+/**
+ * 0 .. 1: the lava of an active volcano, one to four winding streams from below the rim down the flank. side: direction from
+ * the middle, away: m, r: share of the way to the foot, mouth: that of the rim, dice: of the volcano. bank: m, the walls of
+ * cooled lava beside them; beside: 0 .. 1, no ravines there.
+ */
+float lavaStreams(vec2 side, float away, float r, float mouth, uint dice, inout float bank, inout float beside) {
+    const int count = 1 + int((dice >> 8) & 3u);
+    float lava = 0.0;
+    [[dont_unroll]] for (int j = 0; j < count; ++j) {
+        uint h = hashLattice(ivec3(j, 36, int(dice >> 12)), dice);
+        float slice = float(j) + 0.5;
+        float bend = 0.55 * gradientNoise(vec3(2.3 * r, slice, 44.5), dice) + 0.09 * gradientNoise(vec3(11.0 * r, slice, 45.5), dice);
+        float angle = 6.2831853 * diceShare(h, 0u, 1023u) + bend;
+        vec2 way = vec2(cos(angle), sin(angle));
+        float end = mouth + (1.0 - mouth) * (0.35 + 0.5 * diceShare(h, 10u, 255u));
+        float run = smoothstep(mouth * 1.01, mouth * 1.12, r) * (1.0 - smoothstep(end - 0.12, end, r));
+        float width = (9.0 + 20.0 * diceShare(h, 18u, 255u)) * (0.7 + r) * run;
+        if (width > 2.0 && dot(side, way) > 0.0) {
+            float x = abs(side.x * way.y - side.y * way.x) * away / width;
+            lava = max(lava, 1.0 - smoothstep(0.75, 1.15, x));
+            bank = max(bank, 0.13 * width * smoothstep(0.9, 1.5, x) * (1.0 - smoothstep(1.5, 3.2, x)));
+            beside = max(beside, run * (1.0 - smoothstep(2.5, 6.0, x)));
+        }
+    }
+    return lava;
+}
+
 /**
  * The large volcanoes: at most one per square, anywhere in it, few where the crowd is thin. Two random numbers of its own
  * make each one a wide shield or a steep cone, round or long, with a small crater or a caldera whose rim may have fallen on
- * one side, and give it its own ravines. Up to 1200 m high; none reaches a lake.
+ * one side, and give it its own ravines. A third says what the
+ * crater holds: a lake, lava or nothing. Up to 1200 m high; none reaches another lake.
  */
-float greatVolcanoRelief(vec2 xz, uint seed) {
+Volcano greatVolcano(vec2 xz, uint seed) {
     float crowd = clamp(0.75 + 0.6 * gradientNoise(vec3(xz / 34000.0, 40.5), seed + 180u), 0.5, 1.0);
     float uneven = 0.14 * gradientNoise(vec3(xz / 1100.0, 40.5), seed + 180u);
 
     // no foot is wider than half a square: only the four nearest squares reach here
     ivec2 first = ivec2(floor(xz / VOLCANO_CELL - 0.5));
-    float highest = 0.0;
+    Volcano volcano = NO_VOLCANO;
     [[dont_unroll]] for (int i = 0; i < 4; ++i) {
         ivec2 square = first + ivec2(i & 1, i >> 1);
         uint h = hashLattice(ivec3(square.x, 14, square.y), seed + 180u);
         uint k = hashLattice(ivec3(square.x, 29, square.y), seed + 180u);
+        uint t = hashLattice(ivec3(square.x, 31, square.y), seed + 180u);
         float chance = diceShare(h, 20u, 1023u);
         vec2 centre = vec2(1e9);
-        float radius = chance < crowd ? volcanoPlace(square, 1900.0 + 2300.0 * diceShare(k, 0u, 255u), seed, centre) : 0.0;
+        float radius = chance < crowd ? volcanoPlace(square, seed, centre) : 0.0;
         vec2 o = xz - centre;
         float away = length(o);
         if (radius > 800.0 && away < 0.5 * VOLCANO_CELL) {
@@ -1020,26 +1088,45 @@ float greatVolcanoRelief(vec2 xz, uint seed) {
             float lobes = clamp(1.0 + 0.45 * gradientNoise(vec3(1.2 * side, 3.5), k) + uneven, 0.75, 1.3);
             float r = length(q) / (radius * lobes);
             if (r < 1.0) {
-                float mouth = 0.045 + 0.30 * wide * wide * wide;
+                float holds = diceShare(t, 0u, 255u);
+                uint kind = crowd - chance < 0.075 ? CRATER_DRY : holds < 0.36 ? CRATER_LAVA : holds < 0.70 ? CRATER_LAKE : CRATER_DRY;
+                float mouth = max(0.045 + 0.30 * wide * wide * wide, kind == CRATER_DRY ? 0.0 : 150.0 / radius);
                 float bend = 0.45 + 0.45 * form;
                 float cone = 1.0 - max(r, mouth);
 
                 // m; a wide crater is a caldera with a level floor
                 float height = (0.12 + 0.17 * form) * radius / sqrt(stretch);
                 float depth = min(0.4 * mouth * radius / stretch, 0.35 * height);
-                float fallen = max(3.0 * diceShare(h, 8u, 15u) - 2.0, 0.0) * smoothstep(0.2, 0.9, dot(side, along)) *
+                float fallen = kind != CRATER_DRY ? 0.0 : max(3.0 * diceShare(h, 8u, 15u) - 2.0, 0.0) * smoothstep(0.2, 0.9, dot(side, along)) *
                                      (1.0 - smoothstep(mouth, 3.5 * mouth, r));
                 float crater = depth * max(1.0 - smoothstep(0.35 * mouth, mouth, r), fallen);
                 float ravine = abs(gradientNoise(vec3(side * (3.0 + 4.5 * diceShare(h, 4u, 15u)), 41.5 + 3.0 * r), h));
-                float flank = (0.10 + 0.32 * diceShare(h, 0u, 15u)) * (ravine - 0.2) * smoothstep(mouth, mouth + 0.3, r) * cone;
+
+                // the ravines end at the streams of lava
+                float bank = 0.0, beside = 0.0;
+                float lava = kind == CRATER_LAVA ? lavaStreams(side, away, r, mouth, t, bank, beside) : 0.0;
+                float flank = (1.0 - beside) * (0.10 + 0.32 * diceShare(h, 0u, 15u)) * (ravine - 0.2) * smoothstep(mouth, mouth + 0.3, r) * cone;
 
                 // lower where the crowd thins out: a volcano on that line is not cut in half
                 float grown = smoothstep(0.0, 0.15, crowd - chance);
-                highest = max(highest, grown * (height * (cone * (1.0 - bend + bend * cone) + flank) - crater));
+                float whole = grown * (height * (cone * (1.0 - bend + bend * cone) + flank) + bank);
+                float relief = kind == CRATER_DRY ? whole - grown * crater : whole;
+                if (relief > volcano.relief) {
+                    volcano.relief = relief;
+                    volcano.lava = lava * smoothstep(0.4, 0.6, grown);
+                }
+                if (kind != CRATER_DRY && r / mouth < volcano.share) {
+                    volcano.kind = kind;
+                    volcano.share = r / mouth;
+                    volcano.centre = centre;
+                    volcano.rim = grown * height * (1.0 - mouth) * (1.0 - bend * mouth);
+                    volcano.depth = grown * depth;
+                    volcano.radius = mouth * radius;
+                }
             }
         }
     }
-    return highest;
+    return volcano;
 }
 
 /** Swarms of small cones of cinders, 30 - 250 m high, each with a random number of its own. */
@@ -1068,9 +1155,10 @@ float cinderConeRelief(vec2 xz, uint seed) {
 }
 
 /** Volcanoes of the volcanic zones; the small ones stand between and on the feet of the large ones. */
-float volcanoRelief(vec2 xz, uint seed) {
-    float great = greatVolcanoRelief(xz, seed);
-    return great + cinderConeRelief(xz, seed) * (1.0 - smoothstep(150.0, 600.0, great));
+Volcano volcanoAt(vec2 xz, uint seed) {
+    Volcano volcano = greatVolcano(xz, seed);
+    volcano.relief += cinderConeRelief(xz, seed) * (1.0 - smoothstep(150.0, 600.0, volcano.relief)) * (1.0 - volcano.lava);
+    return volcano;
 }
 
 // Dunes: winding crests across the wind, gentle on its side and steep in its lee, with small ones on their backs.
@@ -1313,6 +1401,47 @@ Cliff cliffAt(vec2 xz, float low, float mountain, float waterWeight, float regio
 /** The height at a cliff whose low is the ground at its foot. */
 float cliffHeight(Cliff cliff) { return cliff.low + cliff.rise * smoothstep(-4.0, 4.0, cliff.line.distance); }
 
+/** 0 .. 1: shallow sea around the continents, then the slope down to the deep sea floor. */
+float shelfShare(Continent at) { return smoothstep(-0.1, 0.2, -at.ocean); }
+
+/** A crater with a lake or lava. */
+struct Crater {
+    // Volcano::share, > CRATER_REACH: none near
+    float share;
+
+    // of the rim, m
+    float radius;
+
+    // m, of the water or the lava
+    float level;
+    bool lava;
+};
+
+const Crater NO_CRATER = Crater(1e9, 1.0, 0.0, false);
+
+/** m, the water or the lava in the crater; far below the ground where the land around the volcano cannot hold it. */
+float craterLevel(Volcano volcano, uint seed) {
+    Continent at = continent(volcano.centre, seed);
+    ZoneGround ground = zoneGround(volcano.centre, seed);
+    float mountain, level;
+    float land = rawLand(volcano.centre, at, seed, mountain, level);
+    bool holds = land > 25.0 && shelfShare(at) <= 0.0 && ground.biome == BIOME_VOLCANIC && ground.fade > 0.95;
+    return holds ? land + at.plateau + ground.fade * volcano.rim - 0.6 * volcano.depth : -1e9;
+}
+
+/** The ground in and around a crater: a level floor or the bed of the lake, walls, and a rim that is nowhere too low. */
+float craterGround(Crater crater, float height) {
+    float s = crater.share;
+    if (s >= CRATER_REACH) return height;
+    if (s < CRATER_POND) {
+        float deep = s / CRATER_POND;
+        return crater.level - (crater.lava ? 0.0 : (2.0 + 0.12 * crater.radius) * (1.0 - deep * deep));
+    }
+    float beach = crater.level + 0.25 * (s - CRATER_POND) * crater.radius;
+    float dam = crater.level + 6.0 - 0.6 * max(s - 1.0, 0.0) * crater.radius - 1000.0 * smoothstep(1.4, CRATER_REACH, s);
+    return max(mix(min(beach, height), height, smoothstep(CRATER_POND, 1.0, s)), min(beach, dam));
+}
+
 /** The land before the water runs over it. */
 struct DryLand {
     float height;
@@ -1327,6 +1456,10 @@ struct DryLand {
 
     // the rock wall, which the height has already
     Cliff wall;
+    Crater crater;
+
+    // Volcano.lava
+    float lava;
 };
 
 /** With the rock walls and volcanoes, without the other cliffs and the relief of the zones; not yet below the sea (shelfShare). */
@@ -1334,22 +1467,56 @@ DryLand dryLand(vec2 xz, Continent at, uint seed) {
     DryLand land;
     float height = rawLand(xz, at, seed, land.mountain, land.level);
     land.ground = NO_ZONE;
+    land.crater = NO_CRATER;
+    land.lava = 0.0;
     if (height > -31.0) {
         land.ground = zoneGround(xz, seed);
         if (land.ground.biome == BIOME_VOLCANIC && land.ground.fade > 0.0) {
-            height += land.ground.fade * smoothstep(4.0, 25.0, height) * volcanoRelief(xz, seed);
+            float share = land.ground.fade * smoothstep(4.0, 25.0, height);
+            Volcano volcano = volcanoAt(xz, seed);
+            height += share * volcano.relief;
+            land.lava = volcano.lava * smoothstep(0.9, 1.0, share);
+            if (volcano.kind != CRATER_DRY && volcano.share < CRATER_REACH) {
+                float level = craterLevel(volcano, seed);
+                if (level > 0.0) land.crater = Crater(volcano.share, volcano.radius, level, volcano.kind == CRATER_LAVA);
+                else height -= share * volcano.depth * (1.0 - smoothstep(0.35, 1.0, volcano.share));
+            }
         }
     }
     height += at.plateau;
     WallPlace place = wallPlace(xz, seed);
     land.region = place.region;
     land.wall = rockWall(xz, height, land.level, place, seed);
-    land.height = cliffHeight(land.wall);
+    land.wall.rise *= smoothstep(1.2, CRATER_REACH, land.crater.share);
+    land.height = craterGround(land.crater, cliffHeight(land.wall));
     return land;
 }
 
-/** 0 .. 1: shallow sea around the continents, then the slope down to the deep sea floor. */
-float shelfShare(Continent at) { return smoothstep(-0.1, 0.2, -at.ocean); }
+/** Water or lava in the crater and the lava on the flanks; no river runs into a crater. fall: the waterfall of carveWater. */
+void fillCrater(DryLand land, inout float height, inout InlandWater water, inout Cliff fall) {
+    float s = land.crater.share;
+    float lava = land.lava * (1.0 - water.weight);
+    if (s < CRATER_REACH) {
+        height = mix(land.height, height, smoothstep(1.4, CRATER_REACH, s));
+        water = InlandWater(-1e9, 0.0, WATER_NONE, 0.0, vec2(0.0));
+        water.reach = 1.0 - smoothstep(1.4, CRATER_REACH, s);
+        fall = NO_CLIFF;
+        if (land.crater.lava) {
+            lava = max(lava, 1.0 - smoothstep(CRATER_POND, CRATER_POND + 0.05, s));
+        } else if (s < 0.85) {
+            water.kind = WATER_CRATER;
+            water.level = land.crater.level;
+            water.weight = 1.0 - smoothstep(0.72, 0.85, s);
+        }
+    }
+    if (lava > 0.0) {
+        water.kind = WATER_LAVA;
+        water.level = height;
+        water.weight = lava;
+        water.reach = 1.0;
+        water.flow = vec2(0.0);
+    }
+}
 
 #ifdef WATER_NET_BINDING
 /** Height of the terrain without its 3D noise. cliff: for the wall, which the height only has as a steep ramp. */
@@ -1363,6 +1530,7 @@ float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater wa
     float shelf = shelfShare(at);
     float height = mix(land.height, -220.0, shelf);
     height = carveWater(xz, height, seed, water, cliff);
+    fillCrater(land, height, water, cliff);
     if (ground.fade > 0.0) {
         height = zoneRelief(xz, height, mix(steepenShore(land.level + plateauSwell(xz, at.plateau, seed)) + at.plateau, -220.0, shelf), water.reach, ground, seed);
     }

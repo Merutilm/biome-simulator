@@ -50,6 +50,9 @@ namespace merutilm::biome::calc {
 
             // 0 .. 1, how much water the square gives
             float rain = 0;
+
+            // in a crater with a lake or lava: no water runs in or out
+            bool crater = false;
         };
 
         /** Where the water of a node goes. */
@@ -117,12 +120,13 @@ namespace merutilm::biome::calc {
             return at.x >= -margin && at.y >= -margin && at.x < TILE_NODES + margin && at.y < TILE_NODES + margin;
         }
 
-        /** The ground the water runs on: without rivers, with the rock walls. wall: Node::wall. */
-        float groundAt(const glm::vec2 xz, const uint32_t seed, float *wall = nullptr) {
+        /** The ground the water runs on: without rivers, with the rock walls. wall, crater: of Node. */
+        float groundAt(const glm::vec2 xz, const uint32_t seed, float *wall = nullptr, bool *crater = nullptr) {
             const Continent at = continent(xz, seed);
             const DryLand land = dry_land(xz, at, seed);
             const float shelf = shelf_share(at);
             if (shelf > 0.0f) return glm::mix(land.height, -220.0f, shelf);
+            if (crater != nullptr) *crater = land.crater.share < CRATER_REACH;
             if (wall != nullptr && land.wall.wall > 60.0f) *wall = land.wall.line.distance;
             return land.height;
         }
@@ -171,11 +175,15 @@ namespace merutilm::biome::calc {
                         const glm::vec2 shift = glm::vec2(static_cast<float>(h & 255u), static_cast<float>((h >> 8) & 255u)) / 255.0f;
                         const glm::vec2 xz = (glm::vec2(square) + 0.22f + 0.56f * shift) * NODE_SPACING;
                         float wall = 1e9f;
-                        const float height = groundAt(xz, seed, &wall);
-                        if (height < node.height) node = {.xz = xz, .height = height, .wall = wall};
+                        bool crater = false;
+                        const float height = groundAt(xz, seed, &wall, &crater);
+
+                        // rather beside a crater than in it
+                        const bool better = node.crater == crater ? height < node.height : node.crater;
+                        if (k == 0 || better) node = {.xz = xz, .height = height, .wall = wall, .crater = crater};
                     }
                 }
-                node.rain = node.height < 0.0f ? 0.0f : glm::smoothstep(0.12f, 0.32f, climate_humidity(node.xz, seed)) + (node.lake > 0.0f ? LAKE_WATER : 0.0f);
+                node.rain = node.height < 0.0f || node.crater ? 0.0f : glm::smoothstep(0.12f, 0.32f, climate_humidity(node.xz, seed)) + (node.lake > 0.0f ? LAKE_WATER : 0.0f);
             }
             return nodes;
         }
@@ -188,6 +196,7 @@ namespace merutilm::biome::calc {
         /** Whether water may run from a node to its neighbour. No two of these ways cross. */
         bool passable(const Around<Node> &nodes, const glm::ivec2 from, const glm::ivec2 side) {
             const Node &a = nodes[from], &b = nodes[from + side];
+            if (a.crater || b.crater) return false;
             if (side.x != 0 && side.y != 0) {
                 // of the diagonals of a square the one with the lowest node
                 const float other = std::min(nodes[from + glm::ivec2(side.x, 0)].height, nodes[from + glm::ivec2(0, side.y)].height);

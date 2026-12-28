@@ -36,13 +36,18 @@ void main() {
         water.level = height - 3.0;
         water.weight = 0.0;
     }
+    float lava = water.kind == WATER_LAVA ? water.weight : 0.0;
+    if (lava > 0.0) {
+        water.level = height - 3.0;
+        water.weight = 0.0;
+    }
     ivec2 slot = texel & (SURFACE_SIZE - 1);
     imageStore(outHeights, ivec3(slot, 2 * level), vec4(height));
     imageStore(outHeights, ivec3(slot, 2 * level + 1), vec4(water.level));
     float landLevel;
     float temperatureSea = climateTemperatureSea(xz, seed, landLevel);
-    imageStore(outClimate, ivec3(slot, level), vec4(temperatureSea, climateHumidity(xz, seed), mountain, water.weight));
+    imageStore(outClimate, ivec3(slot, level), vec4(temperatureSea, climateHumidity(xz, seed), mountain, water.weight - lava));
     if (level < FLOW_LEVELS) imageStore(outClimate, ivec3(slot, 2 * SURFACE_LEVELS + level), vec4(water.flow, 0.0, 0.0));
     BiomeZone zone = zoneAt(xz, landLevel, seed);
-    imageStore(outClimate, ivec3(slot, SURFACE_LEVELS + level), vec4(float(zone.first), float(zone.second), zone.blend, zone.level));
+    imageStore(outClimate, ivec3(slot, SURFACE_LEVELS + level), vec4(float(zone.first + (water.kind == WATER_CRATER ? CRATER_TEXEL : 0u)), float(zone.second), zone.blend, zone.level));
 }

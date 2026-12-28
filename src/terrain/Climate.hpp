@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -150,7 +150,10 @@ namespace merutilm::biome {
             consider(Biome::ALPINE, glm::smoothstep(0.62f, 0.5f, upY) * glm::smoothstep(15.0f, 30.0f, height));
             const bool peat = (zone.first.swampy ? zone.first : zone.second).biome == Biome::PEAT_BOG;
             consider(peat ? Biome::PEAT_BOG : Biome::SWAMP, calc::swamp_weight(height, zone.swamp));
-            if (water.weight > 0.15f && height > 3.0f) {
+
+            // in a crater the shore is of the same ash as the ground
+            const bool ash = water.kind == calc::InlandWater::CRATER || water.kind == calc::InlandWater::LAVA;
+            if (water.weight > 0.15f && !ash && height > 3.0f) {
                 const BiomeSample bank = shore_sample(column, tEff);
                 const float share = glm::smoothstep(0.15f, 0.5f, water.weight) * (1.0f - glm::smoothstep(8.0f, 14.0f, height - water.level));
                 if (bank.primary != Biome::COAST) consider(bank.primary, share * (1.0f - bank.blend));

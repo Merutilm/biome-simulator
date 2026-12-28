@@ -187,7 +187,7 @@ namespace merutilm::biome {
         void moveToBiome(const char *spec);
 
         /**
-         * Camera eyeHeight above the ground at the nearest spot of the place: a name of BIOME_NAMES, "ruin", "river"
+         * Camera eyeHeight above the ground at the nearest spot of the place: a name of BIOME_NAMES, "ruin", "volcano", "crater-lake", "river"
          * or "lake" (with "-frozen": frozen water). false: none within reach, the camera stays.
          */
         bool teleport(const char *place, float eyeHeight);

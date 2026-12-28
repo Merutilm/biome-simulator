@@ -244,41 +244,57 @@ const uint LAVA_SPARKS = 5400u;
 const uint SPARKS_PER_BURST = 15u;
 const float LAVA_BOX = 38.0;
 
-/** Drops spat out of the lava: every burst picks a place on the lava around the camera, its drops fly in arcs and cool down. */
-void lavaSpark(uint id, vec2 corner, vec3 cam, CaveShares cave) {
-    float t = scene.cameraFrac.w;
-    uint burst = id / SPARKS_PER_BURST;
-    vec3 b = hash3(burst ^ 0x3C6EF372u);
-    float period = 1.8 + 2.6 * b.x;
-    float turn = floor(t / period + b.y);
-    float age = (fract(t / period + b.y)) * period;
-    vec3 g = hash3(id ^ 0x1B873593u ^ (uint(turn) * 0x9E3779B9u));
-    age -= 0.25 * g.z * g.z; // not all at once
-    if (age <= 0.0 || age > 1.6) return;
-
-    // the lava under that place
-    vec3 rel = wrapped(hash3(burst ^ (uint(turn) * 0x85EBCA6Bu)), vec3(0.0), LAVA_BOX);
-    float fade = smoothstep(LAVA_BOX * 0.5, LAVA_BOX * 0.42, length(rel.xz));
+/** Whether lava lies under a place of a cave, rel: from the camera; then rel becomes the point on it. */
+bool lavaBelow(vec3 cam, inout vec3 rel, CaveShares cave) {
     rel.y = 2.0;
-    if (fade <= 0.0 || lavaCover(cam + rel, cave) <= 0.0 && lavaCover(cam + rel - vec3(0.0, 8.0, 0.0), cave) <= 0.0) return;
+    if (lavaCover(cam + rel, cave) <= 0.0 && lavaCover(cam + rel - vec3(0.0, 8.0, 0.0), cave) <= 0.0) return false;
     rayQueryEXT query;
     rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, TERRAIN_RAY_MASK, rel + scene.cameraFrac.xyz, 0.0, vec3(0.0, -1.0, 0.0), 30.0);
     while (rayQueryProceedEXT(query)) {
     }
-    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return;
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return false;
     rel.y -= rayQueryGetIntersectionTEXT(query, true);
-    if (lavaCover(cam + rel, cave) < 0.5) return;
+    return lavaCover(cam + rel, cave) >= 0.5;
+}
+
+/**
+ * Drops spat out of the lava: every burst picks a place on the lava around the camera, its drops fly in arcs and cool down.
+ * outside: of the craters and streams under the sky, larger fountains in a wider circle.
+ */
+void lavaSpark(uint id, vec2 corner, vec3 cam, CaveShares cave, bool outside) {
+    float wide = outside ? 420.0 : LAVA_BOX, strength = outside ? 2.7 : 1.0;
+    float t = scene.cameraFrac.w;
+    uint burst = id / SPARKS_PER_BURST;
+    vec3 b = hash3(burst ^ 0x3C6EF372u);
+    float period = (1.8 + 2.6 * b.x) * (outside ? 1.6 : 1.0);
+    float turn = floor(t / period + b.y);
+    float age = (fract(t / period + b.y)) * period;
+    vec3 g = hash3(id ^ 0x1B873593u ^ (uint(turn) * 0x9E3779B9u));
+    age -= 0.25 * g.z * g.z; // not all at once
+    if (age <= 0.0 || age > (outside ? 3.6 : 1.6)) return;
+
+    // the lava under that place
+    vec3 rel = wrapped(hash3(burst ^ (uint(turn) * 0x85EBCA6Bu)), vec3(0.0), wide);
+    float fade = smoothstep(wide * 0.5, wide * 0.42, length(rel.xz));
+    if (outside) {
+        // the noise hardly moves the ground there: no ray
+        SurfaceSample column = surfaceAt(cam.xz + rel.xz);
+        if (fade <= 0.0 || column.lava < 0.9) return;
+        rel.y = column.height - cam.y;
+    } else {
+        if (fade <= 0.0 || !lavaBelow(cam, rel, cave)) return;
+    }
 
     float angle = 6.2831853 * g.x;
-    float force = 0.45 + 0.55 * b.z;
+    float force = (0.45 + 0.55 * b.z) * strength;
     vec3 velocity = vec3(cos(angle) * 1.7 * g.y, 2.0 + 4.0 * g.z, sin(angle) * 1.7 * g.y) * force;
     rel += velocity * age - vec3(0.0, 4.9 * age * age, 0.0);
     velocity.y -= 9.8 * age;
     if (age > 2.0 * force * (2.0 + 4.0 * g.z) / 9.8) return; // back in the lava
 
-    float hot = exp(-1.3 * age);
+    float hot = exp(-1.3 * age / strength);
     float coverage;
-    float size = mix(0.010, 0.045, g.y * g.y * g.y);
+    float size = mix(0.010, 0.045, g.y * g.y * g.y) * (outside ? 4.0 : 1.0);
     vec4 place = streakCorner(rel, rel - velocity * 0.022, max(size, 0.0018 * length(rel)), MIN_NDC, corner, coverage);
     if (place.w <= 0.0) return;
     outColor = vec3(1.0, 0.10 + 0.45 * hot, 0.12 * hot * hot) * 11.0 * hot * fade * coverage;
@@ -296,7 +312,7 @@ void caveParticle(uint id, vec2 corner) {
     float t = scene.cameraFrac.w;
     bool spark = float(id % 64u) / 64.0 >= cave.mushroom;
     if (cave.lava > 0.05 && id < LAVA_SPARKS) {
-        lavaSpark(id, corner, cam, cave);
+        lavaSpark(id, corner, cam, cave, false);
         return;
     }
     float abundance = spark ? 0.25 * cave.lava : cave.mushroom;
@@ -333,6 +349,13 @@ void main() {
     if (scene.params.y > 20.0) {
         caveParticle(id, corner);
         return;
+    }
+    if (id < LAVA_SPARKS) {
+        SurfaceSample column = surfaceAt(cameraWorld(scene).xz);
+        if (column.zone.first % ZONE_YOUNG == BIOME_VOLCANIC) {
+            lavaSpark(id, corner, cameraWorld(scene), NO_CAVE, true);
+            return;
+        }
     }
     if (scene.sunDir.w <= 0.0) {
         firefly(id, corner);

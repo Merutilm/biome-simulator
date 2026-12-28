@@ -6,6 +6,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 //
@@ -210,6 +211,10 @@ void main() {
                     bounce = mix(SKY_AMBIENT * (0.6 + 0.4 * n.y) * (1.0 - underground), bounce, coverage);
                     // crystals, lava pools and hot cracks light their surroundings
                     radiance = albedo * (direct + bounce) + emission(hitWorld, n, depth, scene.cameraFrac.w, cave);
+                    float open = depth < 6.0 ? openLavaCover(hitWorld, n, column.lava) : 0.0;
+
+                    // brighter than it looks: the walls of a crater glow red at night
+                    if (open > 0.0) radiance = mix(radiance, 3.5 * openLavaGlow(hitWorld, n, scene.cameraFrac.w, 1e4), open);
                 }
             }
         }

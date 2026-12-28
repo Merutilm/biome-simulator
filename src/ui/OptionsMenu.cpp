@@ -192,6 +192,8 @@ namespace merutilm::biome::ui {
         place("호수", "lake", WATER);
         place("계곡", "valley", WATER);
         place("폭포", "waterfall", WATER);
+        place("활화산", "volcano", BIOME_COLORS[static_cast<size_t>(Biome::VOLCANIC)]);
+        place("분화구 호수", "crater-lake", WATER);
         place("유적", "ruin", STONE);
         place("동굴 입구", "cave", STONE);
         place("암벽", "wall", STONE);

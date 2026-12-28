@@ -117,7 +117,10 @@ BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum
     c = swampWeight(height, swampShare(zone));
     bool peat = zoneKind((zone.first & ZONE_SWAMPY) != 0u ? zone.first : zone.second) == BIOME_PEAT_BOG;
     if (c > w) { w = c; rule = peat ? BIOME_PEAT_BOG : BIOME_SWAMP; }
-    if (water.weight > 0.15 && height > 3.0) {
+
+    // in a crater the shore is of the same ash as the ground
+    bool ash = water.kind == WATER_CRATER || water.kind == WATER_LAVA;
+    if (water.weight > 0.15 && !ash && height > 3.0) {
         BiomeSample bank = shoreSample(tEff, hum, zone);
         c = smoothstep(0.15, 0.5, water.weight) * (1.0 - smoothstep(8.0, 14.0, height - water.level)) * (1.0 - bank.blend);
         if (bank.primary != BIOME_COAST && c > w) { w = c; rule = bank.primary; }

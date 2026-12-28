@@ -472,7 +472,8 @@ namespace merutilm::biome::calc {
     inline constexpr float LAKE_CELL = 9000.0f;
 
     struct InlandWater {
-        enum Kind : uint32_t { NONE = 0, RIVER = 2, LAKE = 3 };
+        // CRATER: a lake in a volcano, LAVA: no water, the ground itself is molten there as far as the weight says
+        enum Kind : uint32_t { NONE = 0, RIVER = 2, LAKE = 3, LAVA = 4, CRATER = 5 };
         float level = -1e9f;  // water surface height
         float weight = 0.0f;  // > 0: water surface drawn here (hidden where the carved ground is above the level)
         Kind kind = NONE;
@@ -917,7 +918,8 @@ namespace merutilm::biome::calc {
     }
 
     /** Middle and radius of the volcano of a square: the one of three random places that is farthest from the lakes. */
-    inline float volcano_place(const glm::ivec2 square, const float widest, const uint32_t seed, glm::vec2 &centre) {
+    inline float volcano_place(const glm::ivec2 square, const uint32_t seed, glm::vec2 &centre) {
+        const float widest = 1900.0f + 2300.0f * dice_share(hash_lattice({square.x, 29, square.y}, seed + 180u), 0u, 255u);
         float room = -1.0f;
         centre = glm::vec2(1e9f);
         for (int i = 0; i < 3; ++i) {
@@ -934,25 +936,84 @@ namespace merutilm::biome::calc {
         return std::min(room, widest);
     }
 
+    // what the crater of a large volcano holds
+    inline constexpr uint32_t CRATER_DRY = 0u;
+    inline constexpr uint32_t CRATER_LAKE = 1u;
+    inline constexpr uint32_t CRATER_LAVA = 2u;
+
+    // the lake or the lava fills the crater as far as CRATER_POND of the way to its rim, the ground is shaped up to CRATER_REACH
+    inline constexpr float CRATER_POND = 0.62f;
+    inline constexpr float CRATER_REACH = 1.8f;
+
+    /** The large volcano at a point. */
+    struct Volcano {
+        // m, a crater that holds something is left out: crater_ground
+        float relief = 0.0f;
+
+        // 0 .. 1, where lava flows down the flank
+        float lava = 0.0f;
+
+        // CRATER_DRY too where no crater is near
+        uint32_t kind = CRATER_DRY;
+
+        // way from the middle of the crater to its rim, 1: on the rim
+        float share = 1e9f;
+
+        // of the crater, m
+        glm::vec2 centre = {};
+        float rim = 0.0f;
+        float depth = 0.0f;
+        float radius = 1.0f;
+    };
+
+    /**
+     * 0 .. 1: the lava of an active volcano, one to four winding streams from below the rim down the flank. side: direction from
+     * the middle, away: m, r: share of the way to the foot, mouth: that of the rim, dice: of the volcano. bank: m, the walls of
+     * cooled lava beside them; beside: 0 .. 1, no ravines there.
+     */
+    inline float lava_streams(const glm::vec2 side, const float away, const float r, const float mouth, const uint32_t dice, float &bank, float &beside) {
+        const int count = 1 + static_cast<int>((dice >> 8) & 3u);
+        float lava = 0.0f;
+        for (int j = 0; j < count; ++j) {
+            const uint32_t h = hash_lattice({j, 36, static_cast<int>(dice >> 12)}, dice);
+            const float slice = static_cast<float>(j) + 0.5f;
+            const float bend = 0.55f * gradient_noise(glm::vec3(2.3f * r, slice, 44.5f), dice) + 0.09f * gradient_noise(glm::vec3(11.0f * r, slice, 45.5f), dice);
+            const float angle = 6.2831853f * dice_share(h, 0u, 1023u) + bend;
+            const glm::vec2 way = {std::cos(angle), std::sin(angle)};
+            const float end = mouth + (1.0f - mouth) * (0.35f + 0.5f * dice_share(h, 10u, 255u));
+            const float run = glm::smoothstep(mouth * 1.01f, mouth * 1.12f, r) * (1.0f - glm::smoothstep(end - 0.12f, end, r));
+            const float width = (9.0f + 20.0f * dice_share(h, 18u, 255u)) * (0.7f + r) * run;
+            if (width > 2.0f && glm::dot(side, way) > 0.0f) {
+                const float x = std::abs(side.x * way.y - side.y * way.x) * away / width;
+                lava = std::max(lava, 1.0f - glm::smoothstep(0.75f, 1.15f, x));
+                bank = std::max(bank, 0.13f * width * glm::smoothstep(0.9f, 1.5f, x) * (1.0f - glm::smoothstep(1.5f, 3.2f, x)));
+                beside = std::max(beside, run * (1.0f - glm::smoothstep(2.5f, 6.0f, x)));
+            }
+        }
+        return lava;
+    }
+
     /**
      * The large volcanoes: at most one per square, anywhere in it, few where the crowd is thin. Two random numbers of its own
      * make each one a wide shield or a steep cone, round or long, with a small crater or a caldera whose rim may have fallen on
-     * one side, and give it its own ravines. Up to 1200 m high; none reaches a lake.
+     * one side, and give it its own ravines. A third says what the
+     * crater holds: a lake, lava or nothing. Up to 1200 m high; none reaches another lake.
      */
-    inline float great_volcano_relief(const glm::vec2 xz, const uint32_t seed) {
+    inline Volcano great_volcano(const glm::vec2 xz, const uint32_t seed) {
         const float crowd = glm::clamp(0.75f + 0.6f * gradient_noise(glm::vec3(xz / 34000.0f, 40.5f), seed + 180u), 0.5f, 1.0f);
         const float uneven = 0.14f * gradient_noise(glm::vec3(xz / 1100.0f, 40.5f), seed + 180u);
 
         // no foot is wider than half a square: only the four nearest squares reach here
         const glm::ivec2 first = glm::ivec2(glm::floor(xz / VOLCANO_CELL - 0.5f));
-        float highest = 0.0f;
+        Volcano volcano;
         for (int i = 0; i < 4; ++i) {
             const glm::ivec2 square = first + glm::ivec2(i & 1, i >> 1);
             const uint32_t h = hash_lattice({square.x, 14, square.y}, seed + 180u);
             const uint32_t k = hash_lattice({square.x, 29, square.y}, seed + 180u);
+            const uint32_t t = hash_lattice({square.x, 31, square.y}, seed + 180u);
             const float chance = dice_share(h, 20u, 1023u);
             glm::vec2 centre = glm::vec2(1e9f);
-            const float radius = chance < crowd ? volcano_place(square, 1900.0f + 2300.0f * dice_share(k, 0u, 255u), seed, centre) : 0.0f;
+            const float radius = chance < crowd ? volcano_place(square, seed, centre) : 0.0f;
             const glm::vec2 o = xz - centre;
             const float away = glm::length(o);
             if (radius > 800.0f && away < 0.5f * VOLCANO_CELL) {
@@ -966,26 +1027,45 @@ namespace merutilm::biome::calc {
                 const float lobes = glm::clamp(1.0f + 0.45f * gradient_noise(glm::vec3(1.2f * side, 3.5f), k) + uneven, 0.75f, 1.3f);
                 const float r = glm::length(q) / (radius * lobes);
                 if (r < 1.0f) {
-                    const float mouth = 0.045f + 0.30f * wide * wide * wide;
+                    const float holds = dice_share(t, 0u, 255u);
+                    const uint32_t kind = crowd - chance < 0.075f ? CRATER_DRY : holds < 0.36f ? CRATER_LAVA : holds < 0.70f ? CRATER_LAKE : CRATER_DRY;
+                    const float mouth = std::max(0.045f + 0.30f * wide * wide * wide, kind == CRATER_DRY ? 0.0f : 150.0f / radius);
                     const float bend = 0.45f + 0.45f * form;
                     const float cone = 1.0f - std::max(r, mouth);
 
                     // m; a wide crater is a caldera with a level floor
                     const float height = (0.12f + 0.17f * form) * radius / std::sqrt(stretch);
                     const float depth = std::min(0.4f * mouth * radius / stretch, 0.35f * height);
-                    const float fallen = std::max(3.0f * dice_share(h, 8u, 15u) - 2.0f, 0.0f) * glm::smoothstep(0.2f, 0.9f, glm::dot(side, along)) *
+                    const float fallen = kind != CRATER_DRY ? 0.0f : std::max(3.0f * dice_share(h, 8u, 15u) - 2.0f, 0.0f) * glm::smoothstep(0.2f, 0.9f, glm::dot(side, along)) *
                                          (1.0f - glm::smoothstep(mouth, 3.5f * mouth, r));
                     const float crater = depth * std::max(1.0f - glm::smoothstep(0.35f * mouth, mouth, r), fallen);
                     const float ravine = std::abs(gradient_noise(glm::vec3(side * (3.0f + 4.5f * dice_share(h, 4u, 15u)), 41.5f + 3.0f * r), h));
-                    const float flank = (0.10f + 0.32f * dice_share(h, 0u, 15u)) * (ravine - 0.2f) * glm::smoothstep(mouth, mouth + 0.3f, r) * cone;
+
+                    // the ravines end at the streams of lava
+                    float bank = 0.0f, beside = 0.0f;
+                    const float lava = kind == CRATER_LAVA ? lava_streams(side, away, r, mouth, t, bank, beside) : 0.0f;
+                    const float flank = (1.0f - beside) * (0.10f + 0.32f * dice_share(h, 0u, 15u)) * (ravine - 0.2f) * glm::smoothstep(mouth, mouth + 0.3f, r) * cone;
 
                     // lower where the crowd thins out: a volcano on that line is not cut in half
                     const float grown = glm::smoothstep(0.0f, 0.15f, crowd - chance);
-                    highest = std::max(highest, grown * (height * (cone * (1.0f - bend + bend * cone) + flank) - crater));
+                    const float whole = grown * (height * (cone * (1.0f - bend + bend * cone) + flank) + bank);
+                    const float relief = kind == CRATER_DRY ? whole - grown * crater : whole;
+                    if (relief > volcano.relief) {
+                        volcano.relief = relief;
+                        volcano.lava = lava * glm::smoothstep(0.4f, 0.6f, grown);
+                    }
+                    if (kind != CRATER_DRY && r / mouth < volcano.share) {
+                        volcano.kind = kind;
+                        volcano.share = r / mouth;
+                        volcano.centre = centre;
+                        volcano.rim = grown * height * (1.0f - mouth) * (1.0f - bend * mouth);
+                        volcano.depth = grown * depth;
+                        volcano.radius = mouth * radius;
+                    }
                 }
             }
         }
-        return highest;
+        return volcano;
     }
 
     /** Swarms of small cones of cinders, 30 - 250 m high, each with a random number of its own. */
@@ -1014,9 +1094,10 @@ namespace merutilm::biome::calc {
     }
 
     /** Volcanoes of the volcanic zones; the small ones stand between and on the feet of the large ones. */
-    inline float volcano_relief(const glm::vec2 xz, const uint32_t seed) {
-        const float great = great_volcano_relief(xz, seed);
-        return great + cinder_cone_relief(xz, seed) * (1.0f - glm::smoothstep(150.0f, 600.0f, great));
+    inline Volcano volcano_at(const glm::vec2 xz, const uint32_t seed) {
+        Volcano volcano = great_volcano(xz, seed);
+        volcano.relief += cinder_cone_relief(xz, seed) * (1.0f - glm::smoothstep(150.0f, 600.0f, volcano.relief)) * (1.0f - volcano.lava);
+        return volcano;
     }
 
     /** Dunes: winding crests across the wind, gentle on its side and steep in its lee, with small ones on their backs. */
@@ -1263,6 +1344,45 @@ namespace merutilm::biome::calc {
     /** The height at a cliff whose low is the ground at its foot. */
     inline float cliff_height(const Cliff &cliff) { return cliff.low + cliff.rise * glm::smoothstep(-4.0f, 4.0f, cliff.line.distance); }
 
+    /** 0 .. 1: shallow sea around the continents, then the slope down to the deep sea floor. */
+    inline float shelf_share(const Continent &at) { return glm::smoothstep(-0.1f, 0.2f, -at.ocean); }
+
+    /** A crater with a lake or lava. */
+    struct Crater {
+        // Volcano::share, > CRATER_REACH: none near
+        float share = 1e9f;
+
+        // of the rim, m
+        float radius = 1.0f;
+
+        // m, of the water or the lava
+        float level = 0.0f;
+        bool lava = false;
+    };
+
+    /** m, the water or the lava in the crater; far below the ground where the land around the volcano cannot hold it. */
+    inline float crater_level(const Volcano &volcano, const uint32_t seed) {
+        const Continent at = continent(volcano.centre, seed);
+        const ZoneGround ground = zone_ground(volcano.centre, seed);
+        float mountain, level;
+        const float land = raw_land(volcano.centre, at, seed, &mountain, &level);
+        const bool holds = land > 25.0f && shelf_share(at) <= 0.0f && ground.biome == Biome::VOLCANIC && ground.fade > 0.95f;
+        return holds ? land + at.plateau + ground.fade * volcano.rim - 0.6f * volcano.depth : -1e9f;
+    }
+
+    /** The ground in and around a crater: a level floor or the bed of the lake, walls, and a rim that is nowhere too low. */
+    inline float crater_ground(const Crater &crater, const float height) {
+        const float s = crater.share;
+        if (s >= CRATER_REACH) return height;
+        if (s < CRATER_POND) {
+            const float deep = s / CRATER_POND;
+            return crater.level - (crater.lava ? 0.0f : (2.0f + 0.12f * crater.radius) * (1.0f - deep * deep));
+        }
+        const float beach = crater.level + 0.25f * (s - CRATER_POND) * crater.radius;
+        const float dam = crater.level + 6.0f - 0.6f * std::max(s - 1.0f, 0.0f) * crater.radius - 1000.0f * glm::smoothstep(1.4f, CRATER_REACH, s);
+        return std::max(glm::mix(std::min(beach, height), height, glm::smoothstep(CRATER_POND, 1.0f, s)), std::min(beach, dam));
+    }
+
     /** The land before the water runs over it. */
     struct DryLand {
         float height = 0.0f;
@@ -1277,6 +1397,10 @@ namespace merutilm::biome::calc {
 
         // the rock wall, which the height has already
         Cliff wall = {};
+        Crater crater = {};
+
+        // Volcano::lava
+        float lava = 0.0f;
     };
 
     /** With the rock walls and volcanoes, without the other cliffs and the relief of the zones; not yet below the sea (shelf_share). */
@@ -1286,19 +1410,51 @@ namespace merutilm::biome::calc {
         if (height > -31.0f) {
             land.ground = zone_ground(xz, seed);
             if (land.ground.biome == Biome::VOLCANIC && land.ground.fade > 0.0f) {
-                height += land.ground.fade * glm::smoothstep(4.0f, 25.0f, height) * volcano_relief(xz, seed);
+                const float share = land.ground.fade * glm::smoothstep(4.0f, 25.0f, height);
+                const Volcano volcano = volcano_at(xz, seed);
+                height += share * volcano.relief;
+                land.lava = volcano.lava * glm::smoothstep(0.9f, 1.0f, share);
+                if (volcano.kind != CRATER_DRY && volcano.share < CRATER_REACH) {
+                    const float level = crater_level(volcano, seed);
+                    if (level > 0.0f) land.crater = {.share = volcano.share, .radius = volcano.radius, .level = level, .lava = volcano.kind == CRATER_LAVA};
+                    else height -= share * volcano.depth * (1.0f - glm::smoothstep(0.35f, 1.0f, volcano.share));
+                }
             }
         }
         height += at.plateau;
         const WallPlace place = wall_place(xz, seed);
         land.region = place.region;
         land.wall = rock_wall(xz, height, land.level, place, seed);
-        land.height = cliff_height(land.wall);
+        land.wall.rise *= glm::smoothstep(1.2f, CRATER_REACH, land.crater.share);
+        land.height = crater_ground(land.crater, cliff_height(land.wall));
         return land;
     }
 
-    /** 0 .. 1: shallow sea around the continents, then the slope down to the deep sea floor. */
-    inline float shelf_share(const Continent &at) { return glm::smoothstep(-0.1f, 0.2f, -at.ocean); }
+    /** Water or lava in the crater and the lava on the flanks; no river runs into a crater. fall: the waterfall of carve_water. */
+    inline void fill_crater(const DryLand &land, float &height, InlandWater &water, Cliff &fall) {
+        const float s = land.crater.share;
+        float lava = land.lava * (1.0f - water.weight);
+        if (s < CRATER_REACH) {
+            height = glm::mix(land.height, height, glm::smoothstep(1.4f, CRATER_REACH, s));
+            water = {};
+            water.reach = 1.0f - glm::smoothstep(1.4f, CRATER_REACH, s);
+            fall = {};
+            if (land.crater.lava) {
+                lava = std::max(lava, 1.0f - glm::smoothstep(CRATER_POND, CRATER_POND + 0.05f, s));
+            } else if (s < 0.85f) {
+                water.kind = InlandWater::CRATER;
+                water.level = land.crater.level;
+                water.weight = 1.0f - glm::smoothstep(0.72f, 0.85f, s);
+            }
+        }
+        if (lava > 0.0f) {
+            water.kind = InlandWater::LAVA;
+            water.level = height;
+            water.weight = lava;
+            water.reach = 1.0f;
+            water.flow = {};
+        }
+    }
 
     /**
      * Height of the terrain without its 3D noise. cliff: for the wall, which the height only has as a steep ramp. wet: with
@@ -1316,6 +1472,7 @@ namespace merutilm::biome::calc {
         const float shelf = shelf_share(at);
         float height = glm::mix(land.height, -220.0f, shelf);
         if (wet) height = carve_water(xz, height, seed, water, cliff);
+        fill_crater(land, height, water, cliff);
         if (ground.fade > 0.0f) {
             height = zone_relief(xz, height, glm::mix(steepen_shore(land.level + plateau_swell(xz, at.plateau, seed)) + at.plateau, -220.0f, shelf), water.reach, ground, seed);
         }

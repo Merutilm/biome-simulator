@@ -177,6 +177,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (depth > 4.0) cave = caveShares(p, depth, caveSurroundings(column.temperature, column.humidity, column.zone, column.height), seed);
     Melt melt;
     vec3 e = emission(p, n, depth, t, cave, melt);
+    float lava = depth < 6.0 ? openLavaCover(p, n, column.lava) : 0.0;
+    if (lava > 0.0) {
+        e = mix(e, openLavaGlow(p, n, t, length(relPos), melt.height), lava);
+        melt.cover = lava;
+    }
 
     // slope of the skin of the lava along the picture
     vec2 meltSlope = textured ? vec2(dFdx(melt.height), dFdy(melt.height)) : vec2(0.0);
@@ -231,7 +236,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // snow, and the share of blue ice in it
     float extreme = extremeAltitude(p.y);
     vec2 snow = strataW < 1.0 ? snowOnGround(p, slope, bs, relDistance * PIXEL) : vec2(0.0);
-    float snowCover = snow.x * (1.0 - strataW);
+    float snowCover = snow.x * (1.0 - strataW) * (1.0 - melt.cover);
     float ice = snow.y;
     // leaf litter patches under broadleaf / mixed tree cover (near the camera, where trees stand)
     float litter = (layer0 != MAT_LITTER ? cover : 0.0) * (1.0 - siltW) * (1.0 - snowCover);
@@ -332,18 +337,18 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         caveSurface(p, geomN, wetness, albedo, n, roughness);
         cavity = mix(1.0, cavity, underground);
         albedo *= mix(1.0, cavity, 0.5); // grooves stay darker under the headlamp, too
+    }
 
-        // lava: a tough black skin with a dull shine, wrinkled where it is dragged along
-        if (melt.cover > 0.0) {
-            vec3 r1 = cross(dpdy, geomN);
-            vec3 r2 = cross(geomN, dpdx);
-            float det = dot(dpdx, r1);
-            vec3 slopes = textured && abs(det) > 1e-9 ? (r1 * meltSlope.x + r2 * meltSlope.y) / det : vec3(0.0);
-            slopes *= min(1.0, 0.9 / max(length(slopes), 1e-3));
-            n = normalize(mix(n, geomN - slopes, melt.cover));
-            albedo = mix(albedo, vec3(0.008, 0.007, 0.007), melt.cover);
-            roughness = mix(roughness, 0.52, melt.cover);
-        }
+    // lava: a tough black skin with a dull shine, wrinkled where it is dragged along
+    if (melt.cover > 0.0) {
+        vec3 r1 = cross(dpdy, geomN);
+        vec3 r2 = cross(geomN, dpdx);
+        float det = dot(dpdx, r1);
+        vec3 slopes = textured && abs(det) > 1e-9 ? (r1 * meltSlope.x + r2 * meltSlope.y) / det : vec3(0.0);
+        slopes *= min(1.0, 0.9 / max(length(slopes), 1e-3));
+        n = normalize(mix(n, geomN - slopes, melt.cover));
+        albedo = mix(albedo, vec3(0.008, 0.007, 0.007), melt.cover);
+        roughness = mix(roughness, 0.52, melt.cover);
     }
     // wet ground: swamps, shorelines, seabed near the surface. Soil draws the water in and turns dark, a film that shines
     // stands on it only just above the water and on level ground of the swamps, in patches
@@ -364,13 +369,13 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // rain: open ground facing the sky turns wet (snowfall leaves it as it is)
     vec2 rain = vec2(0.0);
     if (underground < 1.0 && bs.temperature > 0.0) rain = rainAt(p.xz) * (1.0 - underground) * smoothstep(0.0, 1.0, bs.temperature);
-    float rainWet = 0.7 * smoothstep(0.3, 0.8, geomN.y) * rain.x;
+    float rainWet = 0.7 * (1.0 - melt.cover) * smoothstep(0.3, 0.8, geomN.y) * rain.x;
 
     // standing water in the hollows; sand lets it seep away
     float pool = 0.0;
     if (textured && rain.x > 0.0 && relDistance < 160.0) {
         float seepage = mix(biomeGroundLayer(bs.primary) == MAT_SAND ? 1.0 : 0.0, biomeGroundLayer(bs.secondary) == MAT_SAND ? 1.0 : 0.0, bs.blend);
-        pool = puddle(p, geomN.y, rain.x * (1.0 - seepage)) * (1.0 - smoothstep(110.0, 160.0, relDistance));
+        pool = puddle(p, geomN.y, rain.x * (1.0 - seepage) * (1.0 - melt.cover)) * (1.0 - smoothstep(110.0, 160.0, relDistance));
     }
     wet *= 1.0 - underground;
     albedo *= (1.0 - 0.35 * wet) * (1.0 - 0.5 * rainWet);

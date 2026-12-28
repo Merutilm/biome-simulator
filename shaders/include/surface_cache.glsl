@@ -23,13 +23,16 @@ const float CLOUD_SHADOW_REACH = 200.0;
 // SurfaceCache::RAIN_LAYER: the two layers behind the cloud shadow, wetness and rain around the camera
 const int RAIN_LAYER = 2;
 
+// added to the first zone of a texel: the water there is a crater lake. Above ZONE_YOUNG and ZONE_SWAMPY
+const uint CRATER_TEXEL = 512u;
+
 // m, SurfaceCache::RAIN_TEXEL
 const float RAIN_TEXEL = 64.0;
 const float RAIN_REACH = 200.0;
 
 #ifdef SURFACE_BINDING
 layout (set = 0, binding = SURFACE_BINDING) uniform sampler2DArray surfaceHeights; // layer 2 l: height, 2 l + 1: water level
-layout (set = 0, binding = SURFACE_BINDING + 1) uniform sampler2DArray surfaceClimate; // layer l: temperature, humidity, mountain, water weight; SURFACE_LEVELS + l: BiomeZone
+layout (set = 0, binding = SURFACE_BINDING + 1) uniform sampler2DArray surfaceClimate; // layer l: temperature, humidity, mountain, water weight (< 0: that of lava); SURFACE_LEVELS + l: BiomeZone
 layout (set = 0, binding = SURFACE_BINDING + 2) uniform sampler2DArray cloudShadowMap; // transmittance, in the plane of cloudShadowPlane
 
 struct SurfaceSample {
@@ -37,8 +40,9 @@ struct SurfaceSample {
     float mountain;
     float temperature; // at sea level: climateTemperatureSea
     float humidity;
-    InlandWater water; // kind: WATER_NONE or WATER_RIVER (rivers and lakes)
+    InlandWater water; // kind: WATER_NONE, WATER_CRATER or WATER_RIVER (rivers and all other lakes)
     BiomeZone zone;
+    float lava; // 0 .. 1, molten ground
 };
 
 /** The finest level that reaches xz. */
@@ -61,7 +65,8 @@ SurfaceSample surfaceAt(vec2 xz, int level) {
     s.temperature = climate.x;
     s.humidity = climate.y;
     s.mountain = climate.z;
-    s.water.weight = climate.w;
+    s.water.weight = max(climate.w, 0.0);
+    s.lava = max(-climate.w, 0.0);
     s.water.kind = climate.w > 0.0 ? WATER_RIVER : WATER_NONE;
     s.water.reach = 0.0;
 
@@ -72,7 +77,8 @@ SurfaceSample surfaceAt(vec2 xz, int level) {
     // not filtered: the biomes are numbers
     ivec2 texel = ivec2(floor(xz / float(1 << level) + 0.5)) & (SURFACE_SIZE - 1);
     vec4 zone = texelFetch(surfaceClimate, ivec3(texel, SURFACE_LEVELS + level), 0);
-    s.zone = BiomeZone(uint(zone.x), uint(zone.y), zone.z, zone.w);
+    s.zone = BiomeZone(uint(zone.x) % CRATER_TEXEL, uint(zone.y), zone.z, zone.w);
+    if (uint(zone.x) >= CRATER_TEXEL && s.water.kind != WATER_NONE) s.water.kind = WATER_CRATER;
     return s;
 }
 
@@ -109,7 +115,7 @@ float surfaceDepth(vec3 p, vec3 n, float reach, SurfaceSample s, inout InlandWat
     float depth = s.height - p.y;
     if (depth < 4.0) return depth; // the surface for every user: no second lookup
     SurfaceSample front = surfaceAt(p.xz + n.xz * (reach / max(length(n.xz), 0.05)));
-    float noise = terrainNoise(p, s.mountain, s.water.weight, swampWeight(s.height, swampShare(s.zone)), calmShare(s.zone), seed) / 0.12;
+    float noise = terrainNoise(p, s.mountain, s.water.weight + s.lava, swampWeight(s.height, swampShare(s.zone)), calmShare(s.zone), seed) / 0.12;
     if (abs(front.height - p.y) < depth) water = front.water;
     depth = min(depth, front.height - p.y);
 

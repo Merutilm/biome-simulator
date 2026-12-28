@@ -282,6 +282,8 @@ namespace merutilm::biome {
         } else if (std::strcmp(place, "valley") == 0) {
             spot = findValley(seed, near, 45.0f);
             if (spot) settings.controls.walk = false;
+        } else if (std::strcmp(place, "volcano") == 0 || std::strcmp(place, "crater-lake") == 0) {
+            spot = findCrater(seed, near, place[0] == 'v', eyeHeight);
         } else if (std::strcmp(place, "waterfall") == 0) {
             spot = findWaterfall(seed, near, eyeHeight);
         } else {

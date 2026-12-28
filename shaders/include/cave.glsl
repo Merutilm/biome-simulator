@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Cave surfaces, shared by the terrain, the dripstones and the probe GI. Includers: scene_common.glsl, density.glsl, climate.glsl.
 
@@ -64,6 +65,34 @@ vec3 meltGlow(vec3 p, vec3 n, float t, out float height) {
 
     // black, dark red, orange, yellow
     return vec3(1.0, 0.05 + 0.36 * heat, 0.07 * heat * heat) * (0.006 + 4.6 * heat * heat * heat);
+}
+
+/** Light of the lava in the open. Farther away the skin breaks into plates of some 20 m, their gaps glow. relDistance: from the camera (m). */
+vec3 openLavaGlow(vec3 p, vec3 n, float t, float relDistance, out float height) {
+    height = 0.0;
+    float far = smoothstep(60.0, 220.0, relDistance);
+    vec3 near = far < 1.0 ? meltGlow(p, n, t, height) : vec3(0.0);
+    height *= 1.0 - far;
+    if (far <= 0.0) return near;
+    vec2 flow = 0.75 * n.xz / max(n.y, 0.4);
+    vec2 q = p.xz - flow * mod(t, 400.0) + 9.0 * vec2(gradientNoise(vec3(p.xz / 38.0, 0.02 * t), 84u), gradientNoise(vec3(p.xz / 38.0, 0.02 * t + 7.0), 85u));
+    float skin = abs(gradientNoise(vec3(q / 27.0, 0.012 * t), 87u) + 0.35 * gradientNoise(vec3(q / 9.0, 0.02 * t), 88u) * (1.0 - smoothstep(500.0, 1200.0, relDistance)));
+
+    // from far away only the mean of plates and gaps is seen
+    float heat = mix(1.0 - smoothstep(0.0, 0.17, skin), 0.5, smoothstep(1200.0, 4000.0, relDistance));
+    vec3 plates = vec3(1.0, 0.05 + 0.36 * heat, 0.07 * heat * heat) * (0.05 + 4.0 * heat * heat);
+    return mix(near, plates, far);
+}
+
+vec3 openLavaGlow(vec3 p, vec3 n, float t, float relDistance) {
+    float height;
+    return openLavaGlow(p, n, t, relDistance, height);
+}
+
+/** 0 .. 1: how much of the point lava in the open covers, with a ragged edge. lava: SurfaceSample.lava */
+float openLavaCover(vec3 p, vec3 n, float lava) {
+    if (lava <= 0.0) return 0.0;
+    return smoothstep(0.4, 0.6, lava + 0.3 * gradientNoise(p / 2.6, 89u) * (1.0 - abs(2.0 * lava - 1.0))) * smoothstep(0.45, 0.65, n.y);
 }
 
 // self-emission (HDR), underground (and on trench floors)

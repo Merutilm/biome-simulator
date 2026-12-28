@@ -294,6 +294,39 @@ namespace merutilm::biome {
         return spacing < WIDE ? findWaterSpot(seed, near, kind, eyeHeight, maxTemperature, WIDE) : std::nullopt;
     }
 
+    /** On the highest point of the rim of the nearest crater with lava or with a lake, out to 600 km, looking down into it. */
+    inline std::optional<SpawnPoint> findCrater(const uint32_t seed, const glm::vec2 near, const bool lava, const float eyeHeight) {
+        constexpr int RINGS = 55, DIRECTIONS = 24;
+        const glm::ivec2 first = glm::ivec2(glm::floor(near / calc::VOLCANO_CELL));
+        std::optional<SpawnPoint> spot;
+        for (int ring = 0; ring <= RINGS && !spot; ++ring) {
+            for (int z = -ring; z <= ring && !spot; ++z) {
+                const int stride = ring == 0 || std::abs(z) == ring ? 1 : 2 * ring;
+                for (int x = -ring; x <= ring && !spot; x += stride) {
+                    glm::vec2 centre;
+                    const float radius = calc::volcano_place(first + glm::ivec2(x, z), seed, centre);
+                    if (radius <= 0.0f || calc::zone_ground(centre, seed).biome != Biome::VOLCANIC) continue;
+                    const calc::Crater crater = calc::dry_land(centre, calc::continent(centre, seed), seed).crater;
+                    const bool here = crater.share < 0.5f && crater.lava == lava;
+                    float highest = -1e9f;
+                    for (int k = 0; k < DIRECTIONS && here; ++k) {
+                        const float a = 6.2831853f * static_cast<float>(k) / DIRECTIONS;
+                        const glm::vec2 way = {std::cos(a), std::sin(a)};
+                        float d = 0.3f * crater.radius;
+                        while (d < 2.0f * crater.radius && calc::dry_land(centre + d * way, calc::continent(centre + d * way, seed), seed).crater.share < 0.97f) d += 5.0f;
+                        const glm::vec2 rim = centre + d * way;
+                        const float height = calc::surface_height(rim.x, rim.y, seed);
+                        if (height > highest) {
+                            highest = height;
+                            spot = SpawnPoint{.eye = {rim.x, height + eyeHeight, rim.y}, .lookAt = {centre.x, crater.level, centre.y}};
+                        }
+                    }
+                }
+            }
+        }
+        return spot;
+    }
+
     /**
      * Above the nearest lake within 70 km from which a stream runs down a valley (at least 15 m within the next km), looking
      * along the stream. The eye is height above the water.

@@ -13,6 +13,7 @@
 #include "surface_colors.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
+#include "cave.glsl"
 #define SURFACE_BINDING 0
 #include "clouds.glsl"
 #include "far_terrain.glsl"
@@ -74,7 +75,9 @@ void main() {
     vec2 dice = fract(52.9829189 * fract(vec2(dot(gl_FragCoord.xy + 5.588238 * frame, vec2(0.06711056, 0.00583715)),
                                               dot(gl_FragCoord.yx + 3.71 * frame, vec2(0.06711056, 0.00583715)))));
     SurfaceSample column = surfaceAt(xz + (dice - 0.5) * size, inLevel);
-    column.water.weight = textureLod(surfaceClimate, vec3(surfaceUV(xz, inLevel), float(inLevel)), 0.0).w;
+    float cover = textureLod(surfaceClimate, vec3(surfaceUV(xz, inLevel), float(inLevel)), 0.0).w;
+    column.water.weight = max(cover, 0.0);
+    column.lava = max(-cover, 0.0);
 
     vec3 v = -inRelPos / distance;
     vec3 lightDir = KEY_DIR;
@@ -135,5 +138,6 @@ void main() {
     // light from the lit ground around
     ambient += KEY_COLOR * max(lightDir.y, 0.0) * 0.06 * (1.0 - 0.5 * n.y);
     vec3 color = albedo * (KEY_COLOR * max(dot(n, lightDir), 0.0) * lit + ambient);
+    if (column.lava > 0.0) color = mix(color, openLavaGlow(p, n, scene.cameraFrac.w, distance), smoothstep(0.35, 0.65, column.lava));
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
 }
