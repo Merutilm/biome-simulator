@@ -124,10 +124,8 @@ namespace merutilm::biome::calc {
         float groundAt(const glm::vec2 xz, const uint32_t seed, float *wall = nullptr, bool *crater = nullptr) {
             const Continent at = continent(xz, seed);
             const DryLand land = dry_land(xz, at, seed);
-            const float shelf = shelf_share(at);
-            if (shelf > 0.0f) return glm::mix(land.height, -220.0f, shelf);
             if (crater != nullptr) *crater = land.crater.share < CRATER_REACH;
-            if (wall != nullptr && land.wall.wall > 60.0f) *wall = land.wall.line.distance;
+            if (wall != nullptr && land.wall.wall > 60.0f && shelf_share(at) <= 0.0f) *wall = land.wall.line.distance;
             return land.height;
         }
 

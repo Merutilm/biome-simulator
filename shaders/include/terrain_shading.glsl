@@ -218,7 +218,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     vec3 e = emission(p, n, depth, t, cave, melt);
     float lava = depth < 6.0 ? openLavaCover(p, n, column.lava) : 0.0;
     if (lava > 0.0) {
-        e = mix(e, openLavaGlow(p, n, t, length(relPos), melt.height), lava);
+        e = mix(e, openLavaGlow(p, n, column.cooled, t, length(relPos), melt.height), lava);
         melt.cover = lava;
     }
 
@@ -421,8 +421,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         vec3 slopes = textured && abs(det) > 1e-9 ? (r1 * meltSlope.x + r2 * meltSlope.y) / det : vec3(0.0);
         slopes *= min(1.0, 0.9 / max(length(slopes), 1e-3));
         n = normalize(mix(n, geomN - slopes, melt.cover));
-        albedo = mix(albedo, vec3(0.008, 0.007, 0.007), melt.cover);
-        roughness = mix(roughness, 0.52, melt.cover);
+        float cooled = lava > 0.0 ? column.cooled : 0.0;
+        albedo = mix(albedo, mix(vec3(0.008, 0.007, 0.007), vec3(0.022, 0.020, 0.020), cooled), melt.cover);
+        roughness = mix(roughness, mix(0.52, 0.8, cooled), melt.cover);
     }
     // wet ground: swamps, shorelines, seabed near the surface. Soil draws the water in and turns dark, a film that shines
     // stands on it only just above the water and on level ground of the swamps, in patches

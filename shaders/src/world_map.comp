@@ -40,7 +40,7 @@ void main() {
         InlandWater water;
         float height = baseHeightWater(at, seed, unusedMountain, water);
         float level = water.kind != WATER_NONE && water.kind != WATER_LAVA && water.weight > 0.0 ? water.level : -1e9;
-        lava[k] = water.kind == WATER_LAVA ? water.weight : 0.0;
+        lava[k] = water.kind == WATER_LAVA ? water.weight * (1.0 - 0.8 * water.flow.x) : 0.0;
         columns[k] = vec2(height, height < SEA ? max(level, SEA) : level);
     }
     barrier();

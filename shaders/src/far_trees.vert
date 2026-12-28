@@ -115,7 +115,7 @@ void main() {
     SurfaceSample column = surfaceAt(xz);
     InlandWater water = column.water;
     float ground = column.height;
-    if (ground < 0.8 || (water.kind != WATER_NONE && water.weight > 0.3 && ground < water.level + 0.6)) { cull(); return; }
+    if (ground < 0.8 || column.lava > 0.0 || (water.kind != WATER_NONE && water.weight > 0.3 && ground < water.level + 0.6)) { cull(); return; }
     BiomeSample bs = biomeSample(ground, 0.9, column.temperature, column.humidity, column.zone, column.water);
     float density = mix(TREE_DENSITY[bs.primary], TREE_DENSITY[bs.secondary], bs.blend);
     float trees = density * cell * cell;

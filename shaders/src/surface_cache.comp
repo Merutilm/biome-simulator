@@ -38,8 +38,10 @@ void main() {
     }
     float lava = water.kind == WATER_LAVA ? water.weight : 0.0;
     if (lava > 0.0) {
-        water.level = height - 3.0;
+        // lavaCooling
+        water.level = height - 3.0 + water.flow.x * lava;
         water.weight = 0.0;
+        water.flow = vec2(0.0);
     }
     ivec2 slot = texel & (SURFACE_SIZE - 1);
     imageStore(outHeights, ivec3(slot, 2 * level), vec4(height));

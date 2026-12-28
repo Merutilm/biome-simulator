@@ -78,6 +78,10 @@ void main() {
     InlandWater inland;
     float groundBase = baseHeightWater(world.xz, seed, baseMountain, inland);
     bool reedsOnly = false;
+
+    // nor on lava, whose weight reaches a few metres beyond its edge
+    if (inland.kind == WATER_LAVA) return;
+
     // rivers and lakes: none under water, reeds along the waterline
     if (!sea && inland.kind != WATER_NONE) {
         float waterDepth = inland.level - world.y;

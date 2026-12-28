@@ -107,6 +107,10 @@ namespace merutilm::biome {
 
             // water / wet beach
             if (!marine && y < lowest) return std::nullopt;
+
+            // nor on lava, molten or cooled
+            if (column.water.kind == calc::InlandWater::LAVA) return std::nullopt;
+
             // rivers and lakes: nothing in the water or on the wet margin
             if (column.water.kind != calc::InlandWater::NONE && y < column.water.level + 0.6f) return std::nullopt;
             // standing swamp water: only bald cypress grows in it

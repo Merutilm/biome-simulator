@@ -78,6 +78,7 @@ void main() {
     float cover = textureLod(surfaceClimate, vec3(surfaceUV(xz, inLevel), float(inLevel)), 0.0).w;
     column.water.weight = max(cover, 0.0);
     column.lava = max(-cover, 0.0);
+    column.cooled = lavaCooling(surfaceUV(xz, inLevel), inLevel, column.lava, surfaceHeight(xz, inLevel));
 
     vec3 v = -inRelPos / distance;
     vec3 lightDir = KEY_DIR;
@@ -137,7 +138,9 @@ void main() {
 
     // light from the lit ground around
     ambient += KEY_COLOR * max(lightDir.y, 0.0) * 0.06 * (1.0 - 0.5 * n.y);
+    float molten = smoothstep(0.35, 0.65, column.lava);
+    albedo = mix(albedo, vec3(0.022, 0.020, 0.020), molten);
     vec3 color = albedo * (KEY_COLOR * max(dot(n, lightDir), 0.0) * lit + ambient);
-    if (column.lava > 0.0) color = mix(color, openLavaGlow(p, n, scene.cameraFrac.w, distance), smoothstep(0.35, 0.65, column.lava));
+    if (molten > 0.0) color += molten * openLavaGlow(p, n, column.cooled, scene.cameraFrac.w, distance);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
 }

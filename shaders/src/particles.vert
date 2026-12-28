@@ -279,7 +279,7 @@ void lavaSpark(uint id, vec2 corner, vec3 cam, CaveShares cave, bool outside) {
     if (outside) {
         // the noise hardly moves the ground there: no ray
         SurfaceSample column = surfaceAt(cam.xz + rel.xz);
-        if (fade <= 0.0 || column.lava < 0.9) return;
+        if (fade <= 0.0 || column.lava < 0.9 || column.cooled > 0.25) return;
         rel.y = column.height - cam.y;
     } else {
         if (fade <= 0.0 || !lavaBelow(cam, rel, cave)) return;

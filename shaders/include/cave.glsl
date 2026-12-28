@@ -42,10 +42,10 @@ float lavaSkin(vec2 xz, float t, bool near) {
 }
 
 /**
- * Light of the lava at p, height: of its skin (m). It creeps downhill: the skin is carried along the flow for some
+ * Light of the lava at p, open: 0 .. 1, how wide the tears are, height: of its skin (m). It creeps downhill: the skin is carried along the flow for some
  * seconds, then a second copy, half a turn behind, has taken over (otherwise the shear would tear the pattern apart).
  */
-vec3 meltGlow(vec3 p, vec3 n, float t, out float height) {
+vec3 meltGlow(vec3 p, vec3 n, float open, float t, out float height) {
     const float PERIOD = 9.0;
     vec2 flow = vec2(0.10, 0.06) + 0.75 * n.xz / max(n.y, 0.4);
     flow *= min(1.0, 0.55 / length(flow));
@@ -60,18 +60,23 @@ vec3 meltGlow(vec3 p, vec3 n, float t, out float height) {
 
     // fresh melt wells up here and there and drifts on, the skin over it is thin
     float fresh = smoothstep(-0.10, 0.45, gradientNoise(vec3((p.xz - flow * t * 0.25) / 6.5, t * 0.03), 82u));
-    float heat = 1.0 - smoothstep(0.0, mix(0.10, 0.27, fresh), skin);
+    float heat = 1.0 - smoothstep(0.0, mix(0.10, 0.27, fresh) * open, skin);
     height = 0.10 * smoothstep(0.0, 0.25, skin) + 0.012 * sin(skin * 60.0) * smoothstep(0.08, 0.25, skin);
 
     // black, dark red, orange, yellow
     return vec3(1.0, 0.05 + 0.36 * heat, 0.07 * heat * heat) * (0.006 + 4.6 * heat * heat * heat);
 }
 
-/** Light of the lava in the open. Farther away the skin breaks into plates of some 20 m, their gaps glow. relDistance: from the camera (m). */
-vec3 openLavaGlow(vec3 p, vec3 n, float t, float relDistance, out float height) {
+/**
+ * Light of the lava in the open. Farther away the skin breaks into plates of some 20 m, their gaps glow. relDistance: from the
+ * camera (m), cooled: SurfaceSample.cooled: it turns black in patches, the last cracks glow longest.
+ */
+vec3 openLavaGlow(vec3 p, vec3 n, float cooled, float t, float relDistance, out float height) {
+    if (cooled > 0.0) cooled = clamp(cooled + 3.2 * cooled * (1.0 - cooled) * gradientNoise(vec3(p.xz / 16.0, 5.5), 86u), 0.0, 1.0);
+    float open = 1.0 - 0.85 * cooled, light = 1.0 - smoothstep(0.7, 1.0, cooled);
     height = 0.0;
     float far = smoothstep(60.0, 220.0, relDistance);
-    vec3 near = far < 1.0 ? meltGlow(p, n, t, height) : vec3(0.0);
+    vec3 near = far < 1.0 ? light * meltGlow(p, n, open, t, height) : vec3(0.0);
     height *= 1.0 - far;
     if (far <= 0.0) return near;
     vec2 flow = 0.75 * n.xz / max(n.y, 0.4);
@@ -79,20 +84,20 @@ vec3 openLavaGlow(vec3 p, vec3 n, float t, float relDistance, out float height) 
     float skin = abs(gradientNoise(vec3(q / 27.0, 0.012 * t), 87u) + 0.35 * gradientNoise(vec3(q / 9.0, 0.02 * t), 88u) * (1.0 - smoothstep(500.0, 1200.0, relDistance)));
 
     // from far away only the mean of plates and gaps is seen
-    float heat = mix(1.0 - smoothstep(0.0, 0.17, skin), 0.5, smoothstep(1200.0, 4000.0, relDistance));
-    vec3 plates = vec3(1.0, 0.05 + 0.36 * heat, 0.07 * heat * heat) * (0.05 + 4.0 * heat * heat);
+    float heat = mix(1.0 - smoothstep(0.0, 0.17 * open, skin), 0.5 * open, smoothstep(1200.0, 4000.0, relDistance));
+    vec3 plates = vec3(1.0, 0.05 + 0.36 * heat, 0.07 * heat * heat) * (0.05 * open + 4.0 * heat * heat) * light;
     return mix(near, plates, far);
 }
 
-vec3 openLavaGlow(vec3 p, vec3 n, float t, float relDistance) {
+vec3 openLavaGlow(vec3 p, vec3 n, float cooled, float t, float relDistance) {
     float height;
-    return openLavaGlow(p, n, t, relDistance, height);
+    return openLavaGlow(p, n, cooled, t, relDistance, height);
 }
 
 /** 0 .. 1: how much of the point lava in the open covers, with a ragged edge. lava: SurfaceSample.lava */
 float openLavaCover(vec3 p, vec3 n, float lava) {
     if (lava <= 0.0) return 0.0;
-    return smoothstep(0.4, 0.6, lava + 0.3 * gradientNoise(p / 2.6, 89u) * (1.0 - abs(2.0 * lava - 1.0))) * smoothstep(0.45, 0.65, n.y);
+    return smoothstep(0.4, 0.6, lava + 0.3 * gradientNoise(p / 2.6, 89u) * (1.0 - abs(2.0 * lava - 1.0))) * smoothstep(-0.15, 0.05, n.y);
 }
 
 // self-emission (HDR), underground (and on trench floors)
@@ -130,7 +135,7 @@ vec3 emission(vec3 p, vec3 n, float depthBelowSurface, float t, CaveShares cave,
     float heat = heatAt(p.y);
     float vents = step(9000.0, below) * (1.0 - caveMask) * smoothstep(0.55, 0.6, gradientNoise(p / 40.0, 65u));
     melt.cover = max(lavaCover(p, cave) * caveMask, vents) * floorFacing;
-    if (melt.cover > 0.0) e += meltGlow(p, n, t, melt.height) * melt.cover;
+    if (melt.cover > 0.0) e += meltGlow(p, n, 1.0, t, melt.height) * melt.cover;
 
     // glowing cracks in the hot rock
     float crack = smoothstep(0.972, 0.992, 1.0 - abs(gradientNoise(p / 18.0, 67u) + 0.22 * gradientNoise(p / 4.0, 74u) + 0.08 * gradientNoise(p * 1.1, 75u)));

@@ -43,6 +43,9 @@ struct SurfaceSample {
     InlandWater water; // kind: WATER_NONE, WATER_CRATER or WATER_RIVER (rivers and all other lakes)
     BiomeZone zone;
     float lava; // 0 .. 1, molten ground
+
+    // 0 .. 1, how far that lava has cooled into black rock
+    float cooled;
 };
 
 /** The finest level that reaches xz. */
@@ -57,6 +60,12 @@ vec2 surfaceUV(vec2 xz, int level) { return fract((xz / float(1 << level) + 0.5)
 /** baseHeight alone. */
 float surfaceHeight(vec2 xz, int level) { return textureLod(surfaceHeights, vec3(surfaceUV(xz, level), float(2 * level)), 0.0).r; }
 
+/** SurfaceSample.cooled. lava, height: filtered at uv; the layer of the water level holds height - 3 + cooled * lava there. */
+float lavaCooling(vec2 uv, int level, float lava, float height) {
+    if (lava <= 0.0) return 0.0;
+    return clamp((textureLod(surfaceHeights, vec3(uv, float(2 * level + 1)), 0.0).r - height + 3.0) / max(lava, 0.02), 0.0, 1.0);
+}
+
 SurfaceSample surfaceAt(vec2 xz, int level) {
     vec2 uv = surfaceUV(xz, level);
     vec4 climate = textureLod(surfaceClimate, vec3(uv, float(level)), 0.0);
@@ -67,6 +76,7 @@ SurfaceSample surfaceAt(vec2 xz, int level) {
     s.mountain = climate.z;
     s.water.weight = max(climate.w, 0.0);
     s.lava = max(-climate.w, 0.0);
+    s.cooled = lavaCooling(uv, level, s.lava, s.height);
     s.water.kind = climate.w > 0.0 ? WATER_RIVER : WATER_NONE;
     s.water.reach = 0.0;
 

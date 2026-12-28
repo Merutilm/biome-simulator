@@ -212,7 +212,7 @@ void main() {
                     float open = depth < 6.0 ? openLavaCover(hitWorld, n, column.lava) : 0.0;
 
                     // brighter than it looks: the walls of a crater glow red at night
-                    if (open > 0.0) radiance = mix(radiance, 3.5 * openLavaGlow(hitWorld, n, scene.cameraFrac.w, 1e4), open);
+                    if (open > 0.0) radiance = mix(radiance, 3.5 * openLavaGlow(hitWorld, n, column.cooled, scene.cameraFrac.w, 1e4), open);
                 }
             }
         }
