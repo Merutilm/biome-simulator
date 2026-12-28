@@ -36,6 +36,12 @@ namespace merutilm::biome {
         return filled && seed == worldSeed && std::max(away.x, away.y) < side / 2;
     }
 
+    bool DrainageBuffer::holds(const glm::vec2 from, const glm::vec2 to, const uint32_t worldSeed) const {
+        const glm::vec2 lowest = glm::vec2(centre - side / 2) * calc::WATER_TILE;
+        const glm::vec2 highest = glm::vec2(centre + side / 2 + 1) * calc::WATER_TILE;
+        return filled && seed == worldSeed && glm::all(glm::greaterThanEqual(from, lowest)) && glm::all(glm::lessThanEqual(to, highest));
+    }
+
     bool DrainageBuffer::follow(const glm::vec2 xz, const uint32_t worldSeed, const bool wait) {
         const glm::ivec2 tile = glm::ivec2(glm::floor(xz / calc::WATER_TILE));
         const auto request = [&] {

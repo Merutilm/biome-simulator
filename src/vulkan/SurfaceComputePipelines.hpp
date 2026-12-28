@@ -94,7 +94,7 @@ namespace merutilm::biome {
 
         void bindImage(const vkh::ImageContext &picture, const vkh::BufferContext &waterNet);
 
-        void setArea(const WorldMapPush &area);
+        void setTile(const WorldMapPush &tile);
 
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &manager) override;

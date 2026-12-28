@@ -104,8 +104,8 @@ namespace merutilm::biome {
         });
     }
 
-    void CPCWorldMap::setArea(const WorldMapPush &area) {
-        push->getHostObject().set<WorldMapPush>(PUSH_AREA, area);
-        setGroupCount({static_cast<uint32_t>(area.size.x + 7) / 8, static_cast<uint32_t>(area.size.y + 7) / 8, 1});
+    void CPCWorldMap::setTile(const WorldMapPush &tile) {
+        push->getHostObject().set<WorldMapPush>(PUSH_AREA, tile);
+        setGroupCount({MapLayer::TILE / 8, MapLayer::TILE / 8, 1});
     }
 } // namespace merutilm::biome

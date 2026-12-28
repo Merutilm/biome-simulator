@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "MapScreen.hpp"
@@ -65,7 +66,10 @@ namespace merutilm::biome::ui {
         const ImGuiIO &io = ImGui::GetIO();
         const ImVec2 size = io.DisplaySize;
         ImDrawList &draw = *ImGui::GetBackgroundDrawList();
-        draw.AddImage(reinterpret_cast<ImTextureID>(status.picture), {0, 0}, size, {0, 0}, {status.usedPart.x, status.usedPart.y});
+        for (const MapQuad &quad: status.quads) {
+            draw.AddImage(reinterpret_cast<ImTextureID>(status.picture), {quad.from.x, quad.from.y}, {quad.to.x, quad.to.y},
+                          {quad.uvFrom.x, quad.uvFrom.y}, {quad.uvTo.x, quad.uvTo.y});
+        }
 
         const glm::dvec2 middle = glm::dvec2(size.x, size.y) * 0.5;
         const auto toWorld = [&](const ImVec2 p) { return view.centre + (glm::dvec2(p.x, p.y) - middle) * view.metresPerPixel; };

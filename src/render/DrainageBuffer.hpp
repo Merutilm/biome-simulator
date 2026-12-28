@@ -19,6 +19,11 @@ namespace merutilm::biome {
      * (WaterNet in density.glsl). It is put together in the background and replaced once the point entered another tile.
      */
     class DrainageBuffer {
+    public:
+        // m per texel: maps with a coarser one show no rivers, the net would not reach their edge (world_map.comp)
+        static constexpr double MAP_DETAIL = 70.0;
+
+    private:
         // the largest net of 5 x 5 tiles seen: 10 MiB
         static constexpr size_t BYTES_PER_TILE = 700 << 10;
         vkh::Engine &engine;
@@ -46,6 +51,9 @@ namespace merutilm::biome {
         DrainageBuffer &operator=(DrainageBuffer &&) = delete;
 
         [[nodiscard]] const vkh::BufferContext &getBuffer() const { return buffer; }
+
+        /** Whether the net knows the rivers of a whole rectangle of the world (x, z). */
+        [[nodiscard]] bool holds(glm::vec2 from, glm::vec2 to, uint32_t worldSeed) const;
 
         [[nodiscard]] std::mutex &getMutex() { return mutex; }
 

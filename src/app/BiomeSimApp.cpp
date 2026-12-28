@@ -1119,7 +1119,7 @@ namespace merutilm::biome {
             WorldMap &map = renderer->getWorldMap();
             const ui::MapActions actions = ui::drawMapScreen(uiContext, mapView,
                                                              {.picture = map.getTexture(),
-                                                              .usedPart = map.getUsedPart(),
+                                                              .quads = map.getQuads(),
                                                               .position = {camera.position.x, camera.position.z},
                                                               .yaw = camera.yaw,
                                                               .seed = streamer->getSeed(),

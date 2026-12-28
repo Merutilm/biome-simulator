@@ -13,7 +13,9 @@
 
 namespace merutilm::biome {
 
-    WorldMap::WorldMap(vkh::Engine &engine, vkh::WindowContext &wc) : engine(engine), waterNet(engine, wc, 7) {
+    WorldMap::WorldMap(vkh::Engine &engine, vkh::WindowContext &wc) :
+        engine(engine), waterNet(engine, wc, 7), coarse({0, 2 * SIDE.y * MapLayer::TILE}, COARSE_SIDE), last({0, 0}, SIDE),
+        current({0, SIDE.y * MapLayer::TILE}, SIDE) {
         image = vkh::ImageContext::createContext(engine.getCore(),
                                                  {.imageType = VK_IMAGE_TYPE_2D,
                                                   .imageViewType = VK_IMAGE_VIEW_TYPE_2D,
@@ -31,24 +33,49 @@ namespace merutilm::biome {
     WorldMap::~WorldMap() { vkh::ImageContext::destroyContext(engine.getCore(), image); }
 
     void WorldMap::setView(const MapView &view, const glm::dvec2 window, const uint32_t seed) {
-        const double pixelsPerTexel = std::max({window.x / WIDTH, window.y / HEIGHT, 1e-3});
-        const glm::dvec2 corner = view.centre - window * 0.5 * view.metresPerPixel;
-        wanted = {.corner = glm::vec2(corner),
-                  .texel = static_cast<float>(view.metresPerPixel * pixelsPerTexel),
-                  .seed = seed,
-                  .size = glm::min(glm::ivec2(glm::ceil(window / pixelsPerTexel)), glm::ivec2(WIDTH, HEIGHT))};
-        stale = waterNet.follow(glm::vec2(view.centre), seed, false) || stale;
+        // m; on the grid of the texels, so that they lie on the pixels
+        const double texel = view.metresPerPixel * std::max({window.x / (MapLayer::TILE * (SIDE.x - 2)), window.y / 1200.0, 1.0});
+        area = {.corner = glm::round((view.centre - window * 0.5 * view.metresPerPixel) / texel) * texel,
+                .window = window,
+                .metresPerPixel = view.metresPerPixel};
+        if (texel <= DrainageBuffer::MAP_DETAIL && waterNet.follow(glm::vec2(view.centre), seed, false)) ++netVersion;
+
+        // not drawn yet, as after a resize of the window
+        if (!planned.empty()) return;
+
+        // while the scale keeps changing, the last finished map stays
+        if (texel != current.getTexel() && current.complete()) std::swap(last, current);
+        current.prepare(texel, seed);
+        coarse.prepare(texel * COARSE_STEP, seed);
+        last.prepare(last.getTexel(), seed);
+        coarse.cover(area);
+        current.cover(area);
+        coarse.plan(static_cast<size_t>(COARSE_SIDE.x * COARSE_SIDE.y), texel, waterNet, netVersion, planned);
+        current.plan(TILES_PER_FRAME, texel, waterNet, netVersion, planned);
     }
 
     void WorldMap::cmdUpdate(const VkCommandBuffer cbh, const uint32_t frameIndex, CPCWorldMap &pass) {
-        if (filled && !stale && wanted == drawn) return;
+        if (planned.empty()) return;
         SurfaceCache::cmdTransition(cbh, image, 1, true, filled);
-        pass.setArea(wanted);
-        pass.cmdRender(cbh, frameIndex, {});
+        for (const WorldMapPush &tile: planned) {
+            pass.setTile(tile);
+            pass.cmdRender(cbh, frameIndex, {});
+        }
         SurfaceCache::cmdTransition(cbh, image, 1, false, true);
-        drawn = wanted;
+        planned.clear();
         filled = true;
-        stale = false;
+    }
+
+    std::vector<MapQuad> WorldMap::getQuads() const {
+        constexpr glm::vec2 PICTURE = {WIDTH, HEIGHT};
+        std::vector<MapQuad> quads;
+        if (!current.complete()) {
+            coarse.appendQuads(area, PICTURE, quads);
+            const double scaling = last.getTexel() / current.getTexel();
+            if (scaling >= MIN_SCALING && scaling <= MAX_SCALING) last.appendQuads(area, PICTURE, quads);
+        }
+        current.appendQuads(area, PICTURE, quads);
+        return quads;
     }
 
     VkDescriptorSet WorldMap::getTexture() {

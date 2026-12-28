@@ -4,10 +4,11 @@
 //
 
 #pragma once
+#include <vector>
 #include <glm/glm.hpp>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/ImageContext.hpp>
-#include "DrainageBuffer.hpp"
+#include "MapLayer.hpp"
 
 namespace vkh = merutilm::vkh;
 
@@ -21,35 +22,43 @@ namespace merutilm::biome {
         double metresPerPixel = 20; // of the window
     };
 
-    /** world_map.comp push constants: the texels to draw. */
-    struct WorldMapPush {
-        glm::vec2 corner; // world (x, z) of the first texel
-        float texel;      // m
-        uint32_t seed;
-        glm::ivec2 size;
-
-        bool operator==(const WorldMapPush &) const = default;
-    };
-
-    /** Picture of the terrain relief (WORLD_MAP_DESIGN.md), drawn again only when the view changes. */
+    /**
+     * Picture of the terrain relief (WORLD_MAP_DESIGN.md). It is made of tiles that are kept while the map moves; a frame
+     * draws only some of the missing ones. Until they are there, a coarse map and that of the last scale show through.
+     */
     class WorldMap {
-    public:
-        static constexpr int WIDTH = 1920;
-        static constexpr int HEIGHT = 1200;
+        // tiles: enough for 1920 x 1200 texels at any place
+        static constexpr glm::ivec2 SIDE = {32, 20};
+        static constexpr glm::ivec2 COARSE_SIDE = {6, 5};
 
-    private:
+        // texels of the map per texel of the coarse one
+        static constexpr double COARSE_STEP = 8;
+        static constexpr int WIDTH = MapLayer::TILE * SIDE.x;
+        static constexpr int HEIGHT = MapLayer::TILE * (2 * SIDE.y + COARSE_SIDE.y);
+
+        // about 5 ms on an RTX 3050
+        static constexpr size_t TILES_PER_FRAME = 32;
+
+        // scale of the last map to that of the new one while it is worth showing
+        static constexpr double MIN_SCALING = 0.25, MAX_SCALING = COARSE_STEP;
+
         vkh::Engine &engine;
         vkh::ImageContext image{};
 
         // around the middle of the map, which may lie far from the player
         DrainageBuffer waterNet;
-        VkDescriptorSet texture = VK_NULL_HANDLE; // owned by the ImGui backend
-        WorldMapPush wanted = {};
-        WorldMapPush drawn = {};
-        bool filled = false;
+        uint32_t netVersion = 0;
 
-        // the net has changed since the picture was drawn
-        bool stale = false;
+        // owned by the ImGui backend
+        VkDescriptorSet texture = VK_NULL_HANDLE;
+        MapLayer coarse;
+        MapLayer last;
+        MapLayer current;
+        MapArea area = {};
+
+        // tiles to draw in the next frame
+        std::vector<WorldMapPush> planned = {};
+        bool filled = false;
 
     public:
         WorldMap(vkh::Engine &engine, vkh::WindowContext &wc);
@@ -65,16 +74,16 @@ namespace merutilm::biome {
 
         [[nodiscard]] const vkh::BufferContext &getWaterNet() const { return waterNet.getBuffer(); }
 
-        /** The map covers the whole window (pixels). */
+        /** The map covers the whole window (pixels). Chooses the tiles that the next frame draws. */
         void setView(const MapView &view, glm::dvec2 window, uint32_t seed);
 
-        /** Records the drawing of the view with the barriers around it; nothing if the picture is up to date. */
+        /** Records the drawing of the chosen tiles with the barriers around it. */
         void cmdUpdate(VkCommandBuffer cbh, uint32_t frameIndex, CPCWorldMap &pass);
 
-        /** For ImGui::Image; only after the ImGui context was created. */
+        /** For ImGui; only after the ImGui context was created. */
         [[nodiscard]] VkDescriptorSet getTexture();
 
-        /** Texture coordinates of the lower right corner of the window. */
-        [[nodiscard]] glm::vec2 getUsedPart() const { return glm::vec2(wanted.size) / glm::vec2(WIDTH, HEIGHT); }
+        /** What to draw for the view, in this order. */
+        [[nodiscard]] std::vector<MapQuad> getQuads() const;
     };
 } // namespace merutilm::biome

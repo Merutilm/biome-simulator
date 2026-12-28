@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -12,7 +13,9 @@ namespace merutilm::biome::ui {
     /** What the map screen shows. */
     struct MapStatus {
         VkDescriptorSet picture = VK_NULL_HANDLE;
-        glm::vec2 usedPart = {1, 1}; // of the picture
+
+        // drawn in this order
+        std::vector<MapQuad> quads = {};
         glm::dvec2 position = {0, 0}; // of the camera, world (x, z)
         float yaw = 0;
         uint32_t seed = 0;
