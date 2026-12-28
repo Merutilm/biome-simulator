@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "Lightning.hpp"
@@ -61,6 +62,10 @@ namespace merutilm::biome {
 
         // the clouds between spread it
         const auto away = static_cast<float>(glm::distance(glm::dvec2(camera.x, camera.z), glm::dvec2(strike->foot.x, strike->foot.z)) / 2500.0);
-        return light * (strike->bolt ? 1.0f : 0.6f) / (1.0f + away * away);
+
+        // whoever is above the clouds sees them light up below, but the sky stays as it is; the layer: CLOUD_BOTTOM and CLOUD_TOP
+        // in clouds.glsl
+        const float below = 1.0f - glm::smoothstep(2400.0f, 4600.0f, static_cast<float>(camera.y));
+        return below * light * (strike->bolt ? 1.0f : 0.6f) / (1.0f + away * away);
     }
 } // namespace merutilm::biome
