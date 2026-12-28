@@ -17,6 +17,7 @@
 #include "../render/DrainageBuffer.hpp"
 #include "../render/FarTreeBuffer.hpp"
 #include "../render/FallingWater.hpp"
+#include "../render/Footprints.hpp"
 #include "../render/VolcanicSmoke.hpp"
 #include "../render/SurfaceCache.hpp"
 #include "../render/WorldMap.hpp"
@@ -122,6 +123,7 @@ namespace merutilm::biome {
         std::unique_ptr<SurfaceCache> surfaceCache = nullptr;
         std::unique_ptr<FallingWater> fallingWater = nullptr;
         std::unique_ptr<VolcanicSmoke> volcanicSmoke = nullptr;
+        std::unique_ptr<Footprints> footprints = nullptr;
         std::unique_ptr<DrainageBuffer> waterNet = nullptr;
         std::unique_ptr<FarTreeBuffer> farTreeBuffer = nullptr;
         float sea = 0;
@@ -174,6 +176,8 @@ namespace merutilm::biome {
         void setSwampVisible(bool visible);
 
         /** State of the sea: WeatherCycle::getSea */
+        [[nodiscard]] Footprints &getFootprints() const { return *footprints; }
+
         void setSea(const float state) { sea = state; }
 
         /** The bolt of the moment. foot: relative to the camera (m); light: Lightning::brightness; dice, bolt: of Lightning::Strike. */

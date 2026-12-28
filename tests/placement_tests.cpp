@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <random>
 #include "terrain/Density.hpp"
+#include "app/Footsteps.hpp"
 #include "app/Lightning.hpp"
 #include "app/WeatherCycle.hpp"
 #include "terrain/RegionSearch.hpp"
@@ -399,6 +400,35 @@ namespace {
     }
 
     /** Smoke stands over the craters with lava, steam where lava meets the sea. */
+    void testFootsteps() {
+        constexpr float FRAME = 1.0f / 60.0f;
+        const auto stepsAt = [](const double speed) {
+            Footsteps walker;
+            int steps = 0, lefts = 0;
+            for (int i = 0; i < 600; ++i) {
+                if (const auto step = walker.update({0.0, 0.0, speed * FRAME * i}, 1.0f, true, FRAME)) {
+                    ++steps;
+                    lefts += step->left ? 1 : 0;
+
+                    // the left foot is on the left: toward +x when one walks along +z
+                    if (std::abs(step->yaw) > 1e-3f || (step->at.x > 0.0) != step->left) steps = -10000;
+                }
+            }
+            return std::abs(2 * lefts - steps) <= 1 ? steps : -1;
+        };
+        const int sneaking = stepsAt(3.6), walking = stepsAt(12.0), sprinting = stepsAt(48.0);
+        std::printf("       steps in 10 s: %d sneaking, %d walking, %d sprinting\n", sneaking, walking, sprinting);
+        check(sneaking > 15 && walking > sneaking && sprinting > walking && sprinting < 80, "one steps faster when one walks faster");
+
+        Footsteps jumper;
+        jumper.update({0.0, 0.0, 0.0}, 0.0f, true, FRAME);
+        const bool still = !jumper.update({0.0, 0.0, 0.0}, 0.0f, true, FRAME);
+        const bool flying = !jumper.update({0.0, 1.0, 3.0}, 0.0f, false, FRAME);
+        const bool landed = jumper.update({0.0, 0.0, 3.1}, 0.0f, true, FRAME).has_value();
+        const bool teleported = !jumper.update({9000.0, 0.0, 0.0}, 0.0f, true, FRAME);
+        check(still && flying && landed && teleported, "no steps while standing, in the air and by a teleport, one on landing");
+    }
+
     void testLightning() {
         constexpr uint32_t SEED = 1337;
         const glm::dvec3 camera = {1000.0, 100.0, -4000.0};
@@ -701,7 +731,7 @@ namespace {
 /** Without arguments all tests, otherwise only those of one part: number of the part (from 0), number of parts. */
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning};
+                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);

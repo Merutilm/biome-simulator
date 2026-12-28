@@ -11,6 +11,7 @@
 #include <vulkan-helper/engine/repo/GlobalSamplerRepo.hpp>
 #include <vulkan-helper/engine/img/StorageImage.hpp>
 #include "render/FallingWater.hpp"
+#include "render/Footprints.hpp"
 #include "render/VolcanicSmoke.hpp"
 #include "render/GiVolume.hpp"
 #include "render/MaterialTextures.hpp"
@@ -127,6 +128,7 @@ namespace merutilm::biome {
                                             std::make_unique<vkh::ExternAccelerationStructure>());
         appendSurfaceInputs(manager, 3);
         SurfaceCache::get().appendInputs(manager, 6, VK_SHADER_STAGE_FRAGMENT_BIT);
+        manager.appendExternSSBO(9, VK_SHADER_STAGE_FRAGMENT_BIT, std::make_unique<vkh::ExternShaderStorage>(Footprints::get().getBuffer()));
         appendUniqueDescriptor(SET_TERRAIN, descriptors, std::move(manager));
     }
 

@@ -589,6 +589,16 @@ namespace merutilm::biome {
         }
     }
 
+    void BiomeSimApp::updateFootsteps(const float dt) {
+        glm::dvec3 sole = camera.position;
+        sole.y -= settings.controls.eyeHeight;
+        const bool walking = settings.controls.walk && !airborne;
+        const std::optional<Footsteps::Step> step = footsteps.update(sole, camera.yaw, walking, dt);
+        if (!step || (cameraFlags & CAMERA_IN_WATER)) return;
+        renderer->getFootprints().add(step->at.x, step->at.z, step->yaw, step->left ? Footprints::Kind::LEFT : Footprints::Kind::RIGHT,
+                                      0.6f + 0.4f * step->strength, static_cast<float>(sceneTime));
+    }
+
     float BiomeSimApp::dreamyLight() const {
         const float sun = sunDirection().y;
 
@@ -912,6 +922,7 @@ namespace merutilm::biome {
         lightning.update(dt, sceneTime, streamer->getSeed(), weather.getLevel(), camera.position, boltPlace);
         updateCameraMedium();
         updateMist(dt);
+        updateFootsteps(dt);
 
         // capture hook: BIOME_SIM_FAST_LOAD skips rendering while terrain chunks stream (software rasterizers)
         static const bool fastLoad = std::getenv("BIOME_SIM_FAST_LOAD") != nullptr;

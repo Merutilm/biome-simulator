@@ -1,0 +1,67 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-28.
+//
+
+#pragma once
+#include <array>
+#include <vulkan-helper/engine/Engine.hpp>
+#include <vulkan-helper/engine/context/BufferContext.hpp>
+
+namespace vkh = merutilm::vkh;
+
+namespace merutilm::biome {
+
+    /**
+     * Prints of feet and hooves in soft ground (footprints.glsl): a grid of cells of 1 m that repeats every CELLS m, each with
+     * the newest SLOTS prints in it. The shader decides by the ground how deep they are and how long they last.
+     * Created before the pipelines that read it.
+     */
+    class Footprints {
+    public:
+        enum class Kind : uint32_t { LEFT, RIGHT, HOOF };
+
+        // footprints.glsl
+        static constexpr uint32_t CELLS = 64;
+        static constexpr uint32_t SLOTS = 4;
+
+    private:
+        struct Print {
+            // cell of the world (m)
+            int32_t x;
+            int32_t z;
+
+            // bits 0 - 7, 8 - 15: place within the cell, 16 - 23: yaw, 24 - 25: Kind, 26 - 31: depth, 0 = none
+            uint32_t form;
+
+            // s, scene time
+            float time;
+        };
+
+        /** x: number of prints so far; the prints follow. */
+        struct Header {
+            uint32_t count;
+            uint32_t unused[3];
+        };
+        vkh::Core &core;
+        vkh::BufferContext buffer{};
+        std::array<uint8_t, CELLS * CELLS> next = {};
+        static Footprints *current;
+
+    public:
+        explicit Footprints(vkh::Engine &engine);
+
+        ~Footprints();
+
+        Footprints(const Footprints &) = delete;
+        Footprints &operator=(const Footprints &) = delete;
+        Footprints(Footprints &&) = delete;
+        Footprints &operator=(Footprints &&) = delete;
+
+        [[nodiscard]] const vkh::BufferContext &getBuffer() const { return buffer; }
+
+        /** depth: 0 .. 1; time: scene time (s). The oldest print of the cell makes room. */
+        void add(double x, double z, float yaw, Kind kind, float depth, float time);
+
+        static Footprints &get();
+    };
+} // namespace merutilm::biome

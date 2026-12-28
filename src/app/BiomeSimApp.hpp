@@ -10,6 +10,7 @@
 #include <vulkan-helper/Application.hpp>
 #include "BiomeRenderer.hpp"
 #include "FlyCamera.hpp"
+#include "Footsteps.hpp"
 #include "Lightning.hpp"
 #include "SimSettings.hpp"
 #include "WeatherCycle.hpp"
@@ -89,6 +90,7 @@ namespace merutilm::biome {
         float mistLevel = 0;         // height of the mist in the valleys of a plateau (m), 0: none
         WeatherCycle weather = {};
         Lightning lightning = {};
+        Footsteps footsteps = {};
         float mistTarget = 0;        // what mistLevel moves toward
 
     public:
@@ -175,6 +177,9 @@ namespace merutilm::biome {
 
         /** Lets the mist of the plateaus follow the valley floors around the camera. */
         void updateMist(float dt);
+
+        /** Lets the walker step on, with a print in the ground for each step. */
+        void updateFootsteps(float dt);
 
         /** How dreamy the light is right now, 0 .. 1: a low sun and mist around the camera, little at noon and at night. */
         [[nodiscard]] float dreamyLight() const;

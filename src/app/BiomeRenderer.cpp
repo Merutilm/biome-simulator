@@ -50,6 +50,7 @@ namespace merutilm::biome {
         surfaceCache = std::make_unique<SurfaceCache>(engine);
         fallingWater = std::make_unique<FallingWater>(engine);
         volcanicSmoke = std::make_unique<VolcanicSmoke>(engine);
+        footprints = std::make_unique<Footprints>(engine);
         waterNet = std::make_unique<DrainageBuffer>(engine, wc, 5);
         farTreeBuffer = std::make_unique<FarTreeBuffer>(engine, wc);
         worldMap = std::make_unique<WorldMap>(engine, wc);

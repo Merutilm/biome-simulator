@@ -114,6 +114,10 @@ bool sandy(uint biome) {
     return layer == MAT_SAND || layer == MAT_RED_SAND;
 }
 
+#ifdef FOOTPRINT_BINDING
+#include "footprints.glsl"
+#endif
+
 // how far away the ground has a relief of its own (m)
 const float RELIEF_DISTANCE = 16.0;
 
@@ -468,13 +472,44 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         cavity = mix(cavity, 1.0, pool);
     }
 
+    float trodden = 1.0;
+#ifdef FOOTPRINT_BINDING
+    // steps in snow, sand and wet soil
+    if (printHeader.x > 0u && relDistance < 45.0 && geomN.y > 0.6 && underground <= 0.0 && melt.cover <= 0.0) {
+        float sand = (sandy(bs.primary) ? 1.0 - bs.blend : 0.0) + (sandy(bs.secondary) ? bs.blend : 0.0);
+        float mud = max(max(wet, rainWet) * (1.0 - sand), 0.0) * (1.0 - pool);
+        float soil = (1.0 - rockW) * (1.0 - snowCover);
+
+        // m
+        float deep = 0.10 * snowCover * (1.0 - 0.9 * ice) * (1.0 - rockW) + soil * (0.030 * sand + 0.022 * mud);
+        if (deep > 0.004) {
+            // the sea washes them away, snow and rain fill them
+            float washed = 1.0 - smoothstep(0.5, 1.1, p.y - SEA_LEVEL);
+            float life = mix(mix(snowCover > 0.5 ? 1500.0 : 600.0, 240.0, stormLevel(scene)), 9.0, washed);
+            Pressed pressed = footprintAt(scene.cameraChunk.xz * int(CHUNK_SIZE0), chunkPos.xz, snowCover > 0.5 ? 0.016 : mix(0.010, 0.020, sand),
+                                          life, deep, KEY_DIR, t);
+            float seen = 1.0 - smoothstep(25.0, 45.0, relDistance);
+            n = normalize(n - vec3(pressed.slope.x, 0.0, pressed.slope.y) * deep * seen);
+            float hollow = max(pressed.depth, 0.0) * seen;
+            cavity *= 1.0 - (snowCover > 0.5 ? 0.3 : 0.4) * hollow;
+
+            // snow lets some light through its walls
+            trodden = mix(1.0, snowCover > 0.5 ? mix(1.0, pressed.light, 0.6) : pressed.light, seen);
+
+            // pressed snow is blue in its depth, below dry sand lies damp one, the soil is squeezed out dark
+            albedo *= mix(vec3(1.0), snowCover > 0.5 ? vec3(0.86, 0.91, 0.97) : vec3(0.72), hollow);
+            roughness = mix(roughness, mix(roughness, 0.45, mud * soil), hollow);
+        }
+    }
+#endif
+
     if (textured) n = visibleNormal(n, -relPos / max(relDistance, 1e-3));
 
     vec3 sunDir = KEY_DIR; // the moon at night
     float day = daylight(normalize(scene.sunDir.xyz));
     float facing = smoothstep(-0.05, 0.1, dot(geomN, sunDir));
     float ndl = max(dot(n, sunDir), 0.0) * facing;
-    float visibility = mix(grainLight, 1.0, max(melt.cover, pool));
+    float visibility = mix(grainLight, 1.0, max(melt.cover, pool)) * trodden;
     // trace only where the sun could contribute (facing it, not deep under water, sun up)
     if (ndl > 0.0 && KEY_ON && (underground > 0.0 || p.y > SEA_LEVEL - 80.0) &&
         (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u) {
