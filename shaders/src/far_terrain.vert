@@ -18,6 +18,7 @@ layout (push_constant) uniform Push { ScenePush scene; };
 
 layout (location = 0) out vec3 outRelPos;
 layout (location = 1) flat out int outLevel;
+out float gl_ClipDistance[1];
 
 void main() {
     // GPCFarTerrain::Block
@@ -39,6 +40,9 @@ void main() {
     if (covered) rel.y = ground - 12.0 - cam.y;
     outRelPos = rel;
     outLevel = level;
+
+    // close to the camera the chunks are always there, and through the mouth of a cave one would look at it from inside
+    gl_ClipDistance[0] = length(rel.xz) - min(600.0, 0.4 * detailReach(scene));
 
     // the Earth is round, the air bends the light a little after it: mountains sink behind the horizon
     const float RADIUS = 7430000.0;
