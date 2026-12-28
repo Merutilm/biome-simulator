@@ -7,3 +7,5 @@ shaders/out/
 history
 .idea
 cmake-build-*/
+
+docs
