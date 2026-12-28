@@ -10,6 +10,7 @@
 #include "PostComputePipelines.hpp"
 #include <vulkan-helper/engine/repo/GlobalSamplerRepo.hpp>
 #include <vulkan-helper/engine/img/StorageImage.hpp>
+#include "render/AnimalBuffer.hpp"
 #include "render/FallingWater.hpp"
 #include "render/Footprints.hpp"
 #include "render/VolcanicSmoke.hpp"
@@ -129,6 +130,7 @@ namespace merutilm::biome {
         appendSurfaceInputs(manager, 3);
         SurfaceCache::get().appendInputs(manager, 6, VK_SHADER_STAGE_FRAGMENT_BIT);
         manager.appendExternSSBO(9, VK_SHADER_STAGE_FRAGMENT_BIT, std::make_unique<vkh::ExternShaderStorage>(Footprints::get().getBuffer()));
+        manager.appendExternSSBO(10, VK_SHADER_STAGE_FRAGMENT_BIT, std::make_unique<vkh::ExternShaderStorage>(AnimalBuffer::get().getInstances()));
         appendUniqueDescriptor(SET_TERRAIN, descriptors, std::move(manager));
     }
 
@@ -709,6 +711,35 @@ namespace merutilm::biome {
         cmdPushAll(cbh);
         if (places.getFalls() > 0) vkCmdDraw(cbh, SHEET_VERTICES + PUFF_VERTICES, places.getFalls(), 0, places.getFirst());
         if (places.getSurf() > 0) vkCmdDraw(cbh, PUFF_VERTICES, places.getSurf(), SHEET_VERTICES, places.getFirst() + places.getFalls());
+    }
+
+    void GPCAnimals::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        const AnimalBuffer &animals = AnimalBuffer::get();
+        vkh::DescriptorManager manager;
+        manager.appendExternSSBO(0, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternShaderStorage>(animals.getInstances()));
+        manager.appendExternSSBO(1, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternShaderStorage>(animals.getVertices()));
+        manager.appendAccelerationStructure(2, VK_SHADER_STAGE_FRAGMENT_BIT, std::make_unique<vkh::ExternAccelerationStructure>());
+        appendSurfaceInputs(manager, 3);
+        SurfaceCache::get().appendInputs(manager, 6, VK_SHADER_STAGE_FRAGMENT_BIT);
+        appendUniqueDescriptor(SET_ANIMALS, descriptors, std::move(manager));
+    }
+
+    void GPCAnimals::bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas) {
+        vkh::Descriptor &descriptor = getDescriptor(SET_ANIMALS);
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 2).handles = tlas;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCAnimals::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        const auto &draws = AnimalBuffer::get().getDraws();
+        if (std::ranges::all_of(draws, [](const AnimalBuffer::Draw &draw) { return draw.count == 0; })) return;
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        for (const AnimalBuffer::Draw &draw: draws) {
+            if (draw.count > 0) vkCmdDraw(cbh, draw.vertices.count, draw.count, draw.vertices.first, draw.first);
+        }
     }
 
     void GPCLightning::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {

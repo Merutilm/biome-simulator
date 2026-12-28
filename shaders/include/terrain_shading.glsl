@@ -117,6 +117,9 @@ bool sandy(uint biome) {
 #ifdef FOOTPRINT_BINDING
 #include "footprints.glsl"
 #endif
+#ifdef ANIMAL_BINDING
+#include "animals.glsl"
+#endif
 
 // how far away the ground has a relief of its own (m)
 const float RELIEF_DISTANCE = 16.0;
@@ -516,6 +519,13 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         visibility *= sunVisibility(inRelPos, geomN, sunDir);
     }
     if (visibility * ndl > 0.0) visibility *= cloudShadow(p, sunDir);
+#ifdef ANIMAL_BINDING
+    if (animalHeader.y > 0u && relDistance < 120.0 && underground <= 0.0) {
+        float near;
+        visibility *= animalShadow(scene.cameraChunk.xyz, chunkPos, sunDir, near);
+        cavity *= near;
+    }
+#endif
 
     // the water over this point. Dry are hollows beside a river, which lie below its level, too, and the rock behind a waterfall
     float waterLevel = SEA_LEVEL;

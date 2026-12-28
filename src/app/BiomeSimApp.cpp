@@ -599,6 +599,23 @@ namespace merutilm::biome {
                                       0.6f + 0.4f * step->strength, static_cast<float>(sceneTime));
     }
 
+    void BiomeSimApp::updateWildlife(const float dt) {
+        if (!settings.graphics.animals) {
+            renderer->setAnimals({}, camera.position);
+            return;
+        }
+        wildlife.update(dt, sceneTime, streamer->getSeed(),
+                        {.camera = camera.position, .speed = cameraSpeed, .sun = sunDirection().y, .storm = weather.getLevel()});
+        const glm::dvec2 eye = {camera.position.x, camera.position.z};
+        for (const Wildlife::Hoofprint &print: wildlife.getPrints()) {
+            // as far as footprints are drawn
+            if (glm::distance(print.at, eye) < 45.0) {
+                renderer->getFootprints().add(print.at.x, print.at.y, print.yaw, Footprints::Kind::HOOF, 0.8f, static_cast<float>(sceneTime));
+            }
+        }
+        renderer->setAnimals(wildlife.getAnimals(), camera.position);
+    }
+
     float BiomeSimApp::dreamyLight() const {
         const float sun = sunDirection().y;
 
@@ -908,9 +925,11 @@ namespace merutilm::biome {
             settings.time.moonAge = std::fmod(settings.time.moonAge + hours / SYNODIC_MONTH, 1.0f);
         }
         updateLook();
+        const glm::dvec3 before = camera.position;
         if (!menuOpen && !mapOpen) {
             moveCamera(dt);
         }
+        cameraSpeed = static_cast<float>(glm::distance(before, camera.position)) / std::max(dt, 1e-3f);
         weather.update(dt, sceneTime, streamer->getSeed(), settings.world.weather);
 
         // capture hook: BIOME_SIM_LIGHTNING=<x>,<z>: a bolt that stays
@@ -919,10 +938,11 @@ namespace merutilm::biome {
             const char *spec = std::getenv("BIOME_SIM_LIGHTNING");
             return spec != nullptr && std::sscanf(spec, "%f,%f", &xz.x, &xz.y) == 2 ? std::optional(xz) : std::nullopt;
         }();
-        lightning.update(dt, sceneTime, streamer->getSeed(), weather.getLevel(), camera.position, boltPlace);
+        lightning.update(dt, sceneTime, streamer->getSeed(), settings.graphics.lightning ? weather.getLevel() : 0.0f, camera.position, boltPlace);
         updateCameraMedium();
         updateMist(dt);
         updateFootsteps(dt);
+        updateWildlife(dt);
 
         // capture hook: BIOME_SIM_FAST_LOAD skips rendering while terrain chunks stream (software rasterizers)
         static const bool fastLoad = std::getenv("BIOME_SIM_FAST_LOAD") != nullptr;

@@ -708,6 +708,25 @@ namespace merutilm::biome {
         }
     };
 
+    /** Deer, birds and fish (animals.vert), instances of AnimalBuffer. */
+    class GPCAnimals final : public GPCSceneBase {
+    public:
+        static constexpr uint32_t SET_ANIMALS = 0;
+
+        explicit GPCAnimals(vkh::Engine &engine, vkh::WindowContext &wc) : GPCSceneBase(engine, wc, "animals.vert", "animals.frag") {}
+
+        void bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas);
+
+        void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
+
+    protected:
+        void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+
+        [[nodiscard]] RasterOptions getRasterOptions() const override { return {}; }
+
+        [[nodiscard]] FlowTarget getFlowTarget() const override { return FlowTarget::WRITES; }
+    };
+
     /** The bolt of lightning of the moment (lightning.vert), additive. Binding 0: FrameData. */
     class GPCLightning final : public GPCSceneBase {
         const vkh::BufferContext *frames = nullptr;

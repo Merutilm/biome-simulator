@@ -5,9 +5,11 @@
 
 // CPU tests of the terrain surface, the continents, the halls and the placement: fast paths against plain searches,
 // results against known values.
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <thread>
 #include "terrain/Density.hpp"
 #include "app/Footsteps.hpp"
 #include "app/Lightning.hpp"
@@ -20,6 +22,7 @@
 #include "vegetation/PlantPlacement.hpp"
 #include "vegetation/RuinPlacement.hpp"
 #include "vegetation/TreeGenerator.hpp"
+#include "wildlife/Wildlife.hpp"
 
 using namespace merutilm::biome;
 
@@ -400,6 +403,81 @@ namespace {
     }
 
     /** Smoke stands over the craters with lava, steam where lava meets the sea. */
+    void testWildlife() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 30.0f;
+        size_t deer = 0, birds = 0, fish = 0;
+        bool placed = true, sorted = true, bounded = true;
+        double slowest = 0, sum = 0;
+        int updates = 0;
+
+        // tundra, temperate forest, reef, savanna
+        for (const glm::vec2 place: {glm::vec2(97685.0f, -56451.0f), glm::vec2(142248.0f, -63971.0f), glm::vec2(151292.0f, -30633.0f), glm::vec2(132214.0f, 64475.0f)}) {
+            Wildlife wildlife;
+            const glm::dvec3 camera = {place.x, calc::surface_height(place.x, place.y, SEED) + 2.0, place.y};
+            for (int i = 0; i < 1800; ++i) {
+                // as long as a frame: the groups are born in the background
+                if (i < 150) std::this_thread::sleep_for(std::chrono::milliseconds(12));
+                const auto start = std::chrono::steady_clock::now();
+                wildlife.update(FRAME, 1000.0 + FRAME * i, SEED, {.camera = camera});
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+                slowest = std::max(slowest, ms);
+                sum += ms;
+                ++updates;
+                const auto &animals = wildlife.getAnimals();
+                sorted = sorted && std::ranges::is_sorted(animals, {}, &Animal::kind);
+                if (i % 60 == 59) {
+                    for (const Animal &animal: animals) {
+                        const float ground = calc::surface_height(static_cast<float>(animal.at.x), static_cast<float>(animal.at.z), SEED);
+                        const auto above = static_cast<float>(animal.at.y - ground);
+                        bounded = bounded && std::isfinite(animal.at.x + animal.yaw + animal.roll + animal.phase) && animal.effort >= 0.0f && animal.effort <= 1.0f;
+                        switch (animal.kind) {
+                            case AnimalKind::DEER: placed = placed && std::abs(above) < 0.8f && ground > 0.0f; break;
+                            case AnimalKind::BIRD: placed = placed && above > 3.0f; break;
+                            case AnimalKind::FISH: placed = placed && above > -0.5f && animal.at.y < -0.5; break;
+                        }
+                    }
+                }
+            }
+            const auto &animals = wildlife.getAnimals();
+            const auto count = [&](const AnimalKind kind) { return static_cast<size_t>(std::ranges::count(animals, kind, &Animal::kind)); };
+            deer += count(AnimalKind::DEER);
+            birds += count(AnimalKind::BIRD);
+            fish += count(AnimalKind::FISH);
+            bounded = bounded && count(AnimalKind::DEER) <= Wildlife::MAX_DEER && count(AnimalKind::BIRD) <= Wildlife::MAX_BIRDS && count(AnimalKind::FISH) <= Wildlife::MAX_FISH;
+        }
+        std::printf("       %zu deer, %zu birds, %zu fish at four places; an update takes %.2f ms, at most %.1f\n", deer, birds, fish, sum / updates, slowest);
+        check(deer > 0 && birds > 0 && fish > 0, "deer, birds and fish live in the wild");
+        check(placed, "deer walk on dry ground, birds fly above it, fish swim between the bed and the waves");
+        check(sorted && bounded, "animals are sorted by kind, few enough and move by finite numbers");
+
+        // someone comes running
+        Wildlife wildlife;
+        glm::dvec3 camera = {97685.0, 0.0, -56451.0};
+        camera.y = calc::surface_height(97685.0f, -56451.0f, SEED) + 1.7;
+        for (int i = 0; i < 200; ++i) {
+            wildlife.update(FRAME, FRAME * i, SEED, {.camera = camera});
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+        const auto nearest = [&](const glm::dvec3 &from) {
+            double least = 1e9;
+            for (const Animal &animal: wildlife.getAnimals()) if (animal.kind == AnimalKind::DEER) least = std::min(least, glm::distance(animal.at, from));
+            return least;
+        };
+        const Animal shyOne = wildlife.getAnimals().front();
+        const glm::dvec3 beside = shyOne.at + glm::dvec3(12.0, 1.7, 0.0);
+        const double before = nearest(beside);
+        size_t prints = 0;
+        for (int i = 0; i < 150; ++i) {
+            wildlife.update(FRAME, 10.0 + FRAME * i, SEED, {.camera = beside, .speed = 12.0f});
+            prints += wildlife.getPrints().size();
+        }
+        std::printf("       the herd is %.0f m away, 5 s later %.0f m, %zu hoofprints\n", before, nearest(beside), prints);
+        check(shyOne.kind == AnimalKind::DEER && nearest(beside) > before + 12.0 && prints > 10, "a herd flees and leaves tracks");
+        wildlife.update(FRAME, 20.0, SEED + 1, {.camera = beside});
+        check(std::ranges::none_of(wildlife.getAnimals(), [&](const Animal &animal) { return animal.at == shyOne.at; }), "another world has other animals");
+    }
+
     void testFootsteps() {
         constexpr float FRAME = 1.0f / 60.0f;
         const auto stepsAt = [](const double speed) {
@@ -731,7 +809,7 @@ namespace {
 /** Without arguments all tests, otherwise only those of one part: number of the part (from 0), number of parts. */
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps};
+                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWildlife};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);

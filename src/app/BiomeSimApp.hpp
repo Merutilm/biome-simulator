@@ -15,6 +15,7 @@
 #include "SimSettings.hpp"
 #include "WeatherCycle.hpp"
 #include "../terrain/RegionSearch.hpp"
+#include "../wildlife/Wildlife.hpp"
 #include "../terrain/SeaWaves.hpp"
 #include "../ui/LoadingScreen.hpp"
 #include "../ui/MapScreen.hpp"
@@ -91,6 +92,10 @@ namespace merutilm::biome {
         WeatherCycle weather = {};
         Lightning lightning = {};
         Footsteps footsteps = {};
+        Wildlife wildlife = {};
+
+        // m/s, how fast the camera walks or flies
+        float cameraSpeed = 0;
         float mistTarget = 0;        // what mistLevel moves toward
 
     public:
@@ -180,6 +185,9 @@ namespace merutilm::biome {
 
         /** Lets the walker step on, with a print in the ground for each step. */
         void updateFootsteps(float dt);
+
+        /** Lets the animals around the camera live on; deer leave prints, too. */
+        void updateWildlife(float dt);
 
         /** How dreamy the light is right now, 0 .. 1: a low sun and mist around the camera, little at noon and at night. */
         [[nodiscard]] float dreamyLight() const;

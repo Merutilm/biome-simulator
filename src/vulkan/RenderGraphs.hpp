@@ -35,6 +35,7 @@ namespace merutilm::biome {
         GPCFarTerrain *farTerrain = nullptr;
         GPCGrass *grass = nullptr;
         GPCFallingLeaves *fallingLeaves = nullptr;
+        GPCAnimals *animals = nullptr;
         GPCLightning *lightning = nullptr;
         GPCParticles *particles = nullptr;
 
