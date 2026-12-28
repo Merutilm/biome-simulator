@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -76,6 +77,9 @@ namespace merutilm::biome {
             float moveSpeed = 12.0f;  // m/s, x4 sprinting (Shift), x0.3 sneaking (Ctrl)
             bool walk = true;         // follow the ground (no collision otherwise)
             float eyeHeight = 1.7f;
+
+            // 0 none .. 2, how much the head moves with the steps
+            float cameraSway = 1.0f;
         } controls;
 
         static constexpr int MAX_SEED = (1 << 24) - 1;

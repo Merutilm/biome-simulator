@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "Footsteps.hpp"
@@ -25,9 +26,14 @@ namespace merutilm::biome {
         // the faster, the longer the strides
         const double speed = moved / std::max(static_cast<double>(dt), 1e-3);
         const double stride = 0.7 + 0.14 * speed;
-        walked += moved;
-        if (!landed && walked < stride) return std::nullopt;
-        walked = 0;
+
+        // steps to hear per s: about 1.5 sneaking, 2 walking, 3 sprinting; between them lie prints without a sound
+        const double cadence = 0.9 + 0.32 * std::sqrt(speed);
+        const double prints = std::max(std::round(speed / stride / cadence), 1.0);
+        const double before = gait;
+        gait = landed ? std::floor(gait) + 1.0 : gait + moved / (stride * prints);
+        const bool heard = std::floor(gait) > std::floor(before);
+        if (!heard && std::floor(gait * prints) == std::floor(before * prints)) return std::nullopt;
         left = !left;
 
         // the toes point where one goes, also sideways; the feet of a jump on the spot where one looks
@@ -35,7 +41,7 @@ namespace merutilm::biome {
         const float toes = walking ? static_cast<float>(std::atan2(way.x, way.y)) : yaw;
         const glm::dvec3 aside = glm::dvec3(std::cos(toes), 0.0, -std::sin(toes)) * (left ? HALF_GAIT : -HALF_GAIT);
         const float strength = landed ? 1.0f : static_cast<float>(glm::mix(0.35, 0.8, glm::smoothstep(3.0, 30.0, speed)));
-        return Step{.at = at + aside, .yaw = toes, .strength = strength, .left = left};
+        return Step{.at = at + aside, .yaw = toes, .strength = strength, .left = left, .heard = heard};
     }
 
     Ground Footsteps::groundAt(const glm::vec3 &p, const uint32_t seed, const bool underground) {

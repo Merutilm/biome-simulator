@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "SoundDirector.hpp"
@@ -10,8 +11,34 @@
 #include "WeatherCycle.hpp"
 #include "terrain/Climate.hpp"
 #include "terrain/Drainage.hpp"
+#include "terrain/SmokePlumes.hpp"
 
 namespace merutilm::biome {
+
+    namespace {
+        using Kind = audio::SoundEvent::Kind;
+
+        template<typename... Biomes>
+        bool isOne(const Biome biome, const Biomes... of) { return ((biome == of) || ...); }
+
+        bool isBroadleaf(const Biome b) {
+            return isOne(b, Biome::TEMPERATE_FOREST, Biome::AUTUMN, Biome::CHERRY, Biome::BIRCH, Biome::GINKGO, Biome::MOSS_FOREST, Biome::TEMPERATE_RAINFOREST);
+        }
+
+        bool isConiferous(const Biome b) { return isOne(b, Biome::CONIFEROUS, Biome::SNOWY_TAIGA, Biome::REDWOOD); }
+
+        bool isWet(const Biome b) {
+            return isOne(b, Biome::SWAMP, Biome::PEAT_BOG, Biome::MANGROVE, Biome::REEDS, Biome::RAINFOREST, Biome::CLOUD_FOREST, Biome::OASIS);
+        }
+
+        bool isIcy(const Biome b) { return isOne(b, Biome::GLACIER, Biome::ICE_SHELF); }
+
+        /** Loose sand or snow without plants. */
+        bool isBare(const Biome b) {
+            return isOne(b, Biome::DESERT, Biome::DUNES, Biome::GRAVEL_DESERT, Biome::BADLANDS, Biome::CANYON, Biome::CACTUS_DESERT, Biome::SALT_FLAT,
+                         Biome::SNOW, Biome::EXTREME, Biome::POLAR_DESERT, Biome::GLACIER, Biome::ICE_SHELF);
+        }
+    } // namespace
 
     float SoundDirector::panOf(const glm::vec2 direction, const float yaw) {
         const float length = glm::length(direction);
@@ -25,6 +52,15 @@ namespace merutilm::biome {
         const BiomeSample sample = climate::sample(xz, ground, 1.0f, seed);
         result.temperature = sample.temperature;
         result.humidity = sample.humidity;
+        result.biome = sample.primary;
+
+        // only craters with lava glow
+        for (const SmokePlume &plume: smokePlumesNear(seed, xz, 1800.0f, 4)) {
+            const glm::vec2 way = glm::vec2(plume.vent.x, plume.vent.z) - xz;
+            const float distance = glm::length(way), away = std::max(distance - plume.glow.x, 0.0f);
+            const float strength = plume.glow.x > 0.0f ? 1.0f / (1.0f + away * away / 40000.0f) : 0.0f;
+            if (strength > glm::length(result.lava)) result.lava = strength * way / std::max(distance, 1e-3f);
+        }
         const auto treesOf = [](const Biome biome) { return std::min(BIOME_VEGETATION[static_cast<size_t>(biome)].trees * 130.0f, 1.0f); };
         const bool land = ground > 0.5f;
         if (land) {
@@ -82,8 +118,9 @@ namespace merutilm::biome {
     }
 
     void SoundDirector::step(const Footsteps::Step &step, const Ground ground) {
-        scape.play({.kind = audio::SoundEvent::Kind::STEP,
-                    .pan = step.left ? -0.15f : 0.15f,
+        leftFoot = !leftFoot;
+        scape.play({.kind = Kind::STEP,
+                    .pan = leftFoot ? -0.15f : 0.15f,
                     .strength = 0.25f + 0.75f * step.strength,
                     .dice = static_cast<uint32_t>(random()),
                     .ground = ground});
@@ -117,7 +154,13 @@ namespace merutilm::biome {
         state.volume = listener.volume;
         state.wind = std::clamp(0.13f + 0.8f * storm + 0.35f * high + 0.5f * moving, 0.0f, 1.0f);
         state.leaves = survey.leaves * below;
-        state.rain = rain * (1.0f - high);
+
+        // above the clouds it is dry
+        state.rain = rain * (1.0f - glm::smoothstep(2000.0f, 4000.0f, static_cast<float>(listener.at.y)));
+        state.grit = isBare(survey.biome) ? below : 0.0f;
+        state.lava = source(survey.lava);
+        state.cicadas = std::max(survey.leaves - 0.15f, 0.0f) * glm::smoothstep(19.0f, 26.0f, survey.temperature) *
+                        glm::smoothstep(0.15f, 0.5f, listener.sun) * below * (1.0f - storm) * (1.0f - rain);
         state.surf = source(survey.surf);
         state.sea = weather.sea;
         state.river = source(survey.temperature > -4.0f ? survey.river : glm::vec2(0.0f));
@@ -127,7 +170,8 @@ namespace merutilm::biome {
         state.underwater = listener.underwater ? 1.0f : 0.0f;
         scape.set(state);
         hearThunder(time, listener, lightning);
-        if (!listener.underwater && cave < 0.5f) hearAnimals(dt, listener, weather, wildlife);
+        hearThings(dt, listener, state.wind);
+        if (!listener.underwater) hearAnimals(dt, listener, weather, wildlife);
     }
 
     void SoundDirector::hearThunder(const double time, const Listener &listener, const Lightning &lightning) {
@@ -137,10 +181,10 @@ namespace merutilm::biome {
         if (strike && strike->start != lastStrike) {
             lastStrike = strike->start;
             const glm::dvec3 way = strike->foot - listener.at;
-            const double distance = glm::length(glm::dvec2(way.x, way.z));
+            const double distance = glm::length(way);
             const float deep = glm::smoothstep(4.0f, 60.0f, listener.depth);
             rumbles.push_back({.due = time + distance / SOUND,
-                               .event = {.kind = audio::SoundEvent::Kind::THUNDER,
+                               .event = {.kind = Kind::THUNDER,
                                          .distance = static_cast<float>(distance) * (strike->bolt ? 1.0f : 1.6f) + 3000.0f * deep,
                                          .pan = panOf({way.x, way.z}, listener.yaw) * 0.6f,
                                          .strength = 1.0f - 0.8f * deep,
@@ -152,38 +196,97 @@ namespace merutilm::biome {
         std::erase_if(rumbles, [&](const Rumble &rumble) { return rumble.due <= time; });
     }
 
-    void SoundDirector::hearAnimals(const float dt, const Listener &listener, const Weather &weather, const Wildlife &wildlife) {
-        const bool quiet = listener.sun < -0.05f || weather.level > 0.6f;
+    void SoundDirector::somewhere(const Kind kind, const float nearest, const float farthest) {
+        scape.play({.kind = kind,
+                    .distance = nearest + (farthest - nearest) * share(),
+                    .pan = 2.0f * share() - 1.0f,
+                    .strength = 0.7f + 0.3f * share(),
+                    .dice = static_cast<uint32_t>(random())});
+    }
 
-        // songbirds sit hidden in the trees; most of them sing in the morning
-        songPause -= dt;
-        if (songPause <= 0.0f) {
-            const float trees = std::max(survey.leaves - 0.2f, 0.0f) / 0.8f;
-            const bool sings = !quiet && listener.height < 60.0f && survey.temperature > 2.0f && share() < trees;
-            const float eager = 1.0f + 1.5f * (1.0f - glm::smoothstep(0.0f, 0.5f, listener.sun));
-            songPause = (0.5f + 4.5f * share() * share()) / eager;
-            if (sings) {
-                scape.play({.kind = audio::SoundEvent::Kind::SONG, .distance = 8.0f + 60.0f * share(), .pan = 2.0f * share() - 1.0f, .strength = 0.6f + 0.4f * share(), .dice = static_cast<uint32_t>(random())});
-            }
+    void SoundDirector::hearThings(const float dt, const Listener &listener, const float wind) {
+        if (listener.underwater != wasUnderwater) {
+            wasUnderwater = listener.underwater;
+            scape.play({.kind = Kind::SPLASH, .strength = 0.3f + 0.7f * glm::smoothstep(1.0f, 12.0f, listener.speed), .dice = static_cast<uint32_t>(random())});
+        }
+        const bool land = listener.height < 40.0f && !listener.underwater;
+        if (listener.depth > 10.0f) {
+            if (happens(dt, 28.0f)) somewhere(Kind::PEBBLES, 5.0f, 60.0f);
+        } else if (land) {
+            if (survey.leaves > 0.4f && wind > 0.3f && happens(dt, 7.0f / wind)) somewhere(Kind::CREAK, 5.0f, 50.0f);
+            if (isIcy(survey.biome) && happens(dt, 22.0f)) somewhere(Kind::ICE, 60.0f, 900.0f);
+        }
+    }
+
+    void SoundDirector::hearAnimals(const float dt, const Listener &listener, const Weather &weather, const Wildlife &wildlife) {
+        if (listener.depth > 8.0f) {
+            if (happens(dt, 24.0f)) somewhere(Kind::BAT, 4.0f, 30.0f);
+            return;
         }
 
-        // one of the birds in the sky
-        callPause -= dt;
-        if (callPause <= 0.0f) {
-            callPause = 0.6f + 2.5f * share();
+        // hooves close by, and the bark of a deer that runs away
+        const glm::dvec2 eye = {listener.at.x, listener.at.z};
+        for (const Wildlife::Hoofprint &print: wildlife.getPrints()) {
+            const glm::vec2 way = print.at - eye;
+            const float distance = std::hypot(glm::length(way), listener.height);
+            if (distance < 40.0f) {
+                scape.play({.kind = Kind::STEP, .distance = distance, .pan = panOf(way, listener.yaw), .strength = 0.6f, .dice = static_cast<uint32_t>(random()), .ground = Ground::GRASS});
+            }
+        }
+        if (const auto &bark = wildlife.getBark()) {
+            const glm::vec2 way = *bark - eye;
+            scape.play({.kind = Kind::DEER, .distance = glm::length(way), .pan = panOf(way, listener.yaw), .strength = 0.8f, .dice = static_cast<uint32_t>(random())});
+        }
+        const float calm = 1.0f - glm::smoothstep(0.35f, 0.65f, weather.level);
+        if (listener.height > 80.0f) return;
+        const bool night = listener.sun < -0.05f;
+        if (!night) {
+            hearBirds(dt, listener, calm, wildlife);
+        } else if (calm > 0.5f) {
+            const bool forest = isBroadleaf(survey.biome) || isConiferous(survey.biome);
+            const bool cold = isConiferous(survey.biome) || isOne(survey.biome, Biome::TUNDRA, Biome::MOSS_TUNDRA, Biome::HEATH);
+            if (forest && happens(dt, 35.0f)) somewhere(Kind::OWL, 20.0f, 150.0f);
+            if (cold && happens(dt, 90.0f)) somewhere(Kind::WOLF, 300.0f, 1500.0f);
+        }
+
+        // frogs like the dark and the rain, but not the cold
+        const bool wet = isWet(survey.biome) || (glm::length(survey.river) > 0.3f && survey.meadow > 0.5f);
+        if (wet && survey.temperature > 9.0f && (night || weather.level > 0.3f) && happens(dt, 1.4f)) somewhere(Kind::FROG, 5.0f, 70.0f);
+    }
+
+    void SoundDirector::hearBirds(const float dt, const Listener &listener, const float calm, const Wildlife &wildlife) {
+        birdPause -= dt;
+        if (birdPause > 0.0f || calm < 0.3f) return;
+        const auto sing = [&](const Kind kind, const float farthest) {
+            somewhere(kind, 10.0f, farthest);
+            birdPause = 9.0f + 9.0f * share();
+        };
+
+        // hidden in the trees; most of them sing in the morning
+        const float trees = std::max(survey.leaves - 0.2f, 0.0f) / 0.8f, morning = 1.0f - glm::smoothstep(0.0f, 0.5f, listener.sun);
+        const bool warm = survey.temperature > 2.0f, leafy = isBroadleaf(survey.biome);
+        if (warm && trees > 0.05f && happens(dt, (22.0f - 10.0f * morning) / trees)) {
+            sing(Kind::SONG, 70.0f);
+        } else if (warm && leafy && happens(dt, 110.0f)) {
+            sing(Kind::CUCKOO, 220.0f);
+        } else if (warm && leafy && happens(dt, 90.0f)) {
+            sing(Kind::DOVE, 80.0f);
+        } else if ((leafy || isConiferous(survey.biome)) && happens(dt, 80.0f)) {
+            sing(Kind::WOODPECKER, 120.0f);
+        } else if ((survey.meadow > 0.5f || isConiferous(survey.biome)) && survey.temperature < 20.0f && happens(dt, 100.0f)) {
+            sing(Kind::CROW, 200.0f);
+        } else if (happens(dt, 14.0f)) {
+            // one of those in the sky
             std::vector<const Animal *> callers;
             for (const Animal &animal: wildlife.getAnimals()) {
-                if (animal.call != BirdCall::NONE && glm::distance(animal.at, listener.at) < 420.0) callers.push_back(&animal);
+                if (animal.call != BirdCall::NONE && glm::distance(animal.at, listener.at) < 260.0) callers.push_back(&animal);
             }
             if (!callers.empty()) {
                 const Animal &caller = *callers[static_cast<size_t>(share() * 0.999f * static_cast<float>(callers.size()))];
                 const glm::vec3 way = caller.at - listener.at;
-                using Kind = audio::SoundEvent::Kind;
                 const Kind kind = caller.call == BirdCall::HONK ? Kind::HONK : caller.call == BirdCall::GULL ? Kind::GULL : caller.call == BirdCall::EAGLE ? Kind::EAGLE : Kind::SONG;
-                scape.play({.kind = kind, .distance = glm::length(way), .pan = panOf({way.x, way.z}, listener.yaw), .strength = 0.8f, .dice = static_cast<uint32_t>(random())});
-
-                // an eagle calls seldom
-                if (kind == Kind::EAGLE) callPause += 8.0f + 10.0f * share();
+                scape.play({.kind = kind, .distance = glm::length(way), .pan = panOf({way.x, way.z}, listener.yaw), .strength = 0.7f, .dice = static_cast<uint32_t>(random())});
+                birdPause = 9.0f + 9.0f * share();
             }
         }
     }

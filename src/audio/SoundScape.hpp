@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -38,11 +39,18 @@ namespace merutilm::biome::audio {
         float crickets = 0;
         float cave = 0;
         float underwater = 0;
+
+        // sand or snow that the wind drives over the ground
+        float grit = 0;
+        float cicadas = 0;
+        Source lava = {};
     };
 
     /** Something that sounds once. */
     struct SoundEvent {
-        enum class Kind : uint32_t { THUNDER, STEP, SONG, HONK, GULL, EAGLE };
+        enum class Kind : uint32_t {
+            THUNDER, STEP, SONG, HONK, GULL, EAGLE, OWL, CUCKOO, CROW, DOVE, FROG, WOLF, DEER, BAT, WOODPECKER, SPLASH, CREAK, PEBBLES, ICE
+        };
         Kind kind = Kind::STEP;
 
         // m; thunder: also decides how dull it is
@@ -55,6 +63,13 @@ namespace merutilm::biome::audio {
         Ground ground = Ground::GRASS;
     };
 
+    /** What tells the variants of a type apart, each -1 .. 1. */
+    struct Character {
+        float pitch = 0;
+        float colour = 0;
+        float rhythm = 0;
+    };
+
     /**
      * All the sounds of the world, computed from noise and sines; nothing is recorded. set and play may be called from another
      * thread than render.
@@ -63,6 +78,7 @@ namespace merutilm::biome::audio {
         /** An event while it sounds. */
         struct Voice {
             SoundEvent event;
+            Character character;
             Noise noise;
             Filter filter = {};
             Filter second = {};
@@ -73,6 +89,10 @@ namespace merutilm::biome::audio {
 
             // cycles
             float phase = 0;
+
+            // songs: s of a note, and notes of silence between two verses
+            float pace = 0.115f;
+            int rests = 1;
 
             // thunder: start and weight of its claps; songs: pitch (Hz) and bend of the notes
             std::array<float, 10> starts = {};
@@ -90,9 +110,19 @@ namespace merutilm::biome::audio {
             std::array<Filter, 3> drops = {};
             std::array<Filter, 3> bubbles = {};
             Filter drip = {};
+            Filter grit = {}, cicadas = {}, lava = {}, plop = {};
         };
 
         static constexpr size_t MAX_VOICES = 28;
+
+        // variants of each type
+        static constexpr uint32_t VARIANTS = 10;
+
+        // a step on each ground is a type of its own
+        static constexpr size_t EVENT_TYPES = static_cast<size_t>(SoundEvent::Kind::ICE) + 1 + static_cast<size_t>(Ground::WATER) + 1;
+
+        /** The sounds that never stop have variants, too. */
+        enum Layer : uint32_t { WIND, LEAVES, RAIN, SURF, RIVER, FALL, LAYERS };
         std::mutex mutex = {};
         SoundState wanted = {};
         std::vector<SoundEvent> arrived = {};
@@ -109,6 +139,14 @@ namespace merutilm::biome::audio {
         float gustTarget = 0.5f;
         float gustPause = 0;
         float flutter = 0;
+
+        // the variant each type had last, VARIANTS: none
+        std::array<uint32_t, EVENT_TYPES> lastVariants = filled();
+
+        // the layers move from one variant to another
+        std::array<Character, LAYERS> layers = {};
+        std::array<Character, LAYERS> layerTargets = {};
+        std::array<float, LAYERS> layerPauses = {};
 
     public:
         void set(const SoundState &state);
@@ -129,6 +167,11 @@ namespace merutilm::biome::audio {
 
         [[nodiscard]] Voice begin(const SoundEvent &event);
 
+        /** Evenly spread: no two variants of a type share a pitch, a colour or a rhythm. */
+        static Character characterOf(uint32_t type, uint32_t variant);
+
+        static std::array<uint32_t, EVENT_TYPES> filled();
+
         /** Next sample of a voice. */
         static float sound(Voice &voice);
 
@@ -136,6 +179,13 @@ namespace merutilm::biome::audio {
 
         static float step(Voice &voice);
 
+        /** A phrase of a songbird. */
+        static float song(Voice &voice);
+
+        /** Animals with a throat, see Throat. */
         static float call(Voice &voice);
+
+        /** Wood, water, stone and ice. */
+        static float knock(Voice &voice);
     };
 } // namespace merutilm::biome::audio

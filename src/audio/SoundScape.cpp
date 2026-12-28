@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "SoundScape.hpp"
@@ -46,14 +47,65 @@ namespace merutilm::biome::audio {
 
         Sole soleOn(const Ground ground) {
             switch (ground) {
-                case Ground::SNOW: return {1700.0f, 1.3f, 0.24f, 1500.0f, 0.75f, 0.10f, 1.2f};
+                case Ground::SNOW: return {1700.0f, 1.3f, 0.24f, 1500.0f, 0.75f, 0.10f, 0.9f};
                 case Ground::SAND: return {850.0f, 0.7f, 0.21f, 200.0f, 0.15f, 0.12f, 0.8f};
                 case Ground::GRASS: return {3000.0f, 0.7f, 0.18f, 350.0f, 0.35f, 0.16f, 0.6f};
-                case Ground::LEAVES: return {2500.0f, 1.4f, 0.27f, 330.0f, 0.80f, 0.10f, 1.1f};
+                case Ground::LEAVES: return {2500.0f, 1.4f, 0.27f, 330.0f, 0.80f, 0.10f, 0.8f};
                 case Ground::WATER: return {800.0f, 1.0f, 0.38f, 160.0f, 0.60f, 0.10f, 1.2f};
                 case Ground::ROCK: break;
             }
             return {1500.0f, 2.2f, 0.09f, 500.0f, 0.30f, 0.60f, 1.0f};
+        }
+
+        using Kind = SoundEvent::Kind;
+
+        /** The voice of an animal: notes that glide, with overtones through a resonance. */
+        struct Throat {
+            // Hz, and how far it differs from animal to animal
+            float pitch;
+            float spread;
+
+            // s, with the pause after the note
+            float note;
+            int least;
+            int most;
+
+            // share of the pitch: from the beginning to the end of a note, and up to its middle
+            float glide;
+            float arch;
+
+            // pitch of every second note
+            float interval;
+
+            // how often per s and how much the voice trembles
+            float tremble;
+            float depth;
+            int overtones;
+            float breath;
+
+            // Hz, of the resonance
+            float formant;
+            float loudness;
+
+            // m, at this distance it has half its loudness
+            float carry;
+        };
+
+        Throat throatOf(const Kind kind) {
+            switch (kind) {
+                case Kind::HONK: return {430.0f, 0.10f, 0.34f, 1, 2, 0.32f, 0.0f, 1.0f, 27.0f, 0.012f, 7, 0.12f, 1150.0f, 0.42f, 30.0f};
+                case Kind::GULL: return {1100.0f, 0.13f, 0.36f, 3, 7, -0.25f, 0.35f, 1.0f, 27.0f, 0.012f, 7, 0.12f, 2300.0f, 0.28f, 30.0f};
+                case Kind::EAGLE: return {2500.0f, 0.08f, 0.24f, 4, 7, -0.18f, 0.0f, 1.0f, 27.0f, 0.012f, 3, 0.12f, 2600.0f, 0.28f, 30.0f};
+                case Kind::OWL: return {360.0f, 0.15f, 0.62f, 2, 5, -0.06f, 0.05f, 1.0f, 6.0f, 0.010f, 2, 0.10f, 420.0f, 0.34f, 60.0f};
+                case Kind::CUCKOO: return {660.0f, 0.05f, 0.42f, 6, 14, -0.02f, 0.0f, 0.80f, 5.0f, 0.004f, 2, 0.06f, 700.0f, 0.30f, 70.0f};
+                case Kind::CROW: return {540.0f, 0.12f, 0.42f, 2, 4, -0.12f, 0.12f, 1.0f, 70.0f, 0.090f, 12, 0.60f, 1500.0f, 0.34f, 60.0f};
+                case Kind::DOVE: return {470.0f, 0.08f, 0.50f, 3, 6, -0.05f, 0.12f, 0.88f, 22.0f, 0.025f, 2, 0.08f, 520.0f, 0.30f, 40.0f};
+                case Kind::FROG: return {150.0f, 0.45f, 0.38f, 1, 4, 0.10f, 0.0f, 1.0f, 38.0f, 0.200f, 10, 0.25f, 900.0f, 0.36f, 25.0f};
+                case Kind::WOLF: return {390.0f, 0.18f, 4.60f, 1, 1, -0.18f, 0.38f, 1.0f, 5.0f, 0.012f, 4, 0.06f, 700.0f, 0.42f, 420.0f};
+                case Kind::DEER: return {620.0f, 0.15f, 0.55f, 1, 3, -0.35f, 0.10f, 1.0f, 60.0f, 0.060f, 9, 0.70f, 1300.0f, 0.42f, 45.0f};
+                case Kind::BAT: return {8200.0f, 0.15f, 0.07f, 5, 12, -0.45f, 0.0f, 1.0f, 0.0f, 0.0f, 1, 0.0f, 8000.0f, 0.10f, 15.0f};
+                default: return {440.0f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1, 0.0f, 440.0f, 0.2f, 30.0f};
+            }
         }
     } // namespace
 
@@ -106,6 +158,9 @@ namespace merutilm::biome::audio {
         glideSource(now.surf, target.surf);
         glideSource(now.river, target.river);
         glideSource(now.fall, target.fall);
+        glideSource(now.lava, target.lava);
+        glide(now.grit, target.grit, 1.0f);
+        glide(now.cicadas, target.cicadas, 1.5f);
         tune(dt);
 
         const size_t frames = interleaved.size() / 2;
@@ -120,7 +175,10 @@ namespace merutilm::biome::audio {
             for (size_t e = 0; e < 2; ++e) mix[e] = ambience(ears[e], e == 0, roll);
             for (Voice &voice: voices) {
                 const float x = sound(voice);
-                const float echoes = voice.event.kind == SoundEvent::Kind::THUNDER ? 0.30f : 0.05f;
+
+                // what comes from far away has been reflected on its way
+                const bool far = voice.event.kind == Kind::THUNDER || voice.event.kind == Kind::WOLF || voice.event.kind == Kind::OWL;
+                const float echoes = far ? 0.30f : 0.05f;
                 for (size_t e = 0; e < 2; ++e) {
                     const float heard = x * side(voice.event.pan, e == 0);
                     mix[e] += heard;
@@ -145,31 +203,62 @@ namespace merutilm::biome::audio {
         std::erase_if(voices, [](const Voice &voice) { return voice.age >= voice.duration; });
     }
 
+    Character SoundScape::characterOf(const uint32_t type, const uint32_t variant) {
+        // the factors share no divisor with VARIANTS: each one is a permutation
+        const auto spread = [&](const uint32_t factor, const uint32_t shift) {
+            return 2.0f * static_cast<float>((variant * factor + type * shift) % VARIANTS) / static_cast<float>(VARIANTS - 1) - 1.0f;
+        };
+        return {.pitch = spread(7u, 3u), .colour = spread(3u, 1u), .rhythm = spread(9u, 7u)};
+    }
+
+    std::array<uint32_t, SoundScape::EVENT_TYPES> SoundScape::filled() {
+        std::array<uint32_t, EVENT_TYPES> result;
+        result.fill(VARIANTS);
+        return result;
+    }
+
     void SoundScape::tune(const float dt) {
+        for (uint32_t i = 0; i < LAYERS; ++i) {
+            layerPauses[i] -= dt;
+            if (layerPauses[i] <= 0.0f) {
+                layerPauses[i] = dice.between(20.0f, 50.0f);
+                layerTargets[i] = characterOf(EVENT_TYPES + i, static_cast<uint32_t>(dice.share() * static_cast<float>(VARIANTS)));
+            }
+            const auto follow = [&](float &value, const float target) { value = Glide{value}.toward(target, dt, 6.0f); };
+            follow(layers[i].pitch, layerTargets[i].pitch);
+            follow(layers[i].colour, layerTargets[i].colour);
+            follow(layers[i].rhythm, layerTargets[i].rhythm);
+        }
+        const auto bend = [](const float character, const float octaves) { return std::exp2(character * octaves); };
         gustPause -= dt;
         if (gustPause <= 0.0f) {
-            gustPause = dice.between(0.6f, 3.0f);
+            gustPause = dice.between(0.6f, 3.0f) * bend(layers[WIND].rhythm, 1.0f);
             gustTarget = dice.share();
         }
         gust.toward(gustTarget, dt, 0.9f);
         flutter = Glide{flutter}.toward(dice.share(), dt, 0.03f);
         for (Ear &ear: ears) {
             ear.soft.tune(900.0f, 0.5f);
-            ear.wind.tune(130.0f + 420.0f * now.wind * (0.4f + gust.value), 0.6f);
-            ear.whistle.tune(520.0f + 480.0f * gust.value, 7.0f);
-            ear.leaves.tune(3400.0f, 0.5f);
-            ear.rain.tune(3600.0f, 0.4f);
-            ear.surf.tune(450.0f + 700.0f * now.surf.strength, 0.6f);
-            ear.river.tune(620.0f, 0.5f);
-            ear.fall.tune(480.0f + 900.0f * now.fall.strength, 0.5f);
+            ear.wind.tune((130.0f + 420.0f * now.wind * (0.4f + gust.value)) * bend(layers[WIND].pitch, 0.6f), 0.6f);
+            ear.whistle.tune((520.0f + 480.0f * gust.value) * bend(layers[WIND].colour, 0.7f), 7.0f);
+            ear.leaves.tune(3400.0f * bend(layers[LEAVES].pitch, 0.6f), 0.5f + 0.3f * std::abs(layers[LEAVES].colour));
+            ear.rain.tune(3600.0f * bend(layers[RAIN].pitch, 0.6f), 0.4f);
+            ear.surf.tune((450.0f + 700.0f * now.surf.strength) * bend(layers[SURF].pitch, 0.5f), 0.6f);
+            ear.river.tune(620.0f * bend(layers[RIVER].pitch, 0.7f), 0.5f);
+            ear.fall.tune((480.0f + 900.0f * now.fall.strength) * bend(layers[FALL].pitch, 0.5f), 0.5f);
             ear.water.tune(420.0f, 0.7f);
             ear.water2.tune(600.0f, 0.7f);
             for (size_t i = 0; i < 3; ++i) {
-                ear.drops[i].tune(1900.0f * std::pow(1.7f, static_cast<float>(i)), 5.0f);
+                // drops fall on leaves with a duller sound than on the ground
+                ear.drops[i].tune((1900.0f - 900.0f * now.leaves) * bend(layers[RAIN].colour, 0.5f) * std::pow(1.7f, static_cast<float>(i)), 5.0f);
 
                 // every block a bubble may have another size
-                if (ear.noise.share() < 0.08f) ear.bubbles[i].tune(ear.noise.between(380.0f, 1500.0f), 14.0f);
+                if (ear.noise.share() < 0.08f) ear.bubbles[i].tune(ear.noise.between(380.0f, 1500.0f) * bend(layers[RIVER].colour, 0.6f), 14.0f);
             }
+            ear.grit.tune(5200.0f + 2500.0f * gust.value, 0.7f);
+            ear.cicadas.tune(5400.0f, 9.0f);
+            ear.lava.tune(95.0f, 0.7f);
+            if (ear.noise.share() < 0.05f) ear.plop.tune(ear.noise.between(70.0f, 240.0f), 6.0f);
             if (ear.noise.share() < 0.01f) ear.drip.tune(ear.noise.between(900.0f, 2300.0f), 30.0f);
         }
     }
@@ -192,7 +281,7 @@ namespace merutilm::biome::audio {
             ear.rain.feed(white);
             sum += 0.15f * now.rain * open * ear.rain.band;
             for (Filter &drop: ear.drops) {
-                drop.feed(ear.noise.happens(45.0f * now.rain) ? 15.0f * ear.noise.share() : 0.0f);
+                drop.feed(ear.noise.happens(45.0f * now.rain * (1.0f + 0.5f * layers[RAIN].rhythm)) ? 15.0f * ear.noise.share() : 0.0f);
                 sum += 0.35f * open * drop.band;
             }
         }
@@ -205,7 +294,7 @@ namespace merutilm::biome::audio {
             ear.river.feed(white);
             float brook = 0.22f * ear.river.band;
             for (Filter &bubble: ear.bubbles) {
-                bubble.feed(ear.noise.happens(28.0f) ? 30.0f * ear.noise.share() : 0.0f);
+                bubble.feed(ear.noise.happens(28.0f * (1.0f + 0.6f * layers[RIVER].rhythm)) ? 30.0f * ear.noise.share() : 0.0f);
                 brook += 0.50f * bubble.band;
             }
             sum += side(now.river.pan, left) * now.river.strength * brook;
@@ -225,7 +314,30 @@ namespace merutilm::biome::audio {
             const float pulses = within < 0.16f ? hump(std::fmod(within, 0.053f) / 0.040f) : 0.0f;
             sum += 0.05f * now.crickets * open * pulses * static_cast<float>(std::sin(static_cast<double>(TWO_PI * pitch) * time));
         }
+        if (now.grit > 0.001f) {
+            ear.grit.feed(white);
+            sum += 0.22f * now.grit * now.wind * gust.value * gust.value * (0.5f + flutter) * open * ear.grit.band;
+        }
+        if (now.cicadas > 0.001f) {
+            // they rattle fast, and all of them swell and fade together
+            const auto seconds = static_cast<float>(std::fmod(time, 1000.0));
+            const float rattle = 0.5f + 0.5f * std::sin(TWO_PI * (left ? 88.0f : 97.0f) * seconds);
+            const float swell = 0.55f + 0.45f * std::sin(TWO_PI * (left ? 0.11f : 0.13f) * seconds);
+            ear.cicadas.feed(white);
+            sum += 0.30f * now.cicadas * open * rattle * rattle * swell * ear.cicadas.band;
+        }
+        if (now.lava.strength > 0.001f) {
+            ear.lava.feed(white);
+            ear.plop.feed(ear.noise.happens(5.0f) ? 90.0f * ear.noise.share() : 0.0f);
+            sum += side(now.lava.pan, left) * now.lava.strength * (1.3f * ear.lava.low * (0.6f + 0.8f * flutter) + 0.8f * ear.plop.band);
+        }
         if (now.underwater > 0.001f) {
+            // rising bubbles
+            for (Filter &bubble: ear.bubbles) {
+                bubble.feed(ear.noise.happens(3.0f) ? 40.0f * ear.noise.share() : 0.0f);
+                sum += 0.6f * now.underwater * bubble.band;
+            }
+
             // the hum of the deep
             sum *= 1.0f - 0.6f * now.underwater;
             sum += now.underwater * 0.5f * ear.wind.low;
@@ -234,15 +346,25 @@ namespace merutilm::biome::audio {
     }
 
     SoundScape::Voice SoundScape::begin(const SoundEvent &event) {
-        Voice voice = {.event = event, .noise = Noise(event.dice * 2654435761u)};
-        Noise &noise = voice.noise;
+        // not the variant of the last time
+        const bool step = event.kind == Kind::STEP;
+        const uint32_t type = step ? static_cast<uint32_t>(Kind::ICE) + 1u + static_cast<uint32_t>(event.ground) : static_cast<uint32_t>(event.kind);
+        uint32_t &last = lastVariants[type];
+        last = last == VARIANTS ? event.dice % VARIANTS : (last + 1u + event.dice % (VARIANTS - 1u)) % VARIANTS;
+        const Character character = characterOf(type, last);
+        Voice voice = {.event = event, .character = character, .noise = Noise(event.dice * 2654435761u)};
+        voice.noise.share();
+
+        // the variant decides on the form, the dice only move the pitch a little
+        Noise noise((type * VARIANTS + last + 1u) * 2654435761u);
         noise.share();
+        const float higher = voice.noise.between(0.97f, 1.03f);
         const auto notes = [&](const int least, const int most) { voice.parts = least + static_cast<int>(noise.share() * static_cast<float>(most - least + 1)); };
         switch (event.kind) {
-            case SoundEvent::Kind::THUNDER: {
+            case Kind::THUNDER: {
                 // the sound of the far end of the channel arrives later
-                const float spread = 0.8f + event.distance / 2200.0f;
-                voice.parts = 10;
+                const float spread = (0.8f + event.distance / 2200.0f) * std::exp2(0.6f * character.rhythm);
+                voice.parts = 6 + static_cast<int>(2.0f * (character.colour + 1.0f));
                 for (int i = 0; i < voice.parts; ++i) {
                     voice.starts[i] = i == 0 ? 0.0f : spread * noise.share() * 1.6f;
                     voice.weights[i] = i == 0 ? 1.0f : noise.between(0.25f, 0.9f);
@@ -250,46 +372,98 @@ namespace merutilm::biome::audio {
                 voice.duration = 3.0f * spread + 4.0f;
 
                 // the air swallows the high notes
-                voice.filter.tune(90.0f + 2600.0f * std::exp(-event.distance / 900.0f), 0.6f);
+                voice.filter.tune((90.0f + 2600.0f * std::exp(-event.distance / 900.0f)) * std::exp2(0.5f * character.pitch), 0.6f);
                 voice.second.tune(160.0f + 5000.0f * std::exp(-event.distance / 1100.0f), 0.6f);
                 break;
             }
-            case SoundEvent::Kind::STEP: {
+            case Kind::STEP: {
                 const Sole sole = soleOn(event.ground);
                 voice.duration = sole.seconds * 1.6f;
-                voice.filter.tune(sole.frequency * noise.between(0.85f, 1.18f), sole.quality);
-                voice.second.tune(noise.between(75.0f, 105.0f), 2.0f);
+                voice.filter.tune(sole.frequency * std::exp2(0.45f * character.pitch) * higher, sole.quality * std::exp2(0.5f * character.colour));
+                voice.second.tune(90.0f * std::exp2(0.35f * character.colour), 2.0f);
                 break;
             }
-            case SoundEvent::Kind::SONG: {
-                // a few notes, sung twice
-                notes(3, 6);
-                const float pitch = noise.between(2900.0f, 5200.0f);
-                for (int i = 0; i < voice.parts; ++i) {
-                    voice.starts[i] = pitch * noise.between(0.75f, 1.3f);
-                    voice.weights[i] = noise.between(-0.35f, 0.35f);
+            case Kind::SONG: {
+                const float pitch = 3700.0f * std::exp2(0.5f * character.pitch) * higher, style = 0.5f * (character.colour + 1.0f);
+                if (style < 0.45f) {
+                    // a few notes, sung twice
+                    notes(3, 6);
+                    voice.pace = noise.between(0.09f, 0.16f);
+                    for (int i = 0; i < voice.parts; ++i) {
+                        voice.starts[i] = pitch * noise.between(0.75f, 1.3f);
+                        voice.weights[i] = noise.between(-0.35f, 0.35f);
+                    }
+                    voice.duration = static_cast<float>(2 * voice.parts + 2) * voice.pace;
+                } else if (style < 0.70f) {
+                    // a trill of two notes
+                    voice.parts = 2;
+                    voice.rests = 0;
+                    voice.pace = noise.between(0.035f, 0.060f);
+                    voice.starts[0] = pitch;
+                    voice.starts[1] = pitch * noise.between(1.08f, 1.30f);
+                    voice.duration = noise.between(0.7f, 1.6f);
+                } else {
+                    // long notes that go down or up
+                    notes(4, 8);
+                    voice.pace = noise.between(0.15f, 0.24f);
+                    const float next = noise.between(0.86f, 1.05f);
+                    for (int i = 0; i < voice.parts; ++i) {
+                        voice.starts[i] = pitch * 0.85f * std::pow(next, static_cast<float>(i));
+                        voice.weights[i] = noise.between(-0.12f, 0.05f);
+                    }
+                    voice.duration = static_cast<float>(voice.parts) * voice.pace;
                 }
-                voice.duration = static_cast<float>(2 * voice.parts + 2) * 0.115f;
                 break;
             }
-            case SoundEvent::Kind::HONK:
-                notes(1, 2);
-                voice.starts[0] = noise.between(390.0f, 480.0f);
-                voice.duration = 0.34f * static_cast<float>(voice.parts);
-                voice.filter.tune(1150.0f, 1.5f);
+            case Kind::WOODPECKER:
+                // knocks per s
+                voice.pace = std::exp2(0.35f * character.rhythm) / 17.0f;
+                voice.duration = noise.between(0.7f, 1.1f);
+                voice.filter.tune(1100.0f * std::exp2(0.5f * character.pitch) * higher, 7.0f);
                 break;
-            case SoundEvent::Kind::GULL:
-                notes(3, 7);
-                voice.starts[0] = noise.between(950.0f, 1250.0f);
-                voice.duration = 0.36f * static_cast<float>(voice.parts);
-                voice.filter.tune(2300.0f, 1.2f);
+            case Kind::SPLASH:
+                voice.duration = 1.3f;
+                voice.filter.tune(900.0f * std::exp2(0.5f * character.pitch), 0.6f);
+                voice.second.tune(330.0f * std::exp2(0.6f * character.colour), 5.0f);
                 break;
-            case SoundEvent::Kind::EAGLE:
-                notes(4, 7);
-                voice.starts[0] = noise.between(2300.0f, 2700.0f);
-                voice.duration = 0.24f * static_cast<float>(voice.parts);
-                voice.filter.tune(2600.0f, 1.2f);
+            case Kind::CREAK:
+                voice.starts[0] = 41.0f * std::exp2(0.55f * character.rhythm);
+                voice.weights[0] = noise.between(-0.4f, 0.5f);
+                voice.duration = noise.between(0.5f, 1.5f);
+                voice.filter.tune(590.0f * std::exp2(0.6f * character.pitch) * higher, 8.0f);
+                voice.second.tune(noise.between(1100.0f, 1900.0f), 9.0f);
                 break;
+            case Kind::PEBBLES: {
+                // each time it bounces less high
+                float at = 0, pause = noise.between(0.16f, 0.38f);
+                voice.parts = static_cast<int>(voice.starts.size());
+                for (int i = 0; i < voice.parts; ++i) {
+                    voice.starts[i] = at;
+                    voice.weights[i] = std::pow(0.72f, static_cast<float>(i)) * noise.between(0.6f, 1.0f);
+                    at += pause;
+                    pause *= noise.between(0.62f, 0.86f);
+                }
+                voice.duration = at + 0.2f;
+                voice.filter.tune(2200.0f * std::exp2(0.55f * character.pitch) * higher, 9.0f);
+                break;
+            }
+            case Kind::ICE:
+                voice.starts[0] = 1700.0f * std::exp2(0.6f * character.pitch) * higher;
+
+                // s until the high notes are over
+                voice.weights[0] = 0.09f * std::exp2(0.8f * character.rhythm);
+                voice.duration = 1.6f;
+                voice.filter.tune(120.0f, 1.2f);
+                break;
+            default: {
+                const Throat throat = throatOf(event.kind);
+                notes(throat.least, throat.most);
+                voice.starts[0] = throat.pitch * (1.0f + 1.4f * throat.spread * character.pitch) * higher;
+                voice.pace = throat.note * std::exp2(0.35f * character.rhythm);
+                voice.duration = voice.pace * static_cast<float>(voice.parts);
+                voice.filter.tune(throat.formant * std::exp2(0.4f * character.colour), 1.3f);
+                break;
+            }
         }
         return voice;
     }
@@ -298,12 +472,15 @@ namespace merutilm::biome::audio {
         float x = 0;
         if (voice.age < voice.duration) {
             switch (voice.event.kind) {
-                case SoundEvent::Kind::THUNDER: x = thunder(voice); break;
-                case SoundEvent::Kind::STEP: x = step(voice); break;
-                case SoundEvent::Kind::SONG:
-                case SoundEvent::Kind::HONK:
-                case SoundEvent::Kind::GULL:
-                case SoundEvent::Kind::EAGLE: x = call(voice); break;
+                case Kind::THUNDER: x = thunder(voice); break;
+                case Kind::STEP: x = step(voice); break;
+                case Kind::SONG: x = song(voice); break;
+                case Kind::WOODPECKER:
+                case Kind::SPLASH:
+                case Kind::CREAK:
+                case Kind::PEBBLES:
+                case Kind::ICE: x = knock(voice); break;
+                default: x = call(voice); break;
             }
         }
         voice.age += DT;
@@ -333,48 +510,91 @@ namespace merutilm::biome::audio {
         const Sole sole = soleOn(voice.event.ground);
 
         // heel, then toe
-        const float heel = std::exp(-voice.age / (0.28f * sole.seconds)), later = voice.age - 0.45f * sole.seconds;
+        const float heel = std::exp(-voice.age / (0.28f * sole.seconds)), later = voice.age - (0.47f + 0.17f * voice.character.rhythm) * sole.seconds;
         const float toe = later > 0.0f ? 0.7f * std::exp(-later / (0.25f * sole.seconds)) : 0.0f;
         const float pressed = (heel + toe) * smooth(0.0f, 0.004f, voice.age);
-        const float grain = voice.noise.happens(sole.grains) ? 26.0f * voice.noise.sample() : 0.0f;
+        const float grain = voice.noise.happens(sole.grains * std::exp2(0.8f * voice.character.colour)) ? 26.0f * voice.noise.sample() : 0.0f;
         voice.filter.feed(pressed * ((1.0f - sole.grainShare) * voice.noise.sample() + sole.grainShare * grain));
         voice.second.feed(voice.age < 0.004f ? 9.0f : 0.0f);
         const float fades = smooth(voice.duration, voice.duration * 0.8f, voice.age);
-        return 0.45f * sole.loudness * fades * (voice.filter.band + sole.thump * voice.second.band);
+        return 0.45f * sole.loudness / (1.0f + voice.event.distance / 9.0f) * fades * (voice.filter.band + sole.thump * voice.second.band);
+    }
+
+    float SoundScape::song(Voice &voice) {
+        const float at = voice.age / voice.pace;
+        const int note = static_cast<int>(at) % (voice.parts + voice.rests);
+        const float inside = at - std::floor(at);
+        if (note >= voice.parts) return 0.0f;
+        voice.phase += voice.starts[note] * (1.0f + voice.weights[note] * (inside - 0.5f)) * DT;
+        voice.phase -= std::floor(voice.phase);
+        return 0.16f / (1.0f + voice.event.distance / 30.0f) * hump(inside / 0.85f) * std::sin(TWO_PI * voice.phase);
     }
 
     float SoundScape::call(Voice &voice) {
-        const float far = 1.0f / (1.0f + voice.event.distance / 30.0f);
-        const float share = voice.age / voice.duration * static_cast<float>(voice.parts);
-        const float within = share - std::floor(share);
-        float frequency = 0, level = 0, x = 0;
-        if (voice.event.kind == SoundEvent::Kind::SONG) {
-            const float at = voice.age / 0.115f;
-            const int count = static_cast<int>(at), note = count % (voice.parts + 1);
-            const float inside = at - std::floor(at);
-            if (note < voice.parts) {
-                frequency = voice.starts[note] * (1.0f + voice.weights[note] * (inside - 0.5f));
-                level = hump(inside / 0.85f);
-            }
-            voice.phase += frequency * DT;
-            x = 0.16f * level * std::sin(TWO_PI * voice.phase);
-        } else {
-            const bool honk = voice.event.kind == SoundEvent::Kind::HONK, eagle = voice.event.kind == SoundEvent::Kind::EAGLE;
+        const Throat throat = throatOf(voice.event.kind);
+        const float share = voice.age / voice.pace, within = share - std::floor(share);
+        const bool second = (static_cast<int>(share) & 1) != 0;
 
-            // the voice of a goose breaks, a gull and an eagle glide down
-            const float fall = honk ? (within < 0.35f ? 0.82f : 1.12f) : eagle ? 1.0f - 0.18f * within : 1.0f + 0.35f * hump(within) - 0.25f * within;
-            frequency = voice.starts[0] * fall * (1.0f + 0.012f * std::sin(TWO_PI * 27.0f * voice.age));
-            level = smooth(0.0f, 0.08f, within) * smooth(0.92f, 0.6f, within);
-            voice.phase += frequency * DT;
-
-            // rough voices: many overtones through the throat
-            float tone = 0;
-            const int overtones = eagle ? 3 : 7;
-            for (int i = 1; i <= overtones; ++i) tone += std::sin(TWO_PI * voice.phase * static_cast<float>(i)) / static_cast<float>(i);
-            voice.filter.feed(level * (tone + 0.12f * voice.noise.sample()));
-            x = (honk ? 0.42f : 0.28f) * voice.filter.band;
-        }
+        // the voice of a goose breaks instead of gliding
+        const float along = voice.event.kind == Kind::HONK ? (within < 0.35f ? -0.55f : 0.40f) : within - 0.5f;
+        const float bend = 1.0f + (1.0f + 0.5f * voice.character.colour) * (throat.glide * along + throat.arch * hump(within));
+        const float shake = 1.0f + throat.depth * std::sin(TWO_PI * throat.tremble * (1.0f + 0.25f * voice.character.rhythm) * voice.age);
+        voice.phase += voice.starts[0] * bend * shake * (second ? throat.interval : 1.0f) * DT;
         if (voice.phase > 1024.0f) voice.phase -= 1024.0f;
-        return far * x;
+        const float level = smooth(0.0f, 0.08f, within) * smooth(0.92f, 0.6f, within);
+        float tone = 0;
+        for (int i = 1; i <= throat.overtones; ++i) tone += std::sin(TWO_PI * voice.phase * static_cast<float>(i)) / static_cast<float>(i);
+        voice.filter.feed(level * (tone + throat.breath * voice.noise.sample()));
+        return throat.loudness / (1.0f + voice.event.distance / throat.carry) * voice.filter.band;
+    }
+
+    float SoundScape::knock(Voice &voice) {
+        const float fades = smooth(voice.duration, 0.85f * voice.duration, voice.age), near = 1.0f / (1.0f + voice.event.distance / 30.0f);
+        float x = 0;
+        switch (voice.event.kind) {
+            case Kind::WOODPECKER: {
+                voice.phase += DT / voice.pace;
+                const bool hits = voice.phase >= 1.0f || voice.age == 0.0f;
+                if (hits) voice.phase -= std::floor(voice.phase);
+                voice.filter.feed(hits ? 60.0f * (1.0f - 0.6f * voice.age / voice.duration) : 0.0f);
+                x = 0.5f * voice.filter.band;
+                break;
+            }
+            case Kind::SPLASH:
+                voice.filter.feed(voice.noise.sample() * smooth(0.0f, 0.02f, voice.age) * std::exp(-voice.age / 0.22f));
+                voice.second.feed(voice.noise.happens(60.0f * std::exp(-voice.age / 0.5f)) ? 40.0f * voice.noise.share() : 0.0f);
+                x = 1.1f * voice.filter.band + 0.7f * voice.second.band;
+                break;
+            case Kind::CREAK: {
+                // wood sticks and slips: a jolt each time
+                const float along = voice.age / voice.duration;
+                voice.phase += voice.starts[0] * (1.0f + voice.weights[0] * along) * (0.8f + 0.4f * voice.noise.share()) * DT;
+                const bool slips = voice.phase >= 1.0f;
+                if (slips) voice.phase -= 1.0f;
+                const float jolt = slips ? 40.0f * voice.noise.between(0.5f, 1.0f) * hump(along) : 0.0f;
+                voice.filter.feed(jolt);
+                voice.second.feed(jolt);
+                x = 0.30f * voice.filter.band + 0.15f * voice.second.band;
+                break;
+            }
+            case Kind::PEBBLES: {
+                float hit = 0;
+                for (int i = 0; i < voice.parts; ++i) {
+                    if (voice.age >= voice.starts[i] && voice.age < voice.starts[i] + DT) hit += 60.0f * voice.weights[i];
+                }
+                voice.filter.feed(hit);
+                x = 0.7f * voice.filter.band;
+                break;
+            }
+            case Kind::ICE: {
+                // the high notes of a crack run ahead of the low ones through the sheet
+                voice.phase += (90.0f + voice.starts[0] * std::exp(-voice.age / voice.weights[0])) * DT;
+                voice.filter.feed(voice.noise.sample() * std::exp(-voice.age / 0.35f));
+                x = 0.30f * std::exp(-voice.age / 0.28f) * smooth(0.0f, 0.002f, voice.age) * std::sin(TWO_PI * voice.phase) + 1.2f * voice.filter.low;
+                return fades * x / (1.0f + voice.event.distance / 250.0f);
+            }
+            default: break;
+        }
+        return near * fades * x;
     }
 } // namespace merutilm::biome::audio

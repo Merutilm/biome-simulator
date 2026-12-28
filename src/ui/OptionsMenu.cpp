@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "OptionsMenu.hpp"
@@ -307,6 +308,7 @@ namespace merutilm::biome::ui {
         slider(ui, "마우스 감도", controls.mouseSensitivity, 0.2f, 3.0f, "%.2f");
         slider(ui, "이동 속도", controls.moveSpeed, 5.0f, 2000.0f, "%.0f m/s", {.logarithmic = true});
         toggle(ui, "지면 걷기", controls.walk);
+        slider(ui, "걸을 때 카메라 흔들림", controls.cameraSway, 0.0f, 2.0f, "%.2f", {.zeroText = "끔"});
         gap(ui);
         heading(ui, "키 안내");
         struct Binding {
@@ -318,7 +320,7 @@ namespace merutilm::biome::ui {
                                                        {"점프, 상승 (비행)", "Space"},
                                                        {"비행 전환", "Space 두 번, F"},
                                                        {"웅크리기, 하강 (비행)", "Ctrl"},
-                                                       {"달리기 (4배)", "Shift, W 두 번"},
+                                                       {"달리기 (4배)", "Shift"},
                                                        {"머리등", "L"},
                                                        {"지도", "M"},
                                                        {"설정", "Esc"},

@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 // CPU tests of the terrain surface, the continents, the halls and the placement: fast paths against plain searches,
@@ -14,6 +15,7 @@
 #include "app/Footsteps.hpp"
 #include "app/Lightning.hpp"
 #include "app/SoundDirector.hpp"
+#include "app/WalkMotion.hpp"
 #include "app/WeatherCycle.hpp"
 #include "audio/SoundScape.hpp"
 #include "terrain/RegionSearch.hpp"
@@ -484,19 +486,24 @@ namespace {
         constexpr float FRAME = 1.0f / 60.0f;
         const auto stepsAt = [](const double speed) {
             Footsteps walker;
-            int steps = 0, lefts = 0;
+            int steps = 0, lefts = 0, heard = 0;
             for (int i = 0; i < 600; ++i) {
                 if (const auto step = walker.update({0.0, 0.0, speed * FRAME * i}, 1.0f, true, FRAME)) {
                     ++steps;
+                    heard += step->heard ? 1 : 0;
                     lefts += step->left ? 1 : 0;
 
                     // the left foot is on the left: toward +x when one walks along +z
                     if (std::abs(step->yaw) > 1e-3f || (step->at.x > 0.0) != step->left) steps = -10000;
                 }
             }
-            return std::abs(2 * lefts - steps) <= 1 ? steps : -1;
+            return std::abs(2 * lefts - steps) <= 1 ? glm::ivec2(steps, heard) : glm::ivec2(-1);
         };
-        const int sneaking = stepsAt(3.6), walking = stepsAt(12.0), sprinting = stepsAt(48.0);
+        const auto [sneaking, sneakingHeard] = std::pair(stepsAt(3.6).x, stepsAt(3.6).y);
+        const auto [walking, walkingHeard] = std::pair(stepsAt(12.0).x, stepsAt(12.0).y);
+        const auto [sprinting, sprintingHeard] = std::pair(stepsAt(48.0).x, stepsAt(48.0).y);
+        std::printf("       heard in 10 s: %d sneaking, %d walking, %d sprinting\n", sneakingHeard, walkingHeard, sprintingHeard);
+        check(walkingHeard >= 15 && walkingHeard <= 23 && sprintingHeard > walkingHeard && sprintingHeard <= 36 && sneakingHeard < walkingHeard + 3, "some two steps per second are heard");
         std::printf("       steps in 10 s: %d sneaking, %d walking, %d sprinting\n", sneaking, walking, sprinting);
         check(sneaking > 15 && walking > sneaking && sprinting > walking && sprinting < 80, "one steps faster when one walks faster");
 
@@ -507,6 +514,33 @@ namespace {
         const bool landed = jumper.update({0.0, 0.0, 3.1}, 0.0f, true, FRAME).has_value();
         const bool teleported = !jumper.update({9000.0, 0.0, 0.0}, 0.0f, true, FRAME);
         check(still && flying && landed && teleported, "no steps while standing, in the air and by a teleport, one on landing");
+    }
+
+    /** Walking starts and stops softly, equally at every frame rate, and the head comes to rest again. */
+    void testWalkMotion() {
+        const auto walk = [](const float frame) {
+            WalkMotion motion;
+            double way = 0;
+            const int frames = static_cast<int>(std::lround(1.0f / frame));
+            for (int i = 0; i < frames; ++i) way += motion.slide({12.0, 0.0}, false, frame).x;
+            double slid = 0;
+            for (int i = 0; i < 3 * frames; ++i) slid += motion.slide({0.0, 0.0}, false, frame).x;
+            return glm::dvec2(way, slid);
+        };
+        const glm::dvec2 slow = walk(1.0f / 25.0f), fast = walk(1.0f / 200.0f);
+        std::printf("       %.2f m in the first second, slides %.2f m\n", fast.x, fast.y);
+        check(fast.x > 9.0 && fast.x < 11.5 && fast.y > 1.5 && fast.y < 4.0, "walking starts and stops softly");
+        check(glm::length(slow - fast) < 0.1, "the way does not depend on the frame rate");
+
+        WalkMotion motion;
+        double highest = 0, rest = 0;
+        for (int i = 0; i < 600; ++i) {
+            const bool walking = i < 300;
+            const WalkMotion::Sway sway = motion.sway(2.0 * i / 60.0, walking ? 12.0f : 0.0f, true, 1.0f, 0.7f, 1.0f / 60.0f);
+            highest = std::max(highest, glm::length(sway.offset));
+            rest = glm::length(sway.offset) + std::abs(sway.yaw) + std::abs(sway.pitch);
+        }
+        check(highest > 0.02 && highest < 0.12 && rest < 1e-4, "the head sways while walking and rests while standing");
     }
 
     void testLightning() {
@@ -528,13 +562,13 @@ namespace {
                 placed = placed && away > Lightning::NEAREST - 1.0 && away < Lightning::FARTHEST + 1.0 && strike->foot.y >= 0.0;
             }
             const float light = storm.brightness(time);
-            bounded = bounded && light >= 0.0f && light <= 1.0f && storm.ambient(time, camera) <= light;
+            bounded = bounded && light >= 0.0f && light <= 1.0f && storm.ambient(time, camera) <= light && storm.ambient(time, {camera.x, 6000.0, camera.z}) == 0.0f;
         }
         std::printf("       %d strikes in 20 minutes of storm\n", strikes);
         check(strikes > 80 && strikes < 300, "a storm strikes every few seconds");
         check(!shower.getStrike(), "no lightning in a mere shower");
         check(placed, "strikes stay within their distance and above the sea");
-        check(bounded, "a flash lies between 0 and 1");
+        check(bounded, "a flash lies between 0 and 1 and does not reach the sky above the clouds");
     }
 
     void testSmoke() {
@@ -853,6 +887,10 @@ namespace {
         hear("river", {.volume = 1, .river = {1, 0}}, 4);
         hear("fall", {.volume = 1, .fall = {1, 0}}, 4);
         hear("cave", {.volume = 1, .cave = 1}, 12);
+        hear("sand", {.volume = 1, .wind = 0.7f, .grit = 1}, 4);
+        hear("cicadas", {.volume = 1, .cicadas = 1}, 9);
+        hear("lava", {.volume = 1, .lava = {1, 0}}, 4);
+        hear("water", {.volume = 1, .underwater = 1}, 4);
         hear("crickets", {.volume = 1, .crickets = 1}, 4);
         check(audible && finite, "every surrounding sound is audible and within the range");
         check(gale > 3.0f * breeze, "a gale is much louder than a breeze");
@@ -870,8 +908,13 @@ namespace {
         for (const Ground ground: {Ground::SNOW, Ground::SAND, Ground::GRASS, Ground::LEAVES, Ground::ROCK, Ground::WATER}) {
             heard = heard && sound({.kind = Kind::STEP, .strength = 0.6f, .dice = 3, .ground = ground}, 0.6f).peak > 0.02f;
         }
-        for (const Kind kind: {Kind::SONG, Kind::HONK, Kind::GULL, Kind::EAGLE}) {
-            heard = heard && sound({.kind = kind, .distance = 20, .dice = 5}, 2).peak > 0.02f;
+        for (uint32_t kind = static_cast<uint32_t>(Kind::SONG); kind <= static_cast<uint32_t>(Kind::ICE); ++kind) {
+            for (uint32_t dice = 1; dice <= 6; ++dice) {
+                const Loudness loudness = sound({.kind = static_cast<Kind>(kind), .distance = 20, .dice = dice}, 2);
+                if (loudness.peak > 0.02f && loudness.peak < 0.9f) continue;
+                heard = false;
+                std::printf("       event %u, dice %u: peak %.3f\n", kind, dice, loudness.peak);
+            }
         }
         const Loudness near = sound({.kind = Kind::THUNDER, .distance = 400, .dice = 8}, 9);
         const Loudness far = sound({.kind = Kind::THUNDER, .distance = 7000, .dice = 8}, 16);
@@ -901,12 +944,13 @@ namespace {
         std::printf("       waterfall %.2f, 5 km away %.2f, loudest shore %.2f, %.2f ms per look\n", loud, gone, surf, ms);
         check(loud > 0.3f && gone < loud, "a waterfall is loud beside it");
         check(surf > 0.3f, "the shore has surf");
+        check(glm::length(SoundDirector::look(SEED, {360820.0f, 579479.0f}).lava) > 0.3f, "a crater with lava rumbles");
     }
 } // namespace
 
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWildlife, testSounds, testHearing};
+                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWalkMotion, testWildlife, testSounds, testHearing};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);

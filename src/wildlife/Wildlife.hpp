@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -131,6 +132,7 @@ namespace merutilm::biome {
         std::vector<Group> groups = {};
         std::vector<Animal> animals = {};
         std::vector<Hoofprint> prints = {};
+        std::optional<glm::dvec2> bark = std::nullopt;
         uint32_t seed = 0;
 
     public:
@@ -142,6 +144,9 @@ namespace merutilm::biome {
 
         /** The hooves put down in the last update. */
         [[nodiscard]] const std::vector<Hoofprint> &getPrints() const { return prints; }
+
+        /** Where a herd was startled in the last update. */
+        [[nodiscard]] const std::optional<glm::dvec2> &getBark() const { return bark; }
 
     private:
         [[nodiscard]] float share();

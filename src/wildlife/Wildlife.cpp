@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "Wildlife.hpp"
@@ -55,6 +56,7 @@ namespace merutilm::biome {
         }
         animals.clear();
         prints.clear();
+        bark.reset();
         for (const AnimalKind kind: {AnimalKind::DEER, AnimalKind::BIRD, AnimalKind::FISH}) {
             settle(kind, around.camera);
             for (Group &group: groups) {
@@ -207,6 +209,7 @@ namespace merutilm::biome {
 
         // someone who sneaks up gets closer than someone who runs
         const float shy = glm::mix(9.0f, 45.0f, glm::smoothstep(2.0f, 14.0f, around.speed));
+        if (nearest < shy && group.alarm <= 0.0f && !group.herd.empty()) bark = group.herd.front().at;
         if (nearest < shy) group.alarm = std::max(group.alarm, 4.0f + 4.0f * share());
         group.alarm = std::max(group.alarm - dt, 0.0f);
         for (Deer &deer: group.herd) walk(deer, group, middle, dt, around);

@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "BiomeSimApp.hpp"
@@ -484,10 +485,6 @@ namespace merutilm::biome {
                 if (doubleTap) toggleFlying();
                 lastSpaceTime = doubleTap ? -1 : now; // a third tap starts over
             }
-            if (key == GLFW_KEY_W) {
-                sprintLatched = now - lastForwardTime < doubleTapSeconds;
-                lastForwardTime = now;
-            }
         });
         lastTime = window.getTime();
     }
@@ -596,9 +593,24 @@ namespace merutilm::biome {
         const std::optional<Footsteps::Step> step = footsteps.update(sole, camera.yaw, walking, dt);
         if (!step || (cameraFlags & CAMERA_IN_WATER)) return;
         const bool underground = cameraDepth > 3.0;
-        sounds.step(*step, Footsteps::groundAt(glm::vec3(step->at), streamer->getSeed(), underground));
+        if (step->heard) sounds.step(*step, Footsteps::groundAt(glm::vec3(step->at), streamer->getSeed(), underground));
         renderer->getFootprints().add(step->at.x, step->at.z, step->yaw, step->left ? Footprints::Kind::LEFT : Footprints::Kind::RIGHT,
                                       0.6f + 0.4f * step->strength, static_cast<float>(sceneTime));
+    }
+
+    void BiomeSimApp::applySway(const float dt) {
+        const bool onGround = settings.controls.walk && !airborne && (cameraFlags & CAMERA_IN_WATER) == 0;
+        sway = walkMotion.sway(footsteps.getGait(), cameraSpeed, onGround, settings.controls.cameraSway, camera.yaw, dt);
+        camera.position += sway.offset;
+        camera.yaw += sway.yaw;
+        camera.pitch += sway.pitch;
+    }
+
+    void BiomeSimApp::removeSway() {
+        camera.position -= sway.offset;
+        camera.yaw -= sway.yaw;
+        camera.pitch -= sway.pitch;
+        sway = {};
     }
 
     void BiomeSimApp::updateWildlife(const float dt) {
@@ -619,6 +631,7 @@ namespace merutilm::biome {
     }
 
     void BiomeSimApp::updateSounds(const float dt) {
+        static const Wildlife NOBODY;
         const float above = static_cast<float>(camera.position.y) - std::max(surfaceHeight, static_cast<float>(Constants::SEA_LEVEL));
         sounds.update(dt, sceneTime, streamer->getSeed(),
                       {.at = camera.position,
@@ -629,7 +642,7 @@ namespace merutilm::biome {
                        .sun = sunDirection().y,
                        .underwater = (cameraFlags & CAMERA_IN_WATER) != 0,
                        .volume = settings.sound.volume},
-                      {.level = weather.getLevel(), .sea = weather.getSea()}, lightning, wildlife);
+                      {.level = weather.getLevel(), .sea = weather.getSea()}, lightning, settings.graphics.animals ? wildlife : NOBODY);
     }
 
     float BiomeSimApp::dreamyLight() const {
@@ -705,9 +718,8 @@ namespace merutilm::biome {
         vkh::PlatformWindow &window = *rootWindowContext->getWindow();
         const bool forward = window.isKeyPressed(GLFW_KEY_W);
         const bool descend = window.isKeyPressed(GLFW_KEY_LEFT_CONTROL); // sneak (walking) / descend (flying)
-        sprintLatched = sprintLatched && forward;
         const bool sneak = settings.controls.walk && descend;
-        const bool sprint = forward && !sneak && (sprintLatched || window.isKeyPressed(GLFW_KEY_LEFT_SHIFT));
+        const bool sprint = forward && !sneak && window.isKeyPressed(GLFW_KEY_LEFT_SHIFT);
         const float pace = settings.controls.moveSpeed * (sprint ? 4.0f : sneak ? 0.3f : 1.0f);
         // horizontal in both modes: looking up or down does not change the height
         const glm::dvec3 f = {std::sin(camera.yaw), 0.0, std::cos(camera.yaw)};
@@ -729,7 +741,18 @@ namespace merutilm::biome {
         const glm::dvec3 before = camera.position;
         const bool wasInRock = (cameraFlags & CAMERA_IN_ROCK) != 0u;
         delta *= static_cast<double>(pace * flyBoost * dt);
-        camera.position += settings.controls.walk ? stopAtWalls(delta) : delta;
+        const double seconds = std::max(static_cast<double>(dt), 1e-4);
+        const glm::dvec2 wanted = glm::dvec2(delta.x, delta.z) / seconds;
+        if (settings.controls.walk) {
+            const glm::dvec2 way = walkMotion.slide(wanted, airborne, dt);
+            delta = stopAtWalls({way.x, 0.0, way.y});
+
+            // a wall takes the speed away
+            if (delta.x != way.x || delta.z != way.y) walkMotion.carry(glm::dvec2(delta.x, delta.z) / seconds);
+        } else {
+            walkMotion.carry(glm::length(wanted) > 50.0 ? glm::dvec2(0.0) : wanted);
+        }
+        camera.position += delta;
         camera.position = insideWorld(camera.position);
 
         updateCameraMedium();
@@ -822,6 +845,7 @@ namespace merutilm::biome {
         if (verticalSpeed <= 0 && camera.position.y <= target) { // false without a floor (NaN)
             camera.position.y = target;
             airborne = false;
+            walkMotion.land(static_cast<float>(-verticalSpeed));
         }
     }
 
@@ -912,6 +936,7 @@ namespace merutilm::biome {
             glfwSetWindowShouldClose(window.getWindow(), GLFW_TRUE);
             return;
         }
+        removeSway();
         updateUi(dt);
         if (!updateLoading()) {
             sounds.silence();
@@ -963,6 +988,7 @@ namespace merutilm::biome {
         updateFootsteps(dt);
         updateWildlife(dt);
         updateSounds(dt);
+        applySway(dt);
 
         // capture hook: BIOME_SIM_FAST_LOAD skips rendering while terrain chunks stream (software rasterizers)
         static const bool fastLoad = std::getenv("BIOME_SIM_FAST_LOAD") != nullptr;

@@ -1,5 +1,6 @@
 #
 # Modified by Claude Opus 5.6 on 2026-12-28.
+# Modified by Claude Opus 5.6 on 2026-12-29.
 #
 
 cmake_minimum_required(VERSION 3.28)
@@ -81,6 +82,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/app/Lightning.cpp
         ${CMAKE_SOURCE_DIR}/src/app/Footsteps.cpp
         ${CMAKE_SOURCE_DIR}/src/app/SoundDirector.cpp
+        ${CMAKE_SOURCE_DIR}/src/app/WalkMotion.cpp
         ${CMAKE_SOURCE_DIR}/src/audio/AudioOutput.cpp
         ${CMAKE_SOURCE_DIR}/src/audio/SoundScape.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Wildlife.cpp

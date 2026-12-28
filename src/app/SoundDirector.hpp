@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -11,6 +12,7 @@
 #include "Lightning.hpp"
 #include "audio/AudioOutput.hpp"
 #include "audio/SoundScape.hpp"
+#include "terrain/BiomeTable.hpp"
 #include "wildlife/Wildlife.hpp"
 
 namespace merutilm::biome {
@@ -60,6 +62,8 @@ namespace merutilm::biome {
             // deg C and 0 .. 1
             float temperature = 0;
             float humidity = 0;
+            Biome biome = Biome::OCEAN;
+            glm::vec2 lava = {};
         };
 
     private:
@@ -76,9 +80,10 @@ namespace merutilm::biome {
         std::vector<Rumble> rumbles = {};
         double lastStrike = -1;
 
-        // s until the next song or call
-        float songPause = 2;
-        float callPause = 1;
+        // s in which no other bird may sing or call
+        float birdPause = 4;
+        bool wasUnderwater = false;
+        bool leftFoot = false;
 
     public:
         SoundDirector() = default;
@@ -111,6 +116,19 @@ namespace merutilm::biome {
 
         void hearThunder(double time, const Listener &listener, const Lightning &lightning);
 
+        /** Animals: those that are drawn, and others that stay hidden. */
         void hearAnimals(float dt, const Listener &listener, const Weather &weather, const Wildlife &wildlife);
+
+        /** Birds of the day; at most one of them at a time, with a long pause after it. */
+        void hearBirds(float dt, const Listener &listener, float calm, const Wildlife &wildlife);
+
+        /** Splashes, creaking trees, falling pebbles and cracking ice. */
+        void hearThings(float dt, const Listener &listener, float wind);
+
+        /** Whether something that happens every so many seconds on average happens in this frame. */
+        [[nodiscard]] bool happens(const float dt, const float seconds) { return share() * seconds < dt; }
+
+        /** Plays a sound from a random side, some m away. */
+        void somewhere(audio::SoundEvent::Kind kind, float nearest, float farthest);
     };
 } // namespace merutilm::biome

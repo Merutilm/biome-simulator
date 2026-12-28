@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -14,6 +15,7 @@
 #include "Lightning.hpp"
 #include "SimSettings.hpp"
 #include "SoundDirector.hpp"
+#include "WalkMotion.hpp"
 #include "WeatherCycle.hpp"
 #include "../terrain/RegionSearch.hpp"
 #include "../wildlife/Wildlife.hpp"
@@ -74,11 +76,9 @@ namespace merutilm::biome {
         double sceneTime = 0;
         // input state (Minecraft controls, Shift and Ctrl swapped)
         double lastSpaceTime = -1;   // double tap toggles flying
-        double lastForwardTime = -1; // double tap sprints until W is released
 
         // factor on the speed of a flight in debug mode, grows while keys are held
         float flyBoost = 1.0f;
-        bool sprintLatched = false;
         bool cursorCaptured = false;
         glm::dvec2 lastCursor = {0, 0};
         double verticalSpeed = 0;    // m/s, only while airborne
@@ -93,6 +93,10 @@ namespace merutilm::biome {
         WeatherCycle weather = {};
         Lightning lightning = {};
         Footsteps footsteps = {};
+        WalkMotion walkMotion = {};
+
+        // what is added to the camera while a frame is drawn
+        WalkMotion::Sway sway = {};
         Wildlife wildlife = {};
         SoundDirector sounds = {};
 
@@ -190,6 +194,11 @@ namespace merutilm::biome {
 
         /** Lets the animals around the camera live on; deer leave prints, too. */
         void updateWildlife(float dt);
+
+        /** Moves the camera with the steps, until removeSway takes it back. */
+        void applySway(float dt);
+
+        void removeSway();
 
         /** What is heard at the camera. */
         void updateSounds(float dt);
