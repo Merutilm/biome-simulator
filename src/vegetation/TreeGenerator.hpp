@@ -29,6 +29,9 @@ namespace merutilm::biome {
         std::vector<uint32_t> indices;
         float height = 0;        // bounding extents (m), for placement / impostors
         float radius = 0;
+
+        // how far the wind bends it: 1 for a trunk 45 times as high as thick (trunkFlexibility), 0 for what lies still
+        float flexibility = 1;
         [[nodiscard]] uint32_t triangles() const { return static_cast<uint32_t>(indices.size() / 3); }
     };
 

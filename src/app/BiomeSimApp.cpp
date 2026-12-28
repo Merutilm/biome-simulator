@@ -97,6 +97,9 @@ namespace merutilm::biome {
                 info(VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
         cloudInfo.extent = {.width = (internal.width + 3) / 4, .height = (internal.height + 3) / 4, .depth = 1};
         shared.appendMultiframeImageContext(SharedImageIndices::MF_CLOUDS, std::move(cloudInfo));
+        shared.appendMultiframeImageContext(
+                SharedImageIndices::MF_FLOW,
+                info(VK_FORMAT_R16G16_SFLOAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT));
         if (dlss.available()) {
             shared.appendMultiframeImageContext(
                     SharedImageIndices::MF_DLSS_COLOR,

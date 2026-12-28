@@ -76,6 +76,17 @@ namespace merutilm::biome {
                                         .finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                 shared.getImageContextMF(SharedImageIndices::MF_SCENE_COLOR),
                 VkClearValue{.color = {{0.70f, 0.80f, 0.92f, 1.0f}}});
+        flowAttachment = &appendAttachment(
+                VkAttachmentDescription{.flags = 0,
+                                        .format = VK_FORMAT_R16G16_SFLOAT,
+                                        .samples = VK_SAMPLE_COUNT_1_BIT,
+                                        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                                        .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                                        .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                                        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                        .finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                shared.getImageContextMF(SharedImageIndices::MF_FLOW), VkClearValue{.color = {{0.0f, 0.0f, 0.0f, 0.0f}}});
         depthAttachment = &appendAttachment(
                 VkAttachmentDescription{.flags = 0,
                                         .format = VK_FORMAT_D32_SFLOAT,
@@ -95,6 +106,8 @@ namespace merutilm::biome {
         registerPipeline(&terrainDepth, {},
                          std::vector<vkh::RenderPassAttachmentReferenceDetail>{
                                  {colorAttachment, {COLOR, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}, std::nullopt,
+                                  std::nullopt},
+                                 {flowAttachment, {COLOR, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}, std::nullopt,
                                   std::nullopt},
                                  {depthAttachment, {DEPTH_STENCIL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL},
                                   std::nullopt, std::nullopt}},

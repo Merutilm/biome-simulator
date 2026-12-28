@@ -19,7 +19,7 @@ namespace merutilm::biome {
     /** Per-instance data read by vegetation.vert (gl_InstanceIndex = frame slice + instance). */
     struct VegetationInstanceGpu {
         glm::vec4 positionYaw; // xyz: position relative to the camera's LOD-0 chunk origin, w: yaw (rad)
-        glm::vec4 params;      // x: scale, y: albedo tint, z: InstanceKind, w: vertical / horizontal scale
+        glm::vec4 params;      // x: scale, y: albedo tint, z: InstanceKind, plants + flexibility / 5, w: vertical / horizontal scale
     };
     static_assert(sizeof(VegetationInstanceGpu) == 32);
 
@@ -84,6 +84,9 @@ namespace merutilm::biome {
             uint32_t indexCount = 0;
             float height = 0;
             float radius = 0;
+
+            // VegetationMesh::flexibility
+            float flexibility = 1;
             vkh::AccelerationStructureContext blas = {};
             bool generated = false;
         };

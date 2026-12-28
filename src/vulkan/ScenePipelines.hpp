@@ -87,6 +87,19 @@ namespace merutilm::biome {
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) override;
 
+        /** What a pipeline does with the flow image (MF_FLOW), the second target of the scene pass. */
+        enum class FlowTarget {
+            KEEPS,  // draws into the scene and leaves the flow as it is
+            WRITES, // the shader has an output for it: what the wind moves
+            NONE    // draws into another pass, which has no such target
+        };
+
+        [[nodiscard]] virtual FlowTarget getFlowTarget() const { return FlowTarget::KEEPS; }
+
+        [[nodiscard]] std::vector<VkGraphicsPipelineCreateInfo>
+        generatePipelineInfo(const vkh::PipelineManager &pipelineManager, vkh::RenderPass *rp, uint32_t subpass,
+                             vkh::GraphicsPipelineConfiguration &pipelineConfiguration) override;
+
         /** Bindings base, base + 1: material albedo / surface arrays (materials.glsl), base + 2: GI probes. */
         void appendSurfaceInputs(vkh::DescriptorManager &manager, uint32_t base);
     };
@@ -263,6 +276,8 @@ namespace merutilm::biome {
         void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
 
     protected:
+        [[nodiscard]] FlowTarget getFlowTarget() const override { return FlowTarget::WRITES; }
+
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
     };
 
@@ -303,6 +318,8 @@ namespace merutilm::biome {
         void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
 
     protected:
+        [[nodiscard]] FlowTarget getFlowTarget() const override { return FlowTarget::WRITES; }
+
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
     };
 
@@ -424,6 +441,8 @@ namespace merutilm::biome {
         void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
 
     protected:
+        [[nodiscard]] FlowTarget getFlowTarget() const override { return FlowTarget::NONE; }
+
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
 
         [[nodiscard]] RasterOptions getRasterOptions() const override {
@@ -461,6 +480,8 @@ namespace merutilm::biome {
         void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
 
     protected:
+        [[nodiscard]] FlowTarget getFlowTarget() const override { return FlowTarget::NONE; }
+
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
 
         [[nodiscard]] RasterOptions getRasterOptions() const override {

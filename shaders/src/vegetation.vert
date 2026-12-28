@@ -25,7 +25,43 @@ layout (location = 5) out vec2 outUv;      // leaf cards: card uv (u across, v b
 layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 6 ice, 7 crystal, 8 dry
 layout (location = 7) out vec3 outRestPos; // before the wind: where the TLAS has this point
 
+layout (location = 8) out vec2 outFlow; // MF_FLOW
+
 invariant gl_Position; // the depth pass and the shading pass must agree exactly
+
+/** Way of a vertex of a plant in the wind. rest: where it is without, relative to the camera. */
+vec3 plantSway(VegetationVertex v, VegetationInstance inst, vec3 rest, float time) {
+    // the plant bends with the square of the height (trunk stiff at the root), a thin trunk farther than a thick one,
+    // whose branches and leaves move less, too; leaves flutter on top; logs and rocks lie still. In a gale the branches
+    // whip, the more the farther they reach from the trunk. The level of the storm changes how far things move, never
+    // how fast: times the running time that would throw them about
+    float flexible = inst.params.z * 5.0;
+    float supple = sqrt(flexible);
+    float hgt = max(v.position.y * inst.params.x, 0.0);
+    vec2 worldXZ = rest.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * 64.0;
+    float gale = galeShare(stormLevel(scene));
+    float gust = windForce(worldXZ, time, gale);
+    float phase = dot(worldXZ, vec2(0.11, 0.07));
+    float k = flexible * hgt * hgt * 0.0011 / (1.0 + hgt * hgt / 1225.0) * gust * (1.0 + 0.25 * sin(time * 1.7 + phase));
+    vec3 whip = vec3(0.0);
+    if (gale > 0.0) {
+        k *= 1.0 + gale * (1.2 + 0.5 * sin(time * 2.3 + phase * 3.0) + 0.2 * sin(time * 3.9 + phase * 5.0));
+        float reach = min(length(v.position.xz) * inst.params.x, hgt);
+        whip = vec3(sin(time * 4.3 + dot(v.position, vec3(0.9, 0.6, 0.4)) + phase * 7.0),
+                    sin(time * 5.9 + dot(v.position, vec3(-0.5, 0.8, 1.1)) + phase * 9.0),
+                    cos(time * 4.9 + dot(v.position, vec3(0.7, -0.7, 0.8)) + phase * 7.0)) *
+               vec3(0.7, 1.0, 0.7) * 0.025 * supple * gale * gust * reach;
+    }
+
+    // the farther it bends the more it resists: no more than about a third of its height
+    k /= 1.0 + k / (0.35 * hgt + 0.01);
+    vec3 flutter = vec3(0.0);
+    if ((v.packed >> 30) == 1u) {
+        flutter = vec3(sin(time * 6.1 + dot(v.position, vec3(5.3, 3.1, 4.7))), 0.0,
+                       cos(time * 5.3 + dot(v.position, vec3(3.7, 4.9, 2.3)))) * 0.025 * supple * gust * min(hgt * 0.3, 1.0);
+    }
+    return whip + windLean(hgt, k) + flutter;
+}
 
 void main() {
     VegetationVertex v = vertices[gl_VertexIndex];
@@ -33,20 +69,10 @@ void main() {
     mat3 rotation = yawRotation(inst.positionYaw.w);
     vec3 rel = inst.positionYaw.xyz - scene.cameraFrac.xyz + rotation * (v.position * inst.params.x * vec3(1.0, inst.params.w, 1.0));
     outRestPos = rel;
+    outFlow = vec2(0.0);
     if (inst.params.z < 0.5) {
-        // sway in the macro wind: the plant bends with the square of the height (trunk stiff at the root), the thick
-        // trunks of the tallest trees less; leaves flutter on top; logs and rocks lie still (low)
-        float hgt = max(v.position.y * inst.params.x, 0.0);
-        vec2 worldXZ = rel.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * 64.0;
-        float time = scene.cameraFrac.w;
-        float gust = windGust(worldXZ, time) * (1.0 + 1.6 * stormLevel(scene));
-        float k = hgt * hgt * 0.0011 / (1.0 + hgt * hgt / 1225.0) * gust * (1.0 + 0.25 * sin(time * 1.7 + dot(worldXZ, vec2(0.11, 0.07))));
-        rel.xz += WIND_DIRECTION * k;
-        rel.y -= k * k * 0.5 / max(hgt, 0.5);
-        if ((v.packed >> 30) == 1u) {
-            rel += vec3(sin(time * 6.1 + dot(v.position, vec3(5.3, 3.1, 4.7))), 0.0,
-                        cos(time * 5.3 + dot(v.position, vec3(3.7, 4.9, 2.3)))) * 0.025 * gust * min(hgt * 0.3, 1.0);
-        }
+        rel += plantSway(v, inst, outRestPos, scene.cameraFrac.w);
+        outFlow = windFlow(scene.viewProj, outRestPos + plantSway(v, inst, outRestPos, scene.cameraFrac.w - FLOW_STEP), rel);
     }
     outRelPos = rel;
     outNormal = rotation * normalize(unpackVegetationNormal(v.packed) / vec3(1.0, inst.params.w, 1.0));

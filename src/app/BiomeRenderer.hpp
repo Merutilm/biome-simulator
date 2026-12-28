@@ -100,6 +100,9 @@ namespace merutilm::biome {
         vkh::BufferContext framesBuffer = {}; // FrameData per frame in flight (host visible)
         glm::mat4 prevViewProj = glm::mat4(1.0f);
         glm::dvec3 prevCameraPosition = {};
+
+        // s, ScenePush::cameraFrac.w of the last frame
+        float prevSceneTime = 0;
         uint64_t temporalFrame = 0;
         bool historyReset = true;
         bool taaImagesUndefined = true; // first frame / resize: both TAA images get cleared into SHADER_READ_ONLY

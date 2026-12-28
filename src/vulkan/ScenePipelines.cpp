@@ -74,6 +74,23 @@ namespace merutilm::biome {
         pipelineLayoutManager.appendPushConstantManager(scenePush.get());
     }
 
+    std::vector<VkGraphicsPipelineCreateInfo>
+    GPCSceneBase::generatePipelineInfo(const vkh::PipelineManager &pipelineManager, vkh::RenderPass *rp,
+                                       const uint32_t subpass,
+                                       vkh::GraphicsPipelineConfiguration &pipelineConfiguration) {
+        auto infos = BufferlessGraphicsPipelineConfigurator::generatePipelineInfo(pipelineManager, rp, subpass, pipelineConfiguration);
+        if (getFlowTarget() != FlowTarget::NONE) {
+            // the create infos point to these states
+            auto &states = pipelineConfiguration.colorBlendAttachmentStates;
+            VkPipelineColorBlendAttachmentState flow = {};
+            if (getFlowTarget() == FlowTarget::WRITES) flow.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT;
+            states.push_back(flow);
+            pipelineConfiguration.colorBlendStateCreateInfo.attachmentCount = static_cast<uint32_t>(states.size());
+            pipelineConfiguration.colorBlendStateCreateInfo.pAttachments = states.data();
+        }
+        return infos;
+    }
+
     // ---------------- depth prepass ----------------
 
     vkh::GraphicsPipelineConfigurator::RasterOptions GPCPrepassed::getRasterOptions() const {
@@ -618,6 +635,9 @@ namespace merutilm::biome {
         manager.appendCombinedImgSampler(4, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(history));
         manager.appendExternSSBO(5, VK_SHADER_STAGE_FRAGMENT_BIT,
                                  std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        auto flow = std::make_unique<vkh::CombinedImageSampler>(wc.core, nearest, true);
+        flow->setImageContextMF(shared.getImageContextMF(SharedImageIndices::MF_FLOW));
+        manager.appendCombinedImgSampler(6, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(flow));
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
     }
 
@@ -628,6 +648,7 @@ namespace merutilm::biome {
                                    SharedImageIndices::MF_CLOUDS, SharedImageIndices::MF_SCENE_DEPTH};
         for (uint32_t i = 0; i < 4; ++i) descriptor.get<vkh::CombinedImageSampler>(0, i).setImageContextMF(shared.getImageContextMF(images[i]));
         descriptor.get<vkh::CombinedImageSampler>(0, 4).setImageContextMF(swapped(shared.getImageContextMF(SharedImageIndices::MF_TAA)));
+        descriptor.get<vkh::CombinedImageSampler>(0, 6).setImageContextMF(shared.getImageContextMF(SharedImageIndices::MF_FLOW));
         if (frames != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, 5).context = *frames;
         writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
             descriptor.queue(queue, frameIndex, {}, {});
@@ -811,6 +832,9 @@ namespace merutilm::biome {
             manager.appendStorageImage(index == SharedImageIndices::MF_DLSS_COLOR ? 5 : 6, VK_SHADER_STAGE_COMPUTE_BIT,
                                        std::move(image));
         }
+        auto flow = std::make_unique<vkh::CombinedImageSampler>(wc.core, nearest, true);
+        flow->setImageContextMF(shared.getImageContextMF(SharedImageIndices::MF_FLOW));
+        manager.appendCombinedImgSampler(7, VK_SHADER_STAGE_COMPUTE_BIT, std::move(flow));
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
     }
 
@@ -820,6 +844,7 @@ namespace merutilm::biome {
         const uint32_t inputs[] = {SharedImageIndices::MF_SCENE_COLOR, SharedImageIndices::MF_VOLUMETRIC,
                                    SharedImageIndices::MF_CLOUDS, SharedImageIndices::MF_SCENE_DEPTH};
         for (uint32_t b = 0; b < 4; ++b) descriptor.get<vkh::CombinedImageSampler>(0, b).setImageContextMF(shared.getImageContextMF(inputs[b]));
+        descriptor.get<vkh::CombinedImageSampler>(0, 7).setImageContextMF(shared.getImageContextMF(SharedImageIndices::MF_FLOW));
         if (frames != nullptr) descriptor.get<vkh::ExternShaderStorage>(0, 4).context = *frames;
         descriptor.get<vkh::StorageImage>(0, 5).setImageContextMF(shared.getImageContextMF(SharedImageIndices::MF_DLSS_COLOR));
         descriptor.get<vkh::StorageImage>(0, 6).setImageContextMF(shared.getImageContextMF(SharedImageIndices::MF_DLSS_MOTION));

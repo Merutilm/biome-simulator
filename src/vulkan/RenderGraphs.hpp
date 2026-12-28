@@ -12,11 +12,14 @@
 namespace merutilm::biome {
 
     /**
-     * Internal-resolution HDR scene in one subpass, color (RGBA16F) + depth (D32): depth prepass of the terrain, the
+     * Internal-resolution HDR scene in one subpass, color (RGBA16F) + flow (RG16F) + depth (D32): depth prepass of the terrain, the
      * vegetation and the grass, then the shading. The methods below give both passes the same data.
      */
     struct RenderGraphScene final : vkh::RenderPassGraphGenerator {
         vkh::RenderPassAttachment *colorAttachment = nullptr;
+
+        // MF_FLOW
+        vkh::RenderPassAttachment *flowAttachment = nullptr;
         vkh::RenderPassAttachment *depthAttachment = nullptr;
         GPCTerrainDepth *terrainDepth = nullptr;
         GPCVegetationDepth *vegetationDepth = nullptr;

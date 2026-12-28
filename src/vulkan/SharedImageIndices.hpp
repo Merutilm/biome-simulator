@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -16,7 +17,12 @@ namespace merutilm::biome::SharedImageIndices {
     // TAA output (internal resolution): frame i writes image i and reads image 1 - i as history
     static constexpr uint32_t MF_TAA = 12;
     static constexpr uint32_t MF_CLOUDS = 13; // quarter resolution: rgb in-scattering, a transmittance
-    // DLSS only (created when DLSS is active): internal resolution composite colour (rgba16f), motion (rg16f, UV)
-    static constexpr uint32_t MF_DLSS_COLOR = 14;
-    static constexpr uint32_t MF_DLSS_MOTION = 15;
+
+    // internal resolution, rg16f: how fast the wind moves the plant in a pixel over the picture (UV per s)
+    static constexpr uint32_t MF_FLOW = 14;
+
+    // DLSS only (created when DLSS is active, so they come last): internal resolution composite colour (rgba16f),
+    // motion (rg16f, UV)
+    static constexpr uint32_t MF_DLSS_COLOR = 15;
+    static constexpr uint32_t MF_DLSS_MOTION = 16;
 } // namespace merutilm::biome::SharedImageIndices

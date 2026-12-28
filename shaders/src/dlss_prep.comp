@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // DLSS inputs at the internal resolution: the composited HDR colour (scene + clouds + light shafts, exactly as the
 // TAA resolve composites it) and per-pixel motion vectors. Motion = previous screen position - current unjittered
@@ -20,6 +20,8 @@ layout (set = 0, binding = 3) uniform sampler2D sceneDepth;
 layout (std430, set = 0, binding = 4) readonly buffer Frames { FrameData frames[]; };
 layout (set = 0, binding = 5, rgba16f) uniform writeonly image2D outColor;
 layout (set = 0, binding = 6, rg16f) uniform writeonly image2D outMotion;
+
+layout (set = 0, binding = 7) uniform sampler2D plantFlow; // MF_FLOW
 
 layout (push_constant) uniform Push {
     uvec4 slot; // x: frame data slot
@@ -48,6 +50,7 @@ void main() {
     vec2 motion = vec2(0.0);
     if (prevClip.w > 0.0 && fd.cameraDelta.w > 0.5) {
         motion = (prevClip.xy / prevClip.w * 0.5 + 0.5) - (uv - fd.jitter.xy);
+        motion -= texelFetch(plantFlow, pixel, 0).rg * fd.jitter.z;
         if (any(isnan(motion))) motion = vec2(0.0);
     }
     imageStore(outMotion, pixel, vec4(motion, 0.0, 0.0));

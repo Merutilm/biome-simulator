@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Grass: instanced indirect draw of the tufts the cull pass kept (gl_InstanceIndex -> visible list -> tuft).
 // 45 vertices per tuft (15 triangles), unit height, scaled per tuft. Far tufts (thinned by the cull pass) are widened
@@ -40,7 +40,22 @@ const float GRASS_RADIUS = 150.0;   // GrassSystem::RADIUS
 const float FULL_DENSITY_DISTANCE = 18.0;
 const uint GRASS_SEA = 11u;         // climate.glsl
 
+layout (location = 8) out vec2 outFlow; // MF_FLOW
+
 invariant gl_Position; // the depth pass and the shading pass must agree exactly
+
+/** Where the wind (or the swell) moves a point of a tuft, by itself. up: 0 root .. 1 tip, across: place on the blade. */
+vec3 tuftSway(vec2 worldXZ, float up, float across, float height, bool seagrass, float time) {
+    if (seagrass) { // the swell moves it slowly to and fro
+        return windLean(up * height, up * up * height * (0.25 + 0.45 * sin(time * 0.9 + dot(worldXZ, vec2(0.23, 0.31))) +
+                                                         0.10 * sin(time * 2.1 + dot(worldXZ, vec2(1.9, 1.3)))));
+    }
+    float gale = galeShare(stormLevel(scene));
+    float gust = windForce(worldXZ, time, gale);
+    float flutter = sin(time * 4.7 + dot(worldXZ, vec2(1.3, 0.7))) * 0.25;
+    if (gale > 0.0) flutter += gale * sin(time * 12.7 + dot(worldXZ, vec2(3.1, 2.3)) + across * 9.0) * 0.8;
+    return windLean(up * height, up * up * height * 0.35 * (gust + flutter));
+}
 
 void main() {
     uint index = visible[gl_InstanceIndex];
@@ -62,15 +77,10 @@ void main() {
 
     float time = scene.cameraFrac.w;
     vec2 worldXZ = root.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0;
-    float gust = windGust(worldXZ, time) * (1.0 + 1.3 * stormLevel(scene));
-    float flutter = sin(time * 4.7 + dot(worldXZ, vec2(1.3, 0.7))) * 0.25;
-    float bend = v.position.y * v.position.y * height * 0.35 * (gust + flutter);
-    if (variant == GRASS_SEA) { // the swell moves it slowly to and fro
-        bend = v.position.y * v.position.y * height * (0.25 + 0.45 * sin(time * 0.9 + dot(worldXZ, vec2(0.23, 0.31))) +
-                                                       0.10 * sin(time * 2.1 + dot(worldXZ, vec2(1.9, 1.3))));
-    }
-    local.xz += WIND_DIRECTION * bend;
-    local.y -= bend * bend * 0.5 / max(height, 0.05);
+    bool seagrass = variant == GRASS_SEA;
+    local += tuftSway(worldXZ, v.position.y, v.position.x, height, seagrass, time);
+    outFlow = windFlow(scene.viewProj, outRestPos + tuftSway(worldXZ, v.position.y, v.position.x, height, seagrass, time - FLOW_STEP),
+                       root + local);
 
     vec3 rel = root + local;
     outRelPos = rel;

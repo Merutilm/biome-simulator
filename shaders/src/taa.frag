@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Composite + temporal upscaling (TAAU). The scene is rendered with a sub-pixel Halton jitter; here the light shafts /
 // forest air (quarter resolution) and the clouds (quarter resolution) are composited, then blended with the
@@ -18,6 +18,8 @@ layout (set = 0, binding = 2) uniform sampler2D clouds;      // quarter: rgb in-
 layout (set = 0, binding = 3) uniform sampler2D sceneDepth;
 layout (set = 0, binding = 4) uniform sampler2D history;     // previous frame's output (other frame-in-flight image)
 layout (std430, set = 0, binding = 5) readonly buffer Frames { FrameData frames[]; };
+
+layout (set = 0, binding = 6) uniform sampler2D plantFlow; // MF_FLOW
 
 layout (push_constant) uniform Push {
     uvec4 slot; // x: frame data slot, y: TAA enabled
@@ -130,6 +132,19 @@ void main() {
     vec4 prevClip = sky ? fd.prevViewProj * vec4(normalize(rel), 0.0) : fd.prevViewProj * vec4(rel + fd.cameraDelta.xyz, 1.0);
     vec2 prevSampleUV = prevClip.xy / prevClip.w * 0.5 + 0.5;
     vec2 prevUV = inUV + (prevSampleUV - (sampleUV - fd.jitter.xy));
+
+    // plants in the wind: the pixels beside a thin trunk or a leaf come along with it, too
+    ivec2 front = pixel;
+    float frontDepth = pixelDepth;
+    for (int i = 0; i < 4; ++i) {
+        ivec2 c = clamp(pixel + ivec2((i & 1) * 2 - 1, (i & 2) - 1), ivec2(0), inSize - 1);
+        float d = texelFetch(sceneDepth, c, 0).r;
+        if (d < frontDepth) {
+            front = c;
+            frontDepth = d;
+        }
+    }
+    prevUV -= texelFetch(plantFlow, front, 0).rg * fd.jitter.z;
     if (!(prevClip.w > 0.0) || any(isnan(prevUV)) || any(lessThan(prevUV, vec2(0.0))) || any(greaterThan(prevUV, vec2(1.0)))) {
         outColor = vec4(current, 1.0 - sunVisibility);
         return;

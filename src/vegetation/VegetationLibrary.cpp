@@ -340,6 +340,7 @@ namespace merutilm::biome {
         m.indexCount = static_cast<uint32_t>(generated.indices.size());
         m.height = generated.height;
         m.radius = generated.radius;
+        m.flexibility = generated.flexibility;
         if (generated.triangles() > 0) uploadMesh(generated);
         verticesUsed += static_cast<uint32_t>(generated.vertices.size());
         indicesUsed += static_cast<uint32_t>(generated.indices.size());
@@ -519,8 +520,11 @@ namespace merutilm::biome {
             }
             if (!sphereVisible(planes, rel + glm::vec3(0, height * (species.hanging ? -0.5f : 0.5f), 0), radius)) return;
             const InstanceKind kind = species.cave ? species.kind : species.rock ? InstanceKind::ROCK : InstanceKind::PLANT;
+
+            // below 0.5: the shader still reads the kind of a plant
+            const float bend = kind == InstanceKind::PLANT ? std::min(m.flexibility * in.stretch * in.stretch, 2.0f) / 5.0f : 0.0f;
             visible.push_back({distance, index, {glm::vec4(relChunk, in.yaw),
-                                       glm::vec4(in.scale, in.tint, static_cast<float>(kind), in.stretch)}});
+                                       glm::vec4(in.scale, in.tint, static_cast<float>(kind) + bend, in.stretch)}});
         };
 
         if (!explicitInstances.empty()) {

@@ -29,7 +29,9 @@ layout (location = 4) in float inHeight;
 layout (location = 5) in vec2 inUv;
 layout (location = 6) flat in uint inKind;
 layout (location = 7) in vec3 inRestPos;
+layout (location = 8) in vec2 inFlow;
 layout (location = 0) out vec4 outColor;
+layout (location = 1) out vec2 outFlow; // MF_FLOW
 
 layout (early_fragment_tests) in; // the depth pass (leaf_depth.frag) already cut the leaf shapes out
 
@@ -50,6 +52,7 @@ vec3 perturbNormal(vec3 n, vec3 p, vec2 uv, vec3 tn) {
 }
 
 void main() {
+    outFlow = inFlow;
     vec3 n = normalize(inNormal);
     vec3 geomN = n;
     bool leaf = inMaterial == MATERIAL_LEAF;

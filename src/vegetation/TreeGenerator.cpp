@@ -2130,6 +2130,15 @@ namespace merutilm::biome {
         return ramp(temperature, species.temperature) * ramp(humidity, species.humidity) * species.abundance;
     }
 
+    namespace {
+        /** VegetationMesh::flexibility of a trunk (m): a thin one bends far, with the square of height / diameter. */
+        float trunkFlexibility(const float height, const float radius) {
+            constexpr float USUAL = 45.0f;
+            const float slender = height / (2.0f * std::max(radius, 1e-3f)) / USUAL;
+            return slender * slender;
+        }
+    } // namespace
+
     VegetationMesh generateTree(const TreeSpecies &species, const uint32_t worldSeed, const uint32_t speciesIndex,
                                 const uint32_t variant, const uint32_t lod) {
         Rng rng(seedOf(worldSeed, speciesIndex, variant));
@@ -2146,6 +2155,7 @@ namespace merutilm::biome {
                 sk.computeRadii(species.tipRadius, species.pipeExponent);
                 if (species.stems == 1) {
                     sk.thickenTrunk(height / (2.0f * species.slenderness), species.leafRadiusLimit);
+                    mb.mesh.flexibility = trunkFlexibility(height, sk.nodes[0].radius);
 
                     // wide trunks on a slope: the downhill side of the roots must reach the ground (plants stand on slopes up to 0.75)
                     sk.nodes[0].position.y -= 1.5f * sk.nodes[0].radius;
@@ -2154,22 +2164,39 @@ namespace merutilm::biome {
                 buildLeaves(mb, sk, species, rng, species.archetype == TreeArchetype::CONIFER, lod);
                 break;
             }
-            case TreeArchetype::PALM: buildPalm(mb, species, rng, height, lod); break;
+            case TreeArchetype::PALM:
+                buildPalm(mb, species, rng, height, lod);
+
+                // fibres instead of wood: supple for its thickness
+                mb.mesh.flexibility = 2.5f * trunkFlexibility(height, species.trunkRadius);
+                break;
             case TreeArchetype::MUSHROOM:
                 buildMushroom(mb, species, rng, height);
                 if (step > 0) decimate(mb.mesh, step == 1 ? 0.3f : 0.9f);
                 break;
-            case TreeArchetype::CACTUS: buildCactus(mb, species, rng, height, step); break;
+            case TreeArchetype::CACTUS:
+                buildCactus(mb, species, rng, height, step);
+                mb.mesh.flexibility = 0.05f;
+                break;
             case TreeArchetype::ROCK: buildRock(mb, species, rng, height, step); break;
             case TreeArchetype::HEWN_STONE: buildHewnStone(mb, species, rng, height, step); break;
-            case TreeArchetype::LOG: buildLog(mb, species, rng, height, step); break;
+            case TreeArchetype::LOG:
+                buildLog(mb, species, rng, height, step);
+                mb.mesh.flexibility = 0.0f;
+                break;
             case TreeArchetype::DRIPSTONE: buildDripstone(mb, species, rng, step); break;
             case TreeArchetype::PRISMS:
                 if (species.kind == InstanceKind::CRYSTAL) buildCrystals(mb, species, rng);
                 else buildBasalt(mb, species, rng, step);
                 break;
-            case TreeArchetype::BAMBOO: buildBamboo(mb, species, rng, height, lod); break;
+            case TreeArchetype::BAMBOO:
+                buildBamboo(mb, species, rng, height, lod);
+                mb.mesh.flexibility = 1.8f;
+                break;
         }
+
+        // corals: no wind down there
+        if (species.seaFloor) mb.mesh.flexibility = 0.0f;
         return std::move(mb.mesh);
     }
 } // namespace merutilm::biome

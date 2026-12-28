@@ -20,7 +20,7 @@ const uint KIND_DRY_ROCK = 6u;
 
 struct VegetationInstance {
     vec4 positionYaw; // xyz relative to the camera's LOD-0 chunk origin, w yaw
-    vec4 params;      // trees: x scale, y tint, z KIND_*, w vertical / horizontal scale; grass: x height, y variant
+    vec4 params;      // trees: x scale, y tint, z KIND_*, plants + flexibility / 5 (0 .. 2, VegetationMesh), w vertical / horizontal scale; grass: x height, y variant
 };
 
 vec3 unpackVegetationNormal(uint packed) {
