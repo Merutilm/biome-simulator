@@ -72,8 +72,21 @@ namespace merutilm::biome::ui {
 
         const glm::dvec2 middle = glm::dvec2(size.x, size.y) * 0.5;
         const auto toWorld = [&](const ImVec2 p) { return view.centre + (glm::dvec2(p.x, p.y) - middle) * view.metresPerPixel; };
+        const auto toScreen = [&](const double world, const double centre, const double half) {
+            return static_cast<float>(std::clamp((world - centre) / view.metresPerPixel + half, 0.0, 2.0 * half));
+        };
         const glm::dvec2 camera = (status.position - view.centre) / view.metresPerPixel + middle;
         cameraArrow(draw, {static_cast<float>(camera.x), static_cast<float>(camera.y)}, status.yaw, ui);
+
+        // nothing lies beyond the limit of the world
+        constexpr double LIMIT = Constants::WORLD_LIMIT;
+        const ImVec2 first = {toScreen(-LIMIT, view.centre.x, middle.x), toScreen(-LIMIT, view.centre.y, middle.y)};
+        const ImVec2 last = {toScreen(LIMIT, view.centre.x, middle.x), toScreen(LIMIT, view.centre.y, middle.y)};
+        const ImU32 outside = ImGui::GetColorU32(ImVec4(ui.theme.shade.x * 0.3f, ui.theme.shade.y * 0.3f, ui.theme.shade.z * 0.3f, 1.0f));
+        draw.AddRectFilled({0, 0}, {first.x, size.y}, outside);
+        draw.AddRectFilled({last.x, 0}, size, outside);
+        draw.AddRectFilled({0, 0}, {size.x, first.y}, outside);
+        draw.AddRectFilled({0, last.y}, size, outside);
 
         // the lower end of the map grows dark for the text
         const auto dark = [&ui](const float alpha) {
@@ -92,7 +105,8 @@ namespace merutilm::biome::ui {
         if (io.WantCaptureMouse || !ImGui::IsMousePosValid()) return actions;
 
         const glm::dvec2 place = toWorld(io.MousePos);
-        if (const auto &read = cursor.follow(glm::vec2(place), status.seed, view.metresPerPixel <= DrainageBuffer::MAP_DETAIL)) {
+        const bool inside = std::max(std::abs(place.x), std::abs(place.y)) <= LIMIT;
+        if (const auto &read = cursor.follow(glm::vec2(place), status.seed, view.metresPerPixel <= DrainageBuffer::MAP_DETAIL); inside && read) {
             char text[128];
             std::snprintf(text, sizeof text, "%s %.0f m     x %.0f, z %.0f", read->height < 0 ? "수심" : "높이", std::abs(read->height), place.x, place.y);
             label(draw, ui, {size.x - margin, size.y - margin}, {1, 1}, FontSize::SMALL, Palette::TEXT_DIM, text);
@@ -108,9 +122,10 @@ namespace merutilm::biome::ui {
                                                      MIN_METRES_PER_PIXEL, MAX_METRES_PER_PIXEL);
             actions.view.centre = place + (view.centre - place) * (actions.view.metresPerPixel / view.metresPerPixel);
         }
+        actions.view.centre = glm::clamp(actions.view.centre, -LIMIT, LIMIT);
         const bool clicked = ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
                              io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < CLICK_DISTANCE * CLICK_DISTANCE;
-        if (clicked && status.clickTeleports) actions.teleport = place;
+        if (clicked && inside && status.clickTeleports) actions.teleport = place;
         return actions;
     }
 } // namespace merutilm::biome::ui

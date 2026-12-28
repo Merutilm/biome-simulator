@@ -302,7 +302,7 @@ namespace merutilm::biome {
                 spot = findBiomeSpot(seed, near, target, eyeHeight);
             }
         }
-        if (!spot) {
+        if (!spot || insideWorld(spot->eye) != spot->eye) {
             std::printf("[biome] %s not found\n", place);
             std::fflush(stdout);
             return false;
@@ -684,6 +684,7 @@ namespace merutilm::biome {
         const bool wasInRock = (cameraFlags & CAMERA_IN_ROCK) != 0u;
         delta *= static_cast<double>(pace * flyBoost * dt);
         camera.position += settings.controls.walk ? stopAtWalls(delta) : delta;
+        camera.position = insideWorld(camera.position);
 
         updateCameraMedium();
         if (settings.controls.walk) {

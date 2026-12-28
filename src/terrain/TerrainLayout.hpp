@@ -47,6 +47,9 @@ namespace merutilm::biome {
         static constexpr uint32_t LOCAL_SIZE = 4;
         // density = (h - y) * 0.12 + noise * (1.2 + 2.5 m)  =>  the surface lies within +-31 m of h (caves only lower it)
         static constexpr float SURFACE_NOISE_MARGIN = 31.0f;
+        // m, the world ends here in x and z (2^24): a float still holds whole metres, beyond it the terrain would fall apart
+        static constexpr double WORLD_LIMIT = 16777216.0;
+
         // world floor, mirrored in density.glsl / scene_common.glsl: lava sea plane over a cavern floor
         static constexpr float MANTLE_LAVA_LEVEL = -15000.0f;
         static constexpr float MANTLE_FLOOR = -15060.0f;
@@ -116,6 +119,12 @@ namespace merutilm::biome {
     inline double chunkSize(const int level) { return std::ldexp(Constants::CHUNK_SIZE0, level); }
 
     inline float voxelSize(const int level) { return std::ldexp(Constants::BASE_VOXEL, level); }
+
+    /** The nearest point within Constants::WORLD_LIMIT. */
+    inline glm::dvec3 insideWorld(const glm::dvec3 p) {
+        constexpr double LIMIT = Constants::WORLD_LIMIT;
+        return {glm::clamp(p.x, -LIMIT, LIMIT), p.y, glm::clamp(p.z, -LIMIT, LIMIT)};
+    }
 
     /** Origin (m) of a chunk of a level relative to the LOD-0 chunk reference; exact far from the world origin (terrain.vert). */
     inline glm::vec3 chunkOrigin(const glm::ivec3 coord, const int level, const glm::ivec3 reference) {
