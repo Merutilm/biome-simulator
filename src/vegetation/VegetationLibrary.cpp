@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "VegetationLibrary.hpp"
@@ -79,19 +79,22 @@ namespace merutilm::biome {
         }
     } // namespace
 
-    VegetationLibrary::VegetationLibrary(vkh::Engine &engine, vkh::WindowContext &wc, TerrainAccel &accel, const uint32_t worldSeed) :
-        engine(engine), wc(wc), accel(accel), seed(worldSeed) {
+    VegetationLibrary::VegetationLibrary(vkh::Engine &engine, const uint32_t worldSeed) :
+        engine(engine), seed(worldSeed), commandPool(engine.getCore(), vkh::QueueType::BACKGROUND_COMPUTE),
+        blasBuilder(engine.getCore(), commandPool) {
         vkh::Core &core = engine.getCore();
         vertexBuffer = vkh::BufferContext::createContext(
                 core, {.size = sizeof(VegetationVertex) * VERTEX_CAPACITY,
                        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                 vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
-                       .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+                       .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                       .sharedByQueues = true});
         indexBuffer = vkh::BufferContext::createContext(
                 core, {.size = sizeof(uint32_t) * INDEX_CAPACITY,
                        .usage = VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                 vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
-                       .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+                       .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                       .sharedByQueues = true});
         instanceBuffer = vkh::BufferContext::createContext(
                 core, {.size = sizeof(VegetationInstanceGpu) * Constants::MAX_VEGETATION_DRAWS *
                                vkh::Constants::MAX_FRAMES_IN_FLIGHT,
@@ -115,8 +118,11 @@ namespace merutilm::biome {
         meshWorker.join();
         vkh::Core &core = engine.getCore();
         core.getLogicalDevice().waitDeviceIdle();
+        for (const auto &[index, created]: finishedMeshes) {
+            meshes[index] = created;
+        }
         for (Mesh &m: meshes) {
-            if (m.blas.valid()) accel.destroyBlas(m.blas);
+            if (m.blas.valid()) vkh::AccelerationStructureContext::destroyContext(core, m.blas);
         }
         for (auto *b: {&vertexBuffer, &indexBuffer, &instanceBuffer}) vkh::BufferContext::destroyContext(core, *b);
     }
@@ -186,36 +192,30 @@ namespace merutilm::biome {
                 index = meshJobs.front();
                 meshJobs.pop_front();
             }
-            VegetationMesh generated = generateMesh(index);
+            const Mesh created = createMesh(index);
             std::lock_guard lock(mutex);
-            finishedMeshes.emplace_back(index, std::move(generated));
+            finishedMeshes.emplace_back(index, created);
         }
     }
 
-    void VegetationLibrary::updateMeshes(const double budgetMs) {
+    void VegetationLibrary::updateMeshes() {
+        std::deque<std::pair<uint32_t, Mesh>> created;
         {
             std::lock_guard lock(mutex);
             for (const uint32_t index: wantedMeshes) {
                 if (requestedMeshes.insert(index).second) meshJobs.push_back(index);
             }
+            created.swap(finishedMeshes);
         }
         meshWake.notify_one();
-        const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double, std::milli>(budgetMs);
-        do {
-            std::pair<uint32_t, VegetationMesh> next;
-            {
-                std::lock_guard lock(mutex);
-                if (finishedMeshes.empty()) return;
-                next = std::move(finishedMeshes.front());
-                finishedMeshes.pop_front();
-            }
-            installMesh(next.first, next.second);
-            wantedMeshes.erase(next.first);
-            requestedMeshes.erase(next.first);
-        } while (std::chrono::steady_clock::now() < end);
+        for (const auto &[index, mesh]: created) {
+            installMesh(index, mesh);
+            wantedMeshes.erase(index);
+            requestedMeshes.erase(index);
+        }
     }
 
-    void VegetationLibrary::update(const glm::dvec3 &camera, const double cameraDepth, const double meshBudgetMs) {
+    void VegetationLibrary::update(const glm::dvec3 &camera, const double cameraDepth) {
         // merge finished cells
         {
             std::lock_guard lock(mutex);
@@ -287,7 +287,7 @@ namespace merutilm::biome {
             wake.notify_one();
         }
 
-        updateMeshes(meshBudgetMs);
+        updateMeshes();
         {
             std::lock_guard lock(mutex);
             stats.pendingJobs = static_cast<uint32_t>(jobs.size()) + busy + static_cast<uint32_t>(finished.size());
@@ -322,17 +322,18 @@ namespace merutilm::biome {
         return generateTree(defaultSpecies()[species], seed, species, variant, lod);
     }
 
-    void VegetationLibrary::installMesh(const uint32_t index, const VegetationMesh &generated) {
-        Mesh &m = meshes[index];
-        if (m.generated) return;
+    VegetationLibrary::Mesh VegetationLibrary::createMesh(const uint32_t index) {
+        const VegetationMesh generated = generateMesh(index);
+        const std::lock_guard lock(uploadMutex);
+
+        // without triangles: never asked again
+        Mesh m = {};
+        m.generated = true;
         if (verticesUsed + generated.vertices.size() > VERTEX_CAPACITY ||
             indicesUsed + generated.indices.size() > INDEX_CAPACITY) {
             std::fprintf(stderr, "[vegetation] pools full, %s k%u L%u skipped\n",
                          defaultSpecies()[index / TREE_LODS / 4].name.c_str(), index / TREE_LODS % 4, index % TREE_LODS);
-
-            // empty mesh: never asked again
-            m.generated = true;
-            return;
+            return m;
         }
         m.vertexOffset = verticesUsed;
         m.firstIndex = indicesUsed;
@@ -342,9 +343,6 @@ namespace merutilm::biome {
         if (generated.triangles() > 0) uploadMesh(generated);
         verticesUsed += static_cast<uint32_t>(generated.vertices.size());
         indicesUsed += static_cast<uint32_t>(generated.indices.size());
-        stats.meshBytes = static_cast<uint64_t>(verticesUsed) * sizeof(VegetationVertex) +
-                          static_cast<uint64_t>(indicesUsed) * sizeof(uint32_t);
-        ++stats.meshes;
         if (generated.triangles() > 0) {
             vkh::Core &core = engine.getCore();
             const std::vector<glm::vec3> positions = shadowPositions(generated);
@@ -364,16 +362,29 @@ namespace merutilm::biome {
                     .indexType = VK_INDEX_TYPE_UINT32,
                     .primitiveCount = generated.triangles(),
                     .flags = VK_GEOMETRY_OPAQUE_BIT_KHR};
-            m.blas = accel.buildBlas(std::span(&geometry, 1))[0];
-            stats.blasBytes += m.blas.size();
+            m.blas = blasBuilder.build(std::span(&geometry, 1))[0];
 
             // the build has completed
             vkh::BufferContext::destroyContext(core, outline);
         }
-        m.generated = true;
+        return m;
     }
 
-    void VegetationLibrary::uploadMesh(const VegetationMesh &generated) const {
+    void VegetationLibrary::installMesh(const uint32_t index, const Mesh &created) {
+        Mesh &m = meshes[index];
+        if (m.generated) {
+            // the lineup was faster than the worker
+            vkh::AccelerationStructureContext unused = created.blas;
+            vkh::AccelerationStructureContext::destroyContext(engine.getCore(), unused);
+            return;
+        }
+        m = created;
+        ++stats.meshes;
+        stats.blasBytes += m.blas.size();
+        stats.meshBytes = static_cast<uint64_t>(m.vertexOffset) * sizeof(VegetationVertex) + (static_cast<uint64_t>(m.firstIndex) + m.indexCount) * sizeof(uint32_t);
+    }
+
+    void VegetationLibrary::uploadMesh(const VegetationMesh &generated) {
         vkh::Core &core = engine.getCore();
         const auto staged = [&core]<typename T>(const std::vector<T> &data) {
             vkh::BufferContext staging = vkh::BufferContext::createContext(
@@ -385,15 +396,13 @@ namespace merutilm::biome {
         const vkh::BufferContext vertices = staged(generated.vertices);
         const vkh::BufferContext indices = staged(generated.indices);
         {
-            const vkh::ScopedNewCommandBufferExecutor executor(core, wc.getCommandPool());
+            const vkh::ScopedNewCommandBufferExecutor executor(core, commandPool);
             const vkh::CommandBuffer &commandBuffer = executor.getCommandBuffer();
             vkh::BufferImageContextUtils::cmdCopyBuffer(commandBuffer, vertices, vertexBuffer, sizeof(VegetationVertex) * verticesUsed);
             vkh::BufferImageContextUtils::cmdCopyBuffer(commandBuffer, indices, indexBuffer, sizeof(uint32_t) * indicesUsed);
             vkh::ScopedPipelineBarrierRecorder barrier(commandBuffer.getCommandBufferHandle());
-            barrier.cmdMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDEX_READ_BIT,
-                                     VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                     VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT |
-                                             VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR);
+            barrier.cmdMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                                     VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR);
         }
 
         // the copy has completed
@@ -403,7 +412,7 @@ namespace merutilm::biome {
 
     VegetationLibrary::Mesh &VegetationLibrary::mesh(const uint32_t species, const uint32_t variant, const uint32_t lod) {
         const uint32_t index = meshIndex(species, variant, lod);
-        if (!meshes[index].generated) installMesh(index, generateMesh(index));
+        if (!meshes[index].generated) installMesh(index, createMesh(index));
         return meshes[index];
     }
 

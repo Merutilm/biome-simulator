@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -117,6 +117,9 @@ namespace merutilm::biome::ui {
         double vramUsedMiB = 0;
         double vramBudgetMiB = 0;
         float cameraX = 0, cameraY = 0, cameraZ = 0;
+
+        // m/s
+        double cameraSpeed = 0;
         float hour = 0;
     };
 

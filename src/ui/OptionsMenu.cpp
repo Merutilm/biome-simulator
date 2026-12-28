@@ -316,7 +316,7 @@ namespace merutilm::biome::ui {
                                                        {"머리등", "L"},
                                                        {"지도", "M"},
                                                        {"설정", "Esc"},
-                                                       {"디버그 정보", "F3"},
+                                                       {"디버그 정보, 비행 가속", "F3"},
                                                        {"슬라이더에 숫자 입력", "Ctrl + 클릭"}}};
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 2.0f * ui.scale));
         for (const auto &[action, keys]: BINDINGS) valueRow(ui, action, keys);
@@ -355,7 +355,7 @@ namespace merutilm::biome::ui {
         ImGui::SameLine(0, 0);
         ImGui::Text("  ·  max |Δd| %.1e", d.maxAbsDiff);
         ImGui::Text("VRAM  %.0f / %.0f MiB", d.vramUsedMiB, d.vramBudgetMiB);
-        ImGui::Text("위치  %.0f, %.0f, %.0f  ·  %02d:%02d", d.cameraX, d.cameraY, d.cameraZ,
+        ImGui::Text("위치  %.0f, %.0f, %.0f  ·  %.0f m/s  ·  %02d:%02d", d.cameraX, d.cameraY, d.cameraZ, d.cameraSpeed,
                     static_cast<int>(d.hour) % 24, static_cast<int>(std::fmod(d.hour, 1.0f) * 60.0f));
         ImGui::PopFont();
         ImGui::End();

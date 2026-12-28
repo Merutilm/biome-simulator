@@ -23,7 +23,7 @@ namespace merutilm::biome {
         static constexpr int RING_HALF = 4;            // a level spans 2 * RING_HALF chunks per axis
         static constexpr int MAX_LEVELS = 8;
 
-        // half the voxels of LOD 0: a ring of its own around a camera in the caves (ChunkStreamer::inCaves)
+        // half the voxels of LOD 0: a ring of its own around a camera in the caves (RingPlanner::inCaves)
         static constexpr int CAVE_LEVEL = -1;
         static constexpr float SEA_LEVEL = 0.0f;       // must equal SEA_LEVEL in scene_common.glsl
         // shared-vertex pools: 16-byte vertices + uint16 indices (local to the chunk's vertexOffset)

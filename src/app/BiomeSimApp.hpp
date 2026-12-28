@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
-// Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -24,7 +24,7 @@ namespace merutilm::biome {
         BiomeRenderer *renderer = nullptr;
         std::unique_ptr<ChunkStreamer> streamer = nullptr;
         DlssUpscaler dlss;
-        std::unique_ptr<VegetationLibrary> vegetation = nullptr; // destroyed before the streamer (BLAS via its accel)
+        std::unique_ptr<VegetationLibrary> vegetation = nullptr;
         std::unique_ptr<GrassSystem> grass = nullptr;
         int exposureResetFrames = 3; // eye adaptation jumps to the scene for the first frames
         int swingFrames = -1;        // capture hook BIOME_SIM_SWING: frames since the swing (-1: none)
@@ -70,6 +70,9 @@ namespace merutilm::biome {
         // input state (Minecraft controls, Shift and Ctrl swapped)
         double lastSpaceTime = -1;   // double tap toggles flying
         double lastForwardTime = -1; // double tap sprints until W is released
+
+        // factor on the speed of a flight in debug mode, grows while keys are held
+        float flyBoost = 1.0f;
         bool sprintLatched = false;
         bool cursorCaptured = false;
         glm::dvec2 lastCursor = {0, 0};
@@ -89,11 +92,13 @@ namespace merutilm::biome {
         static constexpr uint64_t READY_AFTER_FRAMES = 4;
         static constexpr int SURROUNDING_POINTS = 17;
 
-        // time a frame spends on new terrain chunks and on installing plant meshes (ms)
+        // time a batch of terrain chunks is meant to take, in the background while playing (ms)
         static constexpr double LOADING_BATCH_MS = 100.0;
-        static constexpr double PLAYING_BATCH_MS = 8.0;
-        static constexpr double LOADING_MESH_MS = 40.0;
-        static constexpr double PLAYING_MESH_MS = 2.0;
+        static constexpr double PLAYING_BATCH_MS = 25.0;
+
+        // s until a flight with held keys is twice as fast, and the speed it ends at (m/s)
+        static constexpr float FLY_DOUBLING = 0.8f;
+        static constexpr float FLY_MAX_SPEED = 5000.0f;
         int settledCount = 0;
 
         explicit BiomeSimApp(vkh::ApplicationCreateInfo info, vkh::WindowInitializerSettings wic) :

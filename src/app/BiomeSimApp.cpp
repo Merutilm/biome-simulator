@@ -191,7 +191,7 @@ namespace merutilm::biome {
         ImGui::GetIO().ConfigNavCaptureKeyboard = false;
         uiContext.fonts = ui::loadFonts();
 
-        streamer = std::make_unique<ChunkStreamer>(*engine, *rootWindowContext, renderer->getWaterNet().getBuffer());
+        streamer = std::make_unique<ChunkStreamer>(*engine, *rootWindowContext, renderer->getWaterNet());
         renderer->bindStreamer(*streamer);
         respawn();
     }
@@ -233,7 +233,7 @@ namespace merutilm::biome {
     void BiomeSimApp::createVegetation() {
         grass.reset();
         vegetation.reset();
-        vegetation = std::make_unique<VegetationLibrary>(*engine, *rootWindowContext, streamer->getAccel(), streamer->getSeed());
+        vegetation = std::make_unique<VegetationLibrary>(*engine, streamer->getSeed());
         renderer->bindVegetation(*vegetation);
         grass = std::make_unique<GrassSystem>(*engine, *rootWindowContext, *streamer, streamer->getSeed());
         renderer->bindGrass(*grass);
@@ -660,7 +660,7 @@ namespace merutilm::biome {
         sprintLatched = sprintLatched && forward;
         const bool sneak = settings.controls.walk && descend;
         const bool sprint = forward && !sneak && (sprintLatched || window.isKeyPressed(GLFW_KEY_LEFT_SHIFT));
-        const float speed = settings.controls.moveSpeed * (sprint ? 4.0f : sneak ? 0.3f : 1.0f) * dt;
+        const float pace = settings.controls.moveSpeed * (sprint ? 4.0f : sneak ? 0.3f : 1.0f);
         // horizontal in both modes: looking up or down does not change the height
         const glm::dvec3 f = {std::sin(camera.yaw), 0.0, std::cos(camera.yaw)};
         const glm::dvec3 r = glm::cross(f, glm::dvec3(0, 1, 0));
@@ -674,9 +674,13 @@ namespace merutilm::biome {
             if (window.isKeyPressed(GLFW_KEY_SPACE)) delta.y += 1.0;
             if (descend) delta.y -= 1.0;
         }
+
+        // looking around while debugging: the longer the keys are held, the faster
+        const bool accelerates = debugOverlay && !settings.controls.walk && delta != glm::dvec3(0.0);
+        flyBoost = accelerates ? std::min(flyBoost * std::exp2(dt / FLY_DOUBLING), std::max(FLY_MAX_SPEED / pace, 1.0f)) : 1.0f;
         const glm::dvec3 before = camera.position;
         const bool wasInRock = (cameraFlags & CAMERA_IN_ROCK) != 0u;
-        delta *= static_cast<double>(speed);
+        delta *= static_cast<double>(pace * flyBoost * dt);
         camera.position += settings.controls.walk ? stopAtWalls(delta) : delta;
 
         updateCameraMedium();
@@ -800,9 +804,9 @@ namespace merutilm::biome {
         renderer->getWaterNet().follow(xz, streamer->getSeed(), false);
         if (!renderer->getWaterNet().covers(xz, streamer->getSeed())) return false;
         do {
-            streamer->update(camera.position, LOADING_BATCH_MS);
+            streamer->update(camera.position, LOADING_BATCH_MS, true);
         } while (!streamer->idle() && std::chrono::steady_clock::now() < end);
-        vegetation->update(camera.position, cameraDepth, LOADING_MESH_MS);
+        vegetation->update(camera.position, cameraDepth);
         return streamer->idle() && vegetation->settled();
     }
 
@@ -899,8 +903,8 @@ namespace merutilm::biome {
         static const bool fastLoad = std::getenv("BIOME_SIM_FAST_LOAD") != nullptr;
         streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.detailDistance));
         renderer->getWaterNet().follow(glm::vec2(camera.position.x, camera.position.z), streamer->getSeed(), true);
-        streamer->update(camera.position, fastLoad ? LOADING_BATCH_MS : PLAYING_BATCH_MS);
-        vegetation->update(camera.position, cameraDepth, fastLoad ? LOADING_MESH_MS : PLAYING_MESH_MS);
+        streamer->update(camera.position, fastLoad ? LOADING_BATCH_MS : PLAYING_BATCH_MS, fastLoad);
+        vegetation->update(camera.position, cameraDepth);
         if (giStale && streamer->idle() && vegetation->settled()) {
             renderer->resetGi();
             giStale = false;
@@ -1160,6 +1164,7 @@ namespace merutilm::biome {
                                   .cameraX = static_cast<float>(camera.position.x),
                                   .cameraY = static_cast<float>(camera.position.y),
                                   .cameraZ = static_cast<float>(camera.position.z),
+                                  .cameraSpeed = st.speed,
                                   .hour = settings.time.hour});
         }
         if (menuOpacity > 0.0f) {

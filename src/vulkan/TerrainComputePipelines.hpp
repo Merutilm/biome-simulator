@@ -10,7 +10,7 @@
 namespace merutilm::biome {
 
     /**
-     * Base for the chunk compute passes: one unique descriptor set of extern SSBOs (owned by ChunkStreamer)
+     * Base for the chunk compute passes: one unique descriptor set of extern SSBOs (owned by ChunkGenerator)
      * and a ChunkPassParams push constant. The SSBOs start as the engine's dummy buffer and are bound by bindBuffers.
      */
     class CPCTerrainBase : public vkh::ComputePipelineConfigurator {

@@ -19,7 +19,8 @@ namespace merutilm::biome {
         buffer = vkh::BufferContext::createContext(engine.getCore(),
                                                    {.size = BYTES_PER_TILE * static_cast<size_t>(side * side),
                                                     .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                                    .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+                                                    .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                                    .sharedByQueues = true});
 
         // no tiles: no water anywhere
         upload(WaterNet::none());
@@ -77,6 +78,7 @@ namespace merutilm::biome {
         std::memcpy(staging.mappedMemory, net.words.data(), size);
         {
             // the frames in flight still read the old net
+            const std::lock_guard lock(mutex);
             const vkh::ScopedNewCommandBufferExecutor executor(core, wc.getCommandPool());
             const VkCommandBuffer cbh = executor.getCommandBuffer().getCommandBufferHandle();
             {

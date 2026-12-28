@@ -1,6 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
-// Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -11,7 +11,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vulkan-helper/engine/Engine.hpp>
-#include "../terrain/TerrainAccel.hpp"
+#include "../terrain/BlasBuilder.hpp"
 #include "TreeGenerator.hpp"
 
 namespace merutilm::biome {
@@ -134,14 +134,18 @@ namespace merutilm::biome {
         };
 
         vkh::Engine &engine;
-        vkh::WindowContext &wc;
-        TerrainAccel &accel;
         uint32_t seed;
         vkh::BufferContext vertexBuffer = {};
         vkh::BufferContext indexBuffer = {};
         vkh::BufferContext instanceBuffer = {}; // VegetationInstanceGpu[MAX_FRAMES_IN_FLIGHT][MAX_VEGETATION_DRAWS]
+
+        // one thread at a time puts meshes into the pools: the mesh worker, or the lineup
+        std::mutex uploadMutex = {};
+        vkh::CommandPool commandPool;
+        BlasBuilder blasBuilder;
         uint32_t verticesUsed = 0;
         uint32_t indicesUsed = 0;
+
         std::vector<Mesh> meshes = {}; // index = meshIndex(species, variant, lod)
         std::unordered_set<uint32_t> wantedMeshes = {};
 
@@ -167,7 +171,7 @@ namespace merutilm::biome {
         std::vector<Finished> finished = {};
         std::condition_variable meshWake;
         std::deque<uint32_t> meshJobs = {};
-        std::deque<std::pair<uint32_t, VegetationMesh>> finishedMeshes = {};
+        std::deque<std::pair<uint32_t, Mesh>> finishedMeshes = {};
         uint32_t busy = 0;
         bool stopping = false;
 
@@ -185,17 +189,20 @@ namespace merutilm::biome {
         /** Pure, thread-safe: the mesh of an index of meshes. */
         [[nodiscard]] VegetationMesh generateMesh(uint32_t index) const;
 
-        /** Puts a generated mesh into the pools and builds its BLAS (waits for the device). */
-        void installMesh(uint32_t index, const VegetationMesh &generated);
+        /** Generates a mesh, puts it into the pools and builds its BLAS (waits for the device). Thread-safe. */
+        [[nodiscard]] Mesh createMesh(uint32_t index);
 
-        /** Gives the wanted meshes to the worker and installs what it has finished, for about budgetMs. */
-        void updateMeshes(double budgetMs);
+        /** From now on the frames draw the mesh. */
+        void installMesh(uint32_t index, const Mesh &created);
+
+        /** Gives the wanted meshes to the worker and installs what it has finished. */
+        void updateMeshes();
 
         /** Copies a mesh to the end of the pools (verticesUsed, indicesUsed) and waits for it. */
-        void uploadMesh(const VegetationMesh &generated) const;
+        void uploadMesh(const VegetationMesh &generated);
 
     public:
-        VegetationLibrary(vkh::Engine &engine, vkh::WindowContext &wc, TerrainAccel &accel, uint32_t worldSeed);
+        VegetationLibrary(vkh::Engine &engine, uint32_t worldSeed);
 
         ~VegetationLibrary();
 
@@ -206,9 +213,9 @@ namespace merutilm::biome {
         /** Pure, thread-safe: the instances of one cell. */
         static std::vector<Instance> placeCell(uint32_t seed, const CellKey &key, Layer layer);
 
-        /** Requests / drops cells around the camera, merges finished cells and meshes (the latter for about meshBudgetMs).
+        /** Requests / drops cells around the camera, merges finished cells and meshes.
          *  cameraDepth: below the terrain surface (m, < 0 above). */
-        void update(const glm::dvec3 &camera, double cameraDepth, double meshBudgetMs);
+        void update(const glm::dvec3 &camera, double cameraDepth);
 
         /** True when no placement job is pending and every mesh drawn last frame is generated. */
         [[nodiscard]] bool settled();
