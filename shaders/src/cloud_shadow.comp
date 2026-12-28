@@ -8,6 +8,7 @@
 //
 // Transmittance of the cloud layer toward the sun (at night the moon) for the points of the plane cloudShadowPlane
 // around the camera: what lies on one ray of the sun shares a texel. Both levels, a band of rows per call.
+// The smoke of the volcanoes shades the land too.
 // The two layers behind them hold the rain around the camera (rainAt).
 
 #include "scene_common.glsl"
@@ -17,6 +18,8 @@
 layout (push_constant) uniform Push { ScenePush scene; };
 #define SURFACE_BINDING 0
 #include "clouds.glsl"
+#define SMOKE_BINDING 4
+#include "volcanic_smoke.glsl"
 
 layout (local_size_x = 8, local_size_y = 8) in;
 
@@ -44,5 +47,8 @@ void main() {
     // from the plane down to the bottom of the clouds
     vec3 p = vec3(xz.x, CLOUD_SHADOW_HEIGHT, xz.y);
     p += sunDir * ((CLOUD_BOTTOM - p.y) / max(sunDir.y, CLOUD_SHADOW_MIN_SUN));
-    imageStore(outShadow, ivec3(slot, level), vec4(cloudTransmittance(p, sunDir)));
+
+    // the smoke stands below and in the clouds: from the sea on
+    vec3 low = p - sunDir * (p.y / max(sunDir.y, CLOUD_SHADOW_MIN_SUN));
+    imageStore(outShadow, ivec3(slot, level), vec4(cloudTransmittance(p, sunDir) * smokeTransmittance(low, sunDir, scene.cameraFrac.w)));
 }

@@ -70,6 +70,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/tests/placement_tests.cpp
         ${CMAKE_SOURCE_DIR}/src/app/WeatherCycle.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/Drainage.cpp
+        ${CMAKE_SOURCE_DIR}/src/terrain/SmokePlumes.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/Waterfalls.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/CavePlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/FarTrees.cpp

@@ -7,6 +7,7 @@
 
 #include <vulkan-helper/engine/img/StorageImage.hpp>
 #include "render/SurfaceCache.hpp"
+#include "render/VolcanicSmoke.hpp"
 
 namespace merutilm::biome {
 
@@ -63,6 +64,7 @@ namespace merutilm::biome {
         vkh::DescriptorManager manager;
         cache.appendInputs(manager, 0, VK_SHADER_STAGE_COMPUTE_BIT);
         manager.appendStorageImage(3, VK_SHADER_STAGE_COMPUTE_BIT, storageImage(wc.core, cache.getCloudShadow()));
+        manager.appendExternSSBO(4, VK_SHADER_STAGE_COMPUTE_BIT, std::make_unique<vkh::ExternShaderStorage>(VolcanicSmoke::get().getBuffer()));
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
     }
 

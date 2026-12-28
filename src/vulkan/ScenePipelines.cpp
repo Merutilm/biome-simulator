@@ -11,6 +11,7 @@
 #include <vulkan-helper/engine/repo/GlobalSamplerRepo.hpp>
 #include <vulkan-helper/engine/img/StorageImage.hpp>
 #include "render/FallingWater.hpp"
+#include "render/VolcanicSmoke.hpp"
 #include "render/GiVolume.hpp"
 #include "render/MaterialTextures.hpp"
 #include "render/SurfaceCache.hpp"
@@ -583,6 +584,8 @@ namespace merutilm::biome {
         }
         manager.appendExternSSBO(6, VK_SHADER_STAGE_FRAGMENT_BIT,
                                  std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        manager.appendExternSSBO(7, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(VolcanicSmoke::get().getBuffer()));
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
     }
 

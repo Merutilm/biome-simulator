@@ -12,6 +12,7 @@
 #include "app/WeatherCycle.hpp"
 #include "terrain/RegionSearch.hpp"
 #include "terrain/SeaWaves.hpp"
+#include "terrain/SmokePlumes.hpp"
 #include "vegetation/CavePlacement.hpp"
 #include "vegetation/FarTrees.hpp"
 #include "vegetation/PlantPlacement.hpp"
@@ -396,6 +397,34 @@ namespace {
         check(wide > 10 && wet * 10 > wide * 8, "water above and below the falls");
     }
 
+    /** Smoke stands over the craters with lava, steam where lava meets the sea. */
+    void testSmoke() {
+        constexpr uint32_t SEED = 1337;
+        int smoke = 0, steam = 0;
+        bool molten = true, same = true;
+
+        // the last two: volcanoes whose lava runs into the sea
+        std::vector<int> steamAt;
+        for (const glm::vec2 place: {glm::vec2(360688.0f, 579828.0f), glm::vec2(866871.0f, -107388.0f), glm::vec2(1101881.0f, 294247.0f)}) {
+            const std::vector<SmokePlume> plumes = smokePlumesNear(SEED, place, 16000.0f, 20);
+            const int before = steam;
+            const std::vector<SmokePlume> again = smokePlumesNear(SEED, place + glm::vec2(900.0f, -700.0f), 20000.0f, 40);
+            for (const SmokePlume &plume: plumes) {
+                const glm::vec2 xz = {plume.vent.x, plume.vent.z};
+                const bool crater = plume.glow.x > 0.0f;
+                (crater ? smoke : steam)++;
+                const calc::TerrainColumn column = calc::terrain_column(xz, SEED);
+                molten = molten && column.water.kind == calc::InlandWater::LAVA && std::abs(column.height - plume.vent.y) < 8.0f;
+                same = same && std::ranges::any_of(again, [&](const SmokePlume &other) { return other.vent == plume.vent && other.nature == plume.nature; });
+            }
+            steamAt.push_back(steam - before);
+        }
+        std::printf("       %d plumes of smoke, %d of steam\n", smoke, steam);
+        check(smoke >= 4 && steamAt[1] > 0 && steamAt[2] > 0, "craters with lava smoke, lava in the sea steams");
+        check(molten, "every plume rises from lava");
+        check(same, "a plume does not depend on where the search starts");
+    }
+
     /** Every step of the rivers in the net has falling water: none is cut away by the valley of another river. */
     void testLips() {
         int lips = 0, swallowed = 0, missing = 0;
@@ -643,7 +672,7 @@ namespace {
 /** Without arguments all tests, otherwise only those of one part: number of the part (from 0), number of parts. */
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees};
+                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);

@@ -49,6 +49,7 @@ namespace merutilm::biome {
         giVolume = std::make_unique<GiVolume>(engine, wc);
         surfaceCache = std::make_unique<SurfaceCache>(engine);
         fallingWater = std::make_unique<FallingWater>(engine);
+        volcanicSmoke = std::make_unique<VolcanicSmoke>(engine);
         waterNet = std::make_unique<DrainageBuffer>(engine, wc, 5);
         farTreeBuffer = std::make_unique<FarTreeBuffer>(engine, wc);
         worldMap = std::make_unique<WorldMap>(engine, wc);
@@ -413,6 +414,7 @@ namespace merutilm::biome {
             }
         }
         fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea);
+        volcanicSmoke->update(seedOf(scene), {cameraPosition.x, cameraPosition.z});
         surfaceCache->cmdUpdate(cbh, frameIndex, scene, *surfaceFill, *cloudShadow);
         timestamps->cmdWrite(cbh, frameIndex, TS_PRE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         if (streamer != nullptr && giPass->isBound() && (static_cast<uint32_t>(scene.params.z) & RENDER_NO_GI) == 0) {

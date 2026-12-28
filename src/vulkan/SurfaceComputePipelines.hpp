@@ -46,7 +46,7 @@ namespace merutilm::biome {
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
     };
 
-    /** cloud_shadow.comp: rows of both levels of the cloud shadow. Bindings: 0-2 surface cache, 3 cloud shadow (storage). */
+    /** cloud_shadow.comp: rows of both levels of the cloud shadow. Bindings: 0-2 surface cache, 3 cloud shadow (storage), 4 VolcanicSmoke. */
     class CPCCloudShadow final : public vkh::ComputePipelineConfigurator {
         std::unique_ptr<vkh::PushConstant> scenePush = nullptr;
 

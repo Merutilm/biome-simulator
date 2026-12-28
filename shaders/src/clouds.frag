@@ -12,6 +12,7 @@
 // Lighting per sample: sun transmittance from a 4-step light march (shape only), dual-lobe Henyey-Greenstein phase,
 // a multiple-scattering approximation (Wrenninge 2013: 3 octaves of attenuated extinction / phase), sky ambient
 // brighter at the cloud top, then aerial perspective toward the horizon sky.
+// The smoke of the volcanoes (volcanic_smoke.glsl) is marched in the same way, before or behind the clouds.
 // Output: rgb in-scattered light, a transmittance.
 
 #include "scene_common.glsl"
@@ -23,6 +24,9 @@ layout (set = 0, binding = 0) uniform sampler2D sceneDepth;
 
 #define SURFACE_BINDING 1
 #include "clouds.glsl"
+
+#define SMOKE_BINDING 7
+#include "volcanic_smoke.glsl"
 
 // the previous frame: its clouds (accumulated) and its scene depth
 layout (set = 0, binding = 4) uniform sampler2D previousClouds;
@@ -48,15 +52,14 @@ float viewDepth(float d) { return 0.1 / max(1.0 - d, 1e-7); }
 
 /**
  * Blends the clouds of this frame into those of the frames before, looked up where the same piece of cloud was seen then:
- * moved by the camera and the wind. dir, distance: of that piece; depth: of the scene. Texels where the scene was much
+ * moved by the camera and by velocity (m/s). dir, distance: of that piece; depth: of the scene. Texels where the scene was much
  * nearer or further away than now (the edge of a mountain that moved) do not count.
  */
-vec4 accumulate(vec4 current, vec3 dir, float distance, float depth) {
+vec4 accumulate(vec4 current, vec3 dir, float distance, vec3 velocity, float depth) {
     const float SHARE = 0.07; // of the new frame
     FrameData fd = frames[frameSlot];
     if (fd.cameraDelta.w < 0.5) return current;
-    vec2 wind = cloudWind(fd.camera.w);
-    vec4 clip = fd.prevViewProj * vec4(dir * distance + fd.cameraDelta.xyz + vec3(wind.x, 0.0, wind.y), 1.0);
+    vec4 clip = fd.prevViewProj * vec4(dir * distance + fd.cameraDelta.xyz - velocity * fd.camera.w, 1.0);
     if (clip.w <= 0.0) return current;
     vec2 size = vec2(textureSize(previousClouds, 0));
     vec2 at = (clip.xy / clip.w * 0.5 + 0.5) * size - 0.5;
@@ -77,6 +80,197 @@ vec4 accumulate(vec4 current, vec3 dir, float distance, float depth) {
     }
     if (total < 0.05) return current;
     return mix(sum / total, current, SHARE);
+}
+
+/** Light on the clouds and the smoke along a ray. */
+struct VeilLight {
+    vec3 dir;       // toward the sun, at night the moon
+    vec3 sun;
+    float phase;
+    vec3 skyTop;    // on the upper side
+    vec3 skyBottom;
+};
+
+/** What a ray meets: scatter: light, over the share transmittance of what lies behind it. */
+struct Veil {
+    vec3 scatter;
+    float transmittance;
+    float first;    // m to it, < 0: nothing
+};
+
+VeilLight veilLight(vec3 dir, vec3 cam) {
+    VeilLight light;
+    light.dir = KEY_DIR; // moonlit clouds at night
+    light.sun = KEY_COLOR;
+    float c = dot(dir, light.dir);
+    light.phase = mix(hg(c, 0.75), hg(c, -0.25), 0.3);
+
+    // ambient: the sky dome above the cloud tops, ground-bounced light under the bases
+    // (by day the sun outshines them). After sunset they are all the light a cloud has: a cloud under an even sky is
+    // almost as bright as that sky, not black
+    SkyLight sky = SKY_LIGHT;
+    float dark = 1.0 - daylight(sky.sunDir);
+    vec3 dome = mix(skyColorNoDiscAt(vec3(0.0, 1.0, 0.0), sky, cam.y),
+                    skyColorNoDiscAt(normalize(vec3(dir.x, 0.2, dir.z) + vec3(1e-4)), sky, cam.y), 0.5);
+    light.skyTop = mix(SKY_AMBIENT * 1.1, dome, dark);
+    light.skyBottom = mix(SKY_AMBIENT * 0.55, dome * 0.7, dark);
+    return light;
+}
+
+/** Part of the ray in the layer of the clouds (m), y <= x: none. */
+vec2 cloudSpan(vec3 cam, vec3 dir, float sceneDist) {
+    float last = min(sceneDist, MAX_DISTANCE);
+    if (abs(dir.y) < 1e-4) return cam.y < CLOUD_BOTTOM || cam.y > CLOUD_TOP ? vec2(0.0) : vec2(0.0, last);
+    float a = (CLOUD_BOTTOM - cam.y) / dir.y, b = (CLOUD_TOP - cam.y) / dir.y;
+    return vec2(max(min(a, b), 0.0), min(max(a, b), last));
+}
+
+/** The clouds on the part between of the ray (cloudSpan). */
+Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light) {
+    if (between.y <= between.x) return Veil(vec3(0.0), 1.0, -1.0);
+    float t0 = between.x, t1 = between.y;
+    uint seed = worldSeed(scene);
+    float time = scene.cameraFrac.w;
+    float span = t1 - t0;
+    // longer steps far away (the slab is crossed at grazing angles near the horizon)
+    int steps = STEPS;
+    float dt = span / float(steps);
+    vec3 scatter = vec3(0.0);
+    float transmittance = 1.0;
+    float coverage = cloudCoverage(cam.xz + dir.xz * (t0 + 0.5 * span), time, seed);
+    float firstHit = -1.0;
+    for (int i = 0; i < steps; ++i) {
+        float t = t0 + (float(i) + jitter) * dt;
+        vec3 p = cam + dir * t;
+        // coverage changes slowly: refresh it every 7 steps
+        if (i % 7 == 6) coverage = cloudCoverage(p.xz, time, seed);
+        float d = cloudDensity(p, time, seed, coverage, 2);
+        if (d <= 0.0) continue;
+        if (firstHit < 0.0) firstHit = t;
+        float sigma = d * CLOUD_EXTINCTION;
+        // light march toward the sun (shape only)
+        float tau = 0.0;
+        if (light.dir.y > -0.05) {
+            float ls = min(220.0, (CLOUD_TOP - p.y) / max(light.dir.y, 0.05) / float(LIGHT_STEPS));
+            for (int j = 0; j < LIGHT_STEPS; ++j) {
+                tau += cloudDensity(p + light.dir * ls * (float(j) + 0.5), time, seed, coverage, 1) * ls * CLOUD_EXTINCTION;
+            }
+        }
+        // multiple scattering octaves: extinction a^n, phase contrast c^n, contribution b^n
+        vec3 direct = vec3(0.0);
+        float ea = 1.0, eb = 1.0, ec = 1.0;
+        for (int o = 0; o < 3; ++o) {
+            float ph = mix(1.0 / (4.0 * PI), light.phase, ec);
+            direct += eb * light.sun * exp(-tau * ea) * ph;
+            ea *= 0.25;
+            eb *= 0.5;
+            ec *= 0.5;
+        }
+        float h = clamp((p.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM), 0.0, 1.0);
+        vec3 ambient = mix(light.skyBottom, light.skyTop, h);
+        // sun term: phase-weighted, x 4 pi x cloud albedo ~0.8 (Lambert-white units of the scene)
+        vec3 luminance = (direct * 9.0 + ambient) * sigma;
+        // energy-conserving integration (Hillaire 2015)
+        float stepT = exp(-sigma * dt);
+        scatter += transmittance * (luminance - luminance * stepT) / max(sigma, 1e-6);
+        transmittance *= stepT;
+        if (transmittance < 0.01) break;
+    }
+    return Veil(scatter, transmittance, firstHit);
+}
+
+/** Light of the sun on smoke at q (smokeSpace), of the smoke around it. dir: toward the sun, there */
+float smokeSunlight(vec3 q, vec3 dir, SmokePlume plume, float radius, float t) {
+    const int STEPS = 3;
+    float tau = 0.0, before = 0.0;
+    [[dont_unroll]] for (int i = 0; i < STEPS; ++i) {
+        float next = radius * (0.35 + 0.35 * float(i) + 0.2 * float(i * i));
+        vec3 at = q + dir * 0.5 * (before + next);
+        SmokePlace place = smokePlace(at, plume, t);
+        tau += smokeShape(place) * smokeExtinction(place, plume, at.y) * (next - before);
+        before = next;
+    }
+    return tau;
+}
+
+/** Share of the light of the sun that the clouds let through to p (world). */
+float underClouds(vec3 p, vec3 sunDir) {
+    if (sunDir.y < CLOUD_SHADOW_MIN_SUN || p.y > CLOUD_TOP) return 1.0;
+    float through = cloudTransmittance(p + sunDir * ((CLOUD_BOTTOM - p.y) / sunDir.y), sunDir);
+
+    // the lit smoke and clouds around still shine into the shadow
+    return mix(0.2, 1.0, mix(through, 1.0, smoothstep(CLOUD_BOTTOM, CLOUD_TOP, p.y)));
+}
+
+/** One plume between the camera and sceneDist (m). age: s, of the smoke that is seen */
+Veil marchSmoke(SmokePlume plume, vec3 cam, vec3 dir, float sceneDist, float jitter, VeilLight light, out float age) {
+    const int SMOKE_STEPS = 56;
+    age = 0.0;
+    Veil veil = Veil(vec3(0.0), 1.0, -1.0);
+    vec3 q = smokeSpace(cam, plume), along = smokeDirection(dir), toSun = smokeDirection(light.dir);
+    vec2 span = smokeSpan(q, along, plume);
+    float t = span.x, end = min(span.y, min(sceneDist, MAX_DISTANCE)), time = scene.cameraFrac.w;
+    float ash = plume.nature.w, shine = 1.0;
+    vec3 albedo = mix(vec3(0.97), vec3(0.25, 0.225, 0.21), ash);
+    [[dont_unroll]] for (int i = 0; i < SMOKE_STEPS && t < end && veil.transmittance > 0.01; ++i) {
+        SmokePlace place = smokePlace(q + along * t, plume, time);
+        float gap = (place.across - SMOKE_EDGE) * place.radius;
+        if (gap > 0.0) {
+            // the middle line may come nearer than the distance says
+            t += max(0.75 * gap, 0.12 * place.radius);
+            continue;
+        }
+        float dt = min(max(0.17 * place.radius, 0.006 * t), end - t);
+
+        // the jitter hides the steps
+        vec3 at = q + along * (t + dt * jitter);
+        place = smokePlace(at, plume, time);
+        float head;
+        float sigma = smokeDensity(place, plume, time, head) * smokeExtinction(place, plume, at.y);
+        if (sigma > 1e-6) {
+            if (veil.first < 0.0) {
+                veil.first = t;
+                age = place.age;
+                shine = underClouds(cam + dir * t, light.dir);
+            }
+            float tau = light.dir.y > -0.05 ? smokeSunlight(at, toSun, plume, place.radius, time) : 0.0;
+            vec3 direct = vec3(0.0);
+            float ea = 1.0, eb = 1.0, ec = 1.0;
+            for (int o = 0; o < 3; ++o) {
+                direct += eb * light.sun * exp(-tau * ea) * mix(1.0 / (4.0 * PI), light.phase, ec);
+                ea *= 0.3;
+                eb *= 0.55;
+                ec *= 0.5;
+            }
+            float upper = clamp(0.5 + 0.5 * place.offset.x / place.radius, 0.0, 1.0);
+
+            // the billows shade the folds between them
+            vec3 luminance = (direct * 9.0 * shine * mix(0.30, 1.15, head) + mix(light.skyBottom, light.skyTop, upper) * mix(0.55, 1.0, head)) * albedo;
+
+            // the lava below shines into the first few hundred metres
+            float pond = plume.glow.x;
+            float inside = 1.0 + 2.0 * place.across * place.across;
+            luminance += vec3(1.0, 0.20, 0.035) * 1.6 * albedo * pond * pond / (pond * pond + 6.0 * at.y * at.y + 1.0) / inside * exp(-at.y / (2.5 * pond + 1.0));
+            float stepT = exp(-sigma * dt);
+            veil.scatter += veil.transmittance * luminance * (1.0 - stepT);
+            veil.transmittance *= stepT;
+        }
+        t += dt;
+    }
+    return veil;
+}
+
+/** The air in front of it: distant clouds and smoke fade into the horizon sky. */
+vec3 throughAir(Veil veil, vec3 dir, vec3 cam) {
+    if (veil.first <= 0.0) return veil.scatter;
+    SkyLight sky = SKY_LIGHT;
+    // the air in front of the cloud: its own transmittance and in-scattering (covering the cloud's opacity)
+    vec3 inscatter = applyFog(vec3(0.0), dir * veil.first, SKY_LIGHT, 1e9, cam.y);
+    vec3 airT = applyFog(vec3(1.0), dir * veil.first, SKY_LIGHT, 1e9, cam.y) - inscatter;
+
+    // applyFog knows the sun only: at night the glow of the sky fills the air instead
+    inscatter += skyColorNoDiscAt(dir, sky, cam.y) * (1.0 - airT) * nightFactor(sky.sunDir);
+    return veil.scatter * airT + inscatter * (1.0 - veil.transmittance);
 }
 
 void main() {
@@ -104,93 +298,47 @@ void main() {
     float sceneDist = open ? 1e9 : length(rel);
     vec3 dir = normalize(rel);
     vec3 cam = cameraWorld(scene);
-    // slab intersection
-    float t0, t1;
-    if (abs(dir.y) < 1e-4) {
-        if (cam.y < CLOUD_BOTTOM || cam.y > CLOUD_TOP) { outCloud = vec4(0, 0, 0, 1); return; }
-        t0 = 0.0;
-        t1 = MAX_DISTANCE;
-    } else {
-        float a = (CLOUD_BOTTOM - cam.y) / dir.y, b = (CLOUD_TOP - cam.y) / dir.y;
-        t0 = max(min(a, b), 0.0);
-        t1 = max(a, b);
+
+    // most rays that end on the ground meet neither
+    vec2 between = cloudSpan(cam, dir, sceneDist);
+    int plumes = smokeCount();
+    uint met = 0u;
+    for (int i = 0; i < plumes; ++i) {
+        SmokePlume plume = smokePlume(i);
+        vec2 span = smokeSpan(smokeSpace(cam, plume), smokeDirection(dir), plume);
+        if (span.x < min(span.y, min(sceneDist, MAX_DISTANCE))) met |= 1u << i;
     }
-    t1 = min(t1, min(sceneDist, MAX_DISTANCE));
-    if (t1 <= t0) { outCloud = vec4(0, 0, 0, 1); return; }
+    if (between.y <= between.x && met == 0u) {
+        outCloud = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
 
-    uint seed = worldSeed(scene);
-    float time = scene.cameraFrac.w;
-    vec3 sunDir = KEY_DIR; // moonlit clouds at night
-    vec3 sun = KEY_COLOR;
-    float c = dot(dir, sunDir);
-    float phase = mix(hg(c, 0.75), hg(c, -0.25), 0.3);
-    // ambient: the sky dome above the cloud tops, ground-bounced light under the bases
-    // (by day the sun outshines them). After sunset they are all the light a cloud has: a cloud under an even sky is
-    // almost as bright as that sky, not black
-    SkyLight sky = SKY_LIGHT;
-    float dark = 1.0 - daylight(sky.sunDir);
-    vec3 dome = mix(skyColorNoDiscAt(vec3(0.0, 1.0, 0.0), sky, cam.y),
-                    skyColorNoDiscAt(normalize(vec3(dir.x, 0.2, dir.z) + vec3(1e-4)), sky, cam.y), 0.5);
-    vec3 skyTop = mix(SKY_AMBIENT * 1.1, dome, dark);
-    vec3 skyBottom = mix(SKY_AMBIENT * 0.55, dome * 0.7, dark);
+    VeilLight light = veilLight(dir, cam);
+    Veil clouds = marchClouds(cam, dir, between, jitter, light);
+    vec4 result = vec4(throughAir(clouds, dir, cam), clouds.transmittance);
 
-    float span = t1 - t0;
-    // longer steps far away (the slab is crossed at grazing angles near the horizon)
-    int steps = STEPS;
-    float dt = span / float(steps);
-    vec3 scatter = vec3(0.0);
-    float transmittance = 1.0;
-    float coverage = cloudCoverage(cam.xz + dir.xz * (t0 + 0.5 * span), time, seed);
-    float firstHit = -1.0;
-    for (int i = 0; i < steps; ++i) {
-        float t = t0 + (float(i) + jitter) * dt;
-        vec3 p = cam + dir * t;
-        // coverage changes slowly: refresh it every 7 steps
-        if (i % 7 == 6) coverage = cloudCoverage(p.xz, time, seed);
-        float d = cloudDensity(p, time, seed, coverage, 2);
-        if (d <= 0.0) continue;
-        if (firstHit < 0.0) firstHit = t;
-        float sigma = d * CLOUD_EXTINCTION;
-        // light march toward the sun (shape only)
-        float tau = 0.0;
-        if (sunDir.y > -0.05) {
-            float ls = min(220.0, (CLOUD_TOP - p.y) / max(sunDir.y, 0.05) / float(LIGHT_STEPS));
-            for (int j = 0; j < LIGHT_STEPS; ++j) {
-                tau += cloudDensity(p + sunDir * ls * (float(j) + 0.5), time, seed, coverage, 1) * ls * CLOUD_EXTINCTION;
-            }
+    // what the eye follows: the clouds, or the thickest smoke
+    float distance = clouds.first > 0.0 ? clouds.first : 0.5 * (between.x + max(between.y, 20000.0));
+    vec3 velocity = vec3(WIND_DIRECTION.x, 0.0, WIND_DIRECTION.y) * SMOKE_SPEED;
+    float covered = 0.4 * (1.0 - clouds.transmittance);
+    for (int i = plumes - 1; i >= 0; --i) {
+        if ((met & (1u << i)) == 0u) continue;
+        SmokePlume plume = smokePlume(i);
+        float age;
+        Veil smoke = marchSmoke(plume, cam, dir, sceneDist, jitter, light, age);
+        vec4 layer = vec4(throughAir(smoke, dir, cam), smoke.transmittance);
+
+        // the plumes come from the farthest on
+        bool before = clouds.first < 0.0 || smoke.first < 0.0 || smoke.first < clouds.first;
+        result = before ? vec4(result.rgb * layer.a + layer.rgb, result.a * layer.a) : vec4(result.rgb + result.a * layer.rgb, result.a * layer.a);
+        if (1.0 - layer.a > covered) {
+            covered = 1.0 - layer.a;
+            distance = smoke.first;
+            velocity.y = smokeVelocity(age, plume).y;
         }
-        // multiple scattering octaves: extinction a^n, phase contrast c^n, contribution b^n
-        vec3 light = vec3(0.0);
-        float ea = 1.0, eb = 1.0, ec = 1.0;
-        for (int o = 0; o < 3; ++o) {
-            float ph = mix(1.0 / (4.0 * PI), phase, ec);
-            light += eb * sun * exp(-tau * ea) * ph;
-            ea *= 0.25;
-            eb *= 0.5;
-            ec *= 0.5;
-        }
-        float h = clamp((p.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM), 0.0, 1.0);
-        vec3 ambient = mix(skyBottom, skyTop, h);
-        // sun term: phase-weighted, x 4 pi x cloud albedo ~0.8 (Lambert-white units of the scene)
-        vec3 luminance = (light * 9.0 + ambient) * sigma;
-        // energy-conserving integration (Hillaire 2015)
-        float stepT = exp(-sigma * dt);
-        scatter += transmittance * (luminance - luminance * stepT) / max(sigma, 1e-6);
-        transmittance *= stepT;
-        if (transmittance < 0.01) break;
     }
-    // aerial perspective: distant clouds fade into the horizon sky
-    if (firstHit > 0.0) {
-        // the air in front of the cloud: its own transmittance and in-scattering (covering the cloud's opacity)
-        vec3 inscatter = applyFog(vec3(0.0), dir * firstHit, SKY_LIGHT, 1e9, cam.y);
-        vec3 airT = applyFog(vec3(1.0), dir * firstHit, SKY_LIGHT, 1e9, cam.y) - inscatter;
 
-        // applyFog knows the sun only: at night the glow of the sky fills the air instead
-        inscatter += skyColorNoDiscAt(dir, sky, cam.y) * (1.0 - airT) * nightFactor(sky.sunDir);
-        scatter = scatter * airT + inscatter * (1.0 - transmittance);
-    }
     // the texel's own direction, without the jitter inside of it
     vec4 middle = inInvViewProj * vec4(centre * 2.0 - 1.0, 0.5, 1.0);
-    outCloud = accumulate(vec4(scatter, transmittance), normalize(middle.xyz / middle.w),
-                          firstHit > 0.0 ? firstHit : 0.5 * (t0 + t1), depth);
+    outCloud = accumulate(result, normalize(middle.xyz / middle.w), distance, velocity, depth);
 }
