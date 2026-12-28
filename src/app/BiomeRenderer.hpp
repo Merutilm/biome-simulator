@@ -55,6 +55,7 @@ namespace merutilm::biome {
         bool dlss = false;           // DLSS instead of TAAU (only when available)
         DlssUpscaler::Quality dlssQuality = DlssUpscaler::Quality::QUALITY;
         bool clouds = true;          // volumetric clouds + cloud shadows
+        bool farTerrain = true;      // the land beyond the chunks
         bool farTrees = true;        // tree impostors beyond the real trees (720 m .. 5.4 km)
         bool gi = true;              // probe GI (else analytic sky ambient)
         bool ao = true;              // ray-traced contact AO

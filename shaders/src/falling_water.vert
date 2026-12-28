@@ -198,7 +198,7 @@ void main() {
     // the lip lies where lipShift moved it in the terrain
     vec2 across2 = vec2(-into.y, into.x) * across;
     vec2 lip = place.lip.xz + across2;
-    for (int i = 0; i < 2; ++i) lip = place.lip.xz + across2 - into * lipShift(lip, uint(scene.cameraChunk.w));
+    for (int i = 0; i < 2; ++i) lip = place.lip.xz + across2 - into * lipShift(lip, worldSeed(scene));
     vec2 xz = lip + into * along;
     vec3 rel = vec3(xz.x, place.lip.y + 0.04 - (drop + 0.4) * w * w, xz.y) - cameraWorld(scene);
     outRelPos = rel;

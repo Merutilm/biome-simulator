@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
@@ -21,7 +22,7 @@ namespace merutilm::biome {
 
         struct World {
             int seed = 1337;          // < 2^24: passed to shaders as an exact float
-            
+
             // CYCLE: calm, rain and storms in turn (WeatherCycle); NATURAL: showers only, where the climate brings them
             enum class Weather { CYCLE, NATURAL, STORM, FOG } weather = Weather::CYCLE;
         } world;
@@ -30,7 +31,12 @@ namespace merutilm::biome {
             float renderScale = 0.67f; // internal resolution / output resolution (TAAU; DLSS sets it from its mode)
             enum class Upscaler { TAAU, DLSS } upscaler = Upscaler::TAAU;
             int dlssQuality = 0;              // 0 quality, 1 balanced, 2 performance (DlssUpscaler::Quality)
-            float viewDistance = 2500.0f;
+
+            // m, how far one sees at sea level in dull weather; half as far again in clear weather, up to 200 km from mountains
+            float viewDistance = 15000.0f;
+
+            // m, terrain of chunks with all its details; beyond it the far terrain
+            float detailDistance = 2500.0f;
             bool headlamp = false;            // L
             bool shadows = true;              // RT sun shadows
             bool lightShafts = true;          // RT volumetric sun scattering

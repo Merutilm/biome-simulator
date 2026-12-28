@@ -99,13 +99,13 @@ void main() {
     ivec2 camCell = ivec2(floor(cam.xz / cell));
     int block = local / (BLOCK * BLOCK), within = local % (BLOCK * BLOCK);
     ivec2 coord = camCell + ivec2(block % (SIDE / BLOCK), block / (SIDE / BLOCK)) * BLOCK + ivec2(within % BLOCK, within / BLOCK) - SIDE / 2;
-    uint seed = uint(scene.cameraChunk.w);
+    uint seed = worldSeed(scene);
     uint h = hashLattice(ivec3(coord.x, 31 + band, coord.y), seed + 130u);
     vec2 jitter = vec2(float(h & 1023u), float((h >> 10) & 1023u)) / 1023.0;
     vec2 xz = (vec2(coord) + 0.1 + 0.8 * jitter) * cell;
     vec2 d2 = xz - cam.xz;
     float dist = length(d2);
-    float maxDistance = min(viewDistance(scene) * 1.2, BAND_INNER * 8.0);
+    const float maxDistance = BAND_INNER * 8.0;
     if (dist < (band == 0 ? IMPOSTORS_FROM : inner * 0.95) || dist > outer * 1.05 || dist > maxDistance) { cull(); return; }
     // horizontal frustum test at two heights (the terrain height is not known yet)
     vec4 lo = scene.viewProj * vec4(d2.x, -300.0 - cam.y, d2.y, 1.0);  // trees grow between ~0 and ~9 km

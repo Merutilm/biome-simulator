@@ -11,10 +11,10 @@
 // Rendering is camera-relative: viewProj has no translation, positions are built from integer chunk coordinates.
 struct ScenePush {
     mat4 viewProj;     // rotation + projection only (camera at the origin)
-    ivec4 cameraChunk; // xyz: camera LOD-0 chunk (64 m units), w: world seed
+    ivec4 cameraChunk; // xyz: camera LOD-0 chunk (64 m units), w: world seed and sight (worldSeed, sightRange)
     vec4 cameraFrac;   // xyz: camera position inside that chunk (m), w: time (s)
     vec4 sunDir;       // xyz towards the sun, w: sun intensity
-    vec4 params;       // x: view distance and plateau mist (viewDistance, mistLevel), y: camera depth below the local terrain surface (m, < 0 above),
+    vec4 params;       // x: reach of the detailed terrain and plateau mist (viewDistance, mistLevel), y: camera depth below the local terrain surface (m, < 0 above),
                        // z: flags (bits 0-10: CAMERA_*, RENDER_*; bits 11-22: moon age / 4096), w: light shafts, storm, wetness (packWeather)
 };
 
@@ -45,7 +45,16 @@ uint cameraFlags(ScenePush s) {
     return uint(s.params.z);
 }
 
-// params.x, see packViewAndMist: bits 0-15 mist level (1/4 m), bits 16-23 view distance (64 m)
+/** Bits 0-23 of cameraChunk.w. */
+uint worldSeed(ScenePush s) { return uint(s.cameraChunk.w) & 0xFFFFFFu; }
+
+/** m, how far one sees in the air at sea level: the setting (bits 24-31 of cameraChunk.w), half as far again in clear weather. */
+float sightRange(ScenePush s) {
+    const float CLEAR = 23.0 / 15.0;
+    return float(uint(s.cameraChunk.w) >> 24) * 250.0 * mix(CLEAR, 1.0, smoothstep(0.0, 0.3, stormLevel(s)));
+}
+
+// params.x, see packViewAndMist: bits 0-15 mist level (1/4 m), bits 16-23 reach of the detailed terrain (64 m)
 float viewDistance(ScenePush s) {
     return float(uint(s.params.x) >> 16) * 64.0;
 }
@@ -57,6 +66,19 @@ float mistLevel(ScenePush s) {
 
 vec3 cameraWorld(ScenePush s) {
     return vec3(s.cameraChunk.xyz) * 64.0 + s.cameraFrac.xyz;
+}
+
+/** Number of the coarsest chunk level (ChunkStreamer::levelsForViewDistance). */
+int detailLevel(ScenePush s) { return max(int(ceil(log2(viewDistance(s) / 256.0))), 0); }
+
+/** m, half the side of the box that the chunks fill. */
+float detailReach(ScenePush s) { return 256.0 * exp2(float(detailLevel(s))); }
+
+/** Whether p (world) lies in the box of the chunks, margin m from its sides. It moves by two of the largest chunks at a time (ChunkStreamer::rebuildDesired). */
+bool insideDetail(vec3 p, float margin, ScenePush s) {
+    int shift = detailLevel(s) + 1;
+    vec3 d = abs(p - vec3((s.cameraChunk.xyz >> shift) << shift) * 64.0);
+    return max(max(d.x, d.y), d.z) < detailReach(s) - margin;
 }
 
 // 0 at night, 1 in daylight
@@ -113,22 +135,45 @@ float phaseMie(float mu) {
     return 3.0 / (8.0 * PI) * ((1.0 - g2) * (1.0 + mu * mu)) / ((2.0 + g2) * pow(1.0 + g2 - 2.0 * MIE_G * mu, 1.5));
 }
 
-// in-scattered radiance along dir from altitude h over pathLength (m); transmittance of that path out
-vec3 atmosphereInscatter(vec3 dir, vec3 sunDir, float h, float pathLength, out vec3 transmittance) {
+/**
+ * In-scattered radiance along dir over pathLength (m), sunlight and sky as at altitude h. density: of the air (x) and the
+ * aerosol (y) on the way, 1 at sea level. transmittance: of that path; lit: the same, but never below that of the whole sky,
+ * for the light alone: no haze is brighter than the sky behind it.
+ */
+vec3 airLight(vec3 dir, vec3 sunDir, float h, vec2 density, float pathLength, out vec3 transmittance, out vec3 lit) {
     float mu = dot(dir, sunDir);
-    float densR = exp(-max(h, 0.0) / H_R), densM = exp(-max(h, 0.0) / H_M);
-    vec3 betaR = BETA_R * densR;
-    float betaM = BETA_M * densM;
+    vec3 betaR = BETA_R * density.x;
+    float betaM = BETA_M * density.y;
     vec3 betaExt = betaR + vec3(betaM * 1.11);
-    vec3 tauColumn = columnDepth(h) * min(airMass(max(dir.y, 0.0)), 5.0);
-    vec3 tau = min(betaExt * pathLength, tauColumn);
+
+    // the horizon of the lowlands stays blue, from high mountains it is the white rim below a dark sky
+    vec3 tauColumn = columnDepth(h) * min(airMass(max(dir.y, 0.0)), mix(5.0, 12.0, smoothstep(1000.0, 7000.0, h)));
+    vec3 tau = betaExt * pathLength;
     transmittance = exp(-tau);
+    lit = exp(-tauColumn * (1.0 - exp(-tau / tauColumn)));
     float twilight = smoothstep(-0.18, 0.03, sunDir.y);
     vec3 sunT = exp(-columnDepth(h) * airMass(max(sunDir.y, 0.0) + 0.02));
     vec3 scatter = (betaR * phaseRayleigh(mu) + vec3(betaM * MIE_HALO * phaseMie(mu))) / betaExt;
-    vec3 single = SKY_RADIANCE * sunT * scatter * (1.0 - transmittance);
-    vec3 multiple = SKY_RADIANCE * 0.012 * (1.0 - transmittance) * vec3(0.35, 0.55, 1.0) * (0.3 + 0.7 * sunT.g);
+    vec3 single = SKY_RADIANCE * sunT * scatter * (1.0 - lit);
+    vec3 multiple = SKY_RADIANCE * 0.012 * (1.0 - lit) * vec3(0.35, 0.55, 1.0) * (0.3 + 0.7 * sunT.g);
     return (single + multiple) * twilight;
+}
+
+/** Density of the air and of the aerosol at altitude h, 1 at sea level. */
+vec2 airDensity(float h) { return exp(-max(h, 0.0) / vec2(H_R, H_M)); }
+
+/** Their means over a straight way from altitude h to h + rise. */
+vec2 airDensity(float h, float rise) {
+    float a = max(h, 0.0), b = max(h + rise, 0.0);
+    const vec2 H = vec2(H_R, H_M);
+    if (abs(b - a) < 20.0) return exp(-0.5 * (a + b) / H);
+    return H * (exp(-a / H) - exp(-b / H)) / (b - a);
+}
+
+/** Light of the whole sky along dir, seen from altitude h. */
+vec3 atmosphereInscatter(vec3 dir, vec3 sunDir, float h) {
+    vec3 transmittance, lit;
+    return airLight(dir, sunDir, h, airDensity(h), 1e9, transmittance, lit);
 }
 
 // ---------------- night: moon, stars, Milky Way ----------------
@@ -266,17 +311,29 @@ float skyScale(vec3 sunDir, float overcast) {
     return mix(1.0, 0.38, daylight(sunDir) * (1.0 - 0.8 * overcast));
 }
 
+/**
+ * Light of the air along dir as seen from altitude h: from high mountains the light scattered many times over the lowlands
+ * whitens it toward the horizon and below, the sky above stays dark.
+ */
+vec3 whitened(vec3 light, vec3 dir, float h) {
+    float share = 0.75 * smoothstep(1500.0, 7500.0, h) * smoothstep(0.19, -0.03, dir.y) * mix(1.0, 0.45, smoothstep(-0.08, -0.4, dir.y));
+    return mix(light, vec3(1.70, 1.78, 1.90) * dot(light, vec3(0.2126, 0.7152, 0.0722)), share);
+}
+
 /** Light of the sky along dir without the disc of the sun, in the units of SKY_RADIANCE. */
 vec3 skyLightAt(vec3 dir, SkyLight l, float h) {
+
+    // from a mountain the way to the horizon leads down into the denser air
+    float eye = h;
+    h *= mix(0.35, 1.0, smoothstep(-0.04, 0.14, dir.y));
     vec3 d = normalize(vec3(dir.x, max(dir.y, 0.0) + 0.002, dir.z)); // below the horizon: horizon haze
-    vec3 t;
-    vec3 sky = atmosphereInscatter(d, l.sunDir, h, 1e9, t) + NIGHT_SKY;
+    vec3 sky = atmosphereInscatter(d, l.sunDir, h) + NIGHT_SKY;
     float night = nightFactor(l.sunDir) * l.moonLight;
     if (night > 0.0) { // moonlit sky: the same scattering lit by the moon
-        sky += atmosphereInscatter(d, l.moonDir, h, 1e9, t) * MOON_SKY * night * smoothstep(-0.05, 0.1, l.moonDir.y);
+        sky += atmosphereInscatter(d, l.moonDir, h) * MOON_SKY * night * smoothstep(-0.05, 0.1, l.moonDir.y);
     }
 
-    return underDeck(sky, l, h, mix(0.32, 0.55, clamp(dir.y, 0.0, 1.0)));
+    return underDeck(whitened(sky, dir, eye), l, h, mix(0.32, 0.55, clamp(dir.y, 0.0, 1.0)));
 }
 
 /** The sky as it is drawn, without the disc of the sun. */
@@ -331,30 +388,45 @@ vec3 skyAmbient(SkyLight l, float h) {
 // sky radiance in the lighting units of SKY_AMBIENT (diffuse ambient = albedo * radiance for a uniform sky)
 #define SKY_AMBIENT_RADIANCE(dir) (0.11 * skyLightAt(dir, SKY_LIGHT, cameraWorld(scene).y))
 
-// aerial perspective: physical in-scattering / extinction over the path, plus a fade that hides the world's edge
-vec3 applyFog(vec3 color, vec3 relPos, SkyLight l, float viewDistance, float camHeight) {
+/** Length of the way through the air (m) in applyFog: the haze is a matter of the first tens of km. */
+float airPath(float dist) { return dist * (1.0 + (AERIAL_PATH_SCALE - 1.0) * exp(-dist / 20000.0)); }
+
+/**
+ * Share of a surface that the haze has turned into the sky behind it. sight: m, how far one sees at sea level (sightRange);
+ * the aerosol lies low, over the valleys one sees farther, from mountain to mountain up to 200 km. density: airDensity of
+ * the way.
+ */
+float hazeShare(float dist, float sight, vec2 density) {
+    const float FARTHEST = 200000.0;
+    float range = min(sight / max(density.y, 1e-4), FARTHEST);
+    return 1.0 - exp(-3.0 * dist * dist / (range * range));
+}
+
+// aerial perspective: physical in-scattering / extinction over the path, and the haze that ends the sight
+vec3 applyFog(vec3 color, vec3 relPos, SkyLight l, float sight, float camHeight) {
     float dist = length(relPos);
     vec3 dir = relPos / max(dist, 1e-3);
-    vec3 t;
-    vec3 inscatter = atmosphereInscatter(dir, l.sunDir, camHeight + relPos.y * 0.5, dist * AERIAL_PATH_SCALE, t);
-    vec3 c = color * t + underDeck(inscatter, l, camHeight, 0.4) * skyScale(l.sunDir, l.overcast);
-    float edge = smoothstep(viewDistance * 0.75, viewDistance * 1.05, dist);
-    return mix(c, skyColorNoDiscAt(dir, l, camHeight), edge);
+    vec2 density = airDensity(camHeight, relPos.y);
+    vec3 t, lit;
+    vec3 inscatter = airLight(dir, l.sunDir, camHeight + relPos.y * 0.5, density, airPath(dist), t, lit);
+    vec3 c = color * t + underDeck(whitened(inscatter, dir, camHeight), l, camHeight, 0.4) * skyScale(l.sunDir, l.overcast);
+    return mix(c, skyColorNoDiscAt(dir, l, camHeight), hazeShare(dist, sight, density));
 }
 
 // share of applyFog that makes the halo around the sun (forward scattering of the aerosol). The fog takes all air as
 // sunlit; the light shaft pass subtracts this for the air in the shadow of a mountain (or the halo shines through it).
-vec3 sunHalo(vec3 relPos, vec3 sunDir, float viewDistance, float camHeight) {
+vec3 sunHalo(vec3 relPos, vec3 sunDir, float sight, float camHeight) {
     float dist = length(relPos);
     vec3 dir = relPos / max(dist, 1e-3);
-    vec3 pathT, skyT;
+    vec3 unused, pathT, skyT;
     float h = camHeight + relPos.y * 0.5;
-    atmosphereInscatter(dir, sunDir, h, dist * AERIAL_PATH_SCALE, pathT);
-    atmosphereInscatter(dir, sunDir, camHeight, 1e9, skyT);
-    float betaM = BETA_M * exp(-max(h, 0.0) / H_M);
-    vec3 share = betaM * MIE_HALO * phaseMie(dot(dir, sunDir)) / (BETA_R * exp(-max(h, 0.0) / H_R) + vec3(betaM * 1.11));
+    vec2 density = airDensity(camHeight, relPos.y);
+    airLight(dir, sunDir, h, density, airPath(dist), unused, pathT);
+    airLight(dir, sunDir, camHeight, airDensity(camHeight), 1e9, unused, skyT);
+    float betaM = BETA_M * density.y;
+    vec3 share = betaM * MIE_HALO * phaseMie(dot(dir, sunDir)) / (BETA_R * density.x + vec3(betaM * 1.11));
     vec3 sunT = exp(-columnDepth(h) * airMass(max(sunDir.y, 0.0) + 0.02));
-    float edge = smoothstep(viewDistance * 0.75, viewDistance * 1.05, dist);
+    float edge = hazeShare(dist, sight, density);
     return skyScale(sunDir, 0.0) * SKY_RADIANCE * sunT * share * (1.0 - mix(pathT, skyT, edge)) * smoothstep(-0.18, 0.03, sunDir.y);
 }
 
@@ -400,19 +472,22 @@ vec3 sceneFog(vec3 color, vec3 relPos, ScenePush s) {
     if ((cameraFlags(s) & CAMERA_IN_WATER) != 0u) {
         return color * exp(-dist / vec3(9.0, 32.0, 45.0)) + waterGlow(relPos / max(dist, 1e-3), cam.y, l) * (1.0 - exp(-dist / 35.0));
     }
-    vec3 air = applyFog(color, relPos, l, viewDistance(s), cam.y);
+    vec3 air = applyFog(color, relPos, l, sightRange(s), cam.y);
     // valley fog over the valleys around the viewer, in calm mornings after sunrise, or forced (RENDER_WEATHER_FOG),
     // and the mist of the plateaus at all hours; coloured like the horizon sky in the view direction
     float morning = smoothstep(-0.02, 0.06, sunDir.y) * (1.0 - smoothstep(0.2, 0.45, sunDir.y)) * step(0.0, sunDir.x);
     float valleyFog = (cameraFlags(s) & 512u) != 0u ? 1.0 : morning * 0.45;
     float layers = 0.0;
+
+    // these layers are those of the land around the camera, not of the lowlands on the horizon
+    vec3 local = relPos * min(1.0, 6000.0 / max(dist, 1.0));
     if (valleyFog > 0.0) {
         // layer base: just below the ground under the camera (valleys around the viewer fill, ridges stay clear)
         float base = max(cam.y + s.params.y - 15.0, 0.0); // params.y: camera depth below the surface (< 0 above)
-        layers += fogLayerDepth(relPos, cam.y, base, 0.006 * valleyFog);
+        layers += fogLayerDepth(local, cam.y, base, 0.006 * valleyFog);
     }
     if (mistLevel(s) > 0.0) {
-        layers += fogLayerDepth(relPos, cam.y, mistLevel(s), 0.003);
+        layers += fogLayerDepth(local, cam.y, mistLevel(s), 0.003);
     }
 
     // rain hides what is farther than some km

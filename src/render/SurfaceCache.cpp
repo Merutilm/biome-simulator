@@ -75,7 +75,7 @@ namespace merutilm::biome {
 
     void SurfaceCache::cmdFillLevels(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene,
                                      CPCSurfaceFill &fill) {
-        const auto worldSeed = static_cast<uint32_t>(scene.cameraChunk.w);
+        const uint32_t worldSeed = seedOf(scene);
         const bool initialized = filled;
         const bool all = !filled || seed != worldSeed;
         const glm::ivec2 camera = glm::ivec2(scene.cameraChunk.x, scene.cameraChunk.z) * 64 +

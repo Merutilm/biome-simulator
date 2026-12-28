@@ -127,7 +127,7 @@ void main() {
             vec3 rough = caveRoughness(chunkPos, scene.cameraChunk.xyz, n, distance, cavity);
             n = ice ? normalize(mix(n, rough, 0.25)) : rough;
             // water runs over all of them: never quite dry
-            caveSurface(pw, geomN, max(caveWetness(pw, uint(scene.cameraChunk.w)), 0.5), albedo, n, roughness);
+            caveSurface(pw, geomN, max(caveWetness(pw, worldSeed(scene)), 0.5), albedo, n, roughness);
             if (ice) roughness = 0.14;
             else albedo *= flowstone(pw);
         }

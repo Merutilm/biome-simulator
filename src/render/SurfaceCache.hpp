@@ -27,7 +27,7 @@ namespace merutilm::biome {
     class SurfaceCache {
     public:
         static constexpr int SIZE = 512;  // SURFACE_SIZE
-        static constexpr int LEVELS = 9;  // SURFACE_LEVELS: texels of 1, 2, 4 .. 256 m
+        static constexpr int LEVELS = 11; // SURFACE_LEVELS: texels of 1, 2, 4 .. 1024 m
         static constexpr int CLOUD_LEVELS = 2;
 
         // FLOW_LEVELS: the finest levels know how the rivers flow

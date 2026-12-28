@@ -205,18 +205,12 @@ namespace merutilm::biome {
         for (const Run &run: visibleRuns(getScene())) vkCmdDraw(cbh, 4, run.count, 0, run.first);
     }
 
-    std::vector<GPCFarTrees::Run> GPCFarTrees::visibleRuns(const ScenePush &scene) {
-        constexpr int BLOCKS = SIDE / BLOCK;
-        constexpr float LOWEST = -300.0f, HIGHEST = 16000.0f;
-        const glm::dvec3 camera = glm::dvec3(glm::ivec3(scene.cameraChunk)) * static_cast<double>(Constants::CHUNK_SIZE0) +
-                                  glm::dvec3(scene.cameraFrac);
-
-        // whether a box (m, relative to the camera) lies outside one of the sides of the picture
-        const auto outside = [&](const glm::vec2 low, const glm::vec2 high) {
+    namespace {
+        /** Whether a box (m, relative to the camera) lies outside one of the sides of the picture. */
+        bool outsidePicture(const ScenePush &scene, const glm::vec3 low, const glm::vec3 high) {
             std::array<int, 5> beyond = {};
             for (int i = 0; i < 8; ++i) {
-                const float height = (i & 4 ? HIGHEST : LOWEST) - static_cast<float>(camera.y);
-                const glm::vec4 p = scene.viewProj * glm::vec4(i & 1 ? high.x : low.x, height, i & 2 ? high.y : low.y, 1.0f);
+                const glm::vec4 p = scene.viewProj * glm::vec4(i & 1 ? high.x : low.x, i & 4 ? high.y : low.y, i & 2 ? high.z : low.z, 1.0f);
                 beyond[0] += p.x > p.w;
                 beyond[1] += p.x < -p.w;
                 beyond[2] += p.y > p.w;
@@ -224,6 +218,18 @@ namespace merutilm::biome {
                 beyond[4] += p.w < 0.0f;
             }
             return std::ranges::find(beyond, 8) != beyond.end();
+        }
+    } // namespace
+
+    std::vector<GPCFarTrees::Run> GPCFarTrees::visibleRuns(const ScenePush &scene) {
+        constexpr int BLOCKS = SIDE / BLOCK;
+        constexpr float LOWEST = -300.0f, HIGHEST = 16000.0f;
+        const glm::dvec3 camera = glm::dvec3(glm::ivec3(scene.cameraChunk)) * static_cast<double>(Constants::CHUNK_SIZE0) +
+                                  glm::dvec3(scene.cameraFrac);
+
+        const auto outside = [&](const glm::vec2 low, const glm::vec2 high) {
+            const float base = static_cast<float>(camera.y);
+            return outsidePicture(scene, glm::vec3(low.x, LOWEST - base, low.y), glm::vec3(high.x, HIGHEST - base, high.y));
         };
         std::vector<Run> runs;
         for (uint32_t band = 0; band < BANDS; ++band) {
@@ -248,6 +254,78 @@ namespace merutilm::biome {
             }
         }
         return runs;
+    }
+
+    // ---------------- far terrain ----------------
+
+    void GPCFarTerrain::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        SurfaceCache::get().appendInputs(manager, 0, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void GPCFarTerrain::bindSurface() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCFarTerrain::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        // under water and in rock nothing of it is seen
+        const auto flags = static_cast<uint32_t>(getScene().params.z);
+        if (!enabled || (flags & (CAMERA_IN_WATER | CAMERA_IN_ROCK)) != 0) return;
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        for (const uint32_t first: visibleBlocks(getScene())) vkCmdDraw(cbh, 2 * (BLOCK + 1), BLOCK, 0, first);
+    }
+
+    std::vector<uint32_t> GPCFarTerrain::visibleBlocks(const ScenePush &scene) {
+        // m, the farthest ground lies lower by the curvature of the Earth (far_terrain.vert)
+        constexpr float LOWEST = -6000.0f, HIGHEST = 16000.0f;
+        const glm::ivec2 camera = glm::ivec2(scene.cameraChunk.x, scene.cameraChunk.z) * static_cast<int>(Constants::CHUNK_SIZE0) +
+                                  glm::ivec2(glm::floor(glm::vec2(scene.cameraFrac.x, scene.cameraFrac.z)));
+        const float height = static_cast<float>(scene.cameraChunk.y) * static_cast<float>(Constants::CHUNK_SIZE0) + scene.cameraFrac.y;
+
+        // among the chunks, where hardly anything of it is seen, one level is enough (detailLevel)
+        const float detail = static_cast<float>(static_cast<uint32_t>(scene.params.x) >> 16) * 64.0f;
+        const int finest = std::max(static_cast<int>(std::ceil(std::log2(detail / 256.0f))), 0);
+
+        struct Square {
+            glm::ivec2 low, high;
+
+            // m from the camera to its nearest and its farthest point, along the farther axis
+            [[nodiscard]] int nearest() const {
+                const glm::ivec2 d = glm::max(glm::max(low, -high), glm::ivec2(0));
+                return std::max(d.x, d.y);
+            }
+            [[nodiscard]] int farthest() const {
+                const glm::ivec2 d = glm::max(-low, high);
+                return std::max(d.x, d.y);
+            }
+        };
+        std::vector<uint32_t> blocks;
+        for (int level = finest; level < SurfaceCache::LEVELS; ++level) {
+            const int size = BLOCK << level, reach = LEVEL_REACH << level;
+            const bool last = level == SurfaceCache::LEVELS - 1;
+            const glm::ivec2 own = {camera.x >> level >> 5, camera.y >> level >> 5};
+            for (int i = 0; i < 32 * 32; ++i) {
+                const glm::ivec2 offset = {i / 32 - 16, i % 32 - 16};
+                const glm::ivec2 place = own + offset;
+                const Square block = {place * size - camera, (place + 1) * size - camera};
+                const glm::ivec2 pair = {place.x >> 1, place.y >> 1};
+                const Square parent = {pair * (2 * size) - camera, (pair + 1) * (2 * size) - camera};
+
+                // the block of the next level that holds it is too close to be drawn, itself it is not
+                const bool drawn = last ? block.farthest() <= LEVEL_LIMIT << level : parent.nearest() < reach;
+                if (!drawn || (level > finest && block.nearest() < reach / 2) ||
+                    outsidePicture(scene, glm::vec3(block.low.x, LOWEST - height, block.low.y), glm::vec3(block.high.x, HIGHEST - height, block.high.y))) {
+                    continue;
+                }
+                blocks.push_back(static_cast<uint32_t>(level << 15 | (offset.x + 16) << 10 | (offset.y + 16) << 5));
+            }
+        }
+        return blocks;
     }
 
     // ---------------- lava ----------------

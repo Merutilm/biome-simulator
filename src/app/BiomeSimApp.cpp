@@ -226,7 +226,7 @@ namespace merutilm::biome {
                                                                         : Weather::NATURAL;
         }
         if (const char *view = std::getenv("BIOME_SIM_VIEW")) {
-            settings.graphics.viewDistance = std::clamp(static_cast<float>(std::atof(view)), 500.0f, 15000.0f);
+            settings.graphics.detailDistance = std::clamp(static_cast<float>(std::atof(view)), 500.0f, 15000.0f);
         }
     }
 
@@ -496,8 +496,11 @@ namespace merutilm::biome {
     ScenePush BiomeSimApp::buildScene() const {
         const VkExtent2D extent = rootWindowContext->getSwapchain().getSwapchainExtent();
         const float aspect = static_cast<float>(extent.width) / static_cast<float>(std::max(1u, extent.height));
+
+        // m, beyond the last block of the far terrain
+        constexpr float FAR_PLANE = 400000.0f;
         FlyCamera view = camera;
-        view.farPlane = settings.graphics.viewDistance * 1.5f;
+        view.farPlane = FAR_PLANE;
         const glm::vec3 sun = sunDirection();
         const float intensity = 2.3f * glm::smoothstep(-0.05f, 0.20f, sun.y);
         const uint32_t moonAge = static_cast<uint32_t>(settings.time.moonAge * MOON_AGE_STEPS) % MOON_AGE_STEPS;
@@ -505,10 +508,10 @@ namespace merutilm::biome {
         const glm::dvec3 chunk = glm::floor(camera.position / Constants::CHUNK_SIZE0);
         const glm::dvec3 frac = camera.position - chunk * Constants::CHUNK_SIZE0;
         return ScenePush{.viewProj = view.viewProjRelative(aspect),
-                         .cameraChunk = glm::ivec4(glm::ivec3(chunk), static_cast<int>(streamer->getSeed())),
+                         .cameraChunk = glm::ivec4(glm::ivec3(chunk), packSeedAndSight(streamer->getSeed(), settings.graphics.viewDistance)),
                          .cameraFrac = glm::vec4(glm::vec3(frac), static_cast<float>(sceneTime)),
                          .sunDir = glm::vec4(sun, intensity),
-                         .params = glm::vec4(packViewAndMist(settings.graphics.viewDistance, mistLevel), static_cast<float>(cameraDepth),
+                         .params = glm::vec4(packViewAndMist(settings.graphics.detailDistance, mistLevel), static_cast<float>(cameraDepth),
                                              static_cast<float>(cameraFlags |
                                                                 (moonAge << MOON_AGE_SHIFT) |
                                                                 (settings.graphics.headlamp ? RENDER_HEADLAMP : 0u) |
@@ -792,7 +795,7 @@ namespace merutilm::biome {
         // then the progress is drawn; not the time of the window, which stands still within a frame
         const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(30);
         updateCameraMedium();
-        streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.viewDistance));
+        streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.detailDistance));
         const auto xz = glm::vec2(camera.position.x, camera.position.z);
         renderer->getWaterNet().follow(xz, streamer->getSeed(), false);
         if (!renderer->getWaterNet().covers(xz, streamer->getSeed())) return false;
@@ -894,7 +897,7 @@ namespace merutilm::biome {
 
         // capture hook: BIOME_SIM_FAST_LOAD skips rendering while terrain chunks stream (software rasterizers)
         static const bool fastLoad = std::getenv("BIOME_SIM_FAST_LOAD") != nullptr;
-        streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.viewDistance));
+        streamer->setLevels(ChunkStreamer::levelsForViewDistance(settings.graphics.detailDistance));
         renderer->getWaterNet().follow(glm::vec2(camera.position.x, camera.position.z), streamer->getSeed(), true);
         streamer->update(camera.position, fastLoad ? LOADING_BATCH_MS : PLAYING_BATCH_MS);
         vegetation->update(camera.position, cameraDepth, fastLoad ? LOADING_MESH_MS : PLAYING_MESH_MS);
@@ -981,6 +984,7 @@ namespace merutilm::biome {
                         else if (key == "gi") post.gi = v != 0.0f;
                         else if (key == "ao") post.ao = v != 0.0f;
                         else if (key == "clouds") post.clouds = v != 0.0f;
+                        else if (key == "farterrain") post.farTerrain = v != 0.0f;
                         else if (key == "fartrees") post.farTrees = v != 0.0f;
                         else if (key == "grading") post.grading = v;
                         else if (key == "gidebug") post.debugGi = v != 0.0f;

@@ -104,6 +104,9 @@ void main() {
     bool inland = inSwamp >= 0.0;
     bool swamp = inland && inSwamp >= 0.5;
     bool river = inland && !swamp;
+
+    // farther away far_terrain.frag draws it
+    if (!insideDetail(vec3(inWorldPos.x, cameraWorld(scene).y, inWorldPos.z), -2.0, scene)) discard;
     if (river && inRiver < 0.5) discard; // coarse far grid cells: water ends halfway to a dry vertex
 
     // the grid climbs a cliff beside a waterfall to the dry ground above it: no water stands so steep

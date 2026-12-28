@@ -4,6 +4,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Transmittance of the cloud layer toward the sun (at night the moon) for the points of the plane cloudShadowPlane
 // around the camera: what lies on one ray of the sun shares a texel. Both levels, a band of rows per call.
@@ -30,7 +31,7 @@ void main() {
         vec2 place = vec2(corner + ((slot - corner) & (SURFACE_SIZE - 1))) * RAIN_TEXEL;
         float humidity = surfaceAt(place).humidity;
         float t = scene.cameraFrac.w;
-        uint seed = uint(scene.cameraChunk.w);
+        uint seed = worldSeed(scene);
         float value = level == RAIN_LAYER ? rainWetness(place, humidity, t, seed) : precipitation(place, humidity, t, seed);
         imageStore(outShadow, ivec3(slot, level), vec4(value));
         return;

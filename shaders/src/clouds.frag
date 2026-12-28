@@ -100,7 +100,7 @@ void main() {
     bool open = depth >= 0.999999;
     vec4 hp = inInvViewProj * vec4(uv * 2.0 - 1.0, open ? 0.5 : depth, 1.0);
     vec3 rel = hp.xyz / hp.w;
-    if (smoothstep(viewDistance(scene) * 0.75, viewDistance(scene) * 1.05, length(rel)) > jitter) open = true;
+    if (hazeShare(length(rel), sightRange(scene), airDensity(cameraWorld(scene).y, rel.y)) > jitter) open = true;
     float sceneDist = open ? 1e9 : length(rel);
     vec3 dir = normalize(rel);
     vec3 cam = cameraWorld(scene);
@@ -118,7 +118,7 @@ void main() {
     t1 = min(t1, min(sceneDist, MAX_DISTANCE));
     if (t1 <= t0) { outCloud = vec4(0, 0, 0, 1); return; }
 
-    uint seed = uint(scene.cameraChunk.w);
+    uint seed = worldSeed(scene);
     float time = scene.cameraFrac.w;
     vec3 sunDir = KEY_DIR; // moonlit clouds at night
     vec3 sun = KEY_COLOR;

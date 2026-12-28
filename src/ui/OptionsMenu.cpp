@@ -291,7 +291,8 @@ namespace merutilm::biome::ui {
                       status.outputExtent.width, status.outputExtent.height);
         valueRow(ui, "내부 해상도", text);
         toggle(ui, "안티앨리어싱 (TAA)", graphics.taa);
-        slider(ui, "시야 거리", graphics.viewDistance, 500.0f, 15000.0f, "%.0f m", {.logarithmic = true});
+        slider(ui, "시야 거리 (맑으면 1.5배)", graphics.viewDistance, 3000.0f, 60000.0f, "%.0f m", {.logarithmic = true});
+        slider(ui, "정밀 지형 거리", graphics.detailDistance, 500.0f, 15000.0f, "%.0f m", {.logarithmic = true});
         toggle(ui, "먼 나무 (5.4 km까지)", graphics.farTrees);
         toggle(ui, "떠다니는 먼지, 꽃가루, 낙엽", graphics.particles);
     }

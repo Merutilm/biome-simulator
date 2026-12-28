@@ -24,7 +24,7 @@ namespace merutilm::biome {
     static_assert(sizeof(ScenePush) == 128, "maxPushConstantsSize is only guaranteed to be 128");
 
     /**
-     * ScenePush::params.x: view distance (m, in steps of 64, below 16 km) and the height of the mist in the valleys of a
+     * ScenePush::params.x: reach of the detailed terrain (m, in steps of 64, below 16 km) and the height of the mist in the valleys of a
      * plateau (m, in steps of 1/4, 0: none) as one whole number, which a float holds exactly up to 24 bits.
      */
     inline float packViewAndMist(const float viewDistance, const float mistLevel) {
@@ -32,6 +32,14 @@ namespace merutilm::biome {
         const auto mist = static_cast<uint32_t>(std::clamp(mistLevel * 4.0f, 0.0f, 65535.0f));
         return static_cast<float>(view << 16 | mist);
     }
+
+    /** ScenePush::cameraChunk.w: the seed (bits 0-23) and how far one sees at sea level in dull weather (m, in steps of 250). */
+    inline int packSeedAndSight(const uint32_t seed, const float sight) {
+        const auto range = static_cast<uint32_t>(std::clamp(sight / 250.0f + 0.5f, 1.0f, 255.0f));
+        return static_cast<int>(range << 24 | (seed & 0xFFFFFFu));
+    }
+
+    inline uint32_t seedOf(const ScenePush &scene) { return static_cast<uint32_t>(scene.cameraChunk.w) & 0xFFFFFFu; }
 
     /** ScenePush::params.w: strength of the light shafts (0 .. 3.9, below 0: their debug view), storm and wetness (0 .. 1). */
     inline float packWeather(const float shafts, const float storm, const float wetness) {
@@ -342,6 +350,49 @@ namespace merutilm::biome {
 
         /** The blocks of the bands that may be in the picture. */
         static std::vector<Run> visibleRuns(const ScenePush &scene);
+
+    protected:
+        void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+
+        [[nodiscard]] RasterOptions getRasterOptions() const override {
+            RasterOptions options;
+            options.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+            return options;
+        }
+    };
+
+    /**
+     * The land beyond the chunks up to some 200 km (far_terrain.glsl): blocks of a grid over the heights of the surface
+     * cache, each level of it twice as coarse and twice as far as the one before.
+     */
+    class GPCFarTerrain final : public GPCSceneBase {
+        bool enabled = true;
+
+    public:
+        static constexpr uint32_t SET_INPUTS = 0;
+
+        // FAR_BLOCK, FAR_LEVEL_REACH
+        static constexpr int BLOCK = 32;
+        static constexpr int LEVEL_REACH = 176;
+
+        // texels around the camera that a level of the cache always holds
+        static constexpr int LEVEL_LIMIT = 254;
+
+        explicit GPCFarTerrain(vkh::Engine &engine, vkh::WindowContext &wc) :
+            GPCSceneBase(engine, wc, "far_terrain.vert", "far_terrain.frag") {}
+
+        void setEnabled(const bool on) { enabled = on; }
+
+        /** Hands the textures of the surface cache to the shaders, once. */
+        void bindSurface();
+
+        void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
+
+        /**
+         * First instances of the blocks that may be in the picture, near to far. Bits 0-4: the strip, 5-9 and 10-14: place of
+         * the block from the one of the camera (z, x; + 16), from 15: level.
+         */
+        static std::vector<uint32_t> visibleBlocks(const ScenePush &scene);
 
     protected:
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;

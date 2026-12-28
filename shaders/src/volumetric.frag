@@ -5,6 +5,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Light shafts ("god rays"): single scattering of sunlight in a thin exponential height fog (and a faint cave haze),
 // marched from the camera to the scene depth. Each step asks the TLAS whether the sun is visible, so shadowed air
@@ -190,7 +191,7 @@ void main() {
     vec3 light = SUN_COLOR * scene.sunDir.w * phase * sunScatter * strength * 0.6 +
                  (strength == 0.0 ? vec3(0.0) : ambient * ambientScatter * 0.5);
     if (haloWeight > 0.0) {
-        light -= sunHalo(rel, sunDir, viewDistance(scene), cam.y) * haloWeight * shadowedLength / max(len, 1e-3);
+        light -= sunHalo(rel, sunDir, sightRange(scene), cam.y) * haloWeight * shadowedLength / max(len, 1e-3);
     }
     // alpha: transmittance of the forest air (the thin height fog is analytic in the surface shaders)
     float transmittance = strength == 0.0 ? 1.0 : exp(-forestDepth);

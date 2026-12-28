@@ -46,7 +46,7 @@ void main() {
     bool swamp = (gl_InstanceIndex & 1) == 1;
     outFalls = fallingHeader(gl_InstanceIndex >> 1);
     outLift = 0.0;
-    float radius = swamp ? SWAMP_RADIUS : viewDistance(scene) * 1.5;
+    float radius = swamp ? SWAMP_RADIUS : detailReach(scene) * 1.55;
 
     vec3 cam = cameraWorld(scene);
     vec2 centre = floor(cam.xz / INNER_CELL) * INNER_CELL;

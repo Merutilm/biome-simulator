@@ -7,6 +7,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Probe GI update (lighting.glsl): one thread per probe, a rotating subset of both cascades per frame.
 // Each probe casts GI_RAYS rays (spherical Fibonacci, rotated per update along a low-discrepancy sequence) and averages
@@ -128,7 +129,7 @@ void main() {
     ivec3 chunkBase = scene.cameraChunk.xyz * (64 / s);
     vec3 probeLocal = vec3(world - chunkBase) * float(s); // chunk-relative position (TLAS space)
     vec3 probeWorld = probeLocal + vec3(scene.cameraChunk.xyz) * 64.0;
-    uint seed = uint(scene.cameraChunk.w);
+    uint seed = worldSeed(scene);
     vec3 sunDir = normalize(scene.sunDir.xyz);
     vec3 sun = SUN_COLOR * scene.sunDir.w;
     // below the ground a miss must mean that the ray reached the sky, not that the cave is large

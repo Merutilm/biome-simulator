@@ -114,7 +114,7 @@ vec2 cloudShadowPlane(vec3 p, vec3 sunDir) {
 /** Transmittance through the whole layer from p (at its bottom) toward the sun. */
 float cloudTransmittance(vec3 p, vec3 sunDir) {
     float t1 = (CLOUD_TOP - CLOUD_BOTTOM) / max(sunDir.y, CLOUD_SHADOW_MIN_SUN);
-    uint seed = uint(scene.cameraChunk.w);
+    uint seed = worldSeed(scene);
     float time = scene.cameraFrac.w;
     float coverage = cloudCoverage(p.xz + sunDir.xz * (0.5 * t1), time, seed);
     if (coverage <= 0.01) return 1.0;

@@ -235,7 +235,7 @@ void firefly(uint id, vec2 corner) {
     if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return;
     float ground = column.height + ABOVE - rayQueryGetIntersectionTEXT(query, true);
     rel.y = ground + 0.5 + 2.0 * h.y * h.y + 0.25 * sin(t * 0.5 + g.y * 40.0) - cam.y;
-    
+
     // the glare around the point of light: never smaller than a pixel or two
     drawSpot(rel, corner, max(0.008, 0.0017 * length(rel)), vec3(0.62, 1.0, 0.16) * 1.2 * glow * night * fade);
 }
@@ -290,7 +290,7 @@ void caveParticle(uint id, vec2 corner) {
     vec3 cam = cameraWorld(scene);
     SurfaceSample column = surfaceAt(cam.xz);
     CaveShares cave = caveShares(cam, column.height - cam.y, caveSurroundings(column.temperature, column.humidity, column.zone, column.height),
-                                 uint(scene.cameraChunk.w));
+                                 worldSeed(scene));
     vec3 h = hash3(id);
     vec3 g = hash3(id ^ 0x2c1b3c6du);
     float t = scene.cameraFrac.w;

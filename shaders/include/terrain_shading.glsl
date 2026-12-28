@@ -19,6 +19,7 @@
 #include "scene_common.glsl"
 #include "density.glsl"
 #include "climate.glsl"
+#include "surface_colors.glsl"
 #include "materials.glsl"
 #include "clouds.glsl"
 #include "lighting.glsl"
@@ -26,8 +27,6 @@
 #include "headlamp.glsl"
 #include "underwater.glsl"
 #include "rain.glsl"
-
-bool icyBiome(uint biome) { return biome == BIOME_GLACIER || biome == BIOME_ICE_SHELF; }
 
 int biomeGroundLayer(uint biome) {
     switch (biome) {
@@ -147,11 +146,6 @@ vec3 mirroredWorld(vec3 relPos, vec3 n, vec3 dir) {
     return sceneFog(SHADE * (KEY_COLOR * 0.05 + SKY_AMBIENT), dir * t, scene);
 }
 
-/** Extreme altitude, 0 .. 1: storms sweep the snow off the ridges, what stays is packed hard or turned to ice. */
-float extremeAltitude(float height) {
-    return smoothstep(4000.0, 6000.0, height);
-}
-
 /** Glints of single snow crystals near the camera: a few cells of 1.5 cm mirror the light toward the eye. */
 float snowGlints(vec3 chunkPos, ivec3 chunk, vec3 v, vec3 lightDir, float relDistance) {
     float fade = 1.0 - smoothstep(8.0, 25.0, relDistance);
@@ -173,7 +167,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     }
     vec3 inRelPos = relPos;
     vec3 p = relPos + cameraWorld(scene);
-    uint seed = uint(scene.cameraChunk.w);
+    uint seed = worldSeed(scene);
     float t = scene.cameraFrac.w;
     SurfaceSample column = surfaceAt(p.xz);
     InlandWater inland = column.water;
@@ -231,66 +225,14 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (deep) {
         rockTint = strataAlbedo(p, cave);
     } else if (rockW > 0.0) {
-        float detail = gradientNoise(p * 0.35, 5u) * 0.5 + 0.5;
-        float bands = gradientNoise(vec3(p.x * 0.02, p.y * 0.35, p.z * 0.02), 108u) * 0.5 + 0.5;
-        float outcrop = gradientNoise(p * 0.04, 109u) * 0.5 + 0.5;
-        rockTint = mix(vec3(0.30, 0.29, 0.28), vec3(0.47, 0.43, 0.38), detail * 0.6 + bands * 0.4);
-        rockTint *= mix(vec3(1.06, 0.98, 0.90), vec3(0.94, 0.98, 1.04), outcrop);
-
-        // steep faces: dark where the water runs down, pale and rusty where slabs broke off, also seen from far away
-        float face = smoothstep(0.5, 0.8, slope);
-        if (face > 0.0) {
-            float run = gradientNoise(vec3(p.x / 17.0, p.y / 170.0, p.z / 17.0), 202u) + 0.5 * gradientNoise(vec3(p.x / 5.0, p.y / 60.0, p.z / 5.0), 203u);
-            float scar = gradientNoise((p + 9.0 * run) / vec3(60.0, 85.0, 60.0), 204u);
-            rockTint *= mix(vec3(1.0), vec3(0.42, 0.43, 0.46), face * smoothstep(0.05, 0.42, run));
-            rockTint *= mix(vec3(1.0), vec3(1.28, 1.12, 0.92), face * smoothstep(0.12, 0.2, scar));
-        }
-        float badlands = badlandsWeight(bs);
-        if (badlands > 0.0) { // flat beds of red, orange and pale rock
-            float bed = p.y * 0.22 + 0.6 * gradientNoise(p / 60.0, 156u);
-            float hue = gradientNoise(vec3(0.5, bed, 0.5), 157u) * 0.5 + 0.5;
-            vec3 red = mix(vec3(0.40, 0.14, 0.07), vec3(0.62, 0.30, 0.15), smoothstep(0.3, 0.6, hue));
-            red = mix(red, vec3(0.72, 0.56, 0.42), smoothstep(0.66, 0.72, hue));
-            rockTint = mix(rockTint, red * (0.85 + 0.3 * detail), badlands);
-        }
-
-        // black lava, pale limestone
-        float lava = groundShare(bs, BIOME_VOLCANIC), limestone = groundShare(bs, BIOME_KARST);
-        rockTint = mix(rockTint, mix(vec3(0.085, 0.078, 0.078), vec3(0.17, 0.12, 0.10), detail * 0.5 + outcrop * 0.5), lava);
-        rockTint = mix(rockTint, mix(vec3(0.42, 0.42, 0.39), vec3(0.62, 0.60, 0.55), detail * 0.4 + bands * 0.6), limestone);
+        rockTint = rockColor(p, slope, bs, relDistance * PIXEL);
         if (strataW > 0.0) rockTint = mix(rockTint, strataAlbedo(p, cave), strataW);
     }
-    // snow: cold places, on anything but cliffs
+    // snow, and the share of blue ice in it
     float extreme = extremeAltitude(p.y);
-    float snowCover = smoothstep(-6.0, -11.0, bs.temperature) * (1.0 - strataW);
-    float ice = 0.0; // share of blue ice in the snow
-
-    // the trees of the taiga keep the snow, the ground of the volcanoes is warm
-    if (!deep) {
-        float warmth = smoothstep(0.35, 0.65, gradientNoise(vec3(p.xz / 26.0, 9.8), 162u) * 0.5 + 0.5 + 0.25 * slope);
-        snowCover = max(snowCover, 0.92 * groundShare(bs, BIOME_SNOWY_TAIGA) * (1.0 - strataW));
-        snowCover *= 1.0 - groundShare(bs, BIOME_VOLCANIC) * mix(0.75, 1.0, warmth);
-    }
-
-    // too dry for more than patches in the polar deserts
-    if (snowCover > 0.0) {
-        float bare = (bs.primary == BIOME_POLAR_DESERT ? 1.0 - bs.blend : 0.0) + (bs.secondary == BIOME_POLAR_DESERT ? bs.blend : 0.0);
-        if (bare > 0.0) snowCover *= 1.0 - bare * smoothstep(-0.30, 0.05, gradientNoise(vec3(p.xz / 34.0, 8.3), 158u) + 0.4 * gradientNoise(vec3(p.xz / 7.0, 8.7), 159u));
-    }
-    if (snowCover > 0.0) {
-        // the wind leaves the snow in the hollows of the extreme heights, the rest is rock and ice
-        float swept = extreme * (0.5 + 0.5 * gradientNoise(p / vec3(70.0, 35.0, 40.0), 152u) + 0.25 * gradientNoise(p / 9.0, 153u));
-        snowCover *= 1.0 - smoothstep(0.55, 0.75, slope + 0.55 * max(swept - 0.25, 0.0));
-        ice = extreme * smoothstep(0.45, 0.62, gradientNoise(p / vec3(55.0, 90.0, 35.0), 154u) * 0.5 + 0.5 + 0.25 * slope);
-
-        // glaciers and ice shelves: blue ice where the wind keeps the snow away and along the crevasses
-        float glacier = (icyBiome(bs.primary) ? 1.0 - bs.blend : 0.0) + (icyBiome(bs.secondary) ? bs.blend : 0.0);
-        if (glacier > 0.0) {
-            float crevasse = 1.0 - smoothstep(0.0, 0.06, abs(gradientNoise(vec3(p.x / 70.0, 7.9, p.z / 26.0), 160u)));
-            float blown = smoothstep(0.02, 0.30, gradientNoise(vec3(p.xz / 48.0, 9.4), 161u));
-            ice = max(ice, glacier * max(0.9 * crevasse, 0.8 * blown));
-        }
-    }
+    vec2 snow = strataW < 1.0 ? snowOnGround(p, slope, bs, relDistance * PIXEL) : vec2(0.0);
+    float snowCover = snow.x * (1.0 - strataW);
+    float ice = snow.y;
     // leaf litter patches under broadleaf / mixed tree cover (near the camera, where trees stand)
     float litter = (layer0 != MAT_LITTER ? cover : 0.0) * (1.0 - siltW) * (1.0 - snowCover);
     if (litter > 0.0) litter *= smoothstep(0.0, 0.35, gradientNoise(vec3(p.xz / 7.0, 9.1), 107u));
@@ -328,7 +270,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (plain > 0.0) albedo *= 1.0 + plain * (0.22 * gradientNoise(p / 9.0, 186u) * (1.0 - smoothstep(900.0, 2200.0, relDistance)) + 0.22 * gradientNoise(p / 35.0, 187u));
 
     // between the crowns of far_trees.vert, which end at 5.4 km, one looks into the shade
-    albedo *= mix(1.0, 0.4, min(1.5 * canopyFar, 1.0) * (1.0 - smoothstep(4300.0, 5400.0, relDistance)));
+    albedo *= mix(1.0, mix(0.4, 0.62, smoothstep(4300.0, 5400.0, relDistance)), min(1.5 * canopyFar, 1.0));
     // weathering on exposed rock (surface only): moss on ledges and shaded faces in humid climates, dark water
     // streaks running down steep faces
     if (rockW > 0.05 && strataW < 0.5 && relDistance < 900.0) {

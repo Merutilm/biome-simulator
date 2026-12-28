@@ -224,6 +224,7 @@ namespace merutilm::biome {
         sceneGraph->particles->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->fallingWater->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->fallingLeaves->bindTlas(streamer->getAccel().tlasHandles());
+        sceneGraph->farTerrain->bindSurface();
         sceneGraph->farTrees->bindBuffers(farTreeBuffer->getBuffer(), streamer->getAccel().tlasHandles());
         sceneGraph->water->bindBuffers(streamer->getVertexBuffer(), streamer->getIndexBuffer(), streamer->getTableBuffer(),
                                        streamer->getAccel().tlasHandles());
@@ -410,7 +411,7 @@ namespace merutilm::biome {
                 sceneGraph->setGrassCommandOffset(static_cast<VkDeviceSize>(frameIndex) * GrassSystem::COMMAND_STRIDE);
             }
         }
-        fallingWater->update(static_cast<uint32_t>(scene.cameraChunk.w), {cameraPosition.x, cameraPosition.z}, sea);
+        fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea);
         surfaceCache->cmdUpdate(cbh, frameIndex, scene, *surfaceFill, *cloudShadow);
         timestamps->cmdWrite(cbh, frameIndex, TS_PRE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         if (streamer != nullptr && giPass->isBound() && (static_cast<uint32_t>(scene.params.z) & RENDER_NO_GI) == 0) {
@@ -426,6 +427,7 @@ namespace merutilm::biome {
         timestamps->cmdWrite(cbh, frameIndex, TS_GI, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         sceneGraph->setScene(scene);
         sceneGraph->farTrees->setEnabled(post.farTrees && vegetation != nullptr);
+        sceneGraph->farTerrain->setEnabled(post.farTerrain);
         sceneGraph->particles->enabled = post.particles;
         sceneGraph->fallingLeaves->enabled = post.particles;
         volumetricGraph->volumetric->setScene(scene);

@@ -11,7 +11,7 @@
 #define SURFACE_CACHE_GLSL
 
 const int SURFACE_SIZE = 512;   // SurfaceCache::SIZE: texels per side
-const int SURFACE_LEVELS = 9;   // SurfaceCache::LEVELS: texels of 1, 2, 4 .. 256 m
+const int SURFACE_LEVELS = 11;  // SurfaceCache::LEVELS: texels of 1, 2, 4 .. 1024 m
 const float SURFACE_REACH = 240.0; // texels around the camera that are always filled
 
 // SurfaceCache::FLOW_LEVELS: the finest levels, whose layers with the flow of the rivers lie behind those of the zones
@@ -41,10 +41,20 @@ struct SurfaceSample {
     BiomeZone zone;
 };
 
-SurfaceSample surfaceAt(vec2 xz) {
+/** The finest level that reaches xz. */
+int surfaceLevel(vec2 xz) {
     vec2 d = abs(xz - cameraWorld(scene).xz);
-    int level = clamp(int(ceil(log2(max(d.x, d.y) / SURFACE_REACH))), 0, SURFACE_LEVELS - 1);
-    vec2 uv = fract((xz / float(1 << level) + 0.5) / float(SURFACE_SIZE)); // toroidal, texel i at i * texel size
+    return clamp(int(ceil(log2(max(d.x, d.y) / SURFACE_REACH))), 0, SURFACE_LEVELS - 1);
+}
+
+/** Place of xz in the layers of a level: toroidal, texel i at i * texel size. */
+vec2 surfaceUV(vec2 xz, int level) { return fract((xz / float(1 << level) + 0.5) / float(SURFACE_SIZE)); }
+
+/** baseHeight alone. */
+float surfaceHeight(vec2 xz, int level) { return textureLod(surfaceHeights, vec3(surfaceUV(xz, level), float(2 * level)), 0.0).r; }
+
+SurfaceSample surfaceAt(vec2 xz, int level) {
+    vec2 uv = surfaceUV(xz, level);
     vec4 climate = textureLod(surfaceClimate, vec3(uv, float(level)), 0.0);
     SurfaceSample s;
     s.height = textureLod(surfaceHeights, vec3(uv, float(2 * level)), 0.0).r;
@@ -65,6 +75,8 @@ SurfaceSample surfaceAt(vec2 xz) {
     s.zone = BiomeZone(uint(zone.x), uint(zone.y), zone.z, zone.w);
     return s;
 }
+
+SurfaceSample surfaceAt(vec2 xz) { return surfaceAt(xz, surfaceLevel(xz)); }
 
 /** m/s, flow of the rivers; 0 beyond some 2 km and in still water. */
 vec2 flowAt(vec2 xz) {
