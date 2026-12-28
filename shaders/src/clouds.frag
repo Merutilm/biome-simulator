@@ -56,8 +56,10 @@ float viewDepth(float d) { return 0.1 / max(1.0 - d, 1e-7); }
  * nearer or further away than now (the edge of a mountain that moved) do not count.
  */
 vec4 accumulate(vec4 current, vec3 dir, float distance, vec3 velocity, float depth) {
-    const float SHARE = 0.07; // of the new frame
     FrameData fd = frames[frameSlot];
+
+    // of the new frame; a flash of lightning is over before an average would show it
+    float share = mix(0.07, 0.6, smoothstep(0.0, 0.03, fd.lightningForm.z));
     if (fd.cameraDelta.w < 0.5) return current;
     vec4 clip = fd.prevViewProj * vec4(dir * distance + fd.cameraDelta.xyz - velocity * fd.camera.w, 1.0);
     if (clip.w <= 0.0) return current;
@@ -79,7 +81,7 @@ vec4 accumulate(vec4 current, vec3 dir, float distance, vec3 velocity, float dep
         total += weight;
     }
     if (total < 0.05) return current;
-    return mix(sum / total, current, SHARE);
+    return mix(sum / total, current, share);
 }
 
 /** Light on the clouds and the smoke along a ray. */
@@ -139,6 +141,9 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
     float transmittance = 1.0;
     float coverage = cloudCoverage(cam.xz + dir.xz * (t0 + 0.5 * span), time, seed);
     float firstHit = -1.0;
+    vec4 lightning = frames[frameSlot].lightning;
+    vec3 flashAt = vec3(cam.x + lightning.x, CLOUD_BOTTOM + 500.0, cam.z + lightning.z);
+    vec3 flashLight = vec3(2.6, 2.8, 4.0) * lightning.w;
     for (int i = 0; i < steps; ++i) {
         float t = t0 + (float(i) + jitter) * dt;
         vec3 p = cam + dir * t;
@@ -169,7 +174,8 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
         float h = clamp((p.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM), 0.0, 1.0);
         vec3 ambient = mix(light.skyBottom, light.skyTop, h);
         // sun term: phase-weighted, x 4 pi x cloud albedo ~0.8 (Lambert-white units of the scene)
-        vec3 luminance = (direct * 9.0 + ambient) * sigma;
+        // lightning shines through the clouds around it
+        vec3 luminance = (direct * 9.0 + ambient + flashLight * exp(-length(p - flashAt) / 900.0)) * sigma;
         // energy-conserving integration (Hillaire 2015)
         float stepT = exp(-sigma * dt);
         scatter += transmittance * (luminance - luminance * stepT) / max(sigma, 1e-6);

@@ -24,8 +24,13 @@ struct FrameData {
     // x: right end, y: width of the soft edge before it (uv units)
     vec4 panelShape;
 
-    // pads the struct to the 256-byte slot stride of the buffer
-    vec4 reserved;
+    // xyz: foot of the bolt of lightning, relative to the camera (m), w: its brightness, 0 = none
+    vec4 lightning;
+
+    // x: random number of the bolt, y: 1 it reaches the ground, 0 it stays in the clouds, z: its brightness. Pads the struct to the 512-byte
+    // slot stride of the buffer
+    vec4 lightningForm;
+    vec4 reserved[15];
 };
 
 #endif

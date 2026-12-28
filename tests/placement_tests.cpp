@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <random>
 #include "terrain/Density.hpp"
+#include "app/Lightning.hpp"
 #include "app/WeatherCycle.hpp"
 #include "terrain/RegionSearch.hpp"
 #include "terrain/SeaWaves.hpp"
@@ -398,6 +399,34 @@ namespace {
     }
 
     /** Smoke stands over the craters with lava, steam where lava meets the sea. */
+    void testLightning() {
+        constexpr uint32_t SEED = 1337;
+        const glm::dvec3 camera = {1000.0, 100.0, -4000.0};
+        Lightning storm, shower;
+        int strikes = 0;
+        bool placed = true, bounded = true;
+        double last = -1.0;
+        for (int step = 0; step < 60000; ++step) {
+            const double time = 0.02 * step;
+            storm.update(0.02f, time, SEED, 1.0f, camera);
+            shower.update(0.02f, time, SEED, 0.5f, camera);
+            const auto &strike = storm.getStrike();
+            if (strike && strike->start != last) {
+                last = strike->start;
+                ++strikes;
+                const double away = glm::distance(glm::dvec2(camera.x, camera.z), glm::dvec2(strike->foot.x, strike->foot.z));
+                placed = placed && away > Lightning::NEAREST - 1.0 && away < Lightning::FARTHEST + 1.0 && strike->foot.y >= 0.0;
+            }
+            const float light = storm.brightness(time);
+            bounded = bounded && light >= 0.0f && light <= 1.0f && storm.ambient(time, camera) <= light;
+        }
+        std::printf("       %d strikes in 20 minutes of storm\n", strikes);
+        check(strikes > 80 && strikes < 300, "a storm strikes every few seconds");
+        check(!shower.getStrike(), "no lightning in a mere shower");
+        check(placed, "strikes stay within their distance and above the sea");
+        check(bounded, "a flash lies between 0 and 1");
+    }
+
     void testSmoke() {
         constexpr uint32_t SEED = 1337;
         int smoke = 0, steam = 0;
@@ -672,7 +701,7 @@ namespace {
 /** Without arguments all tests, otherwise only those of one part: number of the part (from 0), number of parts. */
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke};
+                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);

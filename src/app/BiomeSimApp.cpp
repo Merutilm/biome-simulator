@@ -515,7 +515,7 @@ namespace merutilm::biome {
         return ScenePush{.viewProj = view.viewProjRelative(aspect),
                          .cameraChunk = glm::ivec4(glm::ivec3(chunk), packSeedAndSight(streamer->getSeed(), settings.graphics.viewDistance)),
                          .cameraFrac = glm::vec4(glm::vec3(frac), static_cast<float>(sceneTime)),
-                         .sunDir = glm::vec4(sun, intensity),
+                         .sunDir = glm::vec4(sun * (1.0f + lightning.ambient(sceneTime, camera.position)), intensity),
                          .params = glm::vec4(packViewAndMist(settings.graphics.detailDistance, mistLevel), static_cast<float>(cameraDepth),
                                              static_cast<float>(cameraFlags |
                                                                 (moonAge << MOON_AGE_SHIFT) |
@@ -902,6 +902,14 @@ namespace merutilm::biome {
             moveCamera(dt);
         }
         weather.update(dt, sceneTime, streamer->getSeed(), settings.world.weather);
+
+        // capture hook: BIOME_SIM_LIGHTNING=<x>,<z>: a bolt that stays
+        static const std::optional<glm::vec2> boltPlace = [] {
+            glm::vec2 xz;
+            const char *spec = std::getenv("BIOME_SIM_LIGHTNING");
+            return spec != nullptr && std::sscanf(spec, "%f,%f", &xz.x, &xz.y) == 2 ? std::optional(xz) : std::nullopt;
+        }();
+        lightning.update(dt, sceneTime, streamer->getSeed(), weather.getLevel(), camera.position, boltPlace);
         updateCameraMedium();
         updateMist(dt);
 
@@ -935,6 +943,9 @@ namespace merutilm::biome {
 
         renderer->setScene(buildScene(), camera.position);
         renderer->setSea(weather.getSea());
+        if (const auto &strike = lightning.getStrike()) {
+            renderer->setLightning(glm::vec3(strike->foot - camera.position), lightning.brightness(sceneTime), strike->dice, strike->bolt);
+        }
         renderer->setMapOpen(mapOpen);
         if (mapOpen) {
             const VkExtent2D extent = rootWindowContext->getSwapchain().getSwapchainExtent();

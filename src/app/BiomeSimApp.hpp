@@ -10,6 +10,7 @@
 #include <vulkan-helper/Application.hpp>
 #include "BiomeRenderer.hpp"
 #include "FlyCamera.hpp"
+#include "Lightning.hpp"
 #include "SimSettings.hpp"
 #include "WeatherCycle.hpp"
 #include "../terrain/RegionSearch.hpp"
@@ -87,6 +88,7 @@ namespace merutilm::biome {
         uint32_t cameraFlags = 0;    // CAMERA_IN_ROCK | CAMERA_IN_WATER (ScenePipelines.hpp)
         float mistLevel = 0;         // height of the mist in the valleys of a plateau (m), 0: none
         WeatherCycle weather = {};
+        Lightning lightning = {};
         float mistTarget = 0;        // what mistLevel moves toward
 
     public:

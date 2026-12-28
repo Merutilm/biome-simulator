@@ -1,0 +1,64 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-28.
+//
+
+#pragma once
+#include <cstdint>
+#include <glm/glm.hpp>
+#include <optional>
+#include <random>
+
+namespace merutilm::biome {
+
+    /** The lightning of a storm: now and then a strike somewhere around the camera, half a second of flicker. */
+    class Lightning {
+    public:
+        struct Strike {
+            // where it meets the ground or the sea, y: height there (m)
+            glm::dvec3 foot = {};
+
+            // s, scene time of its first flash
+            double start = 0;
+
+            // form of the bolt and rhythm of the flashes, < 2^20
+            uint32_t dice = 0;
+
+            // false: it stays in the clouds
+            bool bolt = true;
+        };
+
+        // m, within which it strikes
+        static constexpr float NEAREST = 350.0f;
+        static constexpr float FARTHEST = 9000.0f;
+
+        // s, from the first flash to darkness
+        static constexpr double DURATION = 0.9;
+
+    private:
+        std::minstd_rand random{20261228u};
+        std::optional<Strike> strike = std::nullopt;
+
+        // s until the next one
+        float pause = 3.0f;
+
+    public:
+        /** The newest strike, also after it has faded: its thunder comes later. */
+        [[nodiscard]] const std::optional<Strike> &getStrike() const { return strike; }
+
+        /** level: WeatherCycle::getLevel. place (x, z), for the capture hooks: one strike there that never fades. */
+        void update(float dt, double time, uint32_t seed, float level, const glm::dvec3 &camera,
+                    std::optional<glm::vec2> place = std::nullopt);
+
+        /** 0 .. 1, brightness of the channel at a time. */
+        [[nodiscard]] float brightness(double time) const;
+
+        /** Light of the flash on the land and the sky around the camera, about 0 .. 1. */
+        [[nodiscard]] float ambient(double time, const glm::dvec3 &camera) const;
+
+        /** The flashes of a strike t s after the first one: up to four through the same channel, each fading fast. */
+        static float flicker(float t, uint32_t dice);
+
+    private:
+        [[nodiscard]] float share();
+    };
+} // namespace merutilm::biome

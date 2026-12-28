@@ -13,7 +13,7 @@ struct ScenePush {
     mat4 viewProj;     // rotation + projection only (camera at the origin)
     ivec4 cameraChunk; // xyz: camera LOD-0 chunk (64 m units), w: world seed and sight (worldSeed, sightRange)
     vec4 cameraFrac;   // xyz: camera position inside that chunk (m), w: time (s)
-    vec4 sunDir;       // xyz towards the sun, w: sun intensity
+    vec4 sunDir;       // xyz towards the sun, its length: 1 + the light of a flash of lightning (skyLight), w: sun intensity
     vec4 params;       // x: reach of the detailed terrain and plateau mist (viewDistance, mistLevel), y: camera depth below the local terrain surface (m, < 0 above),
                        // z: flags (bits 0-10: CAMERA_*, RENDER_*; bits 11-22: moon age / 4096), w: light shafts, storm, wetness (packWeather)
 };
@@ -190,7 +190,13 @@ struct SkyLight {
 
     // 0 clear .. 1 closed grey deck of a storm
     float overcast;
+
+    // light of a flash of lightning on the land around the camera, 0: none
+    float flash;
 };
+
+// radiance of the deck of clouds in a flash of 1
+const vec3 FLASH_SKY = vec3(0.50, 0.58, 0.80);
 
 vec3 moonDirection(vec3 sunDir, float moonAge) {
     vec3 pole = normalize(SKY_AXIS - sunDir * dot(SKY_AXIS, sunDir));
@@ -213,6 +219,7 @@ SkyLight skyLight(ScenePush s) {
     l.moonDir = moonDirection(l.sunDir, float((cameraFlags(s) >> MOON_AGE_SHIFT) & 4095u) / 4096.0);
     l.moonLight = moonPhaseLight(l.sunDir, l.moonDir);
     l.overcast = smoothstep(0.2, 0.9, stormLevel(s));
+    l.flash = max(length(s.sunDir.xyz) - 1.0005, 0.0);
     return l;
 }
 
@@ -333,7 +340,7 @@ vec3 skyLightAt(vec3 dir, SkyLight l, float h) {
         sky += atmosphereInscatter(d, l.moonDir, h) * MOON_SKY * night * smoothstep(-0.05, 0.1, l.moonDir.y);
     }
 
-    return underDeck(whitened(sky, dir, eye), l, h, mix(0.32, 0.55, clamp(dir.y, 0.0, 1.0)));
+    return underDeck(whitened(sky, dir, eye), l, h, mix(0.32, 0.55, clamp(dir.y, 0.0, 1.0))) + FLASH_SKY * l.flash;
 }
 
 /** The sky as it is drawn, without the disc of the sun. */

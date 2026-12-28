@@ -17,7 +17,7 @@ namespace merutilm::biome {
         glm::mat4 viewProj;
         glm::ivec4 cameraChunk; // xyz: camera LOD-0 chunk (64 m units), w: world seed
         glm::vec4 cameraFrac;   // xyz: position inside that chunk (m), w: time (s)
-        glm::vec4 sunDir;       // w: intensity
+        glm::vec4 sunDir;       // xyz: toward the sun, its length: 1 + the light of a flash of lightning (Lightning::ambient), w: intensity
         glm::vec4 params;       // x: packViewAndMist, y: camera depth below the surface (m), z: flags (below) and the moon age,
                                 // w: light shaft strength (0 = off)
     };
@@ -513,10 +513,16 @@ namespace merutilm::biome {
         // x: right end, y: width of the soft edge before it (uv units)
         glm::vec4 panelShape;
 
+        // xyz: foot of the bolt relative to the camera (m), w: brightness
+        glm::vec4 lightning;
+
+        // x: random number of the bolt, y: 1 it reaches the ground, z: brightness
+        glm::vec4 lightningForm;
+
         // std430 array stride = sizeof: padded to the slot stride
-        glm::vec4 reserved;
+        glm::vec4 reserved[15];
     };
-    static constexpr uint32_t FRAME_DATA_STRIDE = 256;
+    static constexpr uint32_t FRAME_DATA_STRIDE = 512;
     static_assert(sizeof(FrameData) == FRAME_DATA_STRIDE, "the shaders index frames[] with stride sizeof(FrameData)");
 
     /**
@@ -698,6 +704,36 @@ namespace merutilm::biome {
             RasterOptions options;
             options.depthWrite = false;
             options.blend = true;
+            return options;
+        }
+    };
+
+    /** The bolt of lightning of the moment (lightning.vert), additive. Binding 0: FrameData. */
+    class GPCLightning final : public GPCSceneBase {
+        const vkh::BufferContext *frames = nullptr;
+
+    public:
+        static constexpr uint32_t SET_FRAMES = 0;
+
+        // lightning.vert: the channel and its branches
+        static constexpr uint32_t VERTICES = (160 + 16 * 24) * 6;
+        bool visible = false;
+
+        explicit GPCLightning(vkh::Engine &engine, vkh::WindowContext &wc) :
+            GPCSceneBase(engine, wc, "lightning.vert", "lightning.frag") {}
+
+        void bindFrames(const vkh::BufferContext &buffer);
+
+        void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
+
+    protected:
+        void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+
+        [[nodiscard]] RasterOptions getRasterOptions() const override {
+            RasterOptions options;
+            options.depthWrite = false;
+            options.blend = true;
+            options.additive = true;
             return options;
         }
     };

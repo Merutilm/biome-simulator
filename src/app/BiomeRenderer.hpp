@@ -125,6 +125,10 @@ namespace merutilm::biome {
         std::unique_ptr<DrainageBuffer> waterNet = nullptr;
         std::unique_ptr<FarTreeBuffer> farTreeBuffer = nullptr;
         float sea = 0;
+
+        // FrameData::lightning, ::lightningForm
+        glm::vec4 lightning = {};
+        glm::vec4 lightningForm = {};
         CPCSurfaceFill *surfaceFill = nullptr;
         CPCCloudShadow *cloudShadow = nullptr;
         std::unique_ptr<WorldMap> worldMap = nullptr;
@@ -171,6 +175,12 @@ namespace merutilm::biome {
 
         /** State of the sea: WeatherCycle::getSea */
         void setSea(const float state) { sea = state; }
+
+        /** The bolt of the moment. foot: relative to the camera (m); light: Lightning::brightness; dice, bolt: of Lightning::Strike. */
+        void setLightning(const glm::vec3 foot, const float light, const uint32_t dice, const bool bolt) {
+            lightning = glm::vec4(foot, light);
+            lightningForm = {static_cast<float>(dice), bolt ? 1.0f : 0.0f, light, 0.0f};
+        }
 
         /** Full GI probe updates for a few frames (after a teleport). */
         void resetGi() const { if (giVolume) giVolume->requestWarmup(8); }

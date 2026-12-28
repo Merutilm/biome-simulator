@@ -709,6 +709,31 @@ namespace merutilm::biome {
         if (places.getSurf() > 0) vkCmdDraw(cbh, PUFF_VERTICES, places.getSurf(), SHEET_VERTICES, places.getFirst() + places.getFalls());
     }
 
+    void GPCLightning::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        manager.appendExternSSBO(0, VK_SHADER_STAGE_VERTEX_BIT,
+                                 std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        appendUniqueDescriptor(SET_FRAMES, descriptors, std::move(manager));
+    }
+
+    void GPCLightning::bindFrames(const vkh::BufferContext &buffer) {
+        frames = &buffer;
+        vkh::Descriptor &descriptor = getDescriptor(SET_FRAMES);
+        descriptor.get<vkh::ExternShaderStorage>(0, 0).context = *frames;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCLightning::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        if (!visible) return;
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+
+        // the instance is the slot of the frame data
+        vkCmdDraw(cbh, VERTICES, 1, 0, frameIndex);
+    }
+
     void GPCParticles::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
         vkh::DescriptorManager manager;
         manager.appendAccelerationStructure(0, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternAccelerationStructure>());

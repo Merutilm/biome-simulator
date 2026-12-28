@@ -124,6 +124,7 @@ namespace merutilm::biome {
         vkh::BufferContext::mapMemory(wc.core, framesBuffer);
         std::memset(framesBuffer.mappedMemory, 0, FRAME_DATA_STRIDE * vkh::Constants::MAX_FRAMES_IN_FLIGHT);
         cloudsGraph->clouds->bindFrames(framesBuffer);
+        sceneGraph->lightning->bindFrames(framesBuffer);
         taaGraph->pass->bindFrames(framesBuffer);
         presentGraph->present->bindFrames(framesBuffer);
     }
@@ -377,6 +378,8 @@ namespace merutilm::biome {
             fd.dream = glm::vec4(post.dream, 0.0f, 0.0f, 0.0f);
             fd.panelShade = glm::vec4(post.panel.shade, post.panel.opacity);
             fd.panelShape = glm::vec4(post.panel.width, post.panel.fade, 0.0f, 0.0f);
+            fd.lightning = lightning;
+            fd.lightningForm = lightningForm;
             std::memcpy(framesBuffer.mappedMemory + FRAME_DATA_STRIDE * frameIndex, &fd, sizeof(fd));
             if (std::getenv("BIOME_SIM_DEBUG_TAA")) {
                 std::printf("[taa] frame %llu delta %.4f m valid %d jitter %.6f %.6f\n",
@@ -420,7 +423,11 @@ namespace merutilm::biome {
         if (streamer != nullptr && giPass->isBound() && (static_cast<uint32_t>(scene.params.z) & RENDER_NO_GI) == 0) {
             const uint32_t probes = giVolume->cmdBeginFrame(cbh, glm::ivec3(scene.cameraChunk), glm::vec3(scene.cameraFrac),
                                                              glm::vec3(scene.sunDir));
-            giPass->setScene(scene);
+
+            // the averages of the probes would keep a flash of lightning for seconds
+            ScenePush steady = scene;
+            steady.sunDir = glm::vec4(glm::normalize(glm::vec3(scene.sunDir)), scene.sunDir.w);
+            giPass->setScene(steady);
             giPass->setGroupCount({(probes + 63) / 64, 1, 1});
             giPass->cmdRender(cbh, frameIndex, {});
             vkh::ScopedPipelineBarrierRecorder barrier(cbh);
@@ -432,6 +439,7 @@ namespace merutilm::biome {
         sceneGraph->farTrees->setEnabled(post.farTrees && vegetation != nullptr);
         sceneGraph->farTerrain->setEnabled(post.farTerrain);
         sceneGraph->particles->enabled = post.particles;
+        sceneGraph->lightning->visible = lightning.w > 0.0f && lightningForm.y > 0.5f;
         sceneGraph->fallingLeaves->enabled = post.particles;
         volumetricGraph->volumetric->setScene(scene);
         vkh::RenderPassFullscreenRecorder::cmdFullscreenInternalRenderPass(wc, *sceneContext, frameIndex);

@@ -116,7 +116,10 @@ vec3 ambientIrradiance(vec3 relPos, vec3 n, vec3 geomN, float underground) {
         // the probes see the geometric normal; the shading normal (textures) modulates it
         float response = (0.5 + 0.5 * dot(n, vec3(0.0, 1.0, 0.0)) + 0.35 * dot(n - geomN, vec3(0.0, 1.0, 0.0)));
         response = clamp(response / max(0.5 + 0.5 * geomN.y, 0.15), 0.5, 1.6);
-        return mix(skyAmbient, gi * mix(response, 1.0, underground), coverage); // caves: light comes from anywhere
+
+        // the probes answer too slowly to a flash of lightning
+        vec3 flash = FLASH_SKY * 0.09 * SKY_LIGHT.flash * (0.55 + 0.45 * n.y) * (1.0 - underground);
+        return mix(skyAmbient, gi * mix(response, 1.0, underground) + flash, coverage); // caves: light comes from anywhere
     }
 #endif
     return skyAmbient;
