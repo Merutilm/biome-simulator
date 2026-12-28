@@ -13,7 +13,7 @@ namespace merutilm::biome {
 
     float Lightning::share() { return std::uniform_real_distribution(0.0f, 1.0f)(random); }
 
-    void Lightning::update(const float dt, const double time, const uint32_t seed, const float level, const glm::dvec3 &camera,
+    void Lightning::update(const float dt, const double time, const uint32_t seed, const std::function<float(glm::vec2)> &levelAt, const glm::dvec3 &camera,
                            const std::optional<glm::vec2> place) {
         // from this level of the weather on
         constexpr float THUNDERSTORM = 0.72f;
@@ -21,15 +21,18 @@ namespace merutilm::biome {
             strike->start = time;
             return;
         }
-        if (level < THUNDERSTORM && !place) return;
         pause -= dt;
         if (pause > 0.0f && !place) return;
-        pause = 3.0f + 13.0f * share() * share() + 6.0f * (1.0f - glm::smoothstep(THUNDERSTORM, 1.0f, level));
 
         // as many far as near ones for each ring would be all far away: rather near
         const float distance = NEAREST + (FARTHEST - NEAREST) * std::pow(share(), 1.4f), angle = 6.2831853f * share();
         const glm::vec2 around = glm::vec2(camera.x, camera.z) + distance * glm::vec2(std::cos(angle), std::sin(angle));
         const glm::vec2 xz = place.value_or(around);
+        const float level = place ? 1.0f : levelAt(xz);
+
+        // no storm there: soon another place is tried
+        pause = level < THUNDERSTORM ? 1.5f : 3.0f + 13.0f * share() * share() + 6.0f * (1.0f - glm::smoothstep(THUNDERSTORM, 1.0f, level));
+        if (level < THUNDERSTORM) return;
         const float ground = std::max(calc::surface_height(xz.x, xz.y, seed), 0.0f);
         strike = Strike{.foot = {xz.x, ground, xz.y},
                         .start = time,

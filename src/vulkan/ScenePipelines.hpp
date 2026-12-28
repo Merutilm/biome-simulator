@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -58,10 +59,12 @@ namespace merutilm::biome {
     inline constexpr uint32_t RENDER_NO_GI = 32;
     inline constexpr uint32_t RENDER_NO_AO = 64;
     inline constexpr uint32_t RENDER_DEBUG_GI = 128;
+    inline constexpr uint32_t RENDER_FRONTS = 256;
     inline constexpr uint32_t RENDER_WEATHER_FOG = 512;
     inline constexpr uint32_t RENDER_HEADLAMP = 1024;     // headlamp.glsl
     inline constexpr uint32_t MOON_AGE_SHIFT = 11;        // bits 11-22: moon age (a float holds 24 bits exactly)
     inline constexpr uint32_t MOON_AGE_STEPS = 4096;
+    inline constexpr uint32_t RENDER_STORM_EVERYWHERE = 1u << 23; // the last bit of a float
 
     /**
      * Common part of the scene pipelines: a ScenePush push constant (vertex + fragment).

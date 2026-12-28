@@ -7,6 +7,23 @@
 
 namespace merutilm::biome {
 
+    /** A way to go on foot. */
+    struct Gait {
+        // times SimSettings::Controls::moveSpeed
+        float pace;
+
+        // s from standing to the full speed
+        double starting;
+
+        // s between two steps that are heard
+        double interval;
+    };
+
+    // Ctrl, no key, Shift
+    inline constexpr Gait STROLL = {0.3f, 0.2, 0.5};
+    inline constexpr Gait WALK = {1.0f, 0.6, 0.33};
+    inline constexpr Gait RUN = {4.0f, 1.0, 0.25};
+
     /** The weight of whoever walks: speeds up and slides to a stop, and the head sways with the steps. */
     class WalkMotion {
     public:
@@ -21,6 +38,9 @@ namespace merutilm::biome {
         // m/s, horizontal
         glm::dvec2 velocity = {};
 
+        // m/s^2, of the last pace: one stops as one started
+        double push = 0;
+
         // aside, up (m), yaw, pitch (rad)
         glm::vec4 swayed = {};
 
@@ -28,8 +48,8 @@ namespace merutilm::biome {
         float dip = 0;
 
     public:
-        /** m of this frame; wanted: m/s, horizontal. */
-        [[nodiscard]] glm::dvec2 slide(const glm::dvec2 &wanted, bool airborne, float dt);
+        /** m of this frame. wanted: m/s, horizontal; seconds: from standing to that speed */
+        [[nodiscard]] glm::dvec2 slide(const glm::dvec2 &wanted, double seconds, bool airborne, float dt);
 
         /** What really became of it, at a wall for example (m/s). */
         void carry(const glm::dvec2 &reached) { velocity = reached; }

@@ -116,7 +116,7 @@ namespace merutilm::biome::ui {
         using Weather = SimSettings::World::Weather;
 
         // in the order of Weather
-        constexpr std::array<const char *, 4> WEATHERS = {"계속 변함", "기후에 따라", "폭풍", "계곡 안개"};
+        constexpr std::array<const char *, 4> WEATHERS = {"지역마다 변함", "소나기만", "폭풍", "계곡 안개"};
         int weather = static_cast<int>(world.weather);
         if (choice(ui, "날씨", WEATHERS, weather)) world.weather = static_cast<Weather>(weather);
         char text[96];
@@ -319,10 +319,10 @@ namespace merutilm::biome::ui {
                                                        {"시점 회전", "마우스, 방향키"},
                                                        {"점프, 상승 (비행)", "Space"},
                                                        {"비행 전환", "Space 두 번, F"},
-                                                       {"웅크리기, 하강 (비행)", "Ctrl"},
+                                                       {"천천히 걷기, 하강 (비행)", "Ctrl"},
                                                        {"달리기 (4배)", "Shift"},
                                                        {"머리등", "L"},
-                                                       {"지도", "M"},
+                                                       {"지도 (구름 표시: C)", "M"},
                                                        {"설정", "Esc"},
                                                        {"디버그 정보, 비행 가속", "F3"},
                                                        {"슬라이더에 숫자 입력", "Ctrl + 클릭"}}};

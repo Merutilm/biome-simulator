@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -11,8 +12,8 @@
 namespace merutilm::biome {
 
     /**
-     * The weather of the moment: calm, clouds, rain, storm and back again. The sea follows the wind slowly, the ground
-     * stays wet for some minutes after the rain.
+     * The weather where the camera is: fronts drift over the land and bring clouds, rain or a storm, but not to the deserts.
+     * The sea follows the wind slowly, the ground stays wet for some minutes after the rain.
      */
     class WeatherCycle {
         bool started = false;
@@ -23,10 +24,10 @@ namespace merutilm::biome {
         // 0 the usual swell, 1 waves of 15 m
         float sea = 0;
         float wetness = 0;
+        glm::vec2 last = {};
 
     public:
-        // s from one bad weather to the next
-        static constexpr double PERIOD = 600.0;
+        using Choice = SimSettings::World::Weather;
 
         [[nodiscard]] float getLevel() const { return level; }
 
@@ -37,10 +38,14 @@ namespace merutilm::biome {
         /** The next update jumps to the weather of the time instead of moving toward it. */
         void reset() { started = false; }
 
-        void update(float dt, double time, uint32_t seed, SimSettings::World::Weather choice);
+        /** xz: of the camera */
+        void update(float dt, double time, uint32_t seed, Choice choice, glm::vec2 xz);
 
-        /** What the level moves toward at a time: of three periods one brings clouds, one rain and one a storm. */
-        static float target(double time, uint32_t seed);
+        /** The level at any place: stormAt in clouds.glsl. */
+        static float levelAt(glm::vec2 xz, double time, uint32_t seed, Choice choice);
+
+        /** Share of the bad weather that gets to a place, 0 .. 1: moisture in weather_fields.glsl */
+        static float moisture(float humidity) { return glm::smoothstep(0.20f, 0.38f, humidity); }
 
         /**
          * How hard it rains or snows at a place, 0 .. 1: precipitation in clouds.glsl. humidity: calc::climate_humidity;
@@ -49,6 +54,11 @@ namespace merutilm::biome {
         static float rainAt(glm::vec2 xz, float humidity, float time, uint32_t seed, float level);
 
         /** What the player sees, for the menu. */
-        [[nodiscard]] const char *name() const;
+        [[nodiscard]] const char *name() const { return nameOf(level); }
+
+        static const char *nameOf(float level);
+
+        /** nameOf for any place, with the showers. */
+        static const char *describe(glm::vec2 xz, double time, uint32_t seed, Choice choice);
     };
 } // namespace merutilm::biome

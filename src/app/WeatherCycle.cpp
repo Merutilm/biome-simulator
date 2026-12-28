@@ -1,24 +1,32 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "WeatherCycle.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <glm/glm.hpp>
 #include "terrain/Density.hpp"
 
 namespace merutilm::biome {
 
-    void WeatherCycle::update(const float dt, const double time, const uint32_t seed, const SimSettings::World::Weather choice) {
-        using Weather = SimSettings::World::Weather;
+    namespace {
+        /** m to add to a place to follow the weather that drifts over it: cloudWind in weather_fields.glsl, WIND_DIRECTION */
+        glm::vec2 drift(const float time) { return -11.7f * time * glm::vec2(0.8f, 0.6f) * 0.6f; }
+    } // namespace
 
+    void WeatherCycle::update(const float dt, const double time, const uint32_t seed, const Choice choice, const glm::vec2 xz) {
         // s for the whole way
-        constexpr float RISE = 40.0f, SEA_RISE = 70.0f, DRYING = 400.0f;
-        const float wanted = choice == Weather::STORM ? 1.0f : choice == Weather::CYCLE ? target(time, seed) : 0.0f;
+        constexpr float RISE = 15.0f, SEA_RISE = 50.0f, DRYING = 400.0f;
+
+        // m, more in one frame is a teleport: there the weather is another one at once
+        constexpr float JUMPED = 1500.0f;
+        if (glm::distance(xz, last) > JUMPED) started = false;
+        last = xz;
+        const float wanted = levelAt(xz, time, seed, choice);
         const auto toward = [](const float value, const float goal, const float step) { return value + std::clamp(goal - value, -step, step); };
         level = started ? toward(level, wanted, dt / RISE) : wanted;
         const float waves = glm::smoothstep(0.55f, 1.0f, level);
@@ -28,30 +36,33 @@ namespace merutilm::biome {
         started = true;
     }
 
-    float WeatherCycle::target(const double time, const uint32_t seed) {
-        constexpr std::array PEAKS = {0.3f, 0.65f, 1.0f};
-        const double periods = std::max(time, 0.0) / PERIOD;
-        const auto index = static_cast<uint32_t>(periods);
-        const auto phase = static_cast<float>(periods - std::floor(periods));
-
-        // each block of three in another order: first one of them, then one of the two directions
-        const uint32_t order = ((index / 3u) * 0x9E3779B9u ^ seed * 0x85EBCA6Bu) >> 13;
-        const uint32_t turn = (order & 1u) != 0u ? index % 3u : 2u - index % 3u;
-        const float peak = PEAKS[(turn + (order >> 1)) % 3u];
-        return peak * glm::smoothstep(0.35f, 0.5f, phase) * (1.0f - glm::smoothstep(0.85f, 1.0f, phase));
+    float WeatherCycle::levelAt(const glm::vec2 xz, const double time, const uint32_t seed, const Choice choice) {
+        if (choice != Choice::CYCLE) return choice == Choice::STORM ? 1.0f : 0.0f;
+        const auto t = static_cast<float>(time);
+        const glm::vec2 at = xz + drift(t);
+        const float system = calc::gradient_noise({at / 85000.0f, t / 4000.0f}, seed + 304u);
+        const glm::vec2 bent = at + system * glm::vec2(38000.0f, -27000.0f);
+        const float front = 0.75f * system + 0.55f * calc::gradient_noise({bent / 21000.0f, t / 1000.0f}, seed + 305u) +
+                            0.25f * calc::gradient_noise({bent / 7300.0f, t / 700.0f}, seed + 306u);
+        return glm::smoothstep(0.05f, 0.42f, front) * moisture(calc::climate_humidity(xz, seed));
     }
 
     float WeatherCycle::rainAt(const glm::vec2 xz, const float humidity, const float time, const uint32_t seed, const float level) {
-        // cloudWind, WIND_DIRECTION
-        const glm::vec2 drift = -11.7f * time * glm::vec2(0.8f, 0.6f) * 0.6f;
-        const float shower = glm::smoothstep(0.26f, 0.40f, calc::gradient_noise({(xz + drift) / 9000.0f, time / 1500.0f}, seed + 302u)) *
-                             glm::smoothstep(0.02f, 0.15f, humidity);
-        const float cover = calc::fbm({(xz + drift) / 22000.0f, 0.3f}, 3, seed + 301u);
+        const float shower = glm::smoothstep(0.26f, 0.40f, calc::gradient_noise({(xz + drift(time)) / 9000.0f, time / 1500.0f}, seed + 302u)) *
+                             moisture(humidity);
+        const float cover = calc::fbm({(xz + drift(time)) / 22000.0f, 0.3f}, 3, seed + 301u);
         const float coverage = glm::mix(glm::clamp(-0.3f + 0.35f * humidity + 0.55f * cover, 0.0f, 0.55f), 0.6f, shower);
         return std::max(glm::smoothstep(0.47f, 0.55f, coverage), glm::smoothstep(0.3f, 0.6f, level));
     }
 
-    const char *WeatherCycle::name() const {
+    const char *WeatherCycle::describe(const glm::vec2 xz, const double time, const uint32_t seed, const Choice choice) {
+        const float bad = levelAt(xz, time, seed, choice);
+
+        // a shower is as good as rain
+        return nameOf(std::max(bad, 0.5f * rainAt(xz, calc::climate_humidity(xz, seed), static_cast<float>(time), seed, bad)));
+    }
+
+    const char *WeatherCycle::nameOf(const float level) {
         return level < 0.12f ? "맑음" : level < 0.4f ? "흐림" : level < 0.8f ? "비" : "폭풍";
     }
 } // namespace merutilm::biome

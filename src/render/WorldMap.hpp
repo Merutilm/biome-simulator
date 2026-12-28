@@ -1,9 +1,11 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
+#include <algorithm>
 #include <chrono>
 #include <vector>
 #include <glm/glm.hpp>
@@ -16,6 +18,25 @@ namespace vkh = merutilm::vkh;
 namespace merutilm::biome {
 
     class CPCWorldMap;
+    class CPCMapClouds;
+
+    /** map_clouds.comp push constants. */
+    struct MapCloudsPush {
+        glm::vec2 corner; // world (x, z) of the first texel
+        float texel;      // m
+        uint32_t seed;
+        float time;  // s
+        float storm; // 0 .. 1 everywhere, -1: fronts, -2: none
+    };
+
+    /** The clouds as a picture over the window. */
+    struct MapClouds {
+        VkDescriptorSet picture = VK_NULL_HANDLE;
+
+        // of the lower right corner of the window; the upper left one is 0, 0
+        glm::vec2 uv = {1, 1};
+        bool visible = false;
+    };
 
     /** What the map shows. North (-z) is up, east (+x) is right. */
     struct MapView {
@@ -46,6 +67,18 @@ namespace merutilm::biome {
 
         vkh::Engine &engine;
         vkh::ImageContext image{};
+
+        // pixels of the window per texel of the clouds, more in a window larger than the picture
+        static constexpr double CLOUD_STEP = 4;
+        static constexpr glm::ivec2 CLOUD_SIZE = {480, 304};
+        vkh::ImageContext clouds{};
+        VkDescriptorSet cloudTexture = VK_NULL_HANDLE;
+        MapCloudsPush sky = {};
+        bool cloudy = false;
+        bool cloudsFilled = false;
+
+        // what getQuads was asked for in this frame: the clouds have to lie on it
+        MapArea shown = {};
 
         // around the middle of the map, which may lie far from the player
         DrainageBuffer waterNet;
@@ -78,6 +111,8 @@ namespace merutilm::biome {
 
         [[nodiscard]] const vkh::ImageContext &getImage() const { return image; }
 
+        [[nodiscard]] const vkh::ImageContext &getCloudImage() const { return clouds; }
+
         [[nodiscard]] const vkh::BufferContext &getWaterNet() const { return waterNet.getBuffer(); }
 
         /** The map covers the whole window (pixels). Chooses the tiles that the next frame draws. */
@@ -86,13 +121,27 @@ namespace merutilm::biome {
         /** Records the drawing of the chosen tiles with the barriers around it. */
         void cmdUpdate(VkCommandBuffer cbh, uint32_t frameIndex, CPCWorldMap &pass);
 
+        /** After setView. storm: as in MapCloudsPush */
+        void setClouds(bool visible, float time, float storm);
+
+        /** Records the drawing of all the clouds: they move. */
+        void cmdUpdateClouds(VkCommandBuffer cbh, uint32_t frameIndex, CPCMapClouds &pass);
+
+        /** To be drawn over getQuads of the same frame; like getTexture only after the ImGui context was created. */
+        [[nodiscard]] MapClouds getClouds();
+
         /** For ImGui; only after the ImGui context was created. */
         [[nodiscard]] VkDescriptorSet getTexture();
 
         /** What to draw for the view, in this order. */
-        [[nodiscard]] std::vector<MapQuad> getQuads() const;
+        [[nodiscard]] std::vector<MapQuad> getQuads();
 
     private:
+        /** Pixels of the window per texel of the clouds. */
+        [[nodiscard]] double cloudStep() const { return std::max({CLOUD_STEP, shown.window.x / CLOUD_SIZE.x, shown.window.y / CLOUD_SIZE.y}); }
+
+        [[nodiscard]] vkh::ImageContext createPicture(VkExtent3D extent) const;
+
         /** Fits tilesPerFrame to the time since the last frame. */
         void adaptToSpeed();
     };

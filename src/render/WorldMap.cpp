@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "WorldMap.hpp"
@@ -16,21 +17,29 @@ namespace merutilm::biome {
     WorldMap::WorldMap(vkh::Engine &engine, vkh::WindowContext &wc) :
         engine(engine), waterNet(engine, wc, 7, true), coarse({0, 2 * SIDE.y * MapLayer::TILE}, COARSE_SIDE), last({0, 0}, SIDE),
         current({0, SIDE.y * MapLayer::TILE}, SIDE) {
-        image = vkh::ImageContext::createContext(engine.getCore(),
-                                                 {.imageType = VK_IMAGE_TYPE_2D,
-                                                  .imageViewType = VK_IMAGE_VIEW_TYPE_2D,
-                                                  .imageFormat = VK_FORMAT_R8G8B8A8_UNORM,
-                                                  .extent = {WIDTH, HEIGHT, 1},
-                                                  .useMipmap = false,
-                                                  .arrayLayers = 1,
-                                                  .samples = VK_SAMPLE_COUNT_1_BIT,
-                                                  .imageTiling = VK_IMAGE_TILING_OPTIMAL,
-                                                  .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                                  .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-                                                  .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+        image = createPicture({WIDTH, HEIGHT, 1});
+        clouds = createPicture({static_cast<uint32_t>(CLOUD_SIZE.x), static_cast<uint32_t>(CLOUD_SIZE.y), 1});
     }
 
-    WorldMap::~WorldMap() { vkh::ImageContext::destroyContext(engine.getCore(), image); }
+    WorldMap::~WorldMap() {
+        vkh::ImageContext::destroyContext(engine.getCore(), clouds);
+        vkh::ImageContext::destroyContext(engine.getCore(), image);
+    }
+
+    vkh::ImageContext WorldMap::createPicture(const VkExtent3D extent) const {
+        return vkh::ImageContext::createContext(engine.getCore(),
+                                                {.imageType = VK_IMAGE_TYPE_2D,
+                                                 .imageViewType = VK_IMAGE_VIEW_TYPE_2D,
+                                                 .imageFormat = VK_FORMAT_R8G8B8A8_UNORM,
+                                                 .extent = extent,
+                                                 .useMipmap = false,
+                                                 .arrayLayers = 1,
+                                                 .samples = VK_SAMPLE_COUNT_1_BIT,
+                                                 .imageTiling = VK_IMAGE_TILING_OPTIMAL,
+                                                 .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                                 .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                                 .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+    }
 
     void WorldMap::setView(const MapView &view, const glm::dvec2 window, const uint32_t seed) {
         adaptToSpeed();
@@ -69,6 +78,31 @@ namespace merutilm::biome {
         filled = true;
     }
 
+    void WorldMap::setClouds(const bool visible, const float time, const float storm) {
+        cloudy = visible;
+        sky = {.corner = {}, .texel = 0, .seed = current.getSeed(), .time = time, .storm = storm};
+    }
+
+    void WorldMap::cmdUpdateClouds(const VkCommandBuffer cbh, const uint32_t frameIndex, CPCMapClouds &pass) {
+        if (!cloudy || shown.window.x <= 0) return;
+        sky.corner = glm::vec2(shown.corner);
+        sky.texel = static_cast<float>(cloudStep() * shown.metresPerPixel);
+        SurfaceCache::cmdTransition(cbh, clouds, 1, true, cloudsFilled);
+        pass.setSky(sky, CLOUD_SIZE);
+        pass.cmdRender(cbh, frameIndex, {});
+        SurfaceCache::cmdTransition(cbh, clouds, 1, false, true);
+        cloudsFilled = true;
+    }
+
+    MapClouds WorldMap::getClouds() {
+        if (cloudTexture == VK_NULL_HANDLE) {
+            cloudTexture = ImGui_ImplVulkan_AddTexture(clouds.imageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+
+        // in the first frame there is no picture yet
+        return {.picture = cloudTexture, .uv = glm::vec2(shown.window / cloudStep() / glm::dvec2(CLOUD_SIZE)), .visible = cloudy && cloudsFilled};
+    }
+
     void WorldMap::adaptToSpeed() {
         const auto now = std::chrono::steady_clock::now();
         const bool slow = std::chrono::duration<double>(now - lastFrame).count() > SLOW_FRAME;
@@ -76,7 +110,8 @@ namespace merutilm::biome {
         tilesPerFrame = slow ? std::max(tilesPerFrame / 2, MIN_TILES) : std::min(tilesPerFrame + 2, MAX_TILES);
     }
 
-    std::vector<MapQuad> WorldMap::getQuads() const {
+    std::vector<MapQuad> WorldMap::getQuads() {
+        shown = area;
         constexpr glm::vec2 PICTURE = {WIDTH, HEIGHT};
         std::vector<MapQuad> quads;
         if (!current.complete()) {

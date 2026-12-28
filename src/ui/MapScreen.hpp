@@ -1,9 +1,11 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
+#include <functional>
 #include <optional>
 #include "../render/WorldMap.hpp"
 #include "MapCursor.hpp"
@@ -17,6 +19,10 @@ namespace merutilm::biome::ui {
 
         // drawn in this order
         std::vector<MapQuad> quads = {};
+        MapClouds clouds = {};
+
+        // name of the weather at a place, world (x, z)
+        std::function<const char *(glm::vec2)> weatherAt = {};
         glm::dvec2 position = {0, 0}; // of the camera, world (x, z)
         float yaw = 0;
         uint32_t seed = 0;

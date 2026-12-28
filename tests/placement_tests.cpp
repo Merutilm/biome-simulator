@@ -263,27 +263,54 @@ namespace {
 
     /** One storm in three periods, no jumps, and waves of about 15 m that shallow water breaks. */
     void testWeather() {
-        using Weather = SimSettings::World::Weather;
+        using Weather = WeatherCycle::Choice;
         constexpr float STEP = 0.25f;
-        bool storms = true, steady = true, calm = true;
-        for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
-            for (int block = 0; block < 6; ++block) {
-                int count = 0;
-                for (int k = 0; k < 3; ++k) count += WeatherCycle::target((3 * block + k + 0.7) * WeatherCycle::PERIOD, seed) > 0.95f;
-                storms = storms && count == 1;
-                calm = calm && WeatherCycle::target((3 * block + 0.2) * WeatherCycle::PERIOD, seed) == 0.0f;
+
+        // over the land: how often there is which weather, and that it differs from place to place
+        int moist = 0, dry = 0, clouds = 0, rain = 0, storm = 0, dryBad = 0, differs = 0;
+        for (const uint32_t seed: {1337u, 3806370u, 7u}) {
+            for (int i = 0; i < 20000; ++i) {
+                const glm::vec2 xz = {static_cast<float>(i % 200) * 7100.0f - 700000.0f, static_cast<float>(i / 200) * 13700.0f - 700000.0f};
+                const double time = 137.0 * (i % 97);
+                const float humidity = calc::climate_humidity(xz, seed), level = WeatherCycle::levelAt(xz, time, seed, Weather::CYCLE);
+                if (humidity < 0.2f) {
+                    ++dry;
+                    dryBad += level > 0.0f || WeatherCycle::rainAt(xz, humidity, static_cast<float>(time), seed, level) > 0.0f;
+                } else if (humidity > 0.4f) {
+                    ++moist;
+                    clouds += level > 0.12f;
+                    rain += level > 0.4f;
+                    storm += level > 0.8f;
+                    differs += std::abs(WeatherCycle::levelAt(xz + glm::vec2(20000.0f, 0.0f), time, seed, Weather::CYCLE) - level) > 0.3f;
+                }
             }
+        }
+        const auto percent = [&](const int count) { return 100.0 * count / moist; };
+        std::printf("       moist land: %.0f %% bad weather, %.0f %% at least rain, %.0f %% storm; %.0f %% differ 20 km away; dry: %d of %d\n",
+                    percent(clouds), percent(rain), percent(storm), percent(differs), dryBad, dry);
+        check(percent(clouds) > 25 && percent(clouds) < 55 && percent(storm) > 4 && percent(storm) < 20, "fair weather most of the time, seldom a storm");
+        check(percent(differs) > 20, "20 km away the weather may be another one");
+        check(dry > 1000 && dryBad == 0, "no rain and no storm in the deserts");
+
+        bool steady = true, calm = true;
+        float highest = 0;
+        for (const uint32_t seed: {1337u, 7u}) {
             WeatherCycle weather;
-            weather.update(0.0f, 0.0, seed, Weather::CYCLE);
-            float level = weather.getLevel(), sea = weather.getSea(), highest = 0;
-            for (int i = 1; i < static_cast<int>(3.0 * WeatherCycle::PERIOD / STEP); ++i) {
-                weather.update(STEP, i * STEP, seed, Weather::CYCLE);
-                steady = steady && std::abs(weather.getLevel() - level) < 0.01f && std::abs(weather.getSea() - sea) < 0.01f;
+            weather.update(0.0f, 0.0, seed, Weather::CYCLE, {});
+            float level = weather.getLevel(), sea = weather.getSea();
+            for (int i = 1; i < 8000; ++i) {
+                // someone who flies at 100 m/s
+                weather.update(STEP, i * STEP, seed, Weather::CYCLE, {25.0f * static_cast<float>(i), 0.0f});
+                steady = steady && std::abs(weather.getLevel() - level) < 0.02f && std::abs(weather.getSea() - sea) < 0.01f;
                 level = weather.getLevel();
                 sea = weather.getSea();
-                highest = std::max(highest, sea);
             }
-            storms = storms && highest > 0.99f;
+            weather.reset();
+            weather.update(STEP, 0.0, seed, Weather::STORM, {});
+            highest = std::max(highest, weather.getSea());
+            weather.reset();
+            weather.update(STEP, 0.0, seed, Weather::NATURAL, {});
+            calm = calm && weather.getLevel() == 0.0f && weather.getSea() == 0.0f;
         }
 
         // m between the highest and the lowest water at a place
@@ -296,8 +323,7 @@ namespace {
             }
             return high - low;
         };
-        check(storms, "one storm in three periods");
-        check(calm, "fair weather between them");
+        check(calm && highest == 1.0f, "the options force fair weather and a storm");
         check(steady, "the weather and the sea change without jumps");
         check(range(200.0f, 1.0f) > 13.0f && range(200.0f, 1.0f) < 19.0f, "waves of about 15 m in a storm");
         check(range(200.0f, 0.0f) < 1.5f, "low waves in fair weather");
@@ -463,17 +489,20 @@ namespace {
             wildlife.update(FRAME, FRAME * i, SEED, {.camera = camera});
             std::this_thread::sleep_for(std::chrono::milliseconds(8));
         }
+        const Animal shyOne = wildlife.getAnimals().front();
         const auto nearest = [&](const glm::dvec3 &from) {
             double least = 1e9;
-            for (const Animal &animal: wildlife.getAnimals()) if (animal.kind == AnimalKind::DEER) least = std::min(least, glm::distance(animal.at, from));
+            for (const Animal &animal: wildlife.getAnimals()) {
+                // the colour never changes: only the one that was startled, other herds may be near
+                if (animal.kind == AnimalKind::DEER && animal.colour == shyOne.colour && animal.scale == shyOne.scale) least = std::min(least, glm::distance(animal.at, from));
+            }
             return least;
         };
-        const Animal shyOne = wildlife.getAnimals().front();
         const glm::dvec3 beside = shyOne.at + glm::dvec3(12.0, 1.7, 0.0);
         const double before = nearest(beside);
         size_t prints = 0;
         for (int i = 0; i < 150; ++i) {
-            wildlife.update(FRAME, 10.0 + FRAME * i, SEED, {.camera = beside, .speed = 12.0f});
+            wildlife.update(FRAME, 10.0 + FRAME * i, SEED, {.camera = beside, .speed = 48.0f});
             prints += wildlife.getPrints().size();
         }
         std::printf("       the herd is %.0f m away, 5 s later %.0f m, %zu hoofprints\n", before, nearest(beside), prints);
@@ -484,11 +513,11 @@ namespace {
 
     void testFootsteps() {
         constexpr float FRAME = 1.0f / 60.0f;
-        const auto stepsAt = [](const double speed) {
+        const auto stepsAt = [](const double speed, const double interval) {
             Footsteps walker;
             int steps = 0, lefts = 0, heard = 0;
             for (int i = 0; i < 600; ++i) {
-                if (const auto step = walker.update({0.0, 0.0, speed * FRAME * i}, 1.0f, true, FRAME)) {
+                if (const auto step = walker.update({0.0, 0.0, speed * FRAME * i}, 1.0f, true, interval, FRAME)) {
                     ++steps;
                     heard += step->heard ? 1 : 0;
                     lefts += step->left ? 1 : 0;
@@ -499,38 +528,47 @@ namespace {
             }
             return std::abs(2 * lefts - steps) <= 1 ? glm::ivec2(steps, heard) : glm::ivec2(-1);
         };
-        const auto [sneaking, sneakingHeard] = std::pair(stepsAt(3.6).x, stepsAt(3.6).y);
-        const auto [walking, walkingHeard] = std::pair(stepsAt(12.0).x, stepsAt(12.0).y);
-        const auto [sprinting, sprintingHeard] = std::pair(stepsAt(48.0).x, stepsAt(48.0).y);
+        const auto [sneaking, sneakingHeard] = std::pair(stepsAt(3.6, STROLL.interval).x, stepsAt(3.6, STROLL.interval).y);
+        const auto [walking, walkingHeard] = std::pair(stepsAt(12.0, WALK.interval).x, stepsAt(12.0, WALK.interval).y);
+        const auto [sprinting, sprintingHeard] = std::pair(stepsAt(48.0, RUN.interval).x, stepsAt(48.0, RUN.interval).y);
         std::printf("       heard in 10 s: %d sneaking, %d walking, %d sprinting\n", sneakingHeard, walkingHeard, sprintingHeard);
-        check(walkingHeard >= 15 && walkingHeard <= 23 && sprintingHeard > walkingHeard && sprintingHeard <= 36 && sneakingHeard < walkingHeard + 3, "some two steps per second are heard");
+        check(std::abs(sneakingHeard - 20) <= 1 && std::abs(walkingHeard - 30) <= 1 && std::abs(sprintingHeard - 40) <= 1, "a step is heard every 0.5, 0.33 and 0.25 s");
         std::printf("       steps in 10 s: %d sneaking, %d walking, %d sprinting\n", sneaking, walking, sprinting);
         check(sneaking > 15 && walking > sneaking && sprinting > walking && sprinting < 80, "one steps faster when one walks faster");
 
         Footsteps jumper;
-        jumper.update({0.0, 0.0, 0.0}, 0.0f, true, FRAME);
-        const bool still = !jumper.update({0.0, 0.0, 0.0}, 0.0f, true, FRAME);
-        const bool flying = !jumper.update({0.0, 1.0, 3.0}, 0.0f, false, FRAME);
-        const bool landed = jumper.update({0.0, 0.0, 3.1}, 0.0f, true, FRAME).has_value();
-        const bool teleported = !jumper.update({9000.0, 0.0, 0.0}, 0.0f, true, FRAME);
+        jumper.update({0.0, 0.0, 0.0}, 0.0f, true, WALK.interval, FRAME);
+        const bool still = !jumper.update({0.0, 0.0, 0.0}, 0.0f, true, WALK.interval, FRAME);
+        const bool flying = !jumper.update({0.0, 1.0, 3.0}, 0.0f, false, WALK.interval, FRAME);
+        const bool landed = jumper.update({0.0, 0.0, 3.1}, 0.0f, true, WALK.interval, FRAME).has_value();
+        const bool teleported = !jumper.update({9000.0, 0.0, 0.0}, 0.0f, true, WALK.interval, FRAME);
         check(still && flying && landed && teleported, "no steps while standing, in the air and by a teleport, one on landing");
     }
 
     /** Walking starts and stops softly, equally at every frame rate, and the head comes to rest again. */
     void testWalkMotion() {
-        const auto walk = [](const float frame) {
+        const auto speedAfter = [](const Gait &gait, const double seconds, const float frame) {
             WalkMotion motion;
-            double way = 0;
-            const int frames = static_cast<int>(std::lround(1.0f / frame));
-            for (int i = 0; i < frames; ++i) way += motion.slide({12.0, 0.0}, false, frame).x;
+            const double full = 12.0 * gait.pace;
+            double way = 0, last = 0;
+            for (int i = 0; i < std::lround(seconds / frame); ++i) {
+                last = motion.slide({full, 0.0}, gait.starting, false, frame).x;
+                way += last;
+            }
             double slid = 0;
-            for (int i = 0; i < 3 * frames; ++i) slid += motion.slide({0.0, 0.0}, false, frame).x;
-            return glm::dvec2(way, slid);
+            for (int i = 0; i < std::lround(3.0 / frame); ++i) slid += motion.slide({0.0, 0.0}, gait.starting, false, frame).x;
+            return glm::dvec3(last / frame / full, way, slid);
         };
-        const glm::dvec2 slow = walk(1.0f / 25.0f), fast = walk(1.0f / 200.0f);
-        std::printf("       %.2f m in the first second, slides %.2f m\n", fast.x, fast.y);
-        check(fast.x > 9.0 && fast.x < 11.5 && fast.y > 1.5 && fast.y < 4.0, "walking starts and stops softly");
-        check(glm::length(slow - fast) < 0.1, "the way does not depend on the frame rate");
+        bool reached = true, alike = true;
+        for (const Gait &gait: {STROLL, WALK, RUN}) {
+            const glm::dvec3 half = speedAfter(gait, 0.5 * gait.starting, 0.001f), done = speedAfter(gait, 1.02 * gait.starting, 0.001f);
+            const glm::dvec3 slow = speedAfter(gait, 1.5, 1.0f / 30.0f), fast = speedAfter(gait, 1.5, 1.0f / 240.0f);
+            reached = reached && half.x > 0.45 && half.x < 0.55 && done.x > 0.999;
+            alike = alike && std::abs(slow.y - fast.y) < 0.05 && std::abs(slow.z - fast.z) < 0.05;
+            std::printf("       %.0f m/s after %.1f s, slides %.1f m\n", 12.0 * gait.pace, gait.starting, fast.z);
+        }
+        check(reached, "the full speed is reached after 0.2, 0.6 and 1 s");
+        check(alike, "the way does not depend on the frame rate");
 
         WalkMotion motion;
         double highest = 0, rest = 0;
@@ -552,8 +590,8 @@ namespace {
         double last = -1.0;
         for (int step = 0; step < 60000; ++step) {
             const double time = 0.02 * step;
-            storm.update(0.02f, time, SEED, 1.0f, camera);
-            shower.update(0.02f, time, SEED, 0.5f, camera);
+            storm.update(0.02f, time, SEED, [](glm::vec2) { return 1.0f; }, camera);
+            shower.update(0.02f, time, SEED, [](glm::vec2) { return 0.5f; }, camera);
             const auto &strike = storm.getStrike();
             if (strike && strike->start != last) {
                 last = strike->start;

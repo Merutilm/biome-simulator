@@ -1,0 +1,70 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-29.
+//
+// Where the clouds, the showers and the storms are: functions of the place and the time alone, for the sky and for the map.
+// src/app/WeatherCycle.cpp has frontLevel, shower and fairCoverage, too.
+// Includers: density.glsl (noise) and wind.glsl first.
+
+#ifndef WEATHER_FIELDS_GLSL
+#define WEATHER_FIELDS_GLSL
+
+const float CLOUD_BOTTOM = 2000.0;
+const float CLOUD_TOP = 4800.0;
+const float CLOUD_EXTINCTION = 0.04; // 1/m at density 1
+
+/** m to add to a place to find the cloud over it at the time 0: they move with the wind that bends the trees. */
+vec2 cloudWind(float t) { return -11.7 * t * WIND_DIRECTION; }
+
+/** Share of the bad weather that gets to a place, 0 .. 1: none in the deserts. */
+float moisture(float humidity) { return smoothstep(0.20, 0.38, humidity); }
+
+/** Showers: patches a few km wide that drift with the clouds, grow and die within the hour, 0 .. 1. Not in dry places. */
+float shower(vec2 xz, float humidity, float t, uint seed) {
+    return smoothstep(0.26, 0.40, gradientNoise(vec3((xz + cloudWind(t) * 0.6) / 9000.0, t / 1500.0), seed + 302u)) *
+           moisture(humidity);
+}
+
+/** Without the bad weather of WeatherCycle. */
+float fairCoverage(vec2 xz, float humidity, float t, uint seed) {
+    float weather = fbm(vec3((xz + cloudWind(t) * 0.6) / 22000.0, 0.3), 3, seed + 301u);
+    float coverage = clamp(-0.3 + 0.35 * humidity + 0.55 * weather, 0.0, 0.55); // broken cumulus, no full deck...
+    return mix(coverage, 0.6, shower(xz, humidity, t, seed)); // ...but dark clouds where it rains
+}
+
+/**
+ * Fronts that drift with the clouds and bring clouds, rain (0.5) or a storm (1). Systems of some 100 km with fair weather
+ * between them; within one lie cells of 5 .. 30 km, bent by the system, which live a quarter of an hour.
+ */
+float frontLevel(vec2 xz, float humidity, float t, uint seed) {
+    vec2 at = xz + cloudWind(t) * 0.6;
+    float system = gradientNoise(vec3(at / 85000.0, t / 4000.0), seed + 304u);
+    vec2 bent = at + system * vec2(38000.0, -27000.0);
+    float front = 0.75 * system + 0.55 * gradientNoise(vec3(bent / 21000.0, t / 1000.0), seed + 305u) +
+                  0.25 * gradientNoise(vec3(bent / 7300.0, t / 700.0), seed + 306u);
+    return smoothstep(0.05, 0.42, front) * moisture(humidity);
+}
+
+/** Bad weather closes the deck. */
+float stormyCoverage(float coverage, float storm) { return max(coverage, mix(coverage, 0.9, smoothstep(0.0, 0.5, storm))); }
+
+/** Density 0..1 (times CLOUD_EXTINCTION). detail: 2 = full (raymarch), 1 = shape only (shadows). */
+float cloudDensity(vec3 p, float t, uint seed, float coverage, int detail) {
+    float h = (p.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
+    if (h <= 0.0 || h >= 1.0 || coverage <= 0.01) return 0.0;
+    float profile = smoothstep(0.0, 0.08, h) * smoothstep(1.0, 0.35, h) * (1.0 - 0.35 * h);
+    vec2 w = cloudWind(t);
+    vec3 q = p + vec3(w.x, 0.0, w.y);
+    float shape = (fbm(q / vec3(2600.0, 1800.0, 2600.0), 3, seed + 302u) * 0.5 + 0.5) * profile;
+    // distinct clouds with clear sky between: a narrow density ramp above a coverage-driven threshold (a wide ramp
+    // turns the 2.8 km slab into an opaque grey veil)
+    float threshold = 0.72 - 0.4 * coverage;
+    float d = clamp((shape - threshold) / 0.12, 0.0, 1.0);
+    if (detail > 1 && d > 0.0) {
+        float fine = fbm(q / 420.0 + vec3(0.0, t * 0.004, 0.0), 3, seed + 303u) * 0.5 + 0.5;
+        // erode the thin parts most (wispy edges, solid cores); billows on the tops
+        d = clamp(d - (1.0 - d) * fine * 0.75 - 0.08 * fine * h, 0.0, 1.0);
+    }
+    return d * sqrt(d); // thin edges stay thin
+}
+
+#endif

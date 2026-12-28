@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -83,6 +84,8 @@ namespace merutilm::biome {
         void appendQuads(const MapArea &area, glm::vec2 pictureSize, std::vector<MapQuad> &out) const;
 
         [[nodiscard]] double getTexel() const { return texel; }
+
+        [[nodiscard]] uint32_t getSeed() const { return seed; }
 
     private:
         [[nodiscard]] size_t slotOf(glm::ivec2 tile) const;

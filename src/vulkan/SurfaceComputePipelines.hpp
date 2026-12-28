@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -95,6 +96,34 @@ namespace merutilm::biome {
         void bindImage(const vkh::ImageContext &picture, const vkh::BufferContext &waterNet);
 
         void setTile(const WorldMapPush &tile);
+
+    protected:
+        void configurePushConstant(vkh::PipelineLayoutManager &manager) override;
+
+        void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+    };
+
+    /** map_clouds.comp: the clouds over the map. Binding 0: their picture (storage image). */
+    class CPCMapClouds final : public vkh::ComputePipelineConfigurator {
+        std::unique_ptr<vkh::PushConstant> push = nullptr;
+
+    public:
+        static constexpr uint32_t SET_OUTPUT = 0;
+        static constexpr uint32_t PUSH_SKY = 0;
+
+        CPCMapClouds(vkh::Engine &engine, vkh::WindowContext &wc) :
+            ComputePipelineConfigurator(engine, wc, "map_clouds.comp") {}
+
+        void updateQueue(vkh::DescriptorUpdateQueue &, uint32_t) override {}
+
+        void pipelineInitialized() override {}
+
+        void renderContextRefreshed() override {}
+
+        void bindImage(const vkh::ImageContext &picture, const vkh::BufferContext &waterNet);
+
+        /** size: texels of the picture */
+        void setSky(const MapCloudsPush &sky, glm::ivec2 size);
 
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &manager) override;

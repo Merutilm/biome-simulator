@@ -9,17 +9,20 @@
 
 namespace merutilm::biome {
 
-    glm::dvec2 WalkMotion::slide(const glm::dvec2 &wanted, const bool airborne, const float dt) {
-        // s until 63 % of the change is done; in the air there is nothing to push against
-        constexpr double STARTING = 0.14, STOPPING = 0.24, FLOATING = 0.60;
-        const double seconds = airborne ? FLOATING : glm::length(wanted) > 0.01 ? STARTING : STOPPING;
-        const double left = std::exp(-dt / seconds);
-        const glm::dvec2 before = velocity;
-        velocity = wanted + (before - wanted) * left;
-        if (glm::length(velocity) < 0.03 && glm::length(wanted) == 0.0) velocity = {};
+    glm::dvec2 WalkMotion::slide(const glm::dvec2 &wanted, const double seconds, const bool airborne, const float dt) {
+        // stopping takes half as long as starting; in the air there is little to push against
+        constexpr double BRAKING = 2.0, FLOATING = 0.35;
+        const double fastest = std::max(glm::length(wanted), glm::length(velocity));
+        const bool stops = glm::length(wanted) < 0.01;
+        if (!stops) push = fastest / std::max(seconds, 0.01);
+        const double change = push * (stops ? BRAKING : 1.0) * (airborne ? FLOATING : 1.0);
+        const glm::dvec2 before = velocity, missing = wanted - before;
+        const double far = glm::length(missing);
 
-        // exact for any length of the frame
-        return wanted * static_cast<double>(dt) + (before - wanted) * seconds * (1.0 - left);
+        // s of this frame until the speed is reached
+        const double until = far > change * dt ? static_cast<double>(dt) : far / std::max(change, 1e-9);
+        velocity = far > change * dt ? before + missing / far * (change * dt) : wanted;
+        return 0.5 * (before + velocity) * until + wanted * (static_cast<double>(dt) - until);
     }
 
     void WalkMotion::land(const float speed) { dip = std::max(dip, 0.16f * std::min(speed / 9.0f, 1.6f)); }

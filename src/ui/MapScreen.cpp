@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "MapScreen.hpp"
@@ -70,6 +71,10 @@ namespace merutilm::biome::ui {
                           {quad.uvFrom.x, quad.uvFrom.y}, {quad.uvTo.x, quad.uvTo.y});
         }
 
+        if (status.clouds.visible) {
+            draw.AddImage(reinterpret_cast<ImTextureID>(status.clouds.picture), {0, 0}, size, {0, 0}, {status.clouds.uv.x, status.clouds.uv.y});
+        }
+
         const glm::dvec2 middle = glm::dvec2(size.x, size.y) * 0.5;
         const auto toWorld = [&](const ImVec2 p) { return view.centre + (glm::dvec2(p.x, p.y) - middle) * view.metresPerPixel; };
         const auto toScreen = [&](const double world, const double centre, const double half) {
@@ -99,7 +104,7 @@ namespace merutilm::biome::ui {
         scaleBar(draw, size, view.metresPerPixel, ui);
         const float margin = MARGIN * ui.scale;
         label(draw, ui, {size.x * 0.5f, size.y - margin}, {0.5f, 1}, FontSize::SMALL, Palette::TEXT_DIM,
-              status.clickTeleports ? "끌기: 이동   휠: 확대·축소   클릭: 순간이동   M: 닫기" : "끌기: 이동   휠: 확대·축소   M: 닫기");
+              status.clickTeleports ? "끌기: 이동   휠: 확대·축소   C: 구름   클릭: 순간이동   M: 닫기" : "끌기: 이동   휠: 확대·축소   C: 구름   M: 닫기");
 
         MapActions actions = {.view = view, .teleport = std::nullopt};
         if (io.WantCaptureMouse || !ImGui::IsMousePosValid()) return actions;
@@ -108,7 +113,7 @@ namespace merutilm::biome::ui {
         const bool inside = std::max(std::abs(place.x), std::abs(place.y)) <= LIMIT;
         if (const auto &read = cursor.follow(glm::vec2(place), status.seed, view.metresPerPixel <= DrainageBuffer::MAP_DETAIL); inside && read) {
             char text[128];
-            std::snprintf(text, sizeof text, "%s %.0f m     x %.0f, z %.0f", read->height < 0 ? "수심" : "높이", std::abs(read->height), place.x, place.y);
+            std::snprintf(text, sizeof text, "%s     %s %.0f m     x %.0f, z %.0f", status.weatherAt(glm::vec2(place)), read->height < 0 ? "수심" : "높이", std::abs(read->height), place.x, place.y);
             label(draw, ui, {size.x - margin, size.y - margin}, {1, 1}, FontSize::SMALL, Palette::TEXT_DIM, text);
             label(draw, ui, {size.x - margin, size.y - margin - 30.0f * ui.scale}, {1, 1}, FontSize::TITLE, Palette::TEXT,
                   BIOME_NAMES_KO[static_cast<size_t>(read->biome)]);

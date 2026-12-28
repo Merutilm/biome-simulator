@@ -474,6 +474,7 @@ namespace merutilm::biome {
             }
             if (key == GLFW_KEY_F3) debugOverlay = !debugOverlay;
             if (key == GLFW_KEY_M && !menuOpen && !loading) toggleMap();
+            if (key == GLFW_KEY_C && mapOpen) mapClouds = !mapClouds;
             if (menuOpen || mapOpen) return;
             const double now = rootWindowContext->getWindow()->getTime();
             // events are timed per frame: allow for one more at low frame rates
@@ -519,7 +520,9 @@ namespace merutilm::biome {
                                                                 (settings.graphics.headlamp ? RENDER_HEADLAMP : 0u) |
                                                                 (settings.graphics.shadows ? 0u : RENDER_NO_SHADOWS) |
                                                                 (settings.graphics.waterReflections ? 0u : RENDER_NO_REFLECTIONS) |
-                                                                (settings.world.weather == SimSettings::World::Weather::FOG ? RENDER_WEATHER_FOG : 0u)),
+                                                                (settings.world.weather == SimSettings::World::Weather::FOG ? RENDER_WEATHER_FOG : 0u) |
+                                                                (settings.world.weather == SimSettings::World::Weather::CYCLE ? RENDER_FRONTS : 0u) |
+                                                                (settings.world.weather == SimSettings::World::Weather::STORM ? RENDER_STORM_EVERYWHERE : 0u)),
                                              packWeather(settings.graphics.lightShafts ? settings.graphics.lightShaftStrength : 0.0f,
                                                          weather.getLevel(), weather.getWetness()))};
     }
@@ -590,7 +593,7 @@ namespace merutilm::biome {
         glm::dvec3 sole = camera.position;
         sole.y -= settings.controls.eyeHeight;
         const bool walking = settings.controls.walk && !airborne;
-        const std::optional<Footsteps::Step> step = footsteps.update(sole, camera.yaw, walking, dt);
+        const std::optional<Footsteps::Step> step = footsteps.update(sole, camera.yaw, walking, gait.interval, dt);
         if (!step || (cameraFlags & CAMERA_IN_WATER)) return;
         const bool underground = cameraDepth > 3.0;
         if (step->heard) sounds.step(*step, Footsteps::groundAt(glm::vec3(step->at), streamer->getSeed(), underground));
@@ -714,13 +717,18 @@ namespace merutilm::biome {
         verticalSpeed = 0;
     }
 
+    Gait BiomeSimApp::chooseGait() const {
+        const vkh::PlatformWindow &window = *rootWindowContext->getWindow();
+        if (settings.controls.walk && window.isKeyPressed(GLFW_KEY_LEFT_CONTROL)) return STROLL;
+        return window.isKeyPressed(GLFW_KEY_W) && window.isKeyPressed(GLFW_KEY_LEFT_SHIFT) ? RUN : WALK;
+    }
+
     void BiomeSimApp::moveCamera(const float dt) {
         vkh::PlatformWindow &window = *rootWindowContext->getWindow();
         const bool forward = window.isKeyPressed(GLFW_KEY_W);
-        const bool descend = window.isKeyPressed(GLFW_KEY_LEFT_CONTROL); // sneak (walking) / descend (flying)
-        const bool sneak = settings.controls.walk && descend;
-        const bool sprint = forward && !sneak && window.isKeyPressed(GLFW_KEY_LEFT_SHIFT);
-        const float pace = settings.controls.moveSpeed * (sprint ? 4.0f : sneak ? 0.3f : 1.0f);
+        const bool descend = window.isKeyPressed(GLFW_KEY_LEFT_CONTROL); // stroll (walking) / descend (flying)
+        gait = chooseGait();
+        const float pace = settings.controls.moveSpeed * gait.pace;
         // horizontal in both modes: looking up or down does not change the height
         const glm::dvec3 f = {std::sin(camera.yaw), 0.0, std::cos(camera.yaw)};
         const glm::dvec3 r = glm::cross(f, glm::dvec3(0, 1, 0));
@@ -744,7 +752,7 @@ namespace merutilm::biome {
         const double seconds = std::max(static_cast<double>(dt), 1e-4);
         const glm::dvec2 wanted = glm::dvec2(delta.x, delta.z) / seconds;
         if (settings.controls.walk) {
-            const glm::dvec2 way = walkMotion.slide(wanted, airborne, dt);
+            const glm::dvec2 way = walkMotion.slide(wanted, gait.starting, airborne, dt);
             delta = stopAtWalls({way.x, 0.0, way.y});
 
             // a wall takes the speed away
@@ -974,7 +982,7 @@ namespace merutilm::biome {
             moveCamera(dt);
         }
         cameraSpeed = static_cast<float>(glm::distance(before, camera.position)) / std::max(dt, 1e-3f);
-        weather.update(dt, sceneTime, streamer->getSeed(), settings.world.weather);
+        weather.update(dt, sceneTime, streamer->getSeed(), settings.world.weather, glm::vec2(camera.position.x, camera.position.z));
 
         // capture hook: BIOME_SIM_LIGHTNING=<x>,<z>: a bolt that stays
         static const std::optional<glm::vec2> boltPlace = [] {
@@ -982,7 +990,10 @@ namespace merutilm::biome {
             const char *spec = std::getenv("BIOME_SIM_LIGHTNING");
             return spec != nullptr && std::sscanf(spec, "%f,%f", &xz.x, &xz.y) == 2 ? std::optional(xz) : std::nullopt;
         }();
-        lightning.update(dt, sceneTime, streamer->getSeed(), settings.graphics.lightning ? weather.getLevel() : 0.0f, camera.position, boltPlace);
+        const auto stormAt = [this](const glm::vec2 xz) {
+            return settings.graphics.lightning ? WeatherCycle::levelAt(xz, sceneTime, streamer->getSeed(), settings.world.weather) : 0.0f;
+        };
+        lightning.update(dt, sceneTime, streamer->getSeed(), stormAt, camera.position, boltPlace);
         updateCameraMedium();
         updateMist(dt);
         updateFootsteps(dt);
@@ -1027,6 +1038,9 @@ namespace merutilm::biome {
         if (mapOpen) {
             const VkExtent2D extent = rootWindowContext->getSwapchain().getSwapchainExtent();
             renderer->getWorldMap().setView(mapView, {extent.width, extent.height}, streamer->getSeed());
+            const auto choice = settings.world.weather;
+            renderer->getWorldMap().setClouds(mapClouds, static_cast<float>(sceneTime),
+                                              choice == WeatherCycle::Choice::STORM ? weather.getLevel() : choice == WeatherCycle::Choice::CYCLE ? -1.0f : -2.0f);
         }
         {
             PostSettings post;
@@ -1214,6 +1228,10 @@ namespace merutilm::biome {
             const ui::MapActions actions = ui::drawMapScreen(uiContext, mapView,
                                                              {.picture = map.getTexture(),
                                                               .quads = map.getQuads(),
+                                                              .clouds = map.getClouds(),
+                                                              .weatherAt = [this](const glm::vec2 xz) {
+                                                                  return WeatherCycle::describe(xz, sceneTime, streamer->getSeed(), settings.world.weather);
+                                                              },
                                                               .position = {camera.position.x, camera.position.z},
                                                               .yaw = camera.yaw,
                                                               .seed = streamer->getSeed(),

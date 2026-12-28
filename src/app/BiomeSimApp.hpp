@@ -46,6 +46,7 @@ namespace merutilm::biome {
         bool debugOverlay = false;
         bool mapOpen = false;
         MapView mapView = {};
+        bool mapClouds = true;
         ui::MapCursor mapCursor = {};
         std::optional<glm::dvec2> mapTeleport = std::nullopt; // requested place (x, z), see teleportFromMap
         bool quitRequested = false;
@@ -93,6 +94,7 @@ namespace merutilm::biome {
         WeatherCycle weather = {};
         Lightning lightning = {};
         Footsteps footsteps = {};
+        Gait gait = WALK;
         WalkMotion walkMotion = {};
 
         // what is added to the camera while a frame is drawn
@@ -194,6 +196,9 @@ namespace merutilm::biome {
 
         /** Lets the animals around the camera live on; deer leave prints, too. */
         void updateWildlife(float dt);
+
+        /** What the keys ask for. */
+        [[nodiscard]] Gait chooseGait() const;
 
         /** Moves the camera with the steps, until removeSway takes it back. */
         void applySway(float dt);

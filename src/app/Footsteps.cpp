@@ -11,7 +11,7 @@
 
 namespace merutilm::biome {
 
-    std::optional<Footsteps::Step> Footsteps::update(const glm::dvec3 &at, const float yaw, const bool onGround, const float dt) {
+    std::optional<Footsteps::Step> Footsteps::update(const glm::dvec3 &at, const float yaw, const bool onGround, const double interval, const float dt) {
         // m, more in one frame is a teleport
         constexpr double JUMPED = 20.0;
         const glm::dvec2 way = {at.x - last.x, at.z - last.z};
@@ -27,11 +27,13 @@ namespace merutilm::biome {
         const double speed = moved / std::max(static_cast<double>(dt), 1e-3);
         const double stride = 0.7 + 0.14 * speed;
 
-        // steps to hear per s: about 1.5 sneaking, 2 walking, 3 sprinting; between them lie prints without a sound
-        const double cadence = 0.9 + 0.32 * std::sqrt(speed);
-        const double prints = std::max(std::round(speed / stride / cadence), 1.0);
+        // between the steps that are heard lie prints without a sound
+        const double prints = std::max(std::round(speed * interval / stride), 1.0);
+
+        // whoever hardly moves, as while stopping, makes fewer steps
+        const double pace = std::min(speed / 2.0, 1.0);
         const double before = gait;
-        gait = landed ? std::floor(gait) + 1.0 : gait + moved / (stride * prints);
+        gait = landed ? std::floor(gait) + 1.0 : gait + pace * dt / interval;
         const bool heard = std::floor(gait) > std::floor(before);
         if (!heard && std::floor(gait * prints) == std::floor(before * prints)) return std::nullopt;
         left = !left;

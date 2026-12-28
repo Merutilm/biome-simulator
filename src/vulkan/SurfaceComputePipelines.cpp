@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "SurfaceComputePipelines.hpp"
@@ -109,5 +110,35 @@ namespace merutilm::biome {
     void CPCWorldMap::setTile(const WorldMapPush &tile) {
         push->getHostObject().set<WorldMapPush>(PUSH_AREA, tile);
         setGroupCount({MapLayer::TILE / 8, MapLayer::TILE / 8, 1});
+    }
+
+    // ---------------- clouds over the map ----------------
+
+    void CPCMapClouds::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<MapCloudsPush>(PUSH_SKY);
+        push = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_COMPUTE_BIT, std::move(host));
+        manager.appendPushConstantManager(push.get());
+    }
+
+    void CPCMapClouds::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        manager.appendStorageImage(0, VK_SHADER_STAGE_COMPUTE_BIT, std::make_unique<vkh::StorageImage>(wc.core, false));
+        manager.appendExternSSBO(1, VK_SHADER_STAGE_COMPUTE_BIT, std::make_unique<vkh::ExternShaderStorage>(engine.getSharedResource().dummyBuffer));
+        appendUniqueDescriptor(SET_OUTPUT, descriptors, std::move(manager));
+    }
+
+    void CPCMapClouds::bindImage(const vkh::ImageContext &picture, const vkh::BufferContext &waterNet) {
+        vkh::Descriptor &descriptor = getDescriptor(SET_OUTPUT);
+        descriptor.get<vkh::StorageImage>(0, 0).setImageContext(picture);
+        descriptor.get<vkh::ExternShaderStorage>(0, 1).context = waterNet;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void CPCMapClouds::setSky(const MapCloudsPush &sky, const glm::ivec2 size) {
+        push->getHostObject().set<MapCloudsPush>(PUSH_SKY, sky);
+        setGroupCount({static_cast<uint32_t>(size.x) / 8, static_cast<uint32_t>(size.y) / 8, 1});
     }
 } // namespace merutilm::biome

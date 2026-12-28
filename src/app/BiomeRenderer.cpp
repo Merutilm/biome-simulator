@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "BiomeRenderer.hpp"
@@ -118,6 +119,8 @@ namespace merutilm::biome {
         cloudShadow->bindImages();
         worldMapPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCWorldMap>(computeConfigurators, engine, wc);
         worldMapPass->bindImage(worldMap->getImage(), worldMap->getWaterNet());
+        mapCloudsPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCMapClouds>(computeConfigurators, engine, wc);
+        mapCloudsPass->bindImage(worldMap->getCloudImage(), worldMap->getWaterNet());
         giPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCGiUpdate>(computeConfigurators, engine, wc);
         framesBuffer = vkh::BufferContext::createContext(
                 wc.core, {.size = FRAME_DATA_STRIDE * vkh::Constants::MAX_FRAMES_IN_FLIGHT,
@@ -255,7 +258,10 @@ namespace merutilm::biome {
         const VkCommandBuffer cbh = wc.getCommandBufferGroup().getCommandBuffer(frameIndex).getCommandBufferHandle();
 
         if (loading || mapOpen) {
-            if (!loading) worldMap->cmdUpdate(cbh, frameIndex, *worldMapPass);
+            if (!loading) {
+                worldMap->cmdUpdate(cbh, frameIndex, *worldMapPass);
+                worldMap->cmdUpdateClouds(cbh, frameIndex, *mapCloudsPass);
+            }
             {
                 // the ImGui pass expects the layout that the present pass leaves
                 vkh::ScopedPipelineBarrierRecorder barrier(cbh);

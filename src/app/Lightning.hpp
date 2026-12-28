@@ -1,16 +1,18 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <glm/glm.hpp>
 #include <optional>
 #include <random>
 
 namespace merutilm::biome {
 
-    /** The lightning of a storm: now and then a strike somewhere around the camera, half a second of flicker. */
+    /** The lightning of the storms around the camera, near and far: now and then a strike, half a second of flicker. */
     class Lightning {
     public:
         struct Strike {
@@ -45,8 +47,8 @@ namespace merutilm::biome {
         /** The newest strike, also after it has faded: its thunder comes later. */
         [[nodiscard]] const std::optional<Strike> &getStrike() const { return strike; }
 
-        /** level: WeatherCycle::getLevel. place (x, z), for the capture hooks: one strike there that never fades. */
-        void update(float dt, double time, uint32_t seed, float level, const glm::dvec3 &camera,
+        /** levelAt: WeatherCycle::levelAt for a place (x, z). place (x, z), for the capture hooks: one strike there that never fades. */
+        void update(float dt, double time, uint32_t seed, const std::function<float(glm::vec2)> &levelAt, const glm::dvec3 &camera,
                     std::optional<glm::vec2> place = std::nullopt);
 
         /** 0 .. 1, brightness of the channel at a time. */

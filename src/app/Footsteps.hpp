@@ -44,10 +44,11 @@ namespace merutilm::biome {
 
     public:
         /**
-         * Once per frame. at: the point of the ground below the camera; onGround: neither flying nor in the air.
+         * Once per frame. at: the point of the ground below the camera; onGround: neither flying nor in the air;
+         * interval: s between two steps that are heard.
          * Returns the step that was made, if any.
          */
-        std::optional<Step> update(const glm::dvec3 &at, float yaw, bool onGround, float dt);
+        std::optional<Step> update(const glm::dvec3 &at, float yaw, bool onGround, double interval, float dt);
 
         [[nodiscard]] double getGait() const { return gait; }
 

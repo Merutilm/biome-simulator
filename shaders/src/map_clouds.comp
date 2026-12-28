@@ -1,0 +1,48 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2026-12-29.
+//
+// The clouds over the map, seen from above: the same ones as in the sky. Alpha: how much they hide.
+
+layout (local_size_x = 8, local_size_y = 8) in;
+
+layout (set = 0, binding = 0, rgba8) uniform writeonly image2D outClouds;
+
+// MapCloudsPush
+layout (push_constant) uniform Push {
+    vec2 corner; // world (x, z) of the first texel
+    float texel; // m
+    uint seed;
+    float time;  // s
+    float storm; // everywhere, < 0: fronts, -2: none
+};
+
+#define WATER_NET_HIDDEN true
+#define WATER_NET_BINDING 1
+#include "density.glsl"
+#include "wind.glsl"
+#include "weather_fields.glsl"
+
+void main() {
+    vec2 xz = corner + (vec2(gl_GlobalInvocationID.xy) + 0.5) * texel;
+    float humidity = climateHumidity(xz, seed);
+    float bad = storm >= 0.0 ? storm : storm > -1.5 ? frontLevel(xz, humidity, time, seed) : 0.0;
+    float fair = clamp(fairCoverage(xz, humidity, time, seed), 0.0, 1.0);
+    float coverage = stormyCoverage(fair, bad);
+
+    // the thickest part of the layer; texels wider than the clouds show their share of the sky
+    float height = mix(CLOUD_BOTTOM, CLOUD_TOP, 0.22);
+    float single = sqrt(cloudDensity(vec3(xz.x, height, xz.y), time, seed, coverage, 1));
+    float share = smoothstep(0.05, 0.80, coverage);
+    float hidden = mix(single, share, smoothstep(300.0, 1500.0, texel));
+    float rain = max(smoothstep(0.40, 0.60, fair), smoothstep(0.3, 0.6, bad));
+
+    // texels wider than the fronts would only show dots
+    hidden *= 1.0 - 0.8 * smoothstep(4000.0, 12000.0, texel);
+
+    vec3 color = mix(vec3(0.95, 0.96, 0.98), vec3(0.50, 0.56, 0.66), rain);
+    color = mix(color, vec3(0.23, 0.25, 0.33), smoothstep(0.6, 1.0, bad));
+    imageStore(outClouds, ivec2(gl_GlobalInvocationID.xy), vec4(color, hidden * mix(0.55, 0.72, rain)));
+}
