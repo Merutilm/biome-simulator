@@ -948,32 +948,129 @@ float oceanFloor(vec2 xz, float inner, uint seed) {
     return seamount(xz, seed) * (1.0 - groove) * inner - depth;
 }
 
-// Volcanoes of the volcanic zones: at most one per square of the lakes, in those without a lake; 600 - 1300 m high with a
-// crater, ravines run down their flanks.
-float volcanoRelief(vec2 xz, uint seed) {
+// m, side of the squares that hold one large volcano each at most
+const float VOLCANO_CELL = 11000.0;
+
+/** 0 .. 1 from some bits of a random number. */
+float diceShare(uint dice, uint shift, uint mask) {
+    return float((dice >> shift) & mask) / float(mask);
+}
+
+/** m from a point to the nearest lake that may lie around it, at most VOLCANO_CELL. */
+float roomBesideLakes(vec2 xz, uint seed) {
     ivec2 own = ivec2(floor(xz / LAKE_CELL));
-    float uneven = 1.0 + 0.12 * gradientNoise(vec3(xz / 1300.0, 40.5), seed + 180u);
-    float highest = 0.0;
+    float room = VOLCANO_CELL;
     [[dont_unroll]] for (int i = 0; i < 9; ++i) {
-        ivec2 cell = own + ivec2(i % 3 - 1, i / 3 - 1);
-        bool lake = (hashLattice(ivec3(cell.x, 9, cell.y), seed + 95u) & 255u) < 128u;
-        uint h = hashLattice(ivec3(cell.x, 14, cell.y), seed + 180u);
-        vec2 shift = vec2(float(h & 255u), float((h >> 8) & 255u)) / 255.0;
-        float radius = 2600.0 + 2300.0 * float((h >> 16) & 255u) / 255.0;
-        vec2 o = xz - (vec2(cell) + 0.4 + 0.2 * shift) * LAKE_CELL;
+        vec2 lake;
+        float radius;
+        if (lakeInCell(own + ivec2(i % 3 - 1, i / 3 - 1), seed, lake, radius)) {
+            room = min(room, distance(xz, lake) - 1.6 * radius);
+        }
+    }
+    return room;
+}
+
+/** Middle and radius of the volcano of a square: the one of three random places that is farthest from the lakes. */
+float volcanoPlace(ivec2 square, float widest, uint seed, out vec2 centre) {
+    float room = -1.0;
+    centre = vec2(1e9);
+    [[dont_unroll]] for (int i = 0; i < 3; ++i) {
+        uint h = hashLattice(ivec3(square.x, 32 + i, square.y), seed + 180u);
+        vec2 place = (vec2(square) + vec2(diceShare(h, 0u, 1023u), diceShare(h, 10u, 1023u))) * VOLCANO_CELL;
+        float beside = roomBesideLakes(place, seed) / 1.3;
+
+        // far enough is enough: the first of those
+        if (beside > room && room < widest) {
+            room = beside;
+            centre = place;
+        }
+    }
+    return min(room, widest);
+}
+
+/**
+ * The large volcanoes: at most one per square, anywhere in it, few where the crowd is thin. Two random numbers of its own
+ * make each one a wide shield or a steep cone, round or long, with a small crater or a caldera whose rim may have fallen on
+ * one side, and give it its own ravines. Up to 1200 m high; none reaches a lake.
+ */
+float greatVolcanoRelief(vec2 xz, uint seed) {
+    float crowd = clamp(0.75 + 0.6 * gradientNoise(vec3(xz / 34000.0, 40.5), seed + 180u), 0.5, 1.0);
+    float uneven = 0.14 * gradientNoise(vec3(xz / 1100.0, 40.5), seed + 180u);
+
+    // no foot is wider than half a square: only the four nearest squares reach here
+    ivec2 first = ivec2(floor(xz / VOLCANO_CELL - 0.5));
+    float highest = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 4; ++i) {
+        ivec2 square = first + ivec2(i & 1, i >> 1);
+        uint h = hashLattice(ivec3(square.x, 14, square.y), seed + 180u);
+        uint k = hashLattice(ivec3(square.x, 29, square.y), seed + 180u);
+        float chance = diceShare(h, 20u, 1023u);
+        vec2 centre = vec2(1e9);
+        float radius = chance < crowd ? volcanoPlace(square, 1900.0 + 2300.0 * diceShare(k, 0u, 255u), seed, centre) : 0.0;
+        vec2 o = xz - centre;
         float away = length(o);
-        float r = away * uneven / radius;
-        if (!lake && (h >> 30) != 0u && r < 1.0) {
-            const float CRATER = 0.075;
-            vec2 side = o / max(away, 1.0) * 5.5;
-            float ravine = abs(gradientNoise(vec3(side, 41.5 + 3.0 * r), h));
-            float cone = 1.0 - max(r, CRATER);
-            float crater = 0.15 * (1.0 - smoothstep(0.0, CRATER, r));
-            float flank = 0.35 * (ravine - 0.2) * smoothstep(CRATER, 0.35, r) * cone;
-            highest = max(highest, 0.27 * radius * (cone * sqrt(cone) - crater + flank));
+        if (radius > 800.0 && away < 0.5 * VOLCANO_CELL) {
+            float form = diceShare(k, 8u, 63u), wide = diceShare(k, 14u, 63u);
+
+            // the direction of the long axis is also that of the fallen side
+            float angle = 6.2831853 * diceShare(k, 20u, 63u), stretch = 1.0 + 0.8 * diceShare(k, 26u, 63u);
+            vec2 along = vec2(cos(angle), sin(angle));
+            vec2 q = vec2(dot(o, along), (o.y * along.x - o.x * along.y) * stretch);
+            vec2 side = o / max(away, 1.0);
+            float lobes = clamp(1.0 + 0.45 * gradientNoise(vec3(1.2 * side, 3.5), k) + uneven, 0.75, 1.3);
+            float r = length(q) / (radius * lobes);
+            if (r < 1.0) {
+                float mouth = 0.045 + 0.30 * wide * wide * wide;
+                float bend = 0.45 + 0.45 * form;
+                float cone = 1.0 - max(r, mouth);
+
+                // m; a wide crater is a caldera with a level floor
+                float height = (0.12 + 0.17 * form) * radius / sqrt(stretch);
+                float depth = min(0.4 * mouth * radius / stretch, 0.35 * height);
+                float fallen = max(3.0 * diceShare(h, 8u, 15u) - 2.0, 0.0) * smoothstep(0.2, 0.9, dot(side, along)) *
+                                     (1.0 - smoothstep(mouth, 3.5 * mouth, r));
+                float crater = depth * max(1.0 - smoothstep(0.35 * mouth, mouth, r), fallen);
+                float ravine = abs(gradientNoise(vec3(side * (3.0 + 4.5 * diceShare(h, 4u, 15u)), 41.5 + 3.0 * r), h));
+                float flank = (0.10 + 0.32 * diceShare(h, 0u, 15u)) * (ravine - 0.2) * smoothstep(mouth, mouth + 0.3, r) * cone;
+
+                // lower where the crowd thins out: a volcano on that line is not cut in half
+                float grown = smoothstep(0.0, 0.15, crowd - chance);
+                highest = max(highest, grown * (height * (cone * (1.0 - bend + bend * cone) + flank) - crater));
+            }
         }
     }
     return highest;
+}
+
+/** Swarms of small cones of cinders, 30 - 250 m high, each with a random number of its own. */
+float cinderConeRelief(vec2 xz, uint seed) {
+    const float CELL = 2100.0;
+    float swarm = 0.75 * smoothstep(-0.05, 0.4, gradientNoise(vec3(xz / 9000.0, 42.5), seed + 180u));
+    if (swarm <= 0.0) return 0.0;
+    float uneven = 1.0 + 0.3 * gradientNoise(vec3(xz / 600.0, 42.5), seed + 180u);
+    ivec2 first = ivec2(floor(xz / CELL - 0.5));
+    float highest = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 4; ++i) {
+        ivec2 square = first + ivec2(i & 1, i >> 1);
+        uint h = hashLattice(ivec3(square.x, 30, square.y), seed + 180u);
+        vec2 centre = (vec2(square) + vec2(diceShare(h, 0u, 255u), diceShare(h, 8u, 255u))) * CELL;
+        float chance = diceShare(h, 16u, 63u), size = diceShare(h, 22u, 31u), form = diceShare(h, 27u, 31u);
+        float radius = 170.0 + 580.0 * size * size;
+        float r = distance(xz, centre) * uneven / radius;
+        if (chance < swarm && r < 1.0) {
+            float mouth = 0.12 + 0.2 * form;
+            float crater = 0.45 * mouth * (1.0 - smoothstep(0.0, mouth, r));
+            float grown = smoothstep(0.0, 0.15, swarm - chance);
+            highest = max(highest, grown * radius * (0.18 + 0.16 * form) * (1.0 - max(r, mouth) - crater));
+        }
+    }
+    return highest;
+}
+
+/** Volcanoes of the volcanic zones; the small ones stand between and on the feet of the large ones. */
+float volcanoRelief(vec2 xz, uint seed) {
+    float great = greatVolcanoRelief(xz, seed);
+    return great + cinderConeRelief(xz, seed) * (1.0 - smoothstep(150.0, 600.0, great));
 }
 
 // Dunes: winding crests across the wind, gentle on its side and steep in its lee, with small ones on their backs.

@@ -894,34 +894,129 @@ namespace merutilm::biome::calc {
         return seamount(xz, seed) * (1.0f - groove) * inner - depth;
     }
 
-    /**
-     * Volcanoes of the volcanic zones: at most one per square of the lakes, in those without a lake; 600 - 1300 m high with
-     * a crater, ravines run down their flanks.
-     */
-    inline float volcano_relief(const glm::vec2 xz, const uint32_t seed) {
+    // m, side of the squares that hold one large volcano each at most
+    inline constexpr float VOLCANO_CELL = 11000.0f;
+
+    /** 0 .. 1 from some bits of a random number. */
+    inline float dice_share(const uint32_t dice, const uint32_t shift, const uint32_t mask) {
+        return static_cast<float>((dice >> shift) & mask) / static_cast<float>(mask);
+    }
+
+    /** m from a point to the nearest lake that may lie around it, at most VOLCANO_CELL. */
+    inline float room_beside_lakes(const glm::vec2 xz, const uint32_t seed) {
         const glm::ivec2 own = glm::ivec2(glm::floor(xz / LAKE_CELL));
-        const float uneven = 1.0f + 0.12f * gradient_noise(glm::vec3(xz / 1300.0f, 40.5f), seed + 180u);
-        float highest = 0.0f;
+        float room = VOLCANO_CELL;
         for (int i = 0; i < 9; ++i) {
-            const glm::ivec2 cell = own + glm::ivec2(i % 3 - 1, i / 3 - 1);
-            const bool lake = (hash_lattice({cell.x, 9, cell.y}, seed + 95u) & 255u) < 128u;
-            const uint32_t h = hash_lattice({cell.x, 14, cell.y}, seed + 180u);
-            const glm::vec2 shift = glm::vec2(static_cast<float>(h & 255u), static_cast<float>((h >> 8) & 255u)) / 255.0f;
-            const float radius = 2600.0f + 2300.0f * static_cast<float>((h >> 16) & 255u) / 255.0f;
-            const glm::vec2 o = xz - (glm::vec2(cell) + 0.4f + 0.2f * shift) * LAKE_CELL;
-            const float distance = glm::length(o);
-            const float r = distance * uneven / radius;
-            if (!lake && (h >> 30) != 0u && r < 1.0f) {
-                constexpr float CRATER = 0.075f;
-                const glm::vec2 side = o / std::max(distance, 1.0f) * 5.5f;
-                const float ravine = std::abs(gradient_noise(glm::vec3(side, 41.5f + 3.0f * r), h));
-                const float cone = 1.0f - std::max(r, CRATER);
-                const float crater = 0.15f * (1.0f - glm::smoothstep(0.0f, CRATER, r));
-                const float flank = 0.35f * (ravine - 0.2f) * glm::smoothstep(CRATER, 0.35f, r) * cone;
-                highest = std::max(highest, 0.27f * radius * (cone * std::sqrt(cone) - crater + flank));
+            glm::vec2 lake;
+            float radius;
+            if (lake_in_cell(own + glm::ivec2(i % 3 - 1, i / 3 - 1), seed, lake, radius)) {
+                room = std::min(room, glm::distance(xz, lake) - 1.6f * radius);
+            }
+        }
+        return room;
+    }
+
+    /** Middle and radius of the volcano of a square: the one of three random places that is farthest from the lakes. */
+    inline float volcano_place(const glm::ivec2 square, const float widest, const uint32_t seed, glm::vec2 &centre) {
+        float room = -1.0f;
+        centre = glm::vec2(1e9f);
+        for (int i = 0; i < 3; ++i) {
+            const uint32_t h = hash_lattice({square.x, 32 + i, square.y}, seed + 180u);
+            const glm::vec2 place = (glm::vec2(square) + glm::vec2(dice_share(h, 0u, 1023u), dice_share(h, 10u, 1023u))) * VOLCANO_CELL;
+            const float beside = room_beside_lakes(place, seed) / 1.3f;
+
+            // far enough is enough: the first of those
+            if (beside > room && room < widest) {
+                room = beside;
+                centre = place;
+            }
+        }
+        return std::min(room, widest);
+    }
+
+    /**
+     * The large volcanoes: at most one per square, anywhere in it, few where the crowd is thin. Two random numbers of its own
+     * make each one a wide shield or a steep cone, round or long, with a small crater or a caldera whose rim may have fallen on
+     * one side, and give it its own ravines. Up to 1200 m high; none reaches a lake.
+     */
+    inline float great_volcano_relief(const glm::vec2 xz, const uint32_t seed) {
+        const float crowd = glm::clamp(0.75f + 0.6f * gradient_noise(glm::vec3(xz / 34000.0f, 40.5f), seed + 180u), 0.5f, 1.0f);
+        const float uneven = 0.14f * gradient_noise(glm::vec3(xz / 1100.0f, 40.5f), seed + 180u);
+
+        // no foot is wider than half a square: only the four nearest squares reach here
+        const glm::ivec2 first = glm::ivec2(glm::floor(xz / VOLCANO_CELL - 0.5f));
+        float highest = 0.0f;
+        for (int i = 0; i < 4; ++i) {
+            const glm::ivec2 square = first + glm::ivec2(i & 1, i >> 1);
+            const uint32_t h = hash_lattice({square.x, 14, square.y}, seed + 180u);
+            const uint32_t k = hash_lattice({square.x, 29, square.y}, seed + 180u);
+            const float chance = dice_share(h, 20u, 1023u);
+            glm::vec2 centre = glm::vec2(1e9f);
+            const float radius = chance < crowd ? volcano_place(square, 1900.0f + 2300.0f * dice_share(k, 0u, 255u), seed, centre) : 0.0f;
+            const glm::vec2 o = xz - centre;
+            const float away = glm::length(o);
+            if (radius > 800.0f && away < 0.5f * VOLCANO_CELL) {
+                const float form = dice_share(k, 8u, 63u), wide = dice_share(k, 14u, 63u);
+
+                // the direction of the long axis is also that of the fallen side
+                const float angle = 6.2831853f * dice_share(k, 20u, 63u), stretch = 1.0f + 0.8f * dice_share(k, 26u, 63u);
+                const glm::vec2 along = {std::cos(angle), std::sin(angle)};
+                const glm::vec2 q = {glm::dot(o, along), (o.y * along.x - o.x * along.y) * stretch};
+                const glm::vec2 side = o / std::max(away, 1.0f);
+                const float lobes = glm::clamp(1.0f + 0.45f * gradient_noise(glm::vec3(1.2f * side, 3.5f), k) + uneven, 0.75f, 1.3f);
+                const float r = glm::length(q) / (radius * lobes);
+                if (r < 1.0f) {
+                    const float mouth = 0.045f + 0.30f * wide * wide * wide;
+                    const float bend = 0.45f + 0.45f * form;
+                    const float cone = 1.0f - std::max(r, mouth);
+
+                    // m; a wide crater is a caldera with a level floor
+                    const float height = (0.12f + 0.17f * form) * radius / std::sqrt(stretch);
+                    const float depth = std::min(0.4f * mouth * radius / stretch, 0.35f * height);
+                    const float fallen = std::max(3.0f * dice_share(h, 8u, 15u) - 2.0f, 0.0f) * glm::smoothstep(0.2f, 0.9f, glm::dot(side, along)) *
+                                         (1.0f - glm::smoothstep(mouth, 3.5f * mouth, r));
+                    const float crater = depth * std::max(1.0f - glm::smoothstep(0.35f * mouth, mouth, r), fallen);
+                    const float ravine = std::abs(gradient_noise(glm::vec3(side * (3.0f + 4.5f * dice_share(h, 4u, 15u)), 41.5f + 3.0f * r), h));
+                    const float flank = (0.10f + 0.32f * dice_share(h, 0u, 15u)) * (ravine - 0.2f) * glm::smoothstep(mouth, mouth + 0.3f, r) * cone;
+
+                    // lower where the crowd thins out: a volcano on that line is not cut in half
+                    const float grown = glm::smoothstep(0.0f, 0.15f, crowd - chance);
+                    highest = std::max(highest, grown * (height * (cone * (1.0f - bend + bend * cone) + flank) - crater));
+                }
             }
         }
         return highest;
+    }
+
+    /** Swarms of small cones of cinders, 30 - 250 m high, each with a random number of its own. */
+    inline float cinder_cone_relief(const glm::vec2 xz, const uint32_t seed) {
+        constexpr float CELL = 2100.0f;
+        const float swarm = 0.75f * glm::smoothstep(-0.05f, 0.4f, gradient_noise(glm::vec3(xz / 9000.0f, 42.5f), seed + 180u));
+        if (swarm <= 0.0f) return 0.0f;
+        const float uneven = 1.0f + 0.3f * gradient_noise(glm::vec3(xz / 600.0f, 42.5f), seed + 180u);
+        const glm::ivec2 first = glm::ivec2(glm::floor(xz / CELL - 0.5f));
+        float highest = 0.0f;
+        for (int i = 0; i < 4; ++i) {
+            const glm::ivec2 square = first + glm::ivec2(i & 1, i >> 1);
+            const uint32_t h = hash_lattice({square.x, 30, square.y}, seed + 180u);
+            const glm::vec2 centre = (glm::vec2(square) + glm::vec2(dice_share(h, 0u, 255u), dice_share(h, 8u, 255u))) * CELL;
+            const float chance = dice_share(h, 16u, 63u), size = dice_share(h, 22u, 31u), form = dice_share(h, 27u, 31u);
+            const float radius = 170.0f + 580.0f * size * size;
+            const float r = glm::distance(xz, centre) * uneven / radius;
+            if (chance < swarm && r < 1.0f) {
+                const float mouth = 0.12f + 0.2f * form;
+                const float crater = 0.45f * mouth * (1.0f - glm::smoothstep(0.0f, mouth, r));
+                const float grown = glm::smoothstep(0.0f, 0.15f, swarm - chance);
+                highest = std::max(highest, grown * radius * (0.18f + 0.16f * form) * (1.0f - std::max(r, mouth) - crater));
+            }
+        }
+        return highest;
+    }
+
+    /** Volcanoes of the volcanic zones; the small ones stand between and on the feet of the large ones. */
+    inline float volcano_relief(const glm::vec2 xz, const uint32_t seed) {
+        const float great = great_volcano_relief(xz, seed);
+        return great + cinder_cone_relief(xz, seed) * (1.0f - glm::smoothstep(150.0f, 600.0f, great));
     }
 
     /** Dunes: winding crests across the wind, gentle on its side and steep in its lee, with small ones on their backs. */
@@ -981,7 +1076,7 @@ namespace merutilm::biome::calc {
             case Biome::CANYON: return std::min(3.0f * distance, 230.0f);
             case Biome::DUNES: return std::min(0.8f * distance, 76.0f);
             case Biome::TERRACE_STEPPE: return std::min(1.2f * distance, 44.0f);
-            case Biome::VOLCANIC: return std::min(1.2f * distance, 700.0f);
+            case Biome::VOLCANIC: return std::min(1.4f * distance, 1000.0f);
             default: return 0.0f;
         }
     }
