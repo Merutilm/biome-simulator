@@ -74,13 +74,13 @@ namespace merutilm::biome {
             float yaw;
         };
 
-        static constexpr size_t MAX_DEER = 40;
-        static constexpr size_t MAX_BIRDS = 180;
+        static constexpr size_t MAX_DEER = 130;
+        static constexpr size_t MAX_BIRDS = 420;
         static constexpr size_t MAX_FISH = 240;
 
         // m, from the camera to a home; farther away by a quarter they are forgotten
-        static constexpr float DEER_REACH = 340.0f;
-        static constexpr float BIRD_REACH = 900.0f;
+        static constexpr float DEER_REACH = 170.0f;
+        static constexpr float BIRD_REACH = 300.0f;
         static constexpr float FISH_REACH = 75.0f;
 
     private:

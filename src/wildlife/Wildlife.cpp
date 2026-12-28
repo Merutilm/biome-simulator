@@ -18,7 +18,7 @@ namespace merutilm::biome {
         constexpr double TWO_PI = 6.283185307179586;
 
         // m, edge of the cells: deer, birds, fish
-        constexpr std::array<float, 3> CELL = {230.0f, 520.0f, 42.0f};
+        constexpr std::array<float, 3> CELL = {62.0f, 95.0f, 34.0f};
         constexpr std::array<float, 3> REACH = {Wildlife::DEER_REACH, Wildlife::BIRD_REACH, Wildlife::FISH_REACH};
 
         /** The k-th random share (0 .. 1) of a group. */
@@ -101,13 +101,24 @@ namespace merutilm::biome {
         const auto k = static_cast<uint32_t>(kind);
         Group group = {.cell = cell, .kind = kind, .dice = calc::hash_lattice({cell.x, 101 + static_cast<int>(k), cell.y}, seed + 940u)};
         const uint32_t dice = group.dice;
-        const glm::dvec2 xz = (glm::dvec2(cell) + 0.2 + 0.6 * glm::dvec2(part(dice, 0), part(dice, 1))) * static_cast<double>(CELL[k]);
-        const auto x = static_cast<float>(xz.x), z = static_cast<float>(xz.y);
+        glm::dvec2 xz = (glm::dvec2(cell) + 0.2 + 0.6 * glm::dvec2(part(dice, 0), part(dice, 1))) * static_cast<double>(CELL[k]);
         const float luck = part(dice, 2);
 
         // most cells are empty: these need no look at the land
-        constexpr std::array<float, 3> CHANCE = {0.45f, 0.6f, 0.8f};
+        constexpr std::array<float, 3> CHANCE = {0.65f, 0.6f, 0.85f};
         if (luck > CHANCE[k]) return group;
+        if (kind == AnimalKind::DEER) {
+            // a herd likes a rise with a view: there one sees it, too, and not only the grass around it
+            const auto heightAt = [&](const glm::dvec2 at) { return calc::surface_height(static_cast<float>(at.x), static_cast<float>(at.y), seed); };
+            float highest = heightAt(xz);
+            for (int i = 0; i < 6; ++i) {
+                const glm::dvec2 other = (glm::dvec2(cell) + glm::dvec2(part(dice, 30 + 2 * i), part(dice, 31 + 2 * i))) * static_cast<double>(CELL[k]);
+                const float height = heightAt(other);
+                if (height > highest) xz = other;
+                highest = std::max(highest, height);
+            }
+        }
+        const auto x = static_cast<float>(xz.x), z = static_cast<float>(xz.y);
         const calc::TerrainColumn column = calc::terrain_column({x, z}, seed);
         const float ground = calc::surface_height(column, seed);
         group.home = {xz.x, ground, xz.y};
@@ -117,9 +128,20 @@ namespace merutilm::biome {
             group.species = sample.temperature > 19.0f && ground > -45.0f ? Species::REEF_FISH : Species::SEA_FISH;
             group.count = 14 + static_cast<uint32_t>(40.0f * part(dice, 3) * part(dice, 3));
 
+            // the bed rises somewhere on their round: over its highest place they still have to fit
+            float bed = ground;
+            for (int i = 0; i < 8; ++i) {
+                const float a = 0.785398f * static_cast<float>(i), around = i % 2 == 0 ? 12.0f : 7.0f;
+                bed = std::max(bed, calc::surface_height(x + around * std::sin(a), z + around * std::cos(a), seed));
+            }
+            if (bed > -3.5f) {
+                group.species = Species::NONE;
+                return group;
+            }
+
             // m above the bed, at least 1.5 below the waves
-            const double room = std::max(-static_cast<double>(ground) - 2.5, 0.5);
-            group.home.y = ground + 1.0 + (std::min(room, 14.0) - 0.5) * part(dice, 4);
+            const double room = std::max(-static_cast<double>(bed) - 3.0, 0.5);
+            group.home.y = bed + 1.5 + (std::min(room, 14.0) - 0.5) * part(dice, 4);
             return group;
         }
         if (kind == AnimalKind::BIRD) {
@@ -130,26 +152,28 @@ namespace merutilm::biome {
             if (coast || ground < 0.0f) {
                 group.species = Species::GULL;
                 group.count = 5 + static_cast<uint32_t>(9.0f * part(dice, 5));
-            } else if (drawn < 0.22f) {
+            } else if (drawn < 0.12f) {
                 group.species = Species::EAGLE;
                 group.count = 1 + static_cast<uint32_t>(1.6f * part(dice, 5));
-            } else if (drawn < 0.45f) {
+            } else if (drawn < 0.28f) {
                 group.species = Species::GOOSE;
                 group.count = 7 + static_cast<uint32_t>(12.0f * part(dice, 5));
             } else {
                 group.species = Species::SONGBIRD;
-                group.count = 16 + static_cast<uint32_t>(36.0f * part(dice, 5));
+
+                // many small ones or a few as large as crows
+                group.count = 5 + static_cast<uint32_t>((40.0f - 30.0f * part(dice, 23)) * part(dice, 5));
             }
 
             // above every hill along the loop
-            const float loop = group.species == Species::GOOSE ? 380.0f : 110.0f;
+            const float loop = group.species == Species::GOOSE ? 380.0f : group.species == Species::SONGBIRD ? 62.0f : 110.0f;
             float highest = std::max(ground, 0.0f);
             for (int i = 0; i < 8; ++i) {
                 const auto a = static_cast<float>(TWO_PI * i / 8.0);
                 highest = std::max(highest, calc::surface_height(x + loop * std::sin(a), z + loop * std::cos(a), seed));
             }
-            const float lowest = group.species == Species::GOOSE ? 90.0f : group.species == Species::EAGLE ? 60.0f : 24.0f;
-            group.home.y = highest + lowest + 45.0f * part(dice, 6);
+            const float lowest = group.species == Species::GOOSE ? 55.0f : group.species == Species::EAGLE ? 45.0f : group.species == Species::GULL ? 17.0f : 12.0f;
+            group.home.y = highest + lowest + (group.species == Species::SONGBIRD ? 12.0f : 45.0f) * part(dice, 6);
             return group;
         }
 
@@ -167,6 +191,10 @@ namespace merutilm::biome {
             case Biome::HEATH:
             case Biome::LAVENDER:
             case Biome::GINKGO:
+            case Biome::BAMBOO:
+            case Biome::RAINFOREST:
+            case Biome::CLOUD_FOREST:
+            case Biome::SWAMP:
             case Biome::REDWOOD:
             case Biome::TERRACE_STEPPE:
             case Biome::TEMPERATE_RAINFOREST: group.species = Species::DEER; break;
@@ -178,6 +206,11 @@ namespace merutilm::biome {
             case Biome::SAVANNA:
             case Biome::RED_SAVANNA:
             case Biome::BAOBAB:
+            case Biome::DESERT:
+            case Biome::CACTUS_DESERT:
+            case Biome::MEDITERRANEAN:
+            case Biome::ALPINE:
+            case Biome::KARST:
             case Biome::DRY_FOREST: group.species = Species::ANTELOPE; break;
             default: return group;
         }
@@ -185,15 +218,20 @@ namespace merutilm::biome {
         for (uint32_t i = 0; i < group.count; ++i) {
             const int key = 20 + 5 * static_cast<int>(i);
             const double angle = TWO_PI * part(dice, key), distance = 3.0 + 13.0 * part(dice, key + 1);
-            group.herd.push_back({.at = xz + distance * glm::dvec2(std::sin(angle), std::cos(angle)),
+            const glm::dvec2 at = xz + distance * glm::dvec2(std::sin(angle), std::cos(angle));
+
+            // none of them stands in the water
+            const float below = calc::surface_height(static_cast<float>(at.x), static_cast<float>(at.y), seed);
+            const bool dry = below > 1.0f;
+            if (dry) group.herd.push_back({.at = at,
                                   .yaw = 6.2831853f * part(dice, key + 2),
                                   .head = part(dice, key + 3) < 0.6f ? 1.0f : 0.0f,
                                   .pause = 4.0f * part(dice, key + 4),
                                   .dice = calc::hash_lattice({static_cast<int>(i), 5, 9}, dice)});
-            Deer &deer = group.herd.back();
+        }
+        for (Deer &deer: group.herd) {
             deer.wantedYaw = deer.yaw;
             deer.wantedHead = deer.head;
-            deer.ground = ground;
         }
         return group;
     }
@@ -208,7 +246,7 @@ namespace merutilm::biome {
         }
 
         // someone who sneaks up gets closer than someone who runs
-        const float shy = glm::mix(9.0f, 45.0f, glm::smoothstep(2.0f, 14.0f, around.speed));
+        const float shy = glm::mix(5.0f, 24.0f, glm::smoothstep(4.0f, 45.0f, around.speed));
         if (nearest < shy && group.alarm <= 0.0f && !group.herd.empty()) bark = group.herd.front().at;
         if (nearest < shy) group.alarm = std::max(group.alarm, 4.0f + 4.0f * share());
         group.alarm = std::max(group.alarm - dt, 0.0f);
@@ -268,7 +306,10 @@ namespace merutilm::biome {
         }
         deer.at += step;
         deer.walked += static_cast<float>(glm::length(step));
-        if (deer.walked > 0.25f) {
+
+        // far away nobody sees the hooves
+        const float exact = glm::distance(deer.at, eye) < 60.0 ? 0.25f : 0.6f;
+        if (deer.walked > exact) {
             deer.walked = 0.0f;
             const auto heightAt = [&](const glm::dvec2 at) { return calc::surface_height(static_cast<float>(at.x), static_cast<float>(at.y), seed); };
             const float front = heightAt(deer.at + forward * 0.5), behind = heightAt(deer.at - forward * 0.5);
@@ -276,6 +317,7 @@ namespace merutilm::biome {
             // no way through water and up a cliff: it turns
             if (front < 0.6f || std::abs(front - behind) > 1.3f) {
                 deer.at = before;
+                deer.ground = heightAt(before);
                 deer.wantedYaw = wrapped(deer.yaw + 1.9f);
                 deer.pause = 1.5f;
             } else {
@@ -286,7 +328,7 @@ namespace merutilm::biome {
 
         // the faster, the longer the strides
         const float last = deer.phase;
-        deer.phase += deer.speed * dt / glm::mix(1.15f, 3.4f, glm::smoothstep(1.5f, 9.0f, deer.speed));
+        deer.phase += deer.speed * dt / glm::mix(1.5f, 4.4f, glm::smoothstep(1.5f, 9.0f, deer.speed));
         if (std::floor(deer.phase * 2.0f) != std::floor(last * 2.0f)) {
             const double side = std::fmod(deer.phase, 1.0f) < 0.5f ? 0.09 : -0.09;
             prints.push_back({.at = deer.at + glm::dvec2(forward.y, -forward.x) * side, .yaw = deer.yaw});
@@ -309,7 +351,9 @@ namespace merutilm::biome {
                                .phase = deer.phase,
                                .effort = glm::smoothstep(0.0f, 9.0f, deer.speed),
                                .head = deer.head,
-                               .scale = fawn ? 0.62f : 0.9f + 0.25f * age,
+
+                               // the shoulder at 1.1 .. 1.4 m as a red deer or an eland: the grass does not hide it
+                               .scale = fawn ? 0.8f : 1.2f + 0.33f * age,
                                .colour = colour,
                                .stag = !fawn && drawn < (group.species == Species::DEER ? 0.35f : 0.8f),
                                .kind = AnimalKind::DEER});
@@ -321,12 +365,12 @@ namespace merutilm::biome {
         const bool travelling = group.species == Species::GOOSE;
 
         // m/s along the loop
-        const double speed = travelling ? 15.0 : 11.0, wide = travelling ? 260.0 + 120.0 * part(dice, 7) : 45.0 + 60.0 * part(dice, 7);
+        const double speed = travelling ? 15.0 : 11.0, wide = travelling ? 260.0 + 120.0 * part(dice, 7) : 24.0 + 38.0 * part(dice, 7);
         const double turn = (part(dice, 8) < 0.5f ? 1.0 : -1.0) * speed / wide * time + TWO_PI * part(dice, 9);
         const double narrow = wide * (0.55 + 0.4 * part(dice, 10));
         const double lean = TWO_PI * part(dice, 11);
         const glm::dvec2 on = {wide * std::sin(turn), narrow * std::cos(turn) + 0.25 * narrow * std::sin(2.0 * turn)};
-        return {on.x * std::cos(lean) - on.y * std::sin(lean), 9.0 * wander(0.35 * time, dice, 12), on.x * std::sin(lean) + on.y * std::cos(lean)};
+        return {on.x * std::cos(lean) - on.y * std::sin(lean), (travelling ? 9.0 : 3.5) * wander(0.35 * time, dice, 12), on.x * std::sin(lean) + on.y * std::cos(lean)};
     }
 
     glm::dvec3 Wildlife::birdAt(const Group &group, const uint32_t index, const double time) {
@@ -369,8 +413,8 @@ namespace merutilm::biome {
         const auto count = static_cast<uint32_t>(std::min<size_t>(group.count, MAX_BIRDS - taken));
 
         // m from wing to wing, beats per s, the share of the time they flap
-        const float span = group.species == Species::GOOSE ? 1.6f : group.species == Species::GULL ? 1.25f : group.species == Species::EAGLE ? 2.1f : 0.34f;
-        const double beats = group.species == Species::GOOSE ? 3.6 : group.species == Species::GULL ? 2.6 : group.species == Species::EAGLE ? 1.8 : 9.0;
+        const float span = group.species == Species::GOOSE ? 1.6f : group.species == Species::GULL ? 1.25f : group.species == Species::EAGLE ? 2.1f : glm::mix(0.32f, 0.95f, part(group.dice, 23));
+        const double beats = group.species == Species::GOOSE ? 3.6 : group.species == Species::GULL ? 2.6 : group.species == Species::EAGLE ? 1.8 : glm::mix(9.0f, 4.0f, part(group.dice, 23));
         for (uint32_t i = 0; i < count; ++i) {
             constexpr double STEP = 0.08;
             const BirdCall call = group.species == Species::GOOSE ? BirdCall::HONK : group.species == Species::GULL ? BirdCall::GULL : group.species == Species::EAGLE ? BirdCall::EAGLE : BirdCall::SONG;

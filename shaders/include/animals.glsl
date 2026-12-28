@@ -2,6 +2,7 @@
 #define ANIMALS_GLSL
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // The animals of the moment, src/render/AnimalBuffer.hpp. Define ANIMAL_BINDING before including.
 
@@ -19,7 +20,7 @@ layout (std430, set = 0, binding = ANIMAL_BINDING) readonly buffer Animals {
 };
 
 // AnimalBuffer::CAPACITY
-const uint ANIMAL_CAPACITY = 460u;
+const uint ANIMAL_CAPACITY = 790u;
 
 /** m, between the ray from p along the unit vector dir and the line from a to b. */
 float rayToLine(vec3 p, vec3 dir, vec3 a, vec3 b) {
