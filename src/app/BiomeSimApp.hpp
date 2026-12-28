@@ -13,6 +13,7 @@
 #include "Footsteps.hpp"
 #include "Lightning.hpp"
 #include "SimSettings.hpp"
+#include "SoundDirector.hpp"
 #include "WeatherCycle.hpp"
 #include "../terrain/RegionSearch.hpp"
 #include "../wildlife/Wildlife.hpp"
@@ -93,6 +94,7 @@ namespace merutilm::biome {
         Lightning lightning = {};
         Footsteps footsteps = {};
         Wildlife wildlife = {};
+        SoundDirector sounds = {};
 
         // m/s, how fast the camera walks or flies
         float cameraSpeed = 0;
@@ -188,6 +190,9 @@ namespace merutilm::biome {
 
         /** Lets the animals around the camera live on; deer leave prints, too. */
         void updateWildlife(float dt);
+
+        /** What is heard at the camera. */
+        void updateSounds(float dt);
 
         /** How dreamy the light is right now, 0 .. 1: a low sun and mist around the camera, little at noon and at night. */
         [[nodiscard]] float dreamyLight() const;

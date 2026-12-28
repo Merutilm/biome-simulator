@@ -91,7 +91,7 @@ namespace merutilm::biome::ui {
         /** Resolution, distances and what else costs time without changing the look. */
         void drawPerformance(const UiContext &ui, SimSettings::Graphics &graphics, const MenuStatus &status, MenuActions &actions);
 
-        static void drawControls(const UiContext &ui, SimSettings::Controls &controls);
+        static void drawControls(const UiContext &ui, SimSettings::Controls &controls, SimSettings::Sound &sound);
     };
 
     /** F3 overlay: compact, translucent, top right. */

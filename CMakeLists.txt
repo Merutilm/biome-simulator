@@ -19,6 +19,13 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/extern/vulkan-helper/src/vulkan-helper)
 file(GLOB_RECURSE BIOME_SIM_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)
 add_executable(BiomeSim ${BIOME_SIM_SOURCES})
 target_link_libraries(BiomeSim PRIVATE vulkan-helper)
+
+# sound; without it the program is silent
+find_package(ALSA)
+if (ALSA_FOUND)
+    target_link_libraries(BiomeSim PRIVATE ALSA::ALSA)
+    target_compile_definitions(BiomeSim PRIVATE BIOME_SIM_ALSA)
+endif ()
 target_include_directories(BiomeSim PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include
@@ -73,6 +80,9 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/terrain/SmokePlumes.cpp
         ${CMAKE_SOURCE_DIR}/src/app/Lightning.cpp
         ${CMAKE_SOURCE_DIR}/src/app/Footsteps.cpp
+        ${CMAKE_SOURCE_DIR}/src/app/SoundDirector.cpp
+        ${CMAKE_SOURCE_DIR}/src/audio/AudioOutput.cpp
+        ${CMAKE_SOURCE_DIR}/src/audio/SoundScape.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Wildlife.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/Waterfalls.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/CavePlacement.cpp

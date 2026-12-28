@@ -595,6 +595,8 @@ namespace merutilm::biome {
         const bool walking = settings.controls.walk && !airborne;
         const std::optional<Footsteps::Step> step = footsteps.update(sole, camera.yaw, walking, dt);
         if (!step || (cameraFlags & CAMERA_IN_WATER)) return;
+        const bool underground = cameraDepth > 3.0;
+        sounds.step(*step, Footsteps::groundAt(glm::vec3(step->at), streamer->getSeed(), underground));
         renderer->getFootprints().add(step->at.x, step->at.z, step->yaw, step->left ? Footprints::Kind::LEFT : Footprints::Kind::RIGHT,
                                       0.6f + 0.4f * step->strength, static_cast<float>(sceneTime));
     }
@@ -614,6 +616,20 @@ namespace merutilm::biome {
             }
         }
         renderer->setAnimals(wildlife.getAnimals(), camera.position);
+    }
+
+    void BiomeSimApp::updateSounds(const float dt) {
+        const float above = static_cast<float>(camera.position.y) - std::max(surfaceHeight, static_cast<float>(Constants::SEA_LEVEL));
+        sounds.update(dt, sceneTime, streamer->getSeed(),
+                      {.at = camera.position,
+                       .yaw = camera.yaw,
+                       .speed = cameraSpeed,
+                       .depth = static_cast<float>(cameraDepth),
+                       .height = std::max(above, 0.0f),
+                       .sun = sunDirection().y,
+                       .underwater = (cameraFlags & CAMERA_IN_WATER) != 0,
+                       .volume = settings.sound.volume},
+                      {.level = weather.getLevel(), .sea = weather.getSea()}, lightning, wildlife);
     }
 
     float BiomeSimApp::dreamyLight() const {
@@ -897,7 +913,10 @@ namespace merutilm::biome {
             return;
         }
         updateUi(dt);
-        if (!updateLoading()) return;
+        if (!updateLoading()) {
+            sounds.silence();
+            return;
+        }
         if (regenerateRequested) {
             regenerateRequested = false;
             teleportFailed = false;
@@ -943,6 +962,7 @@ namespace merutilm::biome {
         updateMist(dt);
         updateFootsteps(dt);
         updateWildlife(dt);
+        updateSounds(dt);
 
         // capture hook: BIOME_SIM_FAST_LOAD skips rendering while terrain chunks stream (software rasterizers)
         static const bool fastLoad = std::getenv("BIOME_SIM_FAST_LOAD") != nullptr;

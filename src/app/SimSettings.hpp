@@ -66,6 +66,11 @@ namespace merutilm::biome {
             bool colorGrading = true;
         } graphics;
 
+        struct Sound {
+            // 0 off .. 1
+            float volume = 0.7f;
+        } sound;
+
         struct Controls {
             float mouseSensitivity = 1.0f;
             float moveSpeed = 12.0f;  // m/s, x4 sprinting (Shift), x0.3 sneaking (Ctrl)

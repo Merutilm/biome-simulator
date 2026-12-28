@@ -370,6 +370,7 @@ namespace merutilm::biome {
         const double beats = group.species == Species::GOOSE ? 3.6 : group.species == Species::GULL ? 2.6 : group.species == Species::EAGLE ? 1.8 : 9.0;
         for (uint32_t i = 0; i < count; ++i) {
             constexpr double STEP = 0.08;
+            const BirdCall call = group.species == Species::GOOSE ? BirdCall::HONK : group.species == Species::GULL ? BirdCall::GULL : group.species == Species::EAGLE ? BirdCall::EAGLE : BirdCall::SONG;
             const uint32_t dice = calc::hash_lattice({static_cast<int>(i), 7, 2}, group.dice);
             const glm::dvec3 before = birdAt(group, i, time - STEP), now = birdAt(group, i, time), after = birdAt(group, i, time + STEP);
             const glm::dvec3 velocity = (after - before) / (2.0 * STEP), pull = (after - 2.0 * now + before) / (STEP * STEP);
@@ -392,7 +393,8 @@ namespace merutilm::biome {
                                .effort = flaps,
                                .scale = span * (0.9f + 0.2f * part(dice, 17)) * (1.0f - glm::smoothstep(0.7f, 1.0f, group.gone)),
                                .colour = colour,
-                               .kind = AnimalKind::BIRD});
+                               .kind = AnimalKind::BIRD,
+                               .call = call});
         }
     }
 

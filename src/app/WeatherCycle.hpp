@@ -1,9 +1,11 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #pragma once
 #include <cstdint>
+#include <glm/glm.hpp>
 #include "SimSettings.hpp"
 
 namespace merutilm::biome {
@@ -39,6 +41,12 @@ namespace merutilm::biome {
 
         /** What the level moves toward at a time: of three periods one brings clouds, one rain and one a storm. */
         static float target(double time, uint32_t seed);
+
+        /**
+         * How hard it rains or snows at a place, 0 .. 1: precipitation in clouds.glsl. humidity: calc::climate_humidity;
+         * level: getLevel
+         */
+        static float rainAt(glm::vec2 xz, float humidity, float time, uint32_t seed, float level);
 
         /** What the player sees, for the menu. */
         [[nodiscard]] const char *name() const;

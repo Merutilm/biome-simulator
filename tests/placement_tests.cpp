@@ -13,7 +13,9 @@
 #include "terrain/Density.hpp"
 #include "app/Footsteps.hpp"
 #include "app/Lightning.hpp"
+#include "app/SoundDirector.hpp"
 #include "app/WeatherCycle.hpp"
+#include "audio/SoundScape.hpp"
 #include "terrain/RegionSearch.hpp"
 #include "terrain/SeaWaves.hpp"
 #include "terrain/SmokePlumes.hpp"
@@ -402,7 +404,7 @@ namespace {
         check(wide > 10 && wet * 10 > wide * 8, "water above and below the falls");
     }
 
-    /** Smoke stands over the craters with lava, steam where lava meets the sea. */
+    /** Herds, flocks and schools live where they belong. */
     void testWildlife() {
         constexpr uint32_t SEED = 1337;
         constexpr float FRAME = 1.0f / 30.0f;
@@ -807,9 +809,104 @@ namespace {
 } // namespace
 
 /** Without arguments all tests, otherwise only those of one part: number of the part (from 0), number of parts. */
+namespace {
+    /** Loudest sample and mean strength of some seconds of sound. */
+    struct Loudness {
+        float peak = 0;
+        float mean = 0;
+        bool finite = true;
+    };
+
+    Loudness listen(audio::SoundScape &scape, const float seconds) {
+        std::vector<float> samples(2 * static_cast<size_t>(seconds * audio::SAMPLE_RATE));
+        scape.render(samples);
+        Loudness result;
+        double sum = 0;
+        for (const float x: samples) {
+            result.finite = result.finite && std::isfinite(x);
+            result.peak = std::max(result.peak, std::abs(x));
+            sum += static_cast<double>(x) * x;
+        }
+        result.mean = static_cast<float>(std::sqrt(sum / static_cast<double>(samples.size())));
+        return result;
+    }
+
+    /** Every sound is audible, none leaves the range, and with the volume at 0 nothing is left. */
+    void testSounds() {
+        using Kind = audio::SoundEvent::Kind;
+        bool finite = true, audible = true;
+        const auto hear = [&](const char *name, const audio::SoundState &state, const float seconds) {
+            audio::SoundScape scape;
+            scape.set(state);
+            listen(scape, 2.0f);
+            const Loudness loudness = listen(scape, seconds);
+            finite = finite && loudness.finite;
+            if (loudness.mean < 0.002f || loudness.peak > 0.9f) {
+                audible = false;
+                std::printf("       %s: mean %.4f, peak %.3f\n", name, loudness.mean, loudness.peak);
+            }
+            return loudness.mean;
+        };
+        const float breeze = hear("breeze", {.volume = 1, .wind = 0.2f}, 4), gale = hear("gale", {.volume = 1, .wind = 1}, 4);
+        hear("rain", {.volume = 1, .rain = 1}, 4);
+        hear("surf", {.volume = 1, .surf = {1, 0.5f}}, 12);
+        hear("river", {.volume = 1, .river = {1, 0}}, 4);
+        hear("fall", {.volume = 1, .fall = {1, 0}}, 4);
+        hear("cave", {.volume = 1, .cave = 1}, 12);
+        hear("crickets", {.volume = 1, .crickets = 1}, 4);
+        check(audible && finite, "every surrounding sound is audible and within the range");
+        check(gale > 3.0f * breeze, "a gale is much louder than a breeze");
+
+        const auto sound = [&](const audio::SoundEvent &event, const float seconds) {
+            audio::SoundScape scape;
+            scape.set({.volume = 1});
+            listen(scape, 2.0f);
+            scape.play(event);
+            const Loudness loudness = listen(scape, seconds);
+            finite = finite && loudness.finite;
+            return loudness;
+        };
+        bool heard = true;
+        for (const Ground ground: {Ground::SNOW, Ground::SAND, Ground::GRASS, Ground::LEAVES, Ground::ROCK, Ground::WATER}) {
+            heard = heard && sound({.kind = Kind::STEP, .strength = 0.6f, .dice = 3, .ground = ground}, 0.6f).peak > 0.02f;
+        }
+        for (const Kind kind: {Kind::SONG, Kind::HONK, Kind::GULL, Kind::EAGLE}) {
+            heard = heard && sound({.kind = kind, .distance = 20, .dice = 5}, 2).peak > 0.02f;
+        }
+        const Loudness near = sound({.kind = Kind::THUNDER, .distance = 400, .dice = 8}, 9);
+        const Loudness far = sound({.kind = Kind::THUNDER, .distance = 7000, .dice = 8}, 16);
+        check(heard && finite, "steps and calls are audible");
+        check(near.mean > 4.0f * far.mean && far.peak > 0.02f, "near thunder is much louder than far thunder, which is still audible");
+
+        audio::SoundScape scape;
+        scape.set({.volume = 0, .wind = 1, .rain = 1});
+        scape.play({.kind = Kind::THUNDER, .distance = 400});
+        check(listen(scape, 2).peak == 0.0f, "at volume 0 there is silence");
+    }
+
+    /** The land around a point sounds as it should. */
+    void testHearing() {
+        constexpr uint32_t SEED = 1337;
+        const auto fall = nearestWaterfall(SEED, {0.0f, 0.0f}, 80000.0f);
+        const float loud = fall ? glm::length(SoundDirector::look(SEED, fall->lip - 25.0f * fall->upstream).fall) : 0.0f;
+        const float gone = fall ? glm::length(SoundDirector::look(SEED, fall->lip + 5000.0f * fall->upstream).fall) : 1.0f;
+
+        // from the sea to the land: somewhere between lies the shore
+        const glm::vec2 water = {151292.0f, -30633.0f};
+        float surf = 0;
+        for (int i = 0; i < 160; ++i) surf = std::max(surf, glm::length(SoundDirector::look(SEED, water + glm::vec2(25.0f * static_cast<float>(i), 0.0f)).surf));
+        const auto started = std::chrono::steady_clock::now();
+        for (int i = 0; i < 50; ++i) SoundDirector::look(SEED, water + glm::vec2(0.0f, 40.0f * static_cast<float>(i)));
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() / 50.0;
+        std::printf("       waterfall %.2f, 5 km away %.2f, loudest shore %.2f, %.2f ms per look\n", loud, gone, surf, ms);
+        check(loud > 0.3f && gone < loud, "a waterfall is loud beside it");
+        check(surf > 0.3f, "the shore has surf");
+    }
+} // namespace
+
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWildlife};
+                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWildlife, testSounds, testHearing};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);

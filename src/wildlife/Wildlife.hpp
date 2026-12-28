@@ -15,6 +15,8 @@ namespace merutilm::biome {
 
     enum class AnimalKind : uint32_t { DEER, BIRD, FISH };
 
+    enum class BirdCall : uint32_t { NONE, SONG, HONK, GULL, EAGLE };
+
     /** One animal as it is drawn. */
     struct Animal {
         // deer: between the hooves on the ground; birds and fish: their middle
@@ -42,6 +44,7 @@ namespace merutilm::biome {
         // with antlers
         bool stag = false;
         AnimalKind kind = AnimalKind::DEER;
+        BirdCall call = BirdCall::NONE;
     };
 
     /** What the animals notice of the world around the camera. */

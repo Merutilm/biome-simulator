@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 
 #include "WeatherCycle.hpp"
@@ -8,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <glm/glm.hpp>
+#include "terrain/Density.hpp"
 
 namespace merutilm::biome {
 
@@ -37,6 +39,16 @@ namespace merutilm::biome {
         const uint32_t turn = (order & 1u) != 0u ? index % 3u : 2u - index % 3u;
         const float peak = PEAKS[(turn + (order >> 1)) % 3u];
         return peak * glm::smoothstep(0.35f, 0.5f, phase) * (1.0f - glm::smoothstep(0.85f, 1.0f, phase));
+    }
+
+    float WeatherCycle::rainAt(const glm::vec2 xz, const float humidity, const float time, const uint32_t seed, const float level) {
+        // cloudWind, WIND_DIRECTION
+        const glm::vec2 drift = -11.7f * time * glm::vec2(0.8f, 0.6f) * 0.6f;
+        const float shower = glm::smoothstep(0.26f, 0.40f, calc::gradient_noise({(xz + drift) / 9000.0f, time / 1500.0f}, seed + 302u)) *
+                             glm::smoothstep(0.02f, 0.15f, humidity);
+        const float cover = calc::fbm({(xz + drift) / 22000.0f, 0.3f}, 3, seed + 301u);
+        const float coverage = glm::mix(glm::clamp(-0.3f + 0.35f * humidity + 0.55f * cover, 0.0f, 0.55f), 0.6f, shower);
+        return std::max(glm::smoothstep(0.47f, 0.55f, coverage), glm::smoothstep(0.3f, 0.6f, level));
     }
 
     const char *WeatherCycle::name() const {

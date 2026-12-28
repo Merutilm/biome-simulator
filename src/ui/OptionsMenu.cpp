@@ -61,7 +61,7 @@ namespace merutilm::biome::ui {
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                              (open ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoInputs));
 
-        constexpr std::array<const char *, 5> TABS = {"시간", "월드", "이동", "그래픽", "조작"};
+        constexpr std::array<const char *, 5> TABS = {"시간", "월드", "이동", "그래픽", "조작·소리"};
         int selected = static_cast<int>(tab);
         if (choice(ui, nullptr, TABS, selected)) tab = static_cast<Tab>(selected);
         ImGui::Dummy({0, 20.0f * ui.scale});
@@ -75,7 +75,7 @@ namespace merutilm::biome::ui {
             case Tab::WORLD: drawWorld(ui, settings.world, status, actions); break;
             case Tab::TELEPORT: drawTeleport(ui, status, actions); break;
             case Tab::GRAPHICS: drawGraphics(ui, settings.graphics, status, actions); break;
-            case Tab::CONTROLS: drawControls(ui, settings.controls); break;
+            case Tab::CONTROLS: drawControls(ui, settings.controls, settings.sound); break;
         }
         ImGui::EndChild();
 
@@ -301,7 +301,9 @@ namespace merutilm::biome::ui {
         toggle(ui, "폭풍의 번개", graphics.lightning);
     }
 
-    void OptionsMenu::drawControls(const UiContext &ui, SimSettings::Controls &controls) {
+    void OptionsMenu::drawControls(const UiContext &ui, SimSettings::Controls &controls, SimSettings::Sound &sound) {
+        slider(ui, "소리 크기", sound.volume, 0.0f, 1.0f, "%.2f", {.zeroText = "끔"});
+        gap(ui);
         slider(ui, "마우스 감도", controls.mouseSensitivity, 0.2f, 3.0f, "%.2f");
         slider(ui, "이동 속도", controls.moveSpeed, 5.0f, 2000.0f, "%.0f m/s", {.logarithmic = true});
         toggle(ui, "지면 걷기", controls.walk);
