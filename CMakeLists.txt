@@ -106,6 +106,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/audio/AudioOutput.cpp
         ${CMAKE_SOURCE_DIR}/src/audio/SoundScape.cpp
         ${CMAKE_SOURCE_DIR}/src/audio/Throat.cpp
+        ${CMAKE_SOURCE_DIR}/src/audio/Tread.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/MammalRig.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Herds.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Wildlife.cpp

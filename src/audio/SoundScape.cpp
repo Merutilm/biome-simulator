@@ -29,55 +29,7 @@ namespace merutilm::biome::audio {
             return s * s;
         }
 
-        /** How a ground sounds under a boot. */
-        struct Sole {
-            // Hz and quality of the noise
-            float frequency;
-            float quality;
-            float seconds;
-
-            // breaking crystals, twigs or bubbles per s, and their share of the sound
-            float grains;
-            float grainShare;
-
-            // the dull blow
-            float thump;
-            float loudness;
-        };
-
-        Sole soleOn(const Ground ground) {
-            switch (ground) {
-                case Ground::SNOW: return {1700.0f, 1.3f, 0.24f, 1500.0f, 0.75f, 0.10f, 0.9f};
-                case Ground::SAND: return {850.0f, 0.7f, 0.21f, 200.0f, 0.15f, 0.12f, 0.8f};
-                case Ground::GRASS: return {3000.0f, 0.7f, 0.18f, 350.0f, 0.35f, 0.16f, 0.6f};
-                case Ground::LEAVES: return {2500.0f, 1.4f, 0.27f, 330.0f, 0.80f, 0.10f, 0.8f};
-                case Ground::WATER: return {800.0f, 1.0f, 0.38f, 160.0f, 0.60f, 0.10f, 1.2f};
-                case Ground::ROCK: break;
-            }
-            return {1500.0f, 2.2f, 0.09f, 500.0f, 0.30f, 0.60f, 1.0f};
-        }
-
         using Kind = SoundEvent::Kind;
-
-        /** How the ground sounds under a foot. */
-        Sole soleOf(const SoundEvent &event) {
-            Sole sole = soleOn(event.ground);
-            if (event.kind == Kind::HOOF) {
-                // short and hard, the heavier the duller
-                sole.seconds *= 0.45f;
-                sole.frequency *= 0.75f * std::pow(event.size, -0.35f);
-                sole.quality *= 1.5f;
-                sole.thump = 0.35f + 1.6f * sole.thump;
-                sole.grainShare *= 0.6f;
-            } else if (event.kind == Kind::PAD) {
-                // the weight rolls over soft skin
-                sole.seconds *= 0.75f + 0.25f * event.size;
-                sole.frequency *= 0.42f * std::pow(event.size, -0.25f);
-                sole.thump *= 0.5f + 0.5f * event.size;
-                sole.loudness *= 0.25f + 0.25f * event.size;
-            }
-            return sole;
-        }
 
         Call callOf(const Kind kind) {
             switch (kind) {
@@ -390,10 +342,10 @@ namespace merutilm::biome::audio {
             case Kind::STEP:
             case Kind::HOOF:
             case Kind::PAD: {
-                const Sole sole = soleOf(event);
-                voice.duration = sole.seconds * 1.6f;
-                voice.filter.tune(sole.frequency * std::exp2(0.45f * character.pitch) * higher, sole.quality * std::exp2(0.5f * character.colour));
-                voice.second.tune((event.kind == Kind::HOOF ? 170.0f : 90.0f) * std::pow(event.size, -0.4f) * std::exp2(0.35f * character.colour), 2.0f);
+                // no two steps are alike, not even those of one variant
+                const Tread::Foot foot = event.kind == Kind::STEP ? Tread::Foot::BOOT : event.kind == Kind::HOOF ? Tread::Foot::HOOF : Tread::Foot::PAD;
+                voice.tread = Tread(foot, event.ground, character, voice.noise, event.size, event.distance);
+                voice.duration = voice.tread.duration();
                 break;
             }
             case Kind::SONG: {
@@ -488,7 +440,7 @@ namespace merutilm::biome::audio {
                 case Kind::THUNDER: x = thunder(voice); break;
                 case Kind::STEP:
                 case Kind::HOOF:
-                case Kind::PAD: x = step(voice); break;
+                case Kind::PAD: x = voice.tread.sample(voice.age, voice.noise); break;
                 case Kind::SONG: x = song(voice); break;
                 case Kind::CLICK:
                 case Kind::WOODPECKER:
@@ -520,22 +472,6 @@ namespace merutilm::biome::audio {
         const float fades = smooth(voice.duration, voice.duration - 2.0f, voice.age);
         const float crack = near * std::exp(-voice.age / 0.09f) * voice.second.high;
         return fades * (4.2f * level * growl * voice.filter.low * (0.45f + 0.55f * near) + 1.1f * crack) / (1.0f + voice.event.distance / 5000.0f);
-    }
-
-    float SoundScape::step(Voice &voice) {
-        const Sole sole = soleOf(voice.event);
-
-        // heel, then toe
-        const float heel = std::exp(-voice.age / (0.28f * sole.seconds)), later = voice.age - (0.47f + 0.17f * voice.character.rhythm) * sole.seconds;
-
-        // a hoof has no toe to roll over
-        const float toe = later > 0.0f && voice.event.kind != Kind::HOOF ? 0.7f * std::exp(-later / (0.25f * sole.seconds)) : 0.0f;
-        const float pressed = (heel + toe) * smooth(0.0f, 0.004f, voice.age);
-        const float grain = voice.noise.happens(sole.grains * std::exp2(0.8f * voice.character.colour)) ? 26.0f * voice.noise.sample() : 0.0f;
-        voice.filter.feed(pressed * ((1.0f - sole.grainShare) * voice.noise.sample() + sole.grainShare * grain));
-        voice.second.feed(voice.age < 0.004f ? 9.0f : 0.0f);
-        const float fades = smooth(voice.duration, voice.duration * 0.8f, voice.age);
-        return 0.45f * sole.loudness / (1.0f + voice.event.distance / 9.0f) * fades * (voice.filter.band + sole.thump * voice.second.band);
     }
 
     float SoundScape::song(Voice &voice) {
