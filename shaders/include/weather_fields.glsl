@@ -13,6 +13,12 @@ const float CLOUD_BOTTOM = 2000.0;
 const float CLOUD_TOP = 4800.0;
 const float CLOUD_EXTINCTION = 0.04; // 1/m at density 1
 
+// m, ground from here on starts to keep the clouds away
+const float CLOUDS_BLOCKED_FROM = CLOUD_BOTTOM - 600.0;
+
+/** 0 .. 1, how much ground so many m above the land around it keeps the clouds away: they end in front of it. */
+float cloudsBlocked(float height) { return smoothstep(CLOUDS_BLOCKED_FROM, CLOUD_BOTTOM + 300.0, height); }
+
 /** m to add to a place to find the cloud over it at the time 0: they move with the wind that bends the trees. */
 vec2 cloudWind(float t) { return -11.7 * t * WIND_DIRECTION; }
 

@@ -4,8 +4,10 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
-// The map of the world (WORLD_MAP_DESIGN.md): relief shading of the terrain height, tinted by the biome.
+// The map of the world (WORLD_MAP_DESIGN.md): relief shading of the terrain height, tinted by the biome. Alpha: how much of
+// the clouds the mountains keep away, for drawing them once more over the clouds.
 
 
 layout (local_size_x = 8, local_size_y = 8) in;
@@ -26,6 +28,8 @@ layout (push_constant) uniform Push {
 #define WATER_NET_BINDING 1
 #include "density.glsl"
 #include "climate.glsl"
+#include "wind.glsl"
+#include "weather_fields.glsl"
 
 const float SEA = 0.0;
 const int SIDE = 9; // the group and one more row and column, for the slope
@@ -78,5 +82,13 @@ void main() {
     float lit = max(dot(n, LIGHT), 0.0) / LIGHT.y;
     color *= 1.5 * (0.22 + 0.78 * lit);
     color = color / (1.0 + 0.35 * color);
-    imageStore(outMap, target + pixel, vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0));
+
+    // the land around only lifts the clouds: lower ground never reaches them
+    float summit = 0.0;
+    if (height > CLOUDS_BLOCKED_FROM) {
+        float level;
+        climateTemperatureSea(xz, seed, level);
+        summit = cloudsBlocked(height - max(level, 0.0));
+    }
+    imageStore(outMap, target + pixel, vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), summit));
 }

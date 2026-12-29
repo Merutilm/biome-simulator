@@ -30,7 +30,7 @@ vec3 cloudSpace(vec3 p) { return vec3(p.x, p.y - cloudLift(p.xz), p.z); }
 /** 1, 0 where mountains stand in the way: the clouds do not reach into the ground but end in front of it. */
 float cloudRoom(vec2 xz, float lift) {
     // always the coarsest level: the same clouds from everywhere
-    return 1.0 - smoothstep(CLOUD_BOTTOM - 600.0, CLOUD_BOTTOM + 300.0, surfaceHeight(xz, SURFACE_LEVELS - 1) - lift);
+    return 1.0 - cloudsBlocked(surfaceHeight(xz, SURFACE_LEVELS - 1) - lift);
 }
 
 /** Bad weather at a place, 0 none, 0.5 rain, 1 storm; stormLevel(scene) is that at the camera, none above the clouds. */

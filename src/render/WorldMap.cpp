@@ -7,6 +7,7 @@
 #include "WorldMap.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 
 #include <imgui_impl_vulkan.h>
 #include "SurfaceCache.hpp"
@@ -18,11 +19,13 @@ namespace merutilm::biome {
         engine(engine), waterNet(engine, wc, 7, true), coarse({0, 2 * SIDE.y * MapLayer::TILE}, COARSE_SIDE), last({0, 0}, SIDE),
         current({0, SIDE.y * MapLayer::TILE}, SIDE) {
         image = createPicture({WIDTH, HEIGHT, 1});
+        opaque = createOpaqueView();
         clouds = createPicture({static_cast<uint32_t>(CLOUD_SIZE.x), static_cast<uint32_t>(CLOUD_SIZE.y), 1});
     }
 
     WorldMap::~WorldMap() {
         vkh::ImageContext::destroyContext(engine.getCore(), clouds);
+        vkDestroyImageView(engine.getCore().getLogicalDevice().getLogicalDeviceHandle(), opaque, nullptr);
         vkh::ImageContext::destroyContext(engine.getCore(), image);
     }
 
@@ -39,6 +42,20 @@ namespace merutilm::biome {
                                                  .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                                  .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
                                                  .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
+    }
+
+    VkImageView WorldMap::createOpaqueView() const {
+        const VkImageViewCreateInfo info = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                                            .image = image.image,
+                                            .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                                            .format = image.imageFormat,
+                                            .components = {.a = VK_COMPONENT_SWIZZLE_ONE},
+                                            .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .levelCount = 1, .layerCount = 1}};
+        VkImageView view = VK_NULL_HANDLE;
+        if (vkCreateImageView(engine.getCore().getLogicalDevice().getLogicalDeviceHandle(), &info, nullptr, &view) != VK_SUCCESS) {
+            throw std::runtime_error("Failed to create the view of the map");
+        }
+        return view;
     }
 
     void WorldMap::setView(const MapView &view, const glm::dvec2 window, const uint32_t seed) {
@@ -125,8 +142,15 @@ namespace merutilm::biome {
 
     VkDescriptorSet WorldMap::getTexture() {
         if (texture == VK_NULL_HANDLE) {
-            texture = ImGui_ImplVulkan_AddTexture(image.imageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            texture = ImGui_ImplVulkan_AddTexture(opaque, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
         return texture;
+    }
+
+    VkDescriptorSet WorldMap::getSummits() {
+        if (summits == VK_NULL_HANDLE) {
+            summits = ImGui_ImplVulkan_AddTexture(image.imageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+        return summits;
     }
 } // namespace merutilm::biome

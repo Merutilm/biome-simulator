@@ -84,8 +84,12 @@ namespace merutilm::biome {
         DrainageBuffer waterNet;
         uint32_t netVersion = 0;
 
+        // the picture without its alpha, which tells the summits above the clouds
+        VkImageView opaque = VK_NULL_HANDLE;
+
         // owned by the ImGui backend
         VkDescriptorSet texture = VK_NULL_HANDLE;
+        VkDescriptorSet summits = VK_NULL_HANDLE;
         MapLayer coarse;
         MapLayer last;
         MapLayer current;
@@ -133,6 +137,9 @@ namespace merutilm::biome {
         /** For ImGui; only after the ImGui context was created. */
         [[nodiscard]] VkDescriptorSet getTexture();
 
+        /** The same picture, but only the mountains that keep the clouds away: to be drawn over the clouds with getQuads. */
+        [[nodiscard]] VkDescriptorSet getSummits();
+
         /** What to draw for the view, in this order. */
         [[nodiscard]] std::vector<MapQuad> getQuads();
 
@@ -141,6 +148,9 @@ namespace merutilm::biome {
         [[nodiscard]] double cloudStep() const { return std::max({CLOUD_STEP, shown.window.x / CLOUD_SIZE.x, shown.window.y / CLOUD_SIZE.y}); }
 
         [[nodiscard]] vkh::ImageContext createPicture(VkExtent3D extent) const;
+
+        /** A view of the map whose alpha is always 1. */
+        [[nodiscard]] VkImageView createOpaqueView() const;
 
         /** Fits tilesPerFrame to the time since the last frame. */
         void adaptToSpeed();
