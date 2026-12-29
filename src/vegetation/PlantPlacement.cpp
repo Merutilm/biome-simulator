@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "PlantPlacement.hpp"
@@ -104,6 +105,10 @@ namespace merutilm::biome {
 
             // icebergs lie two metres deep in the water
             const float y = species.afloat ? -2.0f : calc::surface_height(column, seed);
+
+            // too little light at the bottom of a pit
+            constexpr float PIT = 40.0f;
+            if (!species.afloat && y < base - PIT && column.cliff.rise <= 0.0f) return std::nullopt;
 
             // water / wet beach
             if (!marine && y < lowest) return std::nullopt;

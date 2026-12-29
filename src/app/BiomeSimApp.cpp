@@ -537,8 +537,12 @@ namespace merutilm::biome {
     void BiomeSimApp::updateCameraMedium() {
         const uint32_t seed = streamer->getSeed();
         const auto p = glm::vec3(camera.position);
-        surfaceHeight = calc::surface_height(p.x, p.z, seed);
-        cameraDepth = static_cast<double>(surfaceHeight) - camera.position.y;
+        const calc::TerrainColumn column = calc::terrain_column({p.x, p.z}, seed);
+        surfaceHeight = calc::surface_height(column, seed);
+
+        // deep in a pit it is as dark as in a cave, although nothing but air is above
+        const float dark = column.cliff.rise > 0.0f ? surfaceHeight : column.height - calc::SURFACE_SEARCH;
+        cameraDepth = static_cast<double>(std::max(surfaceHeight, dark)) - camera.position.y;
 
         // below an overhanging cliff the open ground lies beside the camera, as in surfaceDepth of surface_cache.glsl
         if (cameraDepth > 4.0 && cameraDepth < 900.0) {

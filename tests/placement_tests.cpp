@@ -869,6 +869,25 @@ namespace {
         if (!ok) std::printf("       count %zu (expected %zu), mean y %.3f (expected %.3f)\n", placed.size(), count, mean, meanY);
     }
 
+    /** Whoever falls into a pit lands on rock, however deep it is. */
+    void testPits() {
+        int pits = 0, deep = 0, hanging = 0;
+        for (int i = 0; i < 90000; ++i) {
+            const glm::vec2 xz = (glm::vec2(-1600 + i % 300, -700 + i / 300) + 0.5f) * calc::KARST_CELL;
+            calc::Doline dl;
+            if (!calc::doline_at(xz, 1337, dl) || dl.pitDepth <= 100.0f) continue;
+            const calc::TerrainColumn column = calc::terrain_column(dl.centre, 1337);
+            const float ground = calc::surface_height(column, 1337), down = column.height - ground;
+            if (down > 40.0f && column.cliff.rise <= 0.0f) {
+                ++pits;
+                deep += down > calc::SURFACE_SEARCH + 5.0f;
+                hanging += !calc::is_solid(column, ground - 0.1f, 1337);
+            }
+        }
+        std::printf("       %d open pits, %d of them deeper than 85 m, %d with a floor of air\n", pits, deep, hanging);
+        check(deep > 10 && hanging == 0, "the floor of a pit is rock");
+    }
+
     void testPlacement() {
         checkPlacement(placePlants(1337, {591, 230}, false), 19, 17.306, "trees of a swamp cell at a border");
         checkPlacement(placePlants(1337, {-131, -532}, true), 47, 121.592, "shrubs of a peat cell");
@@ -1077,7 +1096,7 @@ namespace {
 
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing};
+                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);

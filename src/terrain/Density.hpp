@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // CPU reference of shaders/include/density.glsl. Keep the two in lockstep (same operation order).
 
@@ -1933,6 +1934,30 @@ namespace merutilm::biome::calc {
     }
 
     /**
+     * Top of the first rock below y, NaN without one above lowest; y itself lies in the open. Rock thinner than half a
+     * metre does not count: the mesh does not show it. step: m, thicker rock is always found
+     */
+    inline float rock_below(const TerrainColumn &column, float y, const float lowest, const float step, const uint32_t seed) {
+        constexpr float THINNEST = 0.5f;
+        while (y > lowest) {
+            if (is_solid(column, y, seed)) {
+                float lo = y, hi = y + step;
+                for (int i = 0; i < 12; ++i) {
+                    const float mid = 0.5f * (lo + hi);
+                    (is_solid(column, mid, seed) ? lo : hi) = mid;
+                }
+                const float top = 0.5f * (lo + hi);
+                if (is_solid(column, top - THINNEST, seed)) return top;
+            }
+            y -= step;
+        }
+        return std::nanf("");
+    }
+
+    // m below the ground where the search for its surface ends, except in pits
+    inline constexpr float SURFACE_SEARCH = 80.0f;
+
+    /**
      * Highest solid point below the sky at (x, z): the surface a walker stands on (cave ceilings excluded because the
      * search starts above the surface and stops at the first solid sample).
      */
@@ -1941,21 +1966,14 @@ namespace merutilm::biome::calc {
         const float h = wall ? column.cliff.low : column.height;
 
         // above any possible surface (noise margin 31 m), also on the ledges that lean over the foot of a cliff
-        float hi = h + 34.0f + (wall ? column.cliff.rise : 0.0f);
-        float step = 1.0f;
-        float y = hi;
-        while (y > h - 80.0f && !is_solid(column, y, seed)) {
-            y -= step;
-        }
-        // refine between y (solid) and y + step (air)
-        float lo = y;
-        hi = y + step;
-        for (int i = 0; i < 12; ++i) {
-            const float mid = 0.5f * (lo + hi);
-            if (is_solid(column, mid, seed)) lo = mid;
-            else hi = mid;
-        }
-        return 0.5f * (lo + hi);
+        const float highest = h + 34.0f + (wall ? column.cliff.rise : 0.0f);
+
+        // a pit goes down farther than the noise, and may end in a cave
+        float lowest = h - SURFACE_SEARCH;
+        Doline dl;
+        if (doline_at(column.xz, seed, dl) && dl.pitDepth > 0.0f) lowest = std::min(lowest, column.height - dl.pitDepth - 400.0f);
+        const float top = rock_below(column, highest, lowest, 1.0f, seed);
+        return std::isnan(top) ? lowest : top;
     }
 
     inline float surface_height(const float x, const float z, const uint32_t seed) {
@@ -1964,21 +1982,6 @@ namespace merutilm::biome::calc {
 
     /** Highest solid point at most maxDrop below y (cave floors when walking underground); NaN if none. */
     inline float floor_below(const float x, const float y, const float z, const uint32_t seed, const float maxDrop) {
-        constexpr float STEP = 0.5f;
-        const TerrainColumn column = terrain_column({x, z}, seed);
-        float probe = y;
-        while (probe > y - maxDrop && !is_solid(column, probe, seed)) {
-            probe -= STEP;
-        }
-        if (probe <= y - maxDrop) {
-            return std::nanf("");
-        }
-        float lo = probe, hi = probe + STEP;
-        for (int i = 0; i < 10; ++i) {
-            const float mid = 0.5f * (lo + hi);
-            if (is_solid(column, mid, seed)) lo = mid;
-            else hi = mid;
-        }
-        return 0.5f * (lo + hi);
+        return rock_below(terrain_column({x, z}, seed), y, y - maxDrop, 0.5f, seed);
     }
 } // namespace merutilm::biome::calc
