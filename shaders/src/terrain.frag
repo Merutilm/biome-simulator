@@ -17,7 +17,7 @@ layout (set = 0, binding = 2) uniform accelerationStructureEXT tlas;
 #define GI_BINDING 5
 #define SURFACE_BINDING 6
 #define FOOTPRINT_BINDING 9
-#define ANIMAL_BINDING 10
+#define SHADE_BINDING 10
 
 #include "terrain_shading.glsl"
 

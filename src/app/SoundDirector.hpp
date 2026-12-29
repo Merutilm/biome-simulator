@@ -6,6 +6,7 @@
 #pragma once
 #include <future>
 #include <glm/glm.hpp>
+#include <optional>
 #include <random>
 #include <vector>
 #include "Footsteps.hpp"
@@ -64,6 +65,9 @@ namespace merutilm::biome {
             float humidity = 0;
             Biome biome = Biome::OCEAN;
             glm::vec2 lava = {};
+
+            // under the feet of the animals
+            Ground ground = Ground::GRASS;
         };
 
     private:
@@ -82,6 +86,9 @@ namespace merutilm::biome {
 
         // s in which no other bird may sing or call
         float birdPause = 4;
+
+        // s until the next step of an animal may be heard: a herd would drown everything else
+        float hoofPause = 0;
         bool wasUnderwater = false;
         bool leftFoot = false;
 
@@ -118,6 +125,12 @@ namespace merutilm::biome {
 
         /** Animals: those that are drawn, and others that stay hidden. */
         void hearAnimals(float dt, const Listener &listener, const Weather &weather, const Wildlife &wildlife);
+
+        /** Steps and calls of the mammals that are drawn. */
+        void hearHerds(float dt, const Listener &listener, const Herds &herds);
+
+        /** What a mammal says, or nothing. */
+        static std::optional<audio::SoundEvent::Kind> voiceOf(Mammal mammal, bool alarm);
 
         /** Birds of the day; at most one of them at a time, with a long pause after it. */
         void hearBirds(float dt, const Listener &listener, float calm, const Wildlife &wildlife);

@@ -53,7 +53,7 @@ namespace merutilm::biome {
         bool autoExposure = true;         // eye adaptation ("pupil")
         float exposureCompensation = 0.0f; // EV
         bool particles = true;            // floating dust motes
-        bool animals = true;              // deer, birds and fish
+        bool animals = true;              // mammals, birds and fish
         bool lightning = true;            // flashes and bolts in a storm
             IndirectLighting indirect = IndirectLighting::PROBE_GI;
             bool rtAo = true;                 // ray-traced contact AO

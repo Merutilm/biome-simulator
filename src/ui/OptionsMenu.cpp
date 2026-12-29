@@ -298,7 +298,7 @@ namespace merutilm::biome::ui {
         slider(ui, "정밀 지형 거리", graphics.detailDistance, 500.0f, 15000.0f, "%.0f m", {.logarithmic = true});
         toggle(ui, "먼 나무 (5.4 km까지)", graphics.farTrees);
         toggle(ui, "떠다니는 먼지, 꽃가루, 낙엽", graphics.particles);
-        toggle(ui, "동물 (사슴, 새, 물고기)", graphics.animals);
+        toggle(ui, "동물 (포유류, 새, 물고기)", graphics.animals);
         toggle(ui, "폭풍의 번개", graphics.lightning);
     }
 

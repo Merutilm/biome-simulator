@@ -49,7 +49,13 @@ namespace merutilm::biome::audio {
     /** Something that sounds once. */
     struct SoundEvent {
         enum class Kind : uint32_t {
-            THUNDER, STEP, SONG, HONK, GULL, EAGLE, OWL, CUCKOO, CROW, DOVE, FROG, WOLF, DEER, BAT, WOODPECKER, SPLASH, CREAK, PEBBLES, ICE
+            THUNDER, STEP, SONG, HONK, GULL, EAGLE, OWL, CUCKOO, CROW, DOVE, FROG, WOLF, DEER, BAT, WOODPECKER, SPLASH, CREAK, PEBBLES, ICE,
+
+            // mammals: when startled, and to each other
+            DEER_ROAR, REINDEER, ANTELOPE, ANTELOPE_ROAR, BOAR, BOAR_WOOF, GROWL, BEAR, IBEX, TRUMPET, RUMBLE, GIRAFFE, CAMEL,
+
+            // hard and soft feet, and the sinews of a reindeer
+            HOOF, PAD, CLICK, COUNT
         };
         Kind kind = Kind::STEP;
 
@@ -61,6 +67,9 @@ namespace merutilm::biome::audio {
         // no two sound alike
         uint32_t dice = 1;
         Ground ground = Ground::GRASS;
+
+        // of the animal, 1: as large as its kind; feet: 1 as those of a deer
+        float size = 1;
     };
 
     /** What tells the variants of a type apart, each -1 .. 1. */
@@ -118,8 +127,9 @@ namespace merutilm::biome::audio {
         // variants of each type
         static constexpr uint32_t VARIANTS = 10;
 
-        // a step on each ground is a type of its own
-        static constexpr size_t EVENT_TYPES = static_cast<size_t>(SoundEvent::Kind::ICE) + 1 + static_cast<size_t>(Ground::WATER) + 1;
+        // steps of boots, hooves and paws on each ground are types of their own
+        static constexpr size_t GROUNDS = static_cast<size_t>(Ground::WATER) + 1;
+        static constexpr size_t EVENT_TYPES = static_cast<size_t>(SoundEvent::Kind::COUNT) + 3 * GROUNDS;
 
         /** The sounds that never stop have variants, too. */
         enum Layer : uint32_t { WIND, LEAVES, RAIN, SURF, RIVER, FALL, LAYERS };
@@ -164,6 +174,9 @@ namespace merutilm::biome::audio {
 
         /** wave: how loud the surf is at this moment; left: which ear */
         float ambience(Ear &ear, bool left, float wave);
+
+        /** Number of what sounds alike, below EVENT_TYPES. */
+        static uint32_t typeOf(const SoundEvent &event);
 
         [[nodiscard]] Voice begin(const SoundEvent &event);
 

@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "ScenePipelines.hpp"
@@ -13,6 +14,7 @@
 #include "render/AnimalBuffer.hpp"
 #include "render/FallingWater.hpp"
 #include "render/Footprints.hpp"
+#include "render/MammalBuffer.hpp"
 #include "render/VolcanicSmoke.hpp"
 #include "render/GiVolume.hpp"
 #include "render/MaterialTextures.hpp"
@@ -130,7 +132,7 @@ namespace merutilm::biome {
         appendSurfaceInputs(manager, 3);
         SurfaceCache::get().appendInputs(manager, 6, VK_SHADER_STAGE_FRAGMENT_BIT);
         manager.appendExternSSBO(9, VK_SHADER_STAGE_FRAGMENT_BIT, std::make_unique<vkh::ExternShaderStorage>(Footprints::get().getBuffer()));
-        manager.appendExternSSBO(10, VK_SHADER_STAGE_FRAGMENT_BIT, std::make_unique<vkh::ExternShaderStorage>(AnimalBuffer::get().getInstances()));
+        manager.appendExternSSBO(10, VK_SHADER_STAGE_FRAGMENT_BIT, std::make_unique<vkh::ExternShaderStorage>(MammalBuffer::get().getShades()));
         appendUniqueDescriptor(SET_TERRAIN, descriptors, std::move(manager));
     }
 
@@ -739,6 +741,37 @@ namespace merutilm::biome {
         cmdPushAll(cbh);
         for (const AnimalBuffer::Draw &draw: draws) {
             if (draw.count > 0) vkCmdDraw(cbh, draw.vertices.count, draw.count, draw.vertices.first, draw.first);
+        }
+    }
+
+    void GPCMammals::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        const MammalBuffer &mammals = MammalBuffer::get();
+        vkh::DescriptorManager manager;
+        manager.appendExternSSBO(0, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternShaderStorage>(mammals.getInstances()));
+        manager.appendExternSSBO(1, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternShaderStorage>(mammals.getVertices()));
+        manager.appendAccelerationStructure(2, VK_SHADER_STAGE_FRAGMENT_BIT, std::make_unique<vkh::ExternAccelerationStructure>());
+        appendSurfaceInputs(manager, 3);
+        SurfaceCache::get().appendInputs(manager, 6, VK_SHADER_STAGE_FRAGMENT_BIT);
+        manager.appendExternSSBO(9, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternShaderStorage>(mammals.getBones()));
+        appendUniqueDescriptor(SET_MAMMALS, descriptors, std::move(manager));
+    }
+
+    void GPCMammals::bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas) {
+        vkh::Descriptor &descriptor = getDescriptor(SET_MAMMALS);
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 2).handles = tlas;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCMammals::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        const MammalBuffer &mammals = MammalBuffer::get();
+        if (mammals.getDraws().empty()) return;
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        cmdBindIndexBuffer(cbh, mammals.getIndices(), 0, VK_INDEX_TYPE_UINT32);
+        for (const MammalBuffer::Draw &draw: mammals.getDraws()) {
+            vkCmdDrawIndexed(cbh, draw.body.indices, draw.count, draw.body.firstIndex, static_cast<int32_t>(draw.body.firstVertex), draw.first);
         }
     }
 

@@ -711,12 +711,31 @@ namespace merutilm::biome {
         }
     };
 
-    /** Deer, birds and fish (animals.vert), instances of AnimalBuffer. */
+    /** Birds and fish (animals.vert), instances of AnimalBuffer. */
     class GPCAnimals final : public GPCSceneBase {
     public:
         static constexpr uint32_t SET_ANIMALS = 0;
 
         explicit GPCAnimals(vkh::Engine &engine, vkh::WindowContext &wc) : GPCSceneBase(engine, wc, "animals.vert", "animals.frag") {}
+
+        void bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas);
+
+        void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
+
+    protected:
+        void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+
+        [[nodiscard]] RasterOptions getRasterOptions() const override { return {}; }
+
+        [[nodiscard]] FlowTarget getFlowTarget() const override { return FlowTarget::WRITES; }
+    };
+
+    /** Mammals (mammals.vert), bodies and bones of MammalBuffer. */
+    class GPCMammals final : public GPCSceneBase {
+    public:
+        static constexpr uint32_t SET_MAMMALS = 0;
+
+        explicit GPCMammals(vkh::Engine &engine, vkh::WindowContext &wc) : GPCSceneBase(engine, wc, "mammals.vert", "mammals.frag") {}
 
         void bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas);
 

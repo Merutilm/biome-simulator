@@ -616,25 +616,36 @@ namespace merutilm::biome {
         sway = {};
     }
 
+    const Wildlife &BiomeSimApp::visibleWildlife() const {
+        static const Wildlife NOBODY;
+        return settings.graphics.animals ? wildlife : NOBODY;
+    }
+
     void BiomeSimApp::updateWildlife(const float dt) {
-        if (!settings.graphics.animals) {
-            renderer->setAnimals({}, camera.position);
-            return;
-        }
-        wildlife.update(dt, sceneTime, streamer->getSeed(),
-                        {.camera = camera.position, .speed = cameraSpeed, .sun = sunDirection().y, .storm = weather.getLevel()});
-        const glm::dvec2 eye = {camera.position.x, camera.position.z};
-        for (const Wildlife::Hoofprint &print: wildlife.getPrints()) {
-            // as far as footprints are drawn
-            if (glm::distance(print.at, eye) < 45.0) {
-                renderer->getFootprints().add(print.at.x, print.at.y, print.yaw, Footprints::Kind::HOOF, 0.8f, static_cast<float>(sceneTime));
+        if (settings.graphics.animals) {
+            wildlife.update(dt, sceneTime, streamer->getSeed(),
+                            {.camera = camera.position, .speed = cameraSpeed, .sun = sunDirection().y, .storm = weather.getLevel()});
+            const glm::dvec2 eye = {camera.position.x, camera.position.z};
+            for (const Herds::Footfall &step: wildlife.getHerds().getFootfalls()) {
+                // as far as footprints are drawn
+                if (glm::distance(step.at, eye) < 45.0) addPrint(step);
             }
         }
-        renderer->setAnimals(wildlife.getAnimals(), camera.position);
+        renderer->setAnimals(visibleWildlife(), camera.position, camera.forward(), sceneTime);
+    }
+
+    void BiomeSimApp::addPrint(const Herds::Footfall &step) const {
+        const MammalPlan &plan = planOf(step.mammal);
+        const glm::vec2 sole = (step.hind ? plan.hind : plan.fore).sole * step.scale;
+        const bool round = plan.toes == 0 || step.mammal == Mammal::CAMEL, hoof = plan.toes == 2 && !round;
+
+        // in the sizes of Footprints::add
+        const float size = round ? sole.x / 0.075f : hoof ? sole.y / 0.072f : sole.y / 0.080f;
+        renderer->getFootprints().add(step.at.x, step.at.y, step.yaw, round ? Footprints::Kind::ROUND : hoof ? Footprints::Kind::HOOF : Footprints::Kind::PAW,
+                                      0.6f + 0.4f * step.force, static_cast<float>(sceneTime), size);
     }
 
     void BiomeSimApp::updateSounds(const float dt) {
-        static const Wildlife NOBODY;
         const float above = static_cast<float>(camera.position.y) - std::max(surfaceHeight, static_cast<float>(Constants::SEA_LEVEL));
         sounds.update(dt, sceneTime, streamer->getSeed(),
                       {.at = camera.position,
@@ -645,7 +656,7 @@ namespace merutilm::biome {
                        .sun = sunDirection().y,
                        .underwater = (cameraFlags & CAMERA_IN_WATER) != 0,
                        .volume = settings.sound.volume},
-                      {.level = weather.getLevel(), .sea = weather.getSea()}, lightning, settings.graphics.animals ? wildlife : NOBODY);
+                      {.level = weather.getLevel(), .sea = weather.getSea()}, lightning, visibleWildlife());
     }
 
     float BiomeSimApp::dreamyLight() const {

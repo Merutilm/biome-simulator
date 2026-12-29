@@ -4,8 +4,9 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
-// Fur, feathers and scales in the light of the sun, with the shadows of the land and the plants on them.
+// Feathers and scales in the light of the sun, with the shadows of the land and the plants on them.
 
 #include "scene_common.glsl"
 
@@ -31,24 +32,23 @@ void main() {
     float distance = length(inRelPos);
     vec3 v = -inRelPos / max(distance, 1e-3), p = inRelPos + cameraWorld(scene);
     vec3 n = normalize(inNormal);
-    bool deer = inBody.w < 0.5, fish = inBody.w > 1.5;
+    bool fish = inBody.w > 0.5;
 
     // flat wings and fins are seen from both sides
-    if (dot(n, v) < 0.0 && !deer) n = -n;
+    if (dot(n, v) < 0.0) n = -n;
     vec3 albedo = inColor;
     float roughness = fish ? 0.35 : 0.8;
     if (distance < 60.0) {
-        // tufts of fur, rows of scales
-        float tufts = deer ? gradientNoise(inBody.xyz * vec3(45.0, 45.0, 16.0), 301u) + 0.6 * gradientNoise(inBody.xyz * 9.0, 302u)
-                           : gradientNoise(inBody.xyz * vec3(30.0, 30.0, 45.0), 303u);
-        albedo *= 1.0 + 0.35 * tufts;
-        n = normalize(n + (deer ? 0.25 : 0.1) * tufts * vec3(0.5, 0.3, -0.4));
+        // rows of feathers and scales
+        float rows = gradientNoise(inBody.xyz * vec3(30.0, 30.0, 45.0), 303u);
+        albedo *= 1.0 + 0.35 * rows;
+        n = normalize(n + 0.1 * rows * vec3(0.5, 0.3, -0.4));
     }
     vec3 sunDir = KEY_DIR;
     float ndl = clamp((dot(n, sunDir) + 0.15) / 1.15, 0.0, 1.0);
 
     // light through the feathers
-    float through = inBody.w > 0.5 && !fish ? 0.25 * max(-dot(n, sunDir), 0.0) : 0.0;
+    float through = !fish ? 0.25 * max(-dot(n, sunDir), 0.0) : 0.0;
     float visibility = 0.0;
     if (max(ndl, through) > 0.0 && KEY_ON) {
         visibility = (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u ? sunVisibility(inRelPos, n, sunDir) : 1.0;
@@ -59,9 +59,6 @@ void main() {
     vec3 sun = KEY_COLOR * visibility * absorbed;
     vec3 color = albedo * (sun * (ndl + through) + ambientIrradiance(inRelPos, n, n, 0.0) * absorbed);
     color += sun * ndl * ggxSpecular(n, v, sunDir, roughness, vec3(fish ? 0.12 : 0.03)) * (fish ? 1.0 : 0.4);
-
-    // the rim of the fur glows against the light
-    if (deer) color += albedo * sun * 0.6 * pow(1.0 - max(dot(n, v), 0.0), 3.0) * max(-dot(v, sunDir), 0.0);
     color += headlampLight(inRelPos, inRelPos, n, n, v, albedo, roughness, vec3(0.04), 0.0) * absorbed;
     if (fish) color = submergedView(color, inRelPos, p, absorbed, scene);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);

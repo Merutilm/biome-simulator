@@ -59,6 +59,26 @@ namespace merutilm::biome::audio {
 
         using Kind = SoundEvent::Kind;
 
+        /** How the ground sounds under a foot. */
+        Sole soleOf(const SoundEvent &event) {
+            Sole sole = soleOn(event.ground);
+            if (event.kind == Kind::HOOF) {
+                // short and hard, the heavier the duller
+                sole.seconds *= 0.45f;
+                sole.frequency *= 0.75f * std::pow(event.size, -0.35f);
+                sole.quality *= 1.5f;
+                sole.thump = 0.35f + 1.6f * sole.thump;
+                sole.grainShare *= 0.6f;
+            } else if (event.kind == Kind::PAD) {
+                // the weight rolls over soft skin
+                sole.seconds *= 0.75f + 0.25f * event.size;
+                sole.frequency *= 0.42f * std::pow(event.size, -0.25f);
+                sole.thump *= 0.5f + 0.5f * event.size;
+                sole.loudness *= 0.25f + 0.25f * event.size;
+            }
+            return sole;
+        }
+
         /** The voice of an animal: notes that glide, with overtones through a resonance. */
         struct Throat {
             // Hz, and how far it differs from animal to animal
@@ -104,6 +124,19 @@ namespace merutilm::biome::audio {
                 case Kind::WOLF: return {390.0f, 0.18f, 4.60f, 1, 1, -0.18f, 0.38f, 1.0f, 5.0f, 0.012f, 4, 0.06f, 700.0f, 0.42f, 420.0f};
                 case Kind::DEER: return {620.0f, 0.15f, 0.55f, 1, 3, -0.35f, 0.10f, 1.0f, 60.0f, 0.060f, 9, 0.70f, 1300.0f, 0.42f, 45.0f};
                 case Kind::BAT: return {8200.0f, 0.15f, 0.07f, 5, 12, -0.45f, 0.0f, 1.0f, 0.0f, 0.0f, 1, 0.0f, 8000.0f, 0.10f, 15.0f};
+                case Kind::DEER_ROAR: return {145.0f, 0.18f, 1.90f, 1, 4, -0.25f, 0.20f, 1.0f, 28.0f, 0.050f, 14, 0.35f, 620.0f, 0.50f, 160.0f};
+                case Kind::REINDEER: return {58.0f, 0.15f, 0.42f, 2, 6, -0.15f, 0.05f, 1.0f, 20.0f, 0.060f, 14, 0.60f, 480.0f, 0.45f, 50.0f};
+                case Kind::ANTELOPE: return {300.0f, 0.12f, 0.20f, 1, 3, -0.30f, 0.0f, 1.0f, 45.0f, 0.080f, 4, 3.00f, 2100.0f, 0.24f, 45.0f};
+                case Kind::ANTELOPE_ROAR: return {52.0f, 0.12f, 0.36f, 3, 8, -0.10f, 0.10f, 1.12f, 26.0f, 0.090f, 16, 0.50f, 560.0f, 0.45f, 60.0f};
+                case Kind::BOAR: return {85.0f, 0.20f, 0.28f, 2, 7, -0.20f, 0.10f, 0.9f, 24.0f, 0.100f, 14, 0.70f, 420.0f, 0.45f, 30.0f};
+                case Kind::BOAR_WOOF: return {160.0f, 0.15f, 0.24f, 1, 2, -0.45f, 0.0f, 0.9f, 30.0f, 0.080f, 10, 1.50f, 650.0f, 0.45f, 45.0f};
+                case Kind::GROWL: return {70.0f, 0.15f, 1.60f, 1, 2, -0.05f, 0.10f, 1.0f, 32.0f, 0.150f, 16, 0.50f, 350.0f, 0.45f, 30.0f};
+                case Kind::BEAR: return {95.0f, 0.15f, 0.50f, 2, 4, -0.30f, 0.05f, 0.85f, 24.0f, 0.120f, 8, 2.20f, 480.0f, 0.42f, 45.0f};
+                case Kind::IBEX: return {3100.0f, 0.08f, 0.18f, 1, 2, -0.25f, 0.10f, 1.0f, 0.0f, 0.0f, 2, 0.35f, 3000.0f, 0.24f, 120.0f};
+                case Kind::TRUMPET: return {345.0f, 0.12f, 1.10f, 1, 2, -0.10f, 0.35f, 1.0f, 42.0f, 0.050f, 14, 0.35f, 1150.0f, 0.50f, 200.0f};
+                case Kind::RUMBLE: return {26.0f, 0.15f, 2.80f, 1, 2, -0.10f, 0.20f, 1.0f, 9.0f, 0.040f, 16, 0.10f, 150.0f, 0.55f, 120.0f};
+                case Kind::GIRAFFE: return {110.0f, 0.12f, 0.45f, 1, 2, -0.20f, 0.0f, 1.0f, 36.0f, 0.100f, 4, 2.50f, 900.0f, 0.32f, 40.0f};
+                case Kind::CAMEL: return {115.0f, 0.18f, 1.70f, 1, 3, -0.20f, 0.30f, 1.0f, 18.0f, 0.080f, 14, 0.40f, 520.0f, 0.50f, 70.0f};
                 default: return {440.0f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1, 0.0f, 440.0f, 0.2f, 30.0f};
             }
         }
@@ -177,7 +210,8 @@ namespace merutilm::biome::audio {
                 const float x = sound(voice);
 
                 // what comes from far away has been reflected on its way
-                const bool far = voice.event.kind == Kind::THUNDER || voice.event.kind == Kind::WOLF || voice.event.kind == Kind::OWL;
+                const bool far = voice.event.kind == Kind::THUNDER || voice.event.kind == Kind::WOLF || voice.event.kind == Kind::OWL ||
+                                 voice.event.kind == Kind::DEER_ROAR || voice.event.kind == Kind::TRUMPET;
                 const float echoes = far ? 0.30f : 0.05f;
                 for (size_t e = 0; e < 2; ++e) {
                     const float heard = x * side(voice.event.pan, e == 0);
@@ -345,10 +379,19 @@ namespace merutilm::biome::audio {
         return sum;
     }
 
+    uint32_t SoundScape::typeOf(const SoundEvent &event) {
+        const auto count = static_cast<uint32_t>(Kind::COUNT), ground = static_cast<uint32_t>(event.ground), grounds = static_cast<uint32_t>(GROUNDS);
+        switch (event.kind) {
+            case Kind::STEP: return count + ground;
+            case Kind::HOOF: return count + grounds + ground;
+            case Kind::PAD: return count + 2u * grounds + ground;
+            default: return static_cast<uint32_t>(event.kind);
+        }
+    }
+
     SoundScape::Voice SoundScape::begin(const SoundEvent &event) {
         // not the variant of the last time
-        const bool step = event.kind == Kind::STEP;
-        const uint32_t type = step ? static_cast<uint32_t>(Kind::ICE) + 1u + static_cast<uint32_t>(event.ground) : static_cast<uint32_t>(event.kind);
+        const uint32_t type = typeOf(event);
         uint32_t &last = lastVariants[type];
         last = last == VARIANTS ? event.dice % VARIANTS : (last + 1u + event.dice % (VARIANTS - 1u)) % VARIANTS;
         const Character character = characterOf(type, last);
@@ -376,11 +419,13 @@ namespace merutilm::biome::audio {
                 voice.second.tune(160.0f + 5000.0f * std::exp(-event.distance / 1100.0f), 0.6f);
                 break;
             }
-            case Kind::STEP: {
-                const Sole sole = soleOn(event.ground);
+            case Kind::STEP:
+            case Kind::HOOF:
+            case Kind::PAD: {
+                const Sole sole = soleOf(event);
                 voice.duration = sole.seconds * 1.6f;
                 voice.filter.tune(sole.frequency * std::exp2(0.45f * character.pitch) * higher, sole.quality * std::exp2(0.5f * character.colour));
-                voice.second.tune(90.0f * std::exp2(0.35f * character.colour), 2.0f);
+                voice.second.tune((event.kind == Kind::HOOF ? 170.0f : 90.0f) * std::pow(event.size, -0.4f) * std::exp2(0.35f * character.colour), 2.0f);
                 break;
             }
             case Kind::SONG: {
@@ -415,6 +460,10 @@ namespace merutilm::biome::audio {
                 }
                 break;
             }
+            case Kind::CLICK:
+                voice.duration = 0.05f;
+                voice.filter.tune(2700.0f * std::exp2(0.4f * character.pitch) * higher, 9.0f);
+                break;
             case Kind::WOODPECKER:
                 // knocks per s
                 voice.pace = std::exp2(0.35f * character.rhythm) / 17.0f;
@@ -458,10 +507,10 @@ namespace merutilm::biome::audio {
             default: {
                 const Throat throat = throatOf(event.kind);
                 notes(throat.least, throat.most);
-                voice.starts[0] = throat.pitch * (1.0f + 1.4f * throat.spread * character.pitch) * higher;
+                voice.starts[0] = throat.pitch * (1.0f + 1.4f * throat.spread * character.pitch) * higher / event.size;
                 voice.pace = throat.note * std::exp2(0.35f * character.rhythm);
                 voice.duration = voice.pace * static_cast<float>(voice.parts);
-                voice.filter.tune(throat.formant * std::exp2(0.4f * character.colour), 1.3f);
+                voice.filter.tune(throat.formant * std::exp2(0.4f * character.colour) / std::sqrt(event.size), 1.3f);
                 break;
             }
         }
@@ -473,8 +522,11 @@ namespace merutilm::biome::audio {
         if (voice.age < voice.duration) {
             switch (voice.event.kind) {
                 case Kind::THUNDER: x = thunder(voice); break;
-                case Kind::STEP: x = step(voice); break;
+                case Kind::STEP:
+                case Kind::HOOF:
+                case Kind::PAD: x = step(voice); break;
                 case Kind::SONG: x = song(voice); break;
+                case Kind::CLICK:
                 case Kind::WOODPECKER:
                 case Kind::SPLASH:
                 case Kind::CREAK:
@@ -507,11 +559,13 @@ namespace merutilm::biome::audio {
     }
 
     float SoundScape::step(Voice &voice) {
-        const Sole sole = soleOn(voice.event.ground);
+        const Sole sole = soleOf(voice.event);
 
         // heel, then toe
         const float heel = std::exp(-voice.age / (0.28f * sole.seconds)), later = voice.age - (0.47f + 0.17f * voice.character.rhythm) * sole.seconds;
-        const float toe = later > 0.0f ? 0.7f * std::exp(-later / (0.25f * sole.seconds)) : 0.0f;
+
+        // a hoof has no toe to roll over
+        const float toe = later > 0.0f && voice.event.kind != Kind::HOOF ? 0.7f * std::exp(-later / (0.25f * sole.seconds)) : 0.0f;
         const float pressed = (heel + toe) * smooth(0.0f, 0.004f, voice.age);
         const float grain = voice.noise.happens(sole.grains * std::exp2(0.8f * voice.character.colour)) ? 26.0f * voice.noise.sample() : 0.0f;
         voice.filter.feed(pressed * ((1.0f - sole.grainShare) * voice.noise.sample() + sole.grainShare * grain));
@@ -552,6 +606,10 @@ namespace merutilm::biome::audio {
         const float fades = smooth(voice.duration, 0.85f * voice.duration, voice.age), near = 1.0f / (1.0f + voice.event.distance / 30.0f);
         float x = 0;
         switch (voice.event.kind) {
+            case Kind::CLICK:
+                voice.filter.feed(voice.age < DT ? 45.0f : 0.0f);
+                x = 0.35f * voice.filter.band;
+                break;
             case Kind::WOODPECKER: {
                 voice.phase += DT / voice.pace;
                 const bool hits = voice.phase >= 1.0f || voice.age == 0.0f;

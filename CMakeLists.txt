@@ -72,6 +72,26 @@ add_custom_command(OUTPUT ${BIOME_SIM_RUN_DIR}/res/materials.bin
 add_custom_target(BiomeSimMaterials ALL DEPENDS ${BIOME_SIM_RUN_DIR}/res/materials.bin)
 add_dependencies(BiomeSim BiomeSimMaterials)
 
+# the bodies of the mammals, computed once here instead of at every start (5 s on 16 threads)
+set(BIOME_SIM_MAMMAL_SOURCES
+        ${CMAKE_SOURCE_DIR}/src/wildlife/FleshField.cpp
+        ${CMAKE_SOURCE_DIR}/src/wildlife/MammalMeshes.cpp
+        ${CMAKE_SOURCE_DIR}/src/wildlife/SkinMesh.cpp
+        ${CMAKE_SOURCE_DIR}/src/wildlife/SpeciesPlans.cpp)
+add_executable(BiomeSimMammalPack ${CMAKE_SOURCE_DIR}/tools/mammal_pack/main.cpp ${BIOME_SIM_MAMMAL_SOURCES})
+target_include_directories(BiomeSimMammalPack PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include)
+target_compile_options(BiomeSimMammalPack PRIVATE -O2)
+set_target_properties(BiomeSimMammalPack PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tools)
+add_custom_command(OUTPUT ${BIOME_SIM_RUN_DIR}/res/mammals.bin
+        COMMAND BiomeSimMammalPack ${BIOME_SIM_RUN_DIR}/res/mammals.bin
+        DEPENDS BiomeSimMammalPack
+        COMMENT "Packing mammals"
+        VERBATIM)
+add_custom_target(BiomeSimMammals ALL DEPENDS ${BIOME_SIM_RUN_DIR}/res/mammals.bin)
+add_dependencies(BiomeSim BiomeSimMammals)
+
 # CPU tests of the pure functions (no Vulkan): cmake --build <dir> --target BiomeSimTests && ctest --test-dir <dir>
 enable_testing()
 add_executable(BiomeSimTests EXCLUDE_FROM_ALL
@@ -85,7 +105,10 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/app/WalkMotion.cpp
         ${CMAKE_SOURCE_DIR}/src/audio/AudioOutput.cpp
         ${CMAKE_SOURCE_DIR}/src/audio/SoundScape.cpp
+        ${CMAKE_SOURCE_DIR}/src/wildlife/MammalRig.cpp
+        ${CMAKE_SOURCE_DIR}/src/wildlife/Herds.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Wildlife.cpp
+        ${BIOME_SIM_MAMMAL_SOURCES}
         ${CMAKE_SOURCE_DIR}/src/terrain/Waterfalls.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/CavePlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/FarTrees.cpp

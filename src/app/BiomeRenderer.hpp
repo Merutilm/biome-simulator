@@ -19,6 +19,7 @@
 #include "../render/FarTreeBuffer.hpp"
 #include "../render/FallingWater.hpp"
 #include "../render/AnimalBuffer.hpp"
+#include "../render/MammalBuffer.hpp"
 #include "../render/Footprints.hpp"
 #include "../render/VolcanicSmoke.hpp"
 #include "../render/SurfaceCache.hpp"
@@ -127,6 +128,7 @@ namespace merutilm::biome {
         std::unique_ptr<VolcanicSmoke> volcanicSmoke = nullptr;
         std::unique_ptr<Footprints> footprints = nullptr;
         std::unique_ptr<AnimalBuffer> animalBuffer = nullptr;
+        std::unique_ptr<MammalBuffer> mammalBuffer = nullptr;
         std::unique_ptr<DrainageBuffer> waterNet = nullptr;
         std::unique_ptr<FarTreeBuffer> farTreeBuffer = nullptr;
         float sea = 0;
@@ -182,8 +184,11 @@ namespace merutilm::biome {
         /** State of the sea: WeatherCycle::getSea */
         [[nodiscard]] Footprints &getFootprints() const { return *footprints; }
 
-        /** The animals of the next frame, see Wildlife::getAnimals. */
-        void setAnimals(const std::vector<Animal> &animals, const glm::dvec3 &camera) const { animalBuffer->write(animals, camera); }
+        /** The animals of the next frame. forward: where the camera looks; time: scene time (s) */
+        void setAnimals(const Wildlife &wildlife, const glm::dvec3 &camera, const glm::vec3 &forward, const double time) const {
+            animalBuffer->write(wildlife.getAnimals());
+            mammalBuffer->write(wildlife.getHerds().getBeasts(), camera, forward, time);
+        }
 
         void setSea(const float state) { sea = state; }
 

@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "Footprints.hpp"
@@ -34,15 +35,18 @@ namespace merutilm::biome {
         return *current;
     }
 
-    void Footprints::add(const double x, const double z, const float yaw, const Kind kind, const float depth, const float time) {
+    void Footprints::add(const double x, const double z, const float yaw, const Kind kind, const float depth, const float time, const float size) {
         const double cellX = std::floor(x), cellZ = std::floor(z);
-        const auto byte = [](const double share) { return static_cast<uint32_t>(std::clamp(share * 256.0, 0.0, 255.0)); };
+        const auto packed = [](const double share) { return static_cast<uint32_t>(std::clamp(share * 128.0, 0.0, 127.0)); };
         const double turn = static_cast<double>(yaw) / 6.283185307179586;
-        const uint32_t deep = std::clamp(static_cast<uint32_t>(depth * 63.0f), 1u, 63u);
+        const uint32_t deep = std::clamp(static_cast<uint32_t>(depth * 31.0f), 1u, 31u);
+
+        // half an octave each
+        const auto large = static_cast<uint32_t>(std::clamp(std::lround(2.0f * std::log2(size)) + 2l, 0l, 7l));
         const Print print = {.x = static_cast<int32_t>(cellX),
                              .z = static_cast<int32_t>(cellZ),
-                             .form = byte(x - cellX) | byte(z - cellZ) << 8u | byte(turn - std::floor(turn)) << 16u |
-                                     static_cast<uint32_t>(kind) << 24u | deep << 26u,
+                             .form = packed(x - cellX) | packed(z - cellZ) << 7u | packed(turn - std::floor(turn)) << 14u |
+                                     static_cast<uint32_t>(kind) << 21u | large << 24u | deep << 27u,
                              .time = time};
         const uint32_t cell = (static_cast<uint32_t>(print.z) & (CELLS - 1)) * CELLS + (static_cast<uint32_t>(print.x) & (CELLS - 1));
         auto *header = static_cast<Header *>(static_cast<void *>(buffer.mappedMemory));

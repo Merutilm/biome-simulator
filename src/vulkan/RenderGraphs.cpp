@@ -3,6 +3,7 @@
 // Modified by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "RenderGraphs.hpp"
@@ -16,7 +17,7 @@ namespace merutilm::biome {
     void RenderGraphScene::setScene(const ScenePush &push) const {
         for (const GPCSceneBase *pipeline: std::initializer_list<const GPCSceneBase *>{
                      terrainDepth, vegetationDepth, grassDepth, terrain, vegetation, vegetationOpaque, farTrees, farTerrain, grass, lava, sky,
-                     water, fallingWater, fallingLeaves, animals, lightning, particles}) {
+                     water, fallingWater, fallingLeaves, animals, mammals, lightning, particles}) {
             pipeline->setScene(push);
         }
     }
@@ -123,6 +124,7 @@ namespace merutilm::biome {
         registerPipeline(&farTrees, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         registerPipeline(&grass, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         registerPipeline(&animals, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
+        registerPipeline(&mammals, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         registerPipeline(&farTerrain, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         registerPipeline(&fallingLeaves, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         registerPipeline(&lava, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);

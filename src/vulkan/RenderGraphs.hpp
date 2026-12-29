@@ -3,6 +3,7 @@
 // Modified by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -36,6 +37,7 @@ namespace merutilm::biome {
         GPCGrass *grass = nullptr;
         GPCFallingLeaves *fallingLeaves = nullptr;
         GPCAnimals *animals = nullptr;
+        GPCMammals *mammals = nullptr;
         GPCLightning *lightning = nullptr;
         GPCParticles *particles = nullptr;
 

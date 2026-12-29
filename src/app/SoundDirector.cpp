@@ -66,6 +66,7 @@ namespace merutilm::biome {
         if (land) {
             const float trees = glm::mix(treesOf(sample.primary), treesOf(sample.secondary), sample.blend);
             const Ground under = Footsteps::groundAt({xz.x, ground, xz.y}, seed, false);
+            result.ground = under;
             result.meadow = under == Ground::GRASS ? 1.0f : under == Ground::LEAVES ? 0.6f : 0.0f;
             result.leaves = std::max(trees, 0.35f * result.meadow);
         }
@@ -223,20 +224,7 @@ namespace merutilm::biome {
             if (happens(dt, 24.0f)) somewhere(Kind::BAT, 4.0f, 30.0f);
             return;
         }
-
-        // hooves close by, and the bark of a deer that runs away
-        const glm::dvec2 eye = {listener.at.x, listener.at.z};
-        for (const Wildlife::Hoofprint &print: wildlife.getPrints()) {
-            const glm::vec2 way = print.at - eye;
-            const float distance = std::hypot(glm::length(way), listener.height);
-            if (distance < 40.0f) {
-                scape.play({.kind = Kind::STEP, .distance = distance, .pan = panOf(way, listener.yaw), .strength = 0.6f, .dice = static_cast<uint32_t>(random()), .ground = Ground::GRASS});
-            }
-        }
-        if (const auto &bark = wildlife.getBark()) {
-            const glm::vec2 way = *bark - eye;
-            scape.play({.kind = Kind::DEER, .distance = glm::length(way), .pan = panOf(way, listener.yaw), .strength = 0.8f, .dice = static_cast<uint32_t>(random())});
-        }
+        hearHerds(dt, listener, wildlife.getHerds());
         const float calm = 1.0f - glm::smoothstep(0.35f, 0.65f, weather.level);
         if (listener.height > 80.0f) return;
         const bool night = listener.sun < -0.05f;
@@ -252,6 +240,68 @@ namespace merutilm::biome {
         // frogs like the dark and the rain, but not the cold
         const bool wet = isWet(survey.biome) || (glm::length(survey.river) > 0.3f && survey.meadow > 0.5f);
         if (wet && survey.temperature > 9.0f && (night || weather.level > 0.3f) && happens(dt, 1.4f)) somewhere(Kind::FROG, 5.0f, 70.0f);
+    }
+
+    std::optional<Kind> SoundDirector::voiceOf(const Mammal mammal, const bool alarm) {
+        switch (mammal) {
+            case Mammal::DEER: return alarm ? Kind::DEER : Kind::DEER_ROAR;
+            case Mammal::REINDEER: return Kind::REINDEER;
+            case Mammal::ANTELOPE: return alarm ? Kind::ANTELOPE : Kind::ANTELOPE_ROAR;
+            case Mammal::BOAR: return alarm ? Kind::BOAR_WOOF : Kind::BOAR;
+            case Mammal::WOLF: return alarm ? Kind::GROWL : Kind::WOLF;
+            case Mammal::BEAR: return Kind::BEAR;
+            case Mammal::IBEX: return Kind::IBEX;
+            case Mammal::ELEPHANT: return alarm ? Kind::TRUMPET : Kind::RUMBLE;
+            case Mammal::GIRAFFE: return Kind::GIRAFFE;
+            case Mammal::CAMEL: return Kind::CAMEL;
+            case Mammal::HARE: break;
+        }
+        return std::nullopt;
+    }
+
+    void SoundDirector::hearHerds(const float dt, const Listener &listener, const Herds &herds) {
+        const glm::dvec2 eye = {listener.at.x, listener.at.z};
+        hoofPause = std::max(hoofPause - dt, 0.0f);
+
+        // the loudest step of the moment; large ones are heard from farther away
+        const Herds::Footfall *loudest = nullptr;
+        float strongest = 0;
+        const auto sizeOf = [](const Herds::Footfall &step) { return std::sqrt(planOf(step.mammal).pelvis.y * step.scale); };
+        const auto awayOf = [&](const Herds::Footfall &step) { return std::hypot(static_cast<float>(glm::distance(step.at, eye)), listener.height); };
+        for (const Herds::Footfall &step: herds.getFootfalls()) {
+            const float away = awayOf(step), size = sizeOf(step), strength = size * (0.35f + 0.65f * step.force) / (1.0f + away / 9.0f);
+            if (away < 45.0f * size && strength > strongest) {
+                strongest = strength;
+                loudest = &step;
+            }
+        }
+        if (loudest != nullptr && hoofPause <= 0.0f) {
+            hoofPause = 0.035f;
+            const MammalPlan &plan = planOf(loudest->mammal);
+            const bool hard = plan.toes == 2 && loudest->mammal != Mammal::CAMEL;
+            const float size = sizeOf(*loudest), pan = panOf(glm::vec2(loudest->at - eye), listener.yaw);
+            const Ground ground = loudest->mammal == Mammal::IBEX ? Ground::ROCK : survey.ground;
+            scape.play({.kind = hard ? Kind::HOOF : Kind::PAD,
+                        .distance = awayOf(*loudest),
+                        .pan = pan,
+                        .strength = std::min(size * (0.45f + 0.75f * loudest->force), 1.6f),
+                        .dice = static_cast<uint32_t>(random()),
+                        .ground = ground,
+                        .size = size});
+
+            // the sinews in the feet of a reindeer snap at each step
+            if (loudest->mammal == Mammal::REINDEER && awayOf(*loudest) < 25.0f) {
+                scape.play({.kind = Kind::CLICK, .distance = awayOf(*loudest), .pan = pan, .strength = 0.5f, .dice = static_cast<uint32_t>(random())});
+            }
+        }
+        for (const Herds::Cry &cry: herds.getCries()) {
+            const glm::vec3 way = cry.at - listener.at;
+            const float away = glm::length(way);
+            const auto kind = voiceOf(cry.mammal, cry.alarm);
+            if (kind && away < 700.0f) {
+                scape.play({.kind = *kind, .distance = away, .pan = panOf({way.x, way.z}, listener.yaw), .strength = 0.8f, .dice = static_cast<uint32_t>(random()), .size = cry.scale});
+            }
+        }
     }
 
     void SoundDirector::hearBirds(const float dt, const Listener &listener, const float calm, const Wildlife &wildlife) {

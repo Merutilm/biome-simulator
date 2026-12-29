@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "AnimalBuffer.hpp"
@@ -43,34 +44,25 @@ namespace merutilm::biome {
         return *current;
     }
 
-    void AnimalBuffer::write(const std::vector<Animal> &animals, const glm::dvec3 &camera) {
-        // m, beyond it the shadow of a deer is not worth a look
-        constexpr double SHADE_REACH = 110.0;
+    void AnimalBuffer::write(const std::vector<Animal> &animals) {
         list = (list + 1) % LISTS;
-        std::vector<Animal> sorted = animals;
-        const auto deer = std::ranges::find_if(sorted, [](const Animal &animal) { return animal.kind != AnimalKind::DEER; });
-        const auto away = [&](const Animal &animal) { return glm::distance(animal.at, camera); };
-        std::sort(sorted.begin(), deer, [&](const Animal &a, const Animal &b) { return away(a) < away(b); });
-        const auto near = std::find_if(sorted.begin(), deer, [&](const Animal &animal) { return away(animal) > SHADE_REACH; });
-
         auto *header = static_cast<Header *>(static_cast<void *>(instances.mappedMemory));
         Instance *out = static_cast<Instance *>(static_cast<void *>(header + 1)) + static_cast<size_t>(list) * CAPACITY;
         for (Draw &draw: draws) draw.count = 0;
-        const auto total = static_cast<uint32_t>(std::min<size_t>(sorted.size(), CAPACITY));
+        const auto total = static_cast<uint32_t>(std::min<size_t>(animals.size(), CAPACITY));
         for (uint32_t i = 0; i < total; ++i) {
-            const Animal &animal = sorted[i];
+            const Animal &animal = animals[i];
             const auto kind = static_cast<uint32_t>(animal.kind);
             const glm::dvec3 chunk = glm::floor(animal.at / static_cast<double>(Constants::CHUNK_SIZE0));
-            out[i] = {.chunk = {glm::ivec3(chunk), static_cast<int>(kind + (animal.stag ? 16u : 0u))},
+            out[i] = {.chunk = {glm::ivec3(chunk), static_cast<int>(kind)},
                       .place = {glm::vec3(animal.at - chunk * static_cast<double>(Constants::CHUNK_SIZE0)), animal.scale},
                       .velocity = {animal.velocity, animal.phase},
                       .pose = {animal.yaw, animal.pitch, animal.roll, animal.effort},
-                      .colour = {animal.colour, animal.head}};
+                      .colour = {animal.colour, 0.0f}};
             Draw &draw = draws[kind];
             if (draw.count == 0) draw = {.vertices = ranges[kind], .first = list * CAPACITY + i, .count = 0};
             ++draw.count;
         }
-        const auto shading = static_cast<uint32_t>(std::min<ptrdiff_t>(near - sorted.begin(), SHADED));
-        *header = {.list = list, .shading = shading, .unused = {}};
+        *header = {.list = list, .unused = {}};
     }
 } // namespace merutilm::biome

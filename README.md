@@ -34,3 +34,8 @@ res/fonts: Pretendard (SIL Open Font License 1.1, see Pretendard-LICENSE.txt)
 materials/: 26 scanned surfaces from Poly Haven (CC0, see materials/LICENSE.txt). The build packs them together with the
 computed layers (tools/material_pack) into res/materials.bin: 32 layers of 1024 x 1024 texels, BC7 with mip levels, 85 MB.
 A new layer: MaterialLayers.hpp, scannedMaterialName (tools/material_pack) and MAT_* in shaders/include/materials.glsl.
+
+## mammals
+Eleven bodies, computed from bones and flesh, nothing is downloaded: src/wildlife/SpeciesPlans.cpp holds the joints, the shape, the
+look and the gaits of each. The build turns them into skins (tools/mammal_pack) in res/mammals.bin: 9 MB, 5 s on 16 threads.
+MammalRig moves the bones, Herds decides where they live and what they do. Birds and fish: Wildlife.

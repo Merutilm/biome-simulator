@@ -53,6 +53,7 @@ namespace merutilm::biome {
         volcanicSmoke = std::make_unique<VolcanicSmoke>(engine);
         footprints = std::make_unique<Footprints>(engine);
         animalBuffer = std::make_unique<AnimalBuffer>(engine);
+        mammalBuffer = std::make_unique<MammalBuffer>(engine, wc);
         waterNet = std::make_unique<DrainageBuffer>(engine, wc, 5);
         farTreeBuffer = std::make_unique<FarTreeBuffer>(engine, wc);
         worldMap = std::make_unique<WorldMap>(engine, wc);
@@ -230,6 +231,7 @@ namespace merutilm::biome {
         volumetricGraph->volumetric->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->particles->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->animals->bindTlas(streamer->getAccel().tlasHandles());
+        sceneGraph->mammals->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->fallingWater->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->fallingLeaves->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->farTerrain->bindSurface();

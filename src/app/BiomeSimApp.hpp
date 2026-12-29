@@ -194,7 +194,13 @@ namespace merutilm::biome {
         /** Lets the walker step on, with a print in the ground for each step. */
         void updateFootsteps(float dt);
 
-        /** Lets the animals around the camera live on; deer leave prints, too. */
+        /** The animals, or none of them when the options hide them. */
+        [[nodiscard]] const Wildlife &visibleWildlife() const;
+
+        /** The print of a mammal in the ground. */
+        void addPrint(const Herds::Footfall &step) const;
+
+        /** Lets the animals around the camera live on; mammals leave prints, too. */
         void updateWildlife(float dt);
 
         /** What the keys ask for. */

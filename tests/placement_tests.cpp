@@ -26,6 +26,7 @@
 #include "vegetation/PlantPlacement.hpp"
 #include "vegetation/RuinPlacement.hpp"
 #include "vegetation/TreeGenerator.hpp"
+#include "wildlife/MammalRig.hpp"
 #include "wildlife/Wildlife.hpp"
 
 using namespace merutilm::biome;
@@ -442,7 +443,7 @@ namespace {
     void testWildlife() {
         constexpr uint32_t SEED = 1337;
         constexpr float FRAME = 1.0f / 30.0f;
-        size_t deer = 0, birds = 0, fish = 0;
+        size_t beasts = 0, birds = 0, fish = 0;
         bool placed = true, sorted = true, bounded = true;
         double slowest = 0, sum = 0;
         int updates = 0;
@@ -453,7 +454,7 @@ namespace {
             const glm::dvec3 camera = {place.x, calc::surface_height(place.x, place.y, SEED) + 2.0, place.y};
             for (int i = 0; i < 1800; ++i) {
                 // as long as a frame: the groups are born in the background
-                if (i < 150) std::this_thread::sleep_for(std::chrono::milliseconds(12));
+                if (i < 220) std::this_thread::sleep_for(std::chrono::milliseconds(12));
                 const auto start = std::chrono::steady_clock::now();
                 wildlife.update(FRAME, 1000.0 + FRAME * i, SEED, {.camera = camera});
                 const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -463,58 +464,126 @@ namespace {
                 const auto &animals = wildlife.getAnimals();
                 sorted = sorted && std::ranges::is_sorted(animals, {}, &Animal::kind);
                 if (i % 60 == 59) {
+                    for (const Beast &beast: wildlife.getHerds().getBeasts()) {
+                        const float ground = calc::surface_height(static_cast<float>(beast.at.x), static_cast<float>(beast.at.z), SEED);
+
+                        // it stands on the mean of the ground under its feet, which lie far apart below the large ones
+                        const float off = std::abs(static_cast<float>(beast.at.y) - ground);
+                        const bool stands = off < 0.9f + 0.35f * planOf(beast.mammal).pelvis.y && ground > -0.5f;
+                        if (!stands) std::printf("       %s is %.2f m off the ground at %.2f m\n", planOf(beast.mammal).name.data(), off, ground);
+                        placed = placed && stands;
+                        bounded = bounded && std::isfinite(beast.at.x + beast.yaw + beast.phase + beast.slope + beast.look) && beast.speed < 20.0f && beast.head > -0.01f && beast.head < 1.01f;
+                    }
                     for (const Animal &animal: animals) {
                         const float ground = calc::surface_height(static_cast<float>(animal.at.x), static_cast<float>(animal.at.z), SEED);
                         const auto above = static_cast<float>(animal.at.y - ground);
                         bounded = bounded && std::isfinite(animal.at.x + animal.yaw + animal.roll + animal.phase) && animal.effort >= 0.0f && animal.effort <= 1.0f;
-                        switch (animal.kind) {
-                            case AnimalKind::DEER: placed = placed && std::abs(above) < 0.8f && ground > 0.0f; break;
-                            case AnimalKind::BIRD: placed = placed && above > 3.0f; break;
-                            case AnimalKind::FISH: placed = placed && above > -0.5f && animal.at.y < -0.5; break;
-                        }
+                        const bool swims = animal.kind == AnimalKind::BIRD ? above > 3.0f : above > -0.5f && animal.at.y < -0.5;
+                        if (!swims) std::printf("       kind %d is %.2f m above the ground at %.2f m\n", static_cast<int>(animal.kind), above, animal.at.y);
+                        placed = placed && swims;
                     }
                 }
             }
             const auto &animals = wildlife.getAnimals();
             const auto count = [&](const AnimalKind kind) { return static_cast<size_t>(std::ranges::count(animals, kind, &Animal::kind)); };
-            deer += count(AnimalKind::DEER);
+            std::array<int, MAMMALS> kinds = {};
+            for (const Beast &beast: wildlife.getHerds().getBeasts()) ++kinds[static_cast<size_t>(beast.mammal)];
+            std::printf("       at %.0f, %.0f:", place.x, place.y);
+            for (size_t i = 0; i < MAMMALS; ++i) {
+                if (kinds[i] > 0) std::printf(" %d %s", kinds[i], planOf(static_cast<Mammal>(i)).name.data());
+            }
+            std::printf("\n");
+            beasts += wildlife.getHerds().getBeasts().size();
             birds += count(AnimalKind::BIRD);
             fish += count(AnimalKind::FISH);
-            bounded = bounded && count(AnimalKind::DEER) <= Wildlife::MAX_DEER && count(AnimalKind::BIRD) <= Wildlife::MAX_BIRDS && count(AnimalKind::FISH) <= Wildlife::MAX_FISH;
+            bounded = bounded && wildlife.getHerds().getBeasts().size() <= Herds::MAX_BEASTS && count(AnimalKind::BIRD) <= Wildlife::MAX_BIRDS && count(AnimalKind::FISH) <= Wildlife::MAX_FISH;
         }
-        std::printf("       %zu deer, %zu birds, %zu fish at four places; an update takes %.2f ms, at most %.1f\n", deer, birds, fish, sum / updates, slowest);
-        check(deer > 0 && birds > 0 && fish > 0, "deer, birds and fish live in the wild");
-        check(placed, "deer walk on dry ground, birds fly above it, fish swim between the bed and the waves");
+        std::printf("       %zu mammals, %zu birds, %zu fish at four places; an update takes %.2f ms, at most %.1f\n", beasts, birds, fish, sum / updates, slowest);
+        check(beasts > 0 && birds > 0 && fish > 0, "mammals, birds and fish live in the wild");
+        check(placed, "mammals walk on dry ground, birds fly above it, fish swim between the bed and the waves");
         check(sorted && bounded, "animals are sorted by kind, few enough and move by finite numbers");
+    }
 
-        // someone comes running
-        Wildlife wildlife;
+    /** Who comes running drives a herd away, who stays far away does not. */
+    void testFlight() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 30.0f;
+        Herds herds;
         glm::dvec3 camera = {97685.0, 0.0, -56451.0};
         camera.y = calc::surface_height(97685.0f, -56451.0f, SEED) + 1.7;
-        for (int i = 0; i < 200; ++i) {
-            wildlife.update(FRAME, FRAME * i, SEED, {.camera = camera});
+        for (int i = 0; i < 250; ++i) {
+            herds.update(FRAME, SEED, {.camera = camera});
             std::this_thread::sleep_for(std::chrono::milliseconds(8));
         }
-        const Animal shyOne = wildlife.getAnimals().front();
+        const auto shy = std::ranges::find_if(herds.getBeasts(), [](const Beast &beast) { return beast.mammal == Mammal::REINDEER; });
+        check(shy != herds.getBeasts().end(), "reindeer live in the tundra");
+        if (shy == herds.getBeasts().end()) return;
+        const Beast one = *shy;
         const auto nearest = [&](const glm::dvec3 &from) {
             double least = 1e9;
-            for (const Animal &animal: wildlife.getAnimals()) {
-                // the colour never changes: only the one that was startled, other herds may be near
-                if (animal.kind == AnimalKind::DEER && animal.colour == shyOne.colour && animal.scale == shyOne.scale) least = std::min(least, glm::distance(animal.at, from));
+            for (const Beast &beast: herds.getBeasts()) {
+                // these never change: only the one that was startled, other herds may be near
+                if (beast.luck == one.luck && beast.scale == one.scale) least = std::min(least, glm::distance(beast.at, from));
             }
             return least;
         };
-        const glm::dvec3 beside = shyOne.at + glm::dvec3(12.0, 1.7, 0.0);
+        const glm::dvec3 beside = one.at + glm::dvec3(12.0, 1.7, 0.0);
         const double before = nearest(beside);
-        size_t prints = 0;
+        size_t steps = 0, cries = 0;
         for (int i = 0; i < 150; ++i) {
-            wildlife.update(FRAME, 10.0 + FRAME * i, SEED, {.camera = beside, .speed = 48.0f});
-            prints += wildlife.getPrints().size();
+            herds.update(FRAME, SEED, {.camera = beside, .speed = 9.0f});
+            steps += herds.getFootfalls().size();
+            cries += herds.getCries().size();
         }
-        std::printf("       the herd is %.0f m away, 5 s later %.0f m, %zu hoofprints\n", before, nearest(beside), prints);
-        check(shyOne.kind == AnimalKind::DEER && nearest(beside) > before + 12.0 && prints > 10, "a herd flees and leaves tracks");
-        wildlife.update(FRAME, 20.0, SEED + 1, {.camera = beside});
-        check(std::ranges::none_of(wildlife.getAnimals(), [&](const Animal &animal) { return animal.at == shyOne.at; }), "another world has other animals");
+        std::printf("       the herd is %.0f m away, 5 s later %.0f m, %zu steps, %zu cries\n", before, nearest(beside), steps, cries);
+        check(nearest(beside) > before + 12.0 && steps > 10 && cries > 0, "a herd cries out, flees and leaves tracks");
+        herds.clear();
+        herds.update(FRAME, SEED + 1, {.camera = beside});
+        check(herds.getBeasts().empty(), "another world has other animals");
+    }
+
+    /** Feet reach the ground and stay on it, no knee touches it, and the mouth reaches the grass. */
+    void testMammals() {
+        bool grounded = true, natural = true, grazes = true, still = true;
+        for (size_t i = 0; i < MAMMALS; ++i) {
+            const MammalPlan &plan = planOf(static_cast<Mammal>(i));
+            const MammalRig rig(plan);
+            for (const GaitPlan &gait: plan.gaits) {
+                MammalRig::Strain strain;
+                float slip = 0, hangs = 0;
+                constexpr float STEP = 1.0f / 200.0f;
+                const GaitPlan used = MammalRig::gaitAt(plan, gait.speed);
+                for (int k = 0; k < 200; ++k) {
+                    const float phase = STEP * static_cast<float>(k);
+                    const MammalRig::Pose now = rig.pose({.phase = phase, .speed = gait.speed}, &strain), next = rig.pose({.phase = phase + STEP, .speed = gait.speed});
+                    for (const bool hind: {false, true}) {
+                        // a foot on the ground goes back as fast as the body goes on; later the heel comes up
+                        const float since = phase - used.starts[hind ? 2 : 0], within = since - std::floor(since);
+                        const bool stands = within > 0.05f * used.duty && within < 0.5f * used.duty - STEP;
+                        const glm::vec3 toe = (hind ? plan.hind : plan.fore).joints.back().at;
+                        const auto bone = static_cast<size_t>(hind ? Bone::HIND_HOOF : Bone::FORE_HOOF);
+                        if (stands) {
+                            slip = std::max(slip, std::abs(next[bone](toe).z - now[bone](toe).z + STEP * used.stride));
+                            hangs = std::max(hangs, std::abs(now[bone](toe).y - toe.y));
+                        }
+                    }
+                }
+                const float leg = plan.hind.joints.front().at.y;
+                const bool stands = hangs < 0.04f * leg && slip < 0.03f * leg;
+                grounded = grounded && stands;
+                natural = natural && strain.lowest > 0.0f;
+                if (!stands || strain.lowest <= 0.0f) {
+                    std::printf("       %s at %.1f m/s: feet %.3f m off the ground, slip %.3f m, lowest knee %.2f m\n", plan.name.data(), gait.speed, hangs, slip, strain.lowest);
+                }
+            }
+            const MammalRig::Pose eats = rig.pose({.head = 1.0f}), stands = rig.pose({});
+            const float mouth = eats[static_cast<size_t>(Bone::HEAD)](plan.muzzle()).y;
+            if (plan.trunk.empty() && plan.reach.browse == 0.0f) grazes = grazes && mouth > 0.0f && mouth < 0.12f * plan.poll.y + 0.03f;
+            still = still && std::abs(stands[static_cast<size_t>(Bone::HIND_HOOF)](plan.hind.joints.back().at).y - plan.hind.joints.back().at.y) < 0.02f;
+        }
+        check(grounded, "the feet of all mammals reach the ground and do not slide on it");
+        check(natural, "no knee touches the ground");
+        check(grazes && still, "the mouth of the grazing ones reaches the grass, standing feet stay where they are");
     }
 
     void testFootsteps() {
@@ -949,7 +1018,11 @@ namespace {
         for (const Ground ground: {Ground::SNOW, Ground::SAND, Ground::GRASS, Ground::LEAVES, Ground::ROCK, Ground::WATER}) {
             heard = heard && sound({.kind = Kind::STEP, .strength = 0.6f, .dice = 3, .ground = ground}, 0.6f).peak > 0.02f;
         }
-        for (uint32_t kind = static_cast<uint32_t>(Kind::SONG); kind <= static_cast<uint32_t>(Kind::ICE); ++kind) {
+        for (const Ground ground: {Ground::SNOW, Ground::SAND, Ground::GRASS, Ground::ROCK}) {
+            heard = heard && sound({.kind = Kind::HOOF, .distance = 5, .dice = 3, .ground = ground}, 0.6f).peak > 0.02f;
+            heard = heard && sound({.kind = Kind::PAD, .distance = 5, .strength = 1.5f, .dice = 3, .ground = ground, .size = 1.5f}, 0.6f).peak > 0.004f;
+        }
+        for (uint32_t kind = static_cast<uint32_t>(Kind::SONG); kind < static_cast<uint32_t>(Kind::HOOF); ++kind) {
             for (uint32_t dice = 1; dice <= 6; ++dice) {
                 const Loudness loudness = sound({.kind = static_cast<Kind>(kind), .distance = 20, .dice = dice}, 2);
                 if (loudness.peak > 0.02f && loudness.peak < 0.9f) continue;
@@ -991,7 +1064,7 @@ namespace {
 
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWalkMotion, testWildlife, testSounds, testHearing};
+                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);
