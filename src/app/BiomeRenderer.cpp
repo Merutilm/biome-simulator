@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "BiomeRenderer.hpp"
@@ -256,28 +257,17 @@ namespace merutilm::biome {
 
     void BiomeRenderer::setSwampVisible(const bool visible) { sceneGraph->water->setSwampVisible(visible); }
 
-    void BiomeRenderer::cmdRender(const uint32_t swapchainImageIndex) {
+    void BiomeRenderer::cmdRenderOffscreen() {
         const VkCommandBuffer cbh = wc.getCommandBufferGroup().getCommandBuffer(frameIndex).getCommandBufferHandle();
 
-        if (loading || mapOpen) {
-            if (!loading) {
-                worldMap->cmdUpdate(cbh, frameIndex, *worldMapPass);
-                worldMap->cmdUpdateClouds(cbh, frameIndex, *mapCloudsPass);
-            }
-            {
-                // the ImGui pass expects the layout that the present pass leaves
-                vkh::ScopedPipelineBarrierRecorder barrier(cbh);
-                barrier.cmdImageMemoryBarrier(wc.getSwapchain().getSwapchainImages()[swapchainImageIndex], 0,
-                                              VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-                                              VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                              VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
-            }
-            RendererImGui::cmdRender(swapchainImageIndex);
+        if (loading) return;
+        if (mapOpen) {
+            worldMap->cmdUpdate(cbh, frameIndex, *worldMapPass);
+            worldMap->cmdUpdateClouds(cbh, frameIndex, *mapCloudsPass);
             return;
         }
 
-        // this frame's fence was waited in SwapchainUtils::begin, so its previous queries are complete
+        // this frame's fence was waited in Renderer::render, so its previous queries are complete
         if (const auto ms = timestamps->fetchMilliseconds(frameIndex)) {
             FrameTimings t;
             for (uint32_t i = 0; i < FrameTimings::STAGES; ++i) t.stageMs[i] = (*ms)[i + 1] - (*ms)[i];
@@ -523,6 +513,24 @@ namespace merutilm::biome {
                                             glm::vec4(post.bloom, post.glare, post.scotopic ? 1.0f : 0.0f,
                                                       scene.cameraFrac.w),
                                             glm::uvec4(frameIndex, 0u, 0u, 0u)});
+        }
+    }
+
+    void BiomeRenderer::cmdRender(const uint32_t swapchainImageIndex) {
+        const VkCommandBuffer cbh = wc.getCommandBufferGroup().getCommandBuffer(frameIndex).getCommandBufferHandle();
+
+        if (loading || mapOpen) {
+            {
+                // the ImGui pass expects the layout that the present pass leaves
+                vkh::ScopedPipelineBarrierRecorder barrier(cbh);
+                barrier.cmdImageMemoryBarrier(wc.getSwapchain().getSwapchainImages()[swapchainImageIndex], 0,
+                                              VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                                              VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                              VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+            }
+            RendererImGui::cmdRender(swapchainImageIndex);
+            return;
         }
         vkh::RenderPassFullscreenRecorder::cmdFullscreenForSwapchainRenderPass(wc, *presentContext, frameIndex,
                                                                                swapchainImageIndex);

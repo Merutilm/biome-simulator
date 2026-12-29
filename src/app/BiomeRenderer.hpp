@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -237,6 +238,10 @@ namespace merutilm::biome {
 
         void cleanup() override;
 
+        /** Everything up to the picture before the present pass. */
+        void cmdRenderOffscreen() override;
+
+        /** The present pass and the user interface; only the latter while loading and in the map. */
         void cmdRender(uint32_t swapchainImageIndex) override;
     };
 } // namespace merutilm::biome

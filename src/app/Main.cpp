@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "render/DlssUpscaler.hpp"
@@ -39,7 +40,8 @@ int main() {
                          std::vector<const char *> e = {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME};
                          for (const char *x: merutilm::biome::DlssUpscaler::requiredDeviceExtensions()) e.push_back(x);
                          return e;
-                     }()},
+                     }(),
+             .presentThread = true},
             {.framerate = 60,
              .name = "biome-sim",
              .icon = "",
