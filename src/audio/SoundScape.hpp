@@ -9,6 +9,7 @@
 #include <span>
 #include <vector>
 #include "Synthesis.hpp"
+#include "Throat.hpp"
 #include "app/Footsteps.hpp"
 
 namespace merutilm::biome::audio {
@@ -72,13 +73,6 @@ namespace merutilm::biome::audio {
         float size = 1;
     };
 
-    /** What tells the variants of a type apart, each -1 .. 1. */
-    struct Character {
-        float pitch = 0;
-        float colour = 0;
-        float rhythm = 0;
-    };
-
     /**
      * All the sounds of the world, computed from noise and sines; nothing is recorded. set and play may be called from another
      * thread than render.
@@ -107,6 +101,9 @@ namespace merutilm::biome::audio {
             std::array<float, 10> starts = {};
             std::array<float, 10> weights = {};
             int parts = 0;
+
+            // of animals that call
+            Throat throat = {};
         };
 
         /** The layers of one ear, so that the noise surrounds the listener. */
@@ -194,9 +191,6 @@ namespace merutilm::biome::audio {
 
         /** A phrase of a songbird. */
         static float song(Voice &voice);
-
-        /** Animals with a throat, see Throat. */
-        static float call(Voice &voice);
 
         /** Wood, water, stone and ice. */
         static float knock(Voice &voice);

@@ -79,65 +79,33 @@ namespace merutilm::biome::audio {
             return sole;
         }
 
-        /** The voice of an animal: notes that glide, with overtones through a resonance. */
-        struct Throat {
-            // Hz, and how far it differs from animal to animal
-            float pitch;
-            float spread;
-
-            // s, with the pause after the note
-            float note;
-            int least;
-            int most;
-
-            // share of the pitch: from the beginning to the end of a note, and up to its middle
-            float glide;
-            float arch;
-
-            // pitch of every second note
-            float interval;
-
-            // how often per s and how much the voice trembles
-            float tremble;
-            float depth;
-            int overtones;
-            float breath;
-
-            // Hz, of the resonance
-            float formant;
-            float loudness;
-
-            // m, at this distance it has half its loudness
-            float carry;
-        };
-
-        Throat throatOf(const Kind kind) {
+        Call callOf(const Kind kind) {
             switch (kind) {
-                case Kind::HONK: return {430.0f, 0.10f, 0.34f, 1, 2, 0.32f, 0.0f, 1.0f, 27.0f, 0.012f, 7, 0.12f, 1150.0f, 0.42f, 30.0f};
-                case Kind::GULL: return {1100.0f, 0.13f, 0.36f, 3, 7, -0.25f, 0.35f, 1.0f, 27.0f, 0.012f, 7, 0.12f, 2300.0f, 0.28f, 30.0f};
-                case Kind::EAGLE: return {2500.0f, 0.08f, 0.24f, 4, 7, -0.18f, 0.0f, 1.0f, 27.0f, 0.012f, 3, 0.12f, 2600.0f, 0.28f, 30.0f};
-                case Kind::OWL: return {360.0f, 0.15f, 0.62f, 2, 5, -0.06f, 0.05f, 1.0f, 6.0f, 0.010f, 2, 0.10f, 420.0f, 0.34f, 60.0f};
-                case Kind::CUCKOO: return {660.0f, 0.05f, 0.42f, 6, 14, -0.02f, 0.0f, 0.80f, 5.0f, 0.004f, 2, 0.06f, 700.0f, 0.30f, 70.0f};
-                case Kind::CROW: return {540.0f, 0.12f, 0.42f, 2, 4, -0.12f, 0.12f, 1.0f, 70.0f, 0.090f, 12, 0.60f, 1500.0f, 0.34f, 60.0f};
-                case Kind::DOVE: return {470.0f, 0.08f, 0.50f, 3, 6, -0.05f, 0.12f, 0.88f, 22.0f, 0.025f, 2, 0.08f, 520.0f, 0.30f, 40.0f};
-                case Kind::FROG: return {150.0f, 0.45f, 0.38f, 1, 4, 0.10f, 0.0f, 1.0f, 38.0f, 0.200f, 10, 0.25f, 900.0f, 0.36f, 25.0f};
-                case Kind::WOLF: return {390.0f, 0.18f, 4.60f, 1, 1, -0.18f, 0.38f, 1.0f, 5.0f, 0.012f, 4, 0.06f, 700.0f, 0.42f, 420.0f};
-                case Kind::DEER: return {620.0f, 0.15f, 0.55f, 1, 3, -0.35f, 0.10f, 1.0f, 60.0f, 0.060f, 9, 0.70f, 1300.0f, 0.42f, 45.0f};
-                case Kind::BAT: return {8200.0f, 0.15f, 0.07f, 5, 12, -0.45f, 0.0f, 1.0f, 0.0f, 0.0f, 1, 0.0f, 8000.0f, 0.10f, 15.0f};
-                case Kind::DEER_ROAR: return {145.0f, 0.18f, 1.90f, 1, 4, -0.25f, 0.20f, 1.0f, 28.0f, 0.050f, 14, 0.35f, 620.0f, 0.50f, 160.0f};
-                case Kind::REINDEER: return {58.0f, 0.15f, 0.42f, 2, 6, -0.15f, 0.05f, 1.0f, 20.0f, 0.060f, 14, 0.60f, 480.0f, 0.45f, 50.0f};
-                case Kind::ANTELOPE: return {300.0f, 0.12f, 0.20f, 1, 3, -0.30f, 0.0f, 1.0f, 45.0f, 0.080f, 4, 3.00f, 2100.0f, 0.24f, 45.0f};
-                case Kind::ANTELOPE_ROAR: return {52.0f, 0.12f, 0.36f, 3, 8, -0.10f, 0.10f, 1.12f, 26.0f, 0.090f, 16, 0.50f, 560.0f, 0.45f, 60.0f};
-                case Kind::BOAR: return {85.0f, 0.20f, 0.28f, 2, 7, -0.20f, 0.10f, 0.9f, 24.0f, 0.100f, 14, 0.70f, 420.0f, 0.45f, 30.0f};
-                case Kind::BOAR_WOOF: return {160.0f, 0.15f, 0.24f, 1, 2, -0.45f, 0.0f, 0.9f, 30.0f, 0.080f, 10, 1.50f, 650.0f, 0.45f, 45.0f};
-                case Kind::GROWL: return {70.0f, 0.15f, 1.60f, 1, 2, -0.05f, 0.10f, 1.0f, 32.0f, 0.150f, 16, 0.50f, 350.0f, 0.45f, 30.0f};
-                case Kind::BEAR: return {95.0f, 0.15f, 0.50f, 2, 4, -0.30f, 0.05f, 0.85f, 24.0f, 0.120f, 8, 2.20f, 480.0f, 0.42f, 45.0f};
-                case Kind::IBEX: return {3100.0f, 0.08f, 0.18f, 1, 2, -0.25f, 0.10f, 1.0f, 0.0f, 0.0f, 2, 0.35f, 3000.0f, 0.24f, 120.0f};
-                case Kind::TRUMPET: return {345.0f, 0.12f, 1.10f, 1, 2, -0.10f, 0.35f, 1.0f, 42.0f, 0.050f, 14, 0.35f, 1150.0f, 0.50f, 200.0f};
-                case Kind::RUMBLE: return {26.0f, 0.15f, 2.80f, 1, 2, -0.10f, 0.20f, 1.0f, 9.0f, 0.040f, 16, 0.10f, 150.0f, 0.55f, 120.0f};
-                case Kind::GIRAFFE: return {110.0f, 0.12f, 0.45f, 1, 2, -0.20f, 0.0f, 1.0f, 36.0f, 0.100f, 4, 2.50f, 900.0f, 0.32f, 40.0f};
-                case Kind::CAMEL: return {115.0f, 0.18f, 1.70f, 1, 3, -0.20f, 0.30f, 1.0f, 18.0f, 0.080f, 14, 0.40f, 520.0f, 0.50f, 70.0f};
-                default: return {440.0f, 0.0f, 0.5f, 1, 1, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1, 0.0f, 440.0f, 0.2f, 30.0f};
+                case Kind::HONK: return {.pitch = 430, .note = 0.32f, .pause = 0.10f, .least = 1, .most = 3, .glide = -0.15f, .breaks = 0.75f, .edge = 0.9f, .rough = 0.25f, .breath = 0.15f, .tract = 15, .open = 0.8f, .attack = 0.015f, .loudness = 0.49f, .carry = 30};
+                case Kind::GULL: return {.pitch = 950, .spread = 0.13f, .note = 0.30f, .pause = 0.09f, .least = 3, .most = 8, .glide = -0.45f, .arch = 0.45f, .edge = 0.8f, .rough = 0.18f, .breath = 0.12f, .tract = 8.5f, .open = 0.9f, .attack = 0.02f, .loudness = 0.46f, .carry = 30};
+                case Kind::EAGLE: return {.pitch = 2400, .spread = 0.08f, .note = 0.17f, .pause = 0.10f, .least = 4, .most = 9, .glide = -0.35f, .arch = 0.12f, .edge = 0.25f, .rough = 0.08f, .breath = 0.10f, .tract = 5, .attack = 0.012f, .decay = 0.8f, .loudness = 0.41f, .carry = 30};
+                case Kind::OWL: return {.pitch = 350, .spread = 0.15f, .note = 0.42f, .pause = 0.38f, .least = 2, .most = 5, .glide = -0.08f, .arch = 0.10f, .edge = 0.06f, .rough = 0.03f, .breath = 0.05f, .tract = 22, .open = 0.1f, .attack = 0.06f, .loudness = 0.44f, .carry = 60};
+                case Kind::CUCKOO: return {.pitch = 660, .spread = 0.05f, .note = 0.24f, .pause = 0.24f, .least = 6, .most = 14, .glide = -0.05f, .arch = 0.03f, .interval = 0.80f, .edge = 0.04f, .rough = 0.02f, .breath = 0.04f, .tract = 13, .open = 0.2f, .attack = 0.03f, .loudness = 0.34f, .carry = 70};
+                case Kind::CROW: return {.pitch = 420, .spread = 0.12f, .note = 0.32f, .pause = 0.18f, .least = 2, .most = 5, .glide = -0.25f, .arch = 0.18f, .rough = 0.75f, .breath = 0.45f, .flutter = 70, .depth = 0.5f, .tract = 11, .open = 0.9f, .attack = 0.012f, .loudness = 0.60f, .carry = 60};
+                case Kind::DOVE: return {.pitch = 470, .spread = 0.08f, .note = 0.36f, .pause = 0.14f, .least = 3, .most = 6, .glide = -0.10f, .arch = 0.16f, .interval = 0.88f, .edge = 0.05f, .rough = 0.05f, .breath = 0.05f, .flutter = 22, .depth = 0.20f, .tract = 17, .open = 0.1f, .attack = 0.05f, .loudness = 0.38f, .carry = 40};
+                case Kind::FROG: return {.pitch = 130, .spread = 0.35f, .note = 0.24f, .pause = 0.22f, .least = 1, .most = 5, .glide = 0.15f, .rough = 0.35f, .breath = 0.15f, .flutter = 38, .depth = 0.75f, .tract = 9, .open = 0.4f, .attack = 0.02f, .loudness = 0.84f, .carry = 25};
+                case Kind::WOLF: return {.pitch = 340, .spread = 0.18f, .note = 4.40f, .pause = 0.8f, .glide = -0.35f, .arch = 0.55f, .edge = 0.25f, .rough = 0.05f, .breath = 0.05f, .tract = 24, .stretch = 0.10f, .open = 0.5f, .attack = 0.35f, .decay = 0.2f, .loudness = 0.44f, .carry = 420};
+                case Kind::DEER: return {.pitch = 480, .spread = 0.15f, .note = 0.30f, .pause = 0.55f, .least = 1, .most = 3, .glide = -0.70f, .arch = 0.10f, .rough = 0.60f, .breath = 0.60f, .tract = 24, .open = 0.9f, .attack = 0.008f, .decay = 2.0f, .loudness = 0.65f, .carry = 45};
+                case Kind::BAT: return {.pitch = 8200, .spread = 0.15f, .note = 0.03f, .pause = 0.05f, .least = 5, .most = 12, .glide = -0.80f, .edge = 0, .rough = 0, .breath = 0, .attack = 0.003f, .loudness = 0.12f, .carry = 15};
+                case Kind::DEER_ROAR: return {.pitch = 118, .spread = 0.18f, .note = 1.70f, .pause = 0.45f, .least = 1, .most = 5, .glide = -0.30f, .arch = 0.35f, .rough = 0.42f, .breath = 0.30f, .tract = 46, .stretch = 0.42f, .open = 0.8f, .attack = 0.09f, .loudness = 0.44f, .carry = 160};
+                case Kind::REINDEER: return {.pitch = 52, .spread = 0.15f, .note = 0.24f, .pause = 0.20f, .least = 2, .most = 8, .glide = -0.25f, .arch = 0.10f, .rough = 0.70f, .breath = 0.55f, .flutter = 21, .depth = 0.5f, .tract = 38, .open = 0.35f, .attack = 0.02f, .decay = 0.9f, .loudness = 0.64f, .carry = 50};
+                case Kind::ANTELOPE: return {.pitch = 260, .note = 0.17f, .pause = 0.45f, .least = 1, .most = 3, .glide = -0.5f, .rough = 0.8f, .voiced = 0.10f, .breath = 2.2f, .flutter = 55, .depth = 0.5f, .tract = 15, .open = 0.3f, .attack = 0.006f, .decay = 2.5f, .loudness = 0.49f, .carry = 45};
+                case Kind::ANTELOPE_ROAR: return {.pitch = 50, .spread = 0.12f, .note = 0.42f, .pause = 0.16f, .least = 3, .most = 8, .glide = -0.20f, .arch = 0.20f, .interval = 1.12f, .rough = 0.55f, .breath = 0.55f, .flutter = 26, .depth = 0.35f, .tract = 31, .open = 0.8f, .attack = 0.03f, .loudness = 0.56f, .carry = 60};
+                case Kind::BOAR: return {.pitch = 68, .spread = 0.20f, .note = 0.20f, .pause = 0.24f, .least = 2, .most = 8, .glide = -0.35f, .arch = 0.25f, .rough = 0.60f, .breath = 0.50f, .flutter = 32, .depth = 0.6f, .tract = 30, .open = 0.25f, .attack = 0.015f, .decay = 1.0f, .loudness = 0.81f, .carry = 30};
+                case Kind::BOAR_WOOF: return {.pitch = 130, .spread = 0.15f, .note = 0.19f, .pause = 0.35f, .least = 1, .most = 2, .glide = -0.80f, .rough = 0.75f, .breath = 1.10f, .tract = 28, .open = 0.8f, .attack = 0.006f, .decay = 2.4f, .loudness = 0.70f, .carry = 45};
+                case Kind::GROWL: return {.pitch = 62, .spread = 0.15f, .note = 1.60f, .pause = 0.35f, .least = 1, .most = 2, .glide = 0.10f, .arch = 0.20f, .rough = 0.80f, .breath = 0.40f, .flutter = 27, .depth = 0.45f, .tract = 22, .open = 0.35f, .attack = 0.15f, .decay = 0.2f, .loudness = 0.78f, .carry = 30};
+                case Kind::BEAR: return {.pitch = 78, .spread = 0.15f, .note = 0.60f, .pause = 0.22f, .least = 1, .most = 4, .glide = -0.35f, .arch = 0.30f, .rough = 0.95f, .breath = 1.00f, .flutter = 24, .depth = 0.4f, .tract = 34, .open = 0.9f, .attack = 0.05f, .decay = 0.7f, .loudness = 0.66f, .carry = 45};
+                case Kind::IBEX: return {.pitch = 3000, .spread = 0.08f, .note = 0.14f, .pause = 0.9f, .least = 1, .most = 2, .glide = -0.55f, .arch = 0.15f, .edge = 0.10f, .rough = 0.15f, .breath = 0.45f, .tract = 12, .attack = 0.006f, .decay = 1.8f, .loudness = 0.32f, .carry = 120};
+                case Kind::TRUMPET: return {.pitch = 370, .spread = 0.12f, .note = 1.10f, .pause = 0.25f, .least = 1, .most = 2, .glide = -0.20f, .arch = 0.50f, .rough = 0.48f, .breath = 0.40f, .flutter = 44, .depth = 0.35f, .tract = 13, .open = 1.0f, .attack = 0.035f, .decay = 0.3f, .loudness = 0.67f, .carry = 200};
+                case Kind::RUMBLE: return {.pitch = 19, .spread = 0.15f, .note = 3.20f, .pause = 0.7f, .least = 1, .most = 2, .glide = -0.10f, .arch = 0.35f, .rough = 0.15f, .breath = 0.12f, .tract = 105, .open = 0.4f, .attack = 0.40f, .decay = 0.2f, .loudness = 0.56f, .carry = 120};
+                case Kind::GIRAFFE: return {.pitch = 85, .spread = 0.12f, .note = 0.42f, .pause = 0.5f, .least = 1, .most = 2, .glide = -0.4f, .rough = 0.8f, .voiced = 0.25f, .breath = 1.80f, .flutter = 31, .depth = 0.7f, .tract = 42, .open = 0.4f, .attack = 0.015f, .decay = 1.6f, .loudness = 0.62f, .carry = 40};
+                case Kind::CAMEL: return {.pitch = 105, .spread = 0.18f, .note = 1.60f, .pause = 0.35f, .least = 1, .most = 3, .glide = -0.30f, .arch = 0.45f, .rough = 0.50f, .breath = 0.30f, .flutter = 15, .depth = 0.6f, .tract = 40, .stretch = -0.12f, .open = 0.9f, .attack = 0.12f, .decay = 0.4f, .loudness = 0.67f, .carry = 70};
+                default: return {};
             }
         }
     } // namespace
@@ -505,12 +473,8 @@ namespace merutilm::biome::audio {
                 voice.filter.tune(120.0f, 1.2f);
                 break;
             default: {
-                const Throat throat = throatOf(event.kind);
-                notes(throat.least, throat.most);
-                voice.starts[0] = throat.pitch * (1.0f + 1.4f * throat.spread * character.pitch) * higher / event.size;
-                voice.pace = throat.note * std::exp2(0.35f * character.rhythm);
-                voice.duration = voice.pace * static_cast<float>(voice.parts);
-                voice.filter.tune(throat.formant * std::exp2(0.4f * character.colour) / std::sqrt(event.size), 1.3f);
+                voice.throat = Throat(callOf(event.kind), character, noise, event.size / higher, event.distance);
+                voice.duration = voice.throat.duration();
                 break;
             }
         }
@@ -532,7 +496,7 @@ namespace merutilm::biome::audio {
                 case Kind::CREAK:
                 case Kind::PEBBLES:
                 case Kind::ICE: x = knock(voice); break;
-                default: x = call(voice); break;
+                default: x = voice.throat.sample(voice.age, voice.noise); break;
             }
         }
         voice.age += DT;
@@ -582,24 +546,6 @@ namespace merutilm::biome::audio {
         voice.phase += voice.starts[note] * (1.0f + voice.weights[note] * (inside - 0.5f)) * DT;
         voice.phase -= std::floor(voice.phase);
         return 0.16f / (1.0f + voice.event.distance / 30.0f) * hump(inside / 0.85f) * std::sin(TWO_PI * voice.phase);
-    }
-
-    float SoundScape::call(Voice &voice) {
-        const Throat throat = throatOf(voice.event.kind);
-        const float share = voice.age / voice.pace, within = share - std::floor(share);
-        const bool second = (static_cast<int>(share) & 1) != 0;
-
-        // the voice of a goose breaks instead of gliding
-        const float along = voice.event.kind == Kind::HONK ? (within < 0.35f ? -0.55f : 0.40f) : within - 0.5f;
-        const float bend = 1.0f + (1.0f + 0.5f * voice.character.colour) * (throat.glide * along + throat.arch * hump(within));
-        const float shake = 1.0f + throat.depth * std::sin(TWO_PI * throat.tremble * (1.0f + 0.25f * voice.character.rhythm) * voice.age);
-        voice.phase += voice.starts[0] * bend * shake * (second ? throat.interval : 1.0f) * DT;
-        if (voice.phase > 1024.0f) voice.phase -= 1024.0f;
-        const float level = smooth(0.0f, 0.08f, within) * smooth(0.92f, 0.6f, within);
-        float tone = 0;
-        for (int i = 1; i <= throat.overtones; ++i) tone += std::sin(TWO_PI * voice.phase * static_cast<float>(i)) / static_cast<float>(i);
-        voice.filter.feed(level * (tone + throat.breath * voice.noise.sample()));
-        return throat.loudness / (1.0f + voice.event.distance / throat.carry) * voice.filter.band;
     }
 
     float SoundScape::knock(Voice &voice) {

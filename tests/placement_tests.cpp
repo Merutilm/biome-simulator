@@ -1030,6 +1030,19 @@ namespace {
                 std::printf("       event %u, dice %u: peak %.3f\n", kind, dice, loudness.peak);
             }
         }
+
+        // a call is no row of the same notes
+        bool alive = true;
+        audio::Noise form(77);
+        for (int i = 0; i < 40; ++i) {
+            const audio::Throat throat({.least = 3, .most = 8}, {}, form, 1.0f, 10.0f);
+            const std::vector<audio::Throat::Note> &notes = throat.getNotes();
+            for (size_t k = 1; k < notes.size(); ++k) {
+                const float longer = std::abs(std::log2(notes[k].length / notes[k - 1].length)), higher = std::abs(std::log2(notes[k].pitch / notes[k - 1].pitch));
+                alive = alive && longer + higher + std::abs(notes[k].level - notes[k - 1].level) > 0.01f && notes[k].start > notes[k - 1].start + notes[k - 1].length;
+            }
+        }
+        check(alive, "no two notes of a call are alike");
         const Loudness near = sound({.kind = Kind::THUNDER, .distance = 400, .dice = 8}, 9);
         const Loudness far = sound({.kind = Kind::THUNDER, .distance = 7000, .dice = 8}, 16);
         check(heard && finite, "steps and calls are audible");
