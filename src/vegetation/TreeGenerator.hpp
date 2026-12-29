@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -72,7 +73,7 @@ namespace merutilm::biome {
         float pipeExponent = 2.4f;            // da Vinci / pipe model: r^n = sum child r^n
         float slenderness = 45;               // most height / trunk diameter (single-stem trees, no palms)
         glm::vec3 barkColor = {0.30f, 0.24f, 0.18f};
-        bool birchBark = false;               // white bark with dark lenticel bands
+        bool birchBark = false;               // white trunk and branches, dark red-brown twigs
         uint32_t material = MaterialLayer::BARK; // MaterialLayer of the bark, or of the rock
         // leaves
         glm::vec3 leafColor = {0.20f, 0.36f, 0.10f};

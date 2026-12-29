@@ -315,6 +315,48 @@ namespace merutilm::biome {
             });
         }
 
+        /**
+         * White bark of a birch, 1 m around the trunk (u) and 2 m up (v): faint bands, paper that peels off in strips with
+         * the pale orange layer below, and lenticels, short dark lines around the trunk. The large black scars would show the
+         * repetition of the tile, birchScar (vegetation.frag) draws them.
+         */
+        void bakeBirchBark(Canvas &c) {
+            c.forEach([&](const int i, const float u, const float v) {
+                const float waver = v + 0.004f * gnoise2(u, v, 5, 10, 131u);
+                const float bands = 0.6f * gnoise2(u, waver, 3, 40, 132u) + 0.4f * gnoise2(u, waver, 6, 130, 133u);
+                const float grain = gnoise2(u, waver, 24, 260, 134u);
+                const float stain = smooth(0.05f, 0.6f, fbm(u, v, 5, 4, 135u));
+
+                // strips where the outermost paper is gone
+                const float strip = gnoise2(u, waver, 5, 44, 136u) + 0.22f * gnoise2(u, v, 22, 120, 137u);
+                const float bare = smooth(0.56f, 0.59f, strip);
+                const float rim = smooth(0.50f, 0.56f, strip) * (1.0f - bare);
+                glm::vec3 paper = mix3(glm::vec3(0.80f, 0.79f, 0.76f), glm::vec3(0.62f, 0.60f, 0.57f), 0.5f + 0.5f * bands);
+                paper = mix3(paper, glm::vec3(0.55f, 0.54f, 0.50f), 0.45f * stain);
+                c.albedo[i] = mix3(paper, glm::vec3(0.66f, 0.50f, 0.38f), 0.75f * bare) * (1.0f + 0.12f * rim) * (0.96f + 0.08f * grain);
+                c.height[i] = 0.55f + 0.05f * bands + 0.03f * grain + 0.10f * rim - 0.12f * bare;
+                c.rough[i] = 0.62f + 0.12f * bare;
+            });
+            Rng rng{138u};
+            for (int k = 0; k < 520; ++k) {
+                const glm::vec2 at(rng.next(), rng.next());
+
+                // many short ones, few long ones; v covers twice the length of u
+                const float size = rng.next();
+                const float length = 0.010f + 0.055f * size * size * size;
+                const float width = rng.range(0.0009f, 0.0019f) * (0.7f + 0.8f * size);
+                const float dark = rng.range(0.55f, 0.95f);
+                c.stamp(at, glm::vec2(1, 0), length, 2.0f * width, [&](const int i, const float s, const float t) {
+                    const float x = 2.0f * s / length - 1.0f;
+                    const float reach = width * std::sqrt(std::max(1.0f - x * x, 0.0f)) * (0.85f + 0.45f * gnoise(at.x + s, at.y + t * 0.3f, 90, 139u));
+                    const float inside = 1.0f - smooth(0.6f * reach, 1.3f * reach + 1e-5f, std::abs(t));
+                    c.albedo[i] = mix3(c.albedo[i], glm::vec3(0.10f, 0.08f, 0.07f), dark * inside);
+                    c.height[i] += 0.10f * inside * (1.0f - std::abs(t) / std::max(reach, 1e-5f));
+                    c.rough[i] = c.rough[i] + (0.9f - c.rough[i]) * inside;
+                });
+            }
+        }
+
         void bakeLeafCard(Canvas &c, const uint32_t kind) {
             for (int i = 0; i < c.size * c.size; ++i) {
                 c.alpha[i] = 0;
@@ -465,6 +507,7 @@ namespace merutilm::biome {
         float strength;
         switch (layer) {
             case MaterialLayer::BARK: bakeBark(c); strength = 9.0f; break;
+            case MaterialLayer::BIRCH_BARK: bakeBirchBark(c); strength = 5.0f; break;
             case MaterialLayer::SALT: bakeSalt(c); strength = 6.0f; break;
             case MaterialLayer::MOSS: bakeMoss(c); strength = 8.0f; break;
             default: bakeLeafCard(c, layer - MaterialLayer::LEAF_BROAD); strength = 4.0f; break;

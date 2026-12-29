@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -9,7 +10,7 @@ namespace merutilm::biome {
 
     /**
      * Layers of the two material arrays (MaterialSet), equal to MAT_* in shaders/include/materials.glsl. BARK, the leaf
-     * cards, SALT and MOSS are computed, the others are scans (tools/material_pack).
+     * cards, SALT, MOSS and BIRCH_BARK are computed, the others are scans (tools/material_pack).
      */
     namespace MaterialLayer {
         constexpr uint32_t ROCK = 0;
@@ -46,6 +47,7 @@ namespace merutilm::biome {
         constexpr uint32_t REDWOOD_BARK = 29;
         constexpr uint32_t PLANE_BARK = 30;
         constexpr uint32_t CHERRY_BARK = 31;
-        constexpr uint32_t COUNT = 32;
+        constexpr uint32_t BIRCH_BARK = 32;
+        constexpr uint32_t COUNT = 33;
     } // namespace MaterialLayer
 } // namespace merutilm::biome

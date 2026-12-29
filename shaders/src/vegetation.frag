@@ -53,6 +53,22 @@ vec3 perturbNormal(vec3 n, vec3 p, vec2 uv, vec3 tn) {
     return normalize(t * invmax * tn.x + b * invmax * tn.y + n * tn.z);
 }
 
+/**
+ * How much of a birch at world point p is black, cracked bark (0 .. 1): scars wider than high, more of them toward the
+ * foot of the trunk. By the place in the world, so that no two trunks are alike. height: above the root (m).
+ */
+float birchScar(vec3 p, float height) {
+    float pixel = max(length(dFdx(inRelPos)), length(dFdy(inRelPos)));
+    float foot = 1.0 - smoothstep(0.2, 1.8, height);
+    float share = 0.06 + 0.45 * foot;
+    float resolved = 1.0 - smoothstep(0.05, 0.14, pixel);
+    if (resolved <= 0.0) return share;
+    float scar = gradientNoise(p * vec3(3.1, 8.0, 3.1), 211u) + 0.35 * gradientNoise(p * vec3(9.0, 26.0, 9.0), 212u);
+    float ragged = 0.10 * gradientNoise(p * vec3(35.0, 90.0, 35.0), 213u) * (1.0 - smoothstep(0.004, 0.012, pixel));
+    float edge = mix(0.40, 0.02, foot);
+    return mix(share, smoothstep(edge, edge + 0.05 + 2.0 * pixel, scar + ragged), resolved);
+}
+
 void main() {
     outFlow = inFlow;
     vec3 n = normalize(inNormal);
@@ -165,6 +181,12 @@ void main() {
             n = srf.normal;
             cavity = srf.ao;
             roughness = mix(0.9, srf.roughness, texDetail);
+            if (material == MAT_BIRCH_BARK) {
+                float scar = birchScar(pw, inHeight);
+                float crust = gradientNoise(pw * vec3(28.0, 12.0, 28.0), 214u) * 0.5 + 0.5;
+                albedo = mix(albedo, vec3(0.070, 0.062, 0.055) * (0.5 + 1.1 * mix(0.5, crust, near)), scar);
+                roughness = mix(roughness, 0.92, scar);
+            }
         } else if (abs(n.y) >= 0.75) {
             // horizontal bark-material surfaces (mushroom caps, gill undersides): soft mottling
             albedo *= 0.85 + 0.3 * (gradientNoise(pw * 2.2, 203u) * 0.5 + 0.5);

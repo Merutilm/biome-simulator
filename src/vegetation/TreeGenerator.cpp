@@ -351,13 +351,13 @@ namespace merutilm::biome {
 
         // ---------------- wood mesh ----------------
 
-        glm::vec3 barkColor(const TreeSpecies &s, const glm::vec3 p, Rng &rng) {
-            glm::vec3 c = s.barkColor * rng.uniform(0.85f, 1.1f);
-            if (s.birchBark) {
-                const float band = std::sin(p.y * 9.0f + std::sin(p.x * 13.0f + p.z * 7.0f) * 2.0f);
-                if (band > 0.82f) c = glm::vec3(0.08f, 0.07f, 0.06f);
-            }
-            return c;
+        /** Colour of the bark of a trunk or branch of this radius (m). */
+        glm::vec3 barkColor(const TreeSpecies &s, const float radius, Rng &rng) {
+            if (!s.birchBark) return s.barkColor * rng.uniform(0.85f, 1.1f);
+
+            // a birch turns white with the years, what is thinner than a few centimetres is still brown
+            static constexpr glm::vec3 YOUNG = {0.15f, 0.10f, 0.08f};
+            return glm::mix(YOUNG, s.barkColor, glm::smoothstep(0.012f, 0.035f, radius)) * rng.uniform(0.92f, 1.06f);
         }
 
         /**
@@ -463,7 +463,7 @@ namespace merutilm::biome {
 
                     // the first ring sits inside the parent, with the child's radius
                     const float radius = k == 0 ? sk.nodes[chain[1]].radius : node.radius;
-                    const glm::vec3 color = barkColor(s, node.position, rng);
+                    const glm::vec3 color = barkColor(s, radius, rng);
 
                     // the curve of the foot needs more rings than the nodes give
                     for (; flared && lod < 3 && step < FOOT_RINGS.size() && FOOT_RINGS[step] * flare.reach() < node.position.y; step += lod == 0 ? 1 : 2) {
@@ -1462,7 +1462,7 @@ namespace merutilm::biome {
             birch.attractors = 1100;
             birch.segment = 0.35f;
             birch.tropism = {0, 0.35f, 0};
-            birch.barkColor = {0.82f, 0.80f, 0.74f};
+            birch.barkColor = {0.68f, 0.67f, 0.64f};
             birch.birchBark = true;
             birch.leafColor = {0.33f, 0.46f, 0.12f};
             birch.leafSize = 0.35f;
@@ -1949,7 +1949,7 @@ namespace merutilm::biome {
             fallen.cave = true;
             fallen.kind = InstanceKind::DRY_ROCK;
 
-            // the scans closest to them. Birches, shrubs, cacti, corals and mushrooms keep the computed bark
+            // the scans closest to them. Shrubs, cacti, corals and mushrooms keep the computed bark
             for (TreeSpecies &t: v) if (t.rock) t.material = MaterialLayer::ROCK;
             struct Skin {
                 uint32_t material;
@@ -1962,6 +1962,7 @@ namespace merutilm::biome {
                     {MaterialLayer::REDWOOD_BARK, {"세쿼이아", "낙우송", "사이프러스", "고사목", "유목"}},
                     {MaterialLayer::PLANE_BARK, {"단풍나무", "붉은 단풍나무", "너도밤나무", "케이폭", "반얀나무", "맹그로브", "바오밥"}},
                     {MaterialLayer::CHERRY_BARK, {"벚나무"}},
+                    {MaterialLayer::BIRCH_BARK, {"자작나무", "노란 자작나무"}},
                     {MaterialLayer::LIMESTONE, {"석회암", "종유석", "석순", "석주", "선돌", "돌기둥", "덮개돌", "부러진 돌기둥", "석재"}},
                     {MaterialLayer::LAVA_ROCK, {"화산암", "현무암 주상절리"}},
                     {MaterialLayer::SNOW, {"빙산", "고드름", "얼음 석순", "얼음 기둥"}},

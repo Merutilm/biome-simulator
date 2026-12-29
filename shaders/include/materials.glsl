@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Surface materials: two 2D texture arrays of scans and a few computed layers (src/render/MaterialSet.hpp):
 //   matAlbedo  rgb albedo (sRGB), a height (ground / rock / bark) or coverage (leaf cards)
@@ -51,13 +52,15 @@ const int MAT_PALM_BARK = 28;
 const int MAT_REDWOOD_BARK = 29;
 const int MAT_PLANE_BARK = 30;
 const int MAT_CHERRY_BARK = 31;
+const int MAT_BIRCH_BARK = 32;
 
 // tiles per 64 m chunk, across and up (tile size = 64 / value; integer so chunk shifts move whole tiles): the scans about
 // as large as the ground they were taken from
 vec2 materialTilesPerChunk(int layer) {
     switch (layer) {
         case MAT_BARK: return vec2(128.0, 40.0);
-        case MAT_OAK_BARK: return vec2(64.0, 32.0);
+        case MAT_OAK_BARK:
+        case MAT_BIRCH_BARK: return vec2(64.0, 32.0);
         case MAT_PALM_BARK: return vec2(48.0, 24.0);
         case MAT_ROCK:
         case MAT_MOSSY_ROCK:
@@ -106,6 +109,7 @@ float materialDepth(int layer) {
         case MAT_PINE_BARK:
         case MAT_OAK_BARK: return 0.015;
         case MAT_PALM_BARK:
+        case MAT_BIRCH_BARK:
         case MAT_CHERRY_BARK: return 0.005;
         default: return 0.01;
     }
