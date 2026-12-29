@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
@@ -91,7 +92,7 @@ namespace merutilm::biome::ui {
         /** Resolution, distances and what else costs time without changing the look. */
         void drawPerformance(const UiContext &ui, SimSettings::Graphics &graphics, const MenuStatus &status, MenuActions &actions);
 
-        static void drawControls(const UiContext &ui, SimSettings::Controls &controls, SimSettings::Sound &sound);
+        static void drawControls(const UiContext &ui, SimSettings::Controls &controls, SimSettings::Sound &sound, const MenuStatus &status);
     };
 
     /** F3 overlay: compact, translucent, top right. */

@@ -1,12 +1,14 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #pragma once
 #include <algorithm>
 #include <atomic>
 #include <functional>
+#include <future>
 #include <optional>
 #include <thread>
 #include <vector>
@@ -24,6 +26,9 @@ namespace merutilm::biome {
     };
 
     inline constexpr int SPAWN_SEARCH_ROWS = 121;
+
+    // m, slopes on both sides of a stream that make a valley
+    inline constexpr float VALLEY_DEPTH = 60.0f;
 
     /**
      * Picks a spawn for the seed: the 1280 m tile (within +-77 km) that mixes sea, lowland and mountains best, then a
@@ -327,38 +332,91 @@ namespace merutilm::biome {
         return spot;
     }
 
+    /** The lowest dry place on either bank of a stream whose middle is at middle; across: horizontal, over the stream. */
+    inline std::optional<glm::dvec3> findBank(const uint32_t seed, const glm::vec2 middle, const glm::vec2 across, const float halfWidth) {
+        std::optional<glm::dvec3> best;
+        for (int k = 0; k < 160; ++k) {
+            const float side = (k % 2 == 0 ? 1.0f : -1.0f) * (0.5f * halfWidth + 1.5f * static_cast<float>(k / 2));
+            const glm::vec2 stand = middle + across * side;
+            const calc::TerrainColumn column = calc::terrain_column(stand, seed);
+            const float ground = calc::surface_height(column, seed);
+            const bool dry = ground > 0.5f && (column.water.kind == calc::InlandWater::NONE || ground > column.water.level + 0.4f);
+            if (dry && (!best || ground < best->y)) best = glm::dvec3(stand.x, ground, stand.y);
+        }
+        return best;
+    }
+
+    /** m by which the lower one of the two slopes beside a stream rises above its water, at most 350 m away from it. */
+    inline float valleyDepth(const uint32_t seed, const calc::ChannelSegment &segment) {
+        const glm::vec2 way = segment.to - segment.from;
+        if (glm::length(way) < 0.1f) return 0.0f;
+        const glm::vec2 across = glm::vec2(-way.y, way.x) / glm::length(way);
+        const auto rise = [&](const float side) {
+            float highest = -1e9f, mountain;
+            for (const float distance: {120.0f, 220.0f, 350.0f}) {
+                highest = std::max(highest, calc::base_height_dry(segment.from + across * side * distance, seed, &mountain));
+            }
+            return highest - segment.level.x;
+        };
+        const float left = rise(1.0f);
+        return left < VALLEY_DEPTH ? left : std::min(left, rise(-1.0f));
+    }
+
     /**
-     * Above the nearest lake within 70 km from which a stream runs down a valley (at least 15 m within the next km), looking
-     * along the stream. The eye is height above the water.
+     * On the bank of the nearest stream (about 70 km around at most) between two slopes of VALLEY_DEPTH or more, looking up
+     * the valley. Not in dry land, where a stream only leaves an oasis.
      */
-    inline std::optional<SpawnPoint> findValley(const uint32_t seed, const glm::vec2 near, const float height) {
+    inline std::optional<SpawnPoint> findValley(const uint32_t seed, const glm::vec2 near, const float eyeHeight) {
         constexpr int RINGS = 3;
-        constexpr float LENGTH = 1000.0f, FALL = 15.0f, AHEAD = 260.0f;
+        constexpr float AHEAD = 260.0f, DRY = 0.4f;
+        using Segments = std::vector<calc::ChannelSegment>;
         const glm::ivec2 middle = glm::ivec2(glm::floor(near / calc::WATER_TILE));
+        const auto standAt = [&](const Segments &segments, const size_t here) -> std::optional<SpawnPoint> {
+            // against the stream
+            size_t there = here;
+            float along = 0.0f;
+            while (there > 0 && segments[there - 1].channel == segments[here].channel && along < AHEAD) {
+                --there;
+                along += glm::distance(segments[there].from, segments[there].to);
+            }
+            const calc::ChannelSegment &segment = segments[here], &ahead = segments[there];
+            if (along < AHEAD || valleyDepth(seed, segment) < VALLEY_DEPTH || valleyDepth(seed, ahead) < VALLEY_DEPTH) return std::nullopt;
+            if (climate::sample(segment.from, segment.level.x, 1.0f, seed).humidity < DRY) return std::nullopt;
+            const glm::vec2 way = glm::normalize(segment.to - segment.from);
+            const auto bank = findBank(seed, segment.from, {-way.y, way.x}, segment.halfWidth.x);
+            if (!bank || bank->y > segment.level.x + 6.0f) return std::nullopt;
+            const glm::dvec3 eye = *bank + glm::dvec3(0, eyeHeight, 0);
+            const glm::dvec3 target = {ahead.from.x, ahead.level.x + 0.4f * VALLEY_DEPTH, ahead.from.y};
+
+            // the valley may bend, but no slope stands right in front of the eyes
+            for (const double share: {0.1, 0.2, 0.35, 0.5}) {
+                const glm::dvec3 between = glm::mix(eye, target, share);
+                if (calc::surface_height(static_cast<float>(between.x), static_cast<float>(between.z), seed) > between.y) return std::nullopt;
+            }
+            return SpawnPoint{.eye = eye, .lookAt = target};
+        };
+        struct Place {
+            float away;
+            const Segments *segments;
+            size_t index;
+        };
         std::optional<SpawnPoint> best;
-        float nearest = 1e9f;
         for (int ring = 0; ring <= RINGS && !best; ++ring) {
+            std::vector<std::future<const calc::WaterTile *>> tiles;
             for (int k = 0; k < (2 * ring + 1) * (2 * ring + 1); ++k) {
                 const glm::ivec2 c = {k % (2 * ring + 1) - ring, k / (2 * ring + 1) - ring};
                 if (std::max(std::abs(c.x), std::abs(c.y)) != ring) continue;
-                const calc::WaterTile &tile = calc::water_tile(middle + c, seed);
-                for (const calc::Lake &lake: tile.lakes) {
-                    const float away = glm::distance(lake.centre, near);
-                    const auto start = std::ranges::find_if(tile.segments, [&](const calc::ChannelSegment &s) { return glm::distance(s.from, lake.centre) < 1.0f; });
-                    if (away >= nearest || start == tile.segments.end()) continue;
-                    float along = 0.0f;
-                    glm::vec2 ahead = start->to;
-                    auto at = start;
-                    for (; at != tile.segments.end() && at->channel == start->channel && along < LENGTH; ++at) {
-                        if (along < lake.radius + AHEAD) ahead = at->to;
-                        along += glm::distance(at->from, at->to);
-                    }
-                    if (lake.level - std::prev(at)->level.y < FALL) continue;
-                    const glm::vec2 back = lake.centre - glm::normalize(ahead - lake.centre) * lake.radius * 0.7f;
-                    nearest = away;
-                    best = SpawnPoint{.eye = {back.x, lake.level + height, back.y}, .lookAt = {ahead.x, lake.level - 12.0f, ahead.y}};
-                }
+
+                // a tile that nobody has needed yet takes a second
+                tiles.push_back(std::async(std::launch::async, [tile = middle + c, seed] { return &calc::water_tile(tile, seed); }));
             }
+            std::vector<Place> places;
+            for (std::future<const calc::WaterTile *> &tile: tiles) {
+                const Segments &segments = tile.get()->segments;
+                for (size_t i = 0; i < segments.size(); i += 4) places.push_back({glm::distance(segments[i].from, near), &segments, i});
+            }
+            std::ranges::sort(places, {}, &Place::away);
+            for (size_t i = 0; i < places.size() && !best; ++i) best = standAt(*places[i].segments, places[i].index);
         }
         return best;
     }
@@ -367,21 +425,10 @@ namespace merutilm::biome {
     inline std::optional<SpawnPoint> findWaterfall(const uint32_t seed, const glm::vec2 near, const float eyeHeight) {
         const std::optional<Waterfall> fall = nearestWaterfall(seed, near, 80000.0f);
         if (!fall) return std::nullopt;
-        const glm::vec2 across = {-fall->upstream.y, fall->upstream.x};
         const float back = 22.0f + 1.1f * fall->drop();
-        const glm::dvec3 target = {fall->lip.x, fall->lower + 0.45f * fall->drop(), fall->lip.y};
-
-        // from the water's edge on up the banks: the lowest dry place on either side
-        std::optional<SpawnPoint> best;
-        for (int k = 0; k < 160; ++k) {
-            const float side = (k % 2 == 0 ? 1.0f : -1.0f) * (0.5f * fall->halfWidth + 1.5f * static_cast<float>(k / 2));
-            const glm::vec2 stand = fall->lip - fall->upstream * back + across * side;
-            const calc::TerrainColumn column = calc::terrain_column(stand, seed);
-            const float ground = calc::surface_height(column, seed);
-            const bool dry = ground > 0.5f && (column.water.kind == calc::InlandWater::NONE || ground > column.water.level + 0.4f);
-            if (dry && (!best || ground + eyeHeight < best->eye.y)) best = SpawnPoint{.eye = {stand.x, ground + eyeHeight, stand.y}, .lookAt = target};
-        }
-        return best;
+        const auto bank = findBank(seed, fall->lip - fall->upstream * back, {-fall->upstream.y, fall->upstream.x}, fall->halfWidth);
+        if (!bank) return std::nullopt;
+        return SpawnPoint{.eye = *bank + glm::dvec3(0, eyeHeight, 0), .lookAt = {fall->lip.x, fall->lower + 0.45f * fall->drop(), fall->lip.y}};
     }
 
     /**

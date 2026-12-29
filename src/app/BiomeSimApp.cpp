@@ -32,6 +32,9 @@ namespace merutilm::biome {
         // seconds until the menu is there / the loading screen is gone
         constexpr float MENU_FADE = 0.2f;
         constexpr float LOADING_FADE = 0.6f;
+
+        // what is left of the volume while the menu or the map is open
+        constexpr float VOLUME_BEHIND_MENU = 0.2f;
     }
 
     BiomeSimApp::~BiomeSimApp() {
@@ -277,15 +280,12 @@ namespace merutilm::biome {
         } else if (std::strcmp(place, "cave") == 0) {
             spot = findCaveMouth(seed, near, eyeHeight);
         } else if (std::strcmp(place, "wall") == 0) {
-            // above the trees, which would hide it
-            spot = findRockWall(seed, near, 70.0f);
-            if (spot) settings.controls.walk = false;
+            spot = findRockWall(seed, near, eyeHeight);
         } else if (const auto cave = std::ranges::find_if(CAVE_BIOME_NAMES, [&](const char *n) { return std::strcmp(n, place) == 0; });
                    cave != CAVE_BIOME_NAMES.end()) {
             spot = findCaveBiomeSpot(seed, near, static_cast<CaveBiome>(cave - CAVE_BIOME_NAMES.begin()), eyeHeight);
         } else if (std::strcmp(place, "valley") == 0) {
-            spot = findValley(seed, near, 45.0f);
-            if (spot) settings.controls.walk = false;
+            spot = findValley(seed, near, eyeHeight);
         } else if (std::strcmp(place, "volcano") == 0 || std::strcmp(place, "crater-lake") == 0) {
             spot = findCrater(seed, near, place[0] == 'v', eyeHeight);
         } else if (std::strcmp(place, "waterfall") == 0) {
@@ -472,7 +472,10 @@ namespace merutilm::biome {
                 if (mapOpen) toggleMap();
                 else menuOpen = !menuOpen;
             }
-            if (key == GLFW_KEY_F3) debugOverlay = !debugOverlay;
+            if (key == GLFW_KEY_F3) {
+                debugOverlay = !debugOverlay;
+                if (!debugOverlay && !settings.controls.walk) toggleFlying();
+            }
             if (key == GLFW_KEY_M && !menuOpen && !loading) toggleMap();
             if (key == GLFW_KEY_C && mapOpen) mapClouds = !mapClouds;
             if (menuOpen || mapOpen) return;
@@ -650,6 +653,7 @@ namespace merutilm::biome {
     }
 
     void BiomeSimApp::updateSounds(const float dt) {
+        const float share = menuOpen || mapOpen ? VOLUME_BEHIND_MENU : 1.0f;
         const float above = static_cast<float>(camera.position.y) - std::max(surfaceHeight, static_cast<float>(Constants::SEA_LEVEL));
         sounds.update(dt, sceneTime, streamer->getSeed(),
                       {.at = camera.position,
@@ -659,7 +663,7 @@ namespace merutilm::biome {
                        .height = std::max(above, 0.0f),
                        .sun = sunDirection().y,
                        .underwater = (cameraFlags & CAMERA_IN_WATER) != 0,
-                       .volume = settings.sound.volume},
+                       .volume = settings.sound.volume * share},
                       {.level = weather.getLevel(), .sea = weather.getSea()}, lightning, visibleWildlife());
     }
 
@@ -727,6 +731,8 @@ namespace merutilm::biome {
     }
 
     void BiomeSimApp::toggleFlying() {
+        // to land is always possible
+        if (settings.controls.walk && !debugOverlay) return;
         settings.controls.walk = !settings.controls.walk;
         airborne = settings.controls.walk;
         verticalSpeed = 0;

@@ -191,8 +191,12 @@ namespace merutilm::biome {
                                          .strength = 1.0f - 0.8f * deep,
                                          .dice = strike->dice}});
         }
-        for (const Rumble &rumble: rumbles) {
-            if (rumble.due <= time) scape.play(rumble.event);
+
+        // the thunder of a storm below the clouds does not come up through them
+        const float heard = Lightning::belowClouds(listener.at.y);
+        for (Rumble &rumble: rumbles) {
+            rumble.event.strength *= rumble.due <= time ? heard : 1.0f;
+            if (rumble.due <= time && heard > 0.0f) scape.play(rumble.event);
         }
         std::erase_if(rumbles, [&](const Rumble &rumble) { return rumble.due <= time; });
     }

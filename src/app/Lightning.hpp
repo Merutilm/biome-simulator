@@ -33,6 +33,10 @@ namespace merutilm::biome {
         static constexpr float NEAREST = 350.0f;
         static constexpr float FARTHEST = 9000.0f;
 
+        // m, the layer of the clouds, as in weather_fields.glsl
+        static constexpr float CLOUD_BOTTOM = 2000.0f;
+        static constexpr float CLOUD_TOP = 4800.0f;
+
         // s, from the first flash to darkness
         static constexpr double DURATION = 0.9;
 
@@ -56,6 +60,9 @@ namespace merutilm::biome {
 
         /** Light of the flash on the land and the sky around the camera, about 0 .. 1. */
         [[nodiscard]] float ambient(double time, const glm::dvec3 &camera) const;
+
+        /** 1 below the clouds .. 0 above them, where neither the light on the land nor the thunder of a storm arrives. */
+        static float belowClouds(double height);
 
         /** The flashes of a strike t s after the first one: up to four through the same channel, each fading fast. */
         static float flicker(float t, uint32_t dice);

@@ -169,7 +169,7 @@ namespace merutilm::biome {
         /** Captures the cursor while the menu and the map are closed and turns the camera with the mouse. */
         void updateLook();
 
-        /** Walk <-> fly; leaving flight in the air starts a fall. */
+        /** Walk <-> fly; leaving flight in the air starts a fall. Only the debug mode can take off. */
         void toggleFlying();
 
         void moveCamera(float dt);

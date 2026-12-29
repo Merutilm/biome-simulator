@@ -416,7 +416,7 @@ namespace {
         int falls = 0, wide = 0, wet = 0;
         for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
             const auto nearest = nearestWaterfall(seed, {0.0f, 0.0f}, 80000.0f);
-            found = found && nearest && findWaterfall(seed, {0.0f, 0.0f}, 1.7f) && findValley(seed, {0.0f, 0.0f}, 45.0f);
+            found = found && nearest && findWaterfall(seed, {0.0f, 0.0f}, 1.7f);
             if (!nearest) continue;
             const std::vector<Waterfall> around = waterfallsNear(seed, nearest->lip, 4000.0f);
             falls += static_cast<int>(around.size());
@@ -434,7 +434,7 @@ namespace {
             }
         }
         std::printf("       %d waterfalls around the nearest ones, %d of %d with water above and below\n", falls, wet, wide);
-        check(found, "every seed has a waterfall, a valley and places to look at them");
+        check(found, "every seed has a waterfall and a place to look at it");
         check(same, "a waterfall does not depend on where the search starts");
         check(wide > 10 && wet * 10 > wide * 8, "water above and below the falls");
     }
@@ -682,6 +682,22 @@ namespace {
         check(!shower.getStrike(), "no lightning in a mere shower");
         check(placed, "strikes stay within their distance and above the sea");
         check(bounded, "a flash lies between 0 and 1 and does not reach the sky above the clouds");
+        check(Lightning::belowClouds(100.0) == 1.0f && Lightning::belowClouds(6000.0) == 0.0f, "thunder is heard below the clouds only");
+
+        // among the peaks: the ground there lies in the clouds and above them
+        const auto peak = findHighestPeak(SEED, {0.0f, 0.0f}, 1.7f);
+        Lightning high;
+        bool low = peak.has_value();
+        int bolts = 0;
+        for (int step = 0; step < 20000 && peak; ++step) {
+            high.update(0.05f, 0.05 * step, SEED, [](glm::vec2) { return 1.0f; }, peak->eye);
+            const auto &strike = high.getStrike();
+            if (!strike || strike->start != 0.05 * step) continue;
+            low = low && strike->foot.y <= Lightning::CLOUD_TOP && (!strike->bolt || strike->foot.y < Lightning::CLOUD_BOTTOM);
+            ++bolts;
+        }
+        std::printf("       %d strikes around a peak of %.0f m\n", bolts, peak ? peak->eye.y : 0.0);
+        check(low, "no lightning strikes a summit above the clouds");
     }
 
     void testSmoke() {
@@ -747,6 +763,41 @@ namespace {
         }
         std::printf("       %d steps of rivers, %d without falling water, %d in the bed of a lower river\n", lips, missing, swallowed);
         check(lips > 200 && missing * 100 < lips && swallowed * 50 < lips, "falling water at the steps of the rivers");
+    }
+
+    /** The valleys of the teleport menu: on dry ground beside a stream, between two slopes, never in a desert. */
+    void testValleys() {
+        bool found = true, standing = true, deep = true, humid = true;
+        for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
+            for (const glm::vec2 near: {glm::vec2(0.0f), glm::vec2(162578.0f, -276936.0f), glm::vec2(-462433.0f, -163944.0f)}) {
+                const auto spot = findValley(seed, near, 1.7f);
+                if (!spot) std::printf("       seed %u: none around (%.0f, %.0f)\n", seed, near.x, near.y);
+                found = found && spot;
+                if (!spot) continue;
+                const glm::vec2 eye = {spot->eye.x, spot->eye.z}, way = glm::normalize(glm::vec2(spot->lookAt.x, spot->lookAt.z) - eye);
+                const float ground = calc::surface_height(eye.x, eye.y, seed);
+                standing = standing && std::abs(static_cast<float>(spot->eye.y) - ground - 1.7f) < 0.05f;
+
+                // both sides of the view
+                const auto rise = [&](const float side) {
+                    float highest = -1e9f, mountain;
+                    for (float d = 60.0f; d <= 400.0f; d += 20.0f) {
+                        highest = std::max(highest, calc::base_height_dry(eye + glm::vec2(-way.y, way.x) * side * d, seed, &mountain));
+                    }
+                    return highest - ground;
+                };
+                const float lower = std::min(rise(1.0f), rise(-1.0f));
+                deep = deep && lower > 0.5f * VALLEY_DEPTH;
+                const BiomeSample sample = climate::sample(eye, ground, 1.0f, seed);
+                humid = humid && sample.humidity > 0.3f && sample.primary != Biome::DESERT && sample.primary != Biome::DUNES;
+                std::printf("       seed %u: %s at (%.0f, %.0f), slopes of %.0f m and more\n", seed, BIOME_NAMES[static_cast<size_t>(sample.primary)], eye.x,
+                            eye.y, lower);
+            }
+        }
+        check(found, "there is a valley everywhere");
+        check(standing, "valleys are looked at from their ground");
+        check(deep, "valleys have a slope on both sides");
+        check(humid, "valleys lie outside of the deserts");
     }
 
     /** The entrances of the teleport menu: a way of 150 m into the rock, below a wall that leans out in many places. */
@@ -1096,7 +1147,7 @@ namespace {
 
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing};
+                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);

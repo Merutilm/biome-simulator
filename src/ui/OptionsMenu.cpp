@@ -76,7 +76,7 @@ namespace merutilm::biome::ui {
             case Tab::WORLD: drawWorld(ui, settings.world, status, actions); break;
             case Tab::TELEPORT: drawTeleport(ui, status, actions); break;
             case Tab::GRAPHICS: drawGraphics(ui, settings.graphics, status, actions); break;
-            case Tab::CONTROLS: drawControls(ui, settings.controls, settings.sound); break;
+            case Tab::CONTROLS: drawControls(ui, settings.controls, settings.sound, status); break;
         }
         ImGui::EndChild();
 
@@ -302,12 +302,12 @@ namespace merutilm::biome::ui {
         toggle(ui, "폭풍의 번개", graphics.lightning);
     }
 
-    void OptionsMenu::drawControls(const UiContext &ui, SimSettings::Controls &controls, SimSettings::Sound &sound) {
+    void OptionsMenu::drawControls(const UiContext &ui, SimSettings::Controls &controls, SimSettings::Sound &sound, const MenuStatus &status) {
         slider(ui, "소리 크기", sound.volume, 0.0f, 1.0f, "%.2f", {.zeroText = "끔"});
         gap(ui);
         slider(ui, "마우스 감도", controls.mouseSensitivity, 0.2f, 3.0f, "%.2f");
         slider(ui, "이동 속도 (디버그)", controls.moveSpeed, 5.0f, 2000.0f, "%.0f m/s", {.logarithmic = true});
-        toggle(ui, "지면 걷기", controls.walk);
+        if (status.debug) toggle(ui, "지면 걷기", controls.walk);
         slider(ui, "걸을 때 카메라 흔들림", controls.cameraSway, 0.0f, 2.0f, "%.2f", {.zeroText = "끔"});
         gap(ui);
         heading(ui, "키 안내");
@@ -318,13 +318,13 @@ namespace merutilm::biome::ui {
         constexpr std::array<Binding, 11> BINDINGS = {{{"이동", "W  A  S  D"},
                                                        {"시점 회전", "마우스, 방향키"},
                                                        {"점프, 상승 (비행)", "Space"},
-                                                       {"비행 전환", "Space 두 번, F"},
+                                                       {"비행 전환 (디버그)", "Space 두 번, F"},
                                                        {"천천히 걷기, 하강 (비행)", "Ctrl"},
                                                        {"달리기 (1.5배)", "Shift"},
                                                        {"머리등", "L"},
                                                        {"지도 (구름 표시: C)", "M"},
                                                        {"설정", "Esc"},
-                                                       {"디버그 정보, 비행 가속", "F3"},
+                                                       {"디버그 정보, 비행", "F3"},
                                                        {"슬라이더에 숫자 입력", "Ctrl + 클릭"}}};
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 2.0f * ui.scale));
         for (const auto &[action, keys]: BINDINGS) valueRow(ui, action, keys);

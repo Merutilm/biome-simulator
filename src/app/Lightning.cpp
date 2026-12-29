@@ -34,10 +34,13 @@ namespace merutilm::biome {
         pause = level < THUNDERSTORM ? 1.5f : 3.0f + 13.0f * share() * share() + 6.0f * (1.0f - glm::smoothstep(THUNDERSTORM, 1.0f, level));
         if (level < THUNDERSTORM) return;
         const float ground = std::max(calc::surface_height(xz.x, xz.y, seed), 0.0f);
+
+        // a summit above the clouds has no storm, one within them hides the bolt
+        if (ground > CLOUD_TOP && !place) return;
         strike = Strike{.foot = {xz.x, ground, xz.y},
                         .start = time,
                         .dice = static_cast<uint32_t>(random()) & 0xFFFFFu,
-                        .bolt = place.has_value() || share() < 0.7f};
+                        .bolt = place.has_value() || (share() < 0.7f && ground < CLOUD_BOTTOM)};
     }
 
     float Lightning::flicker(const float t, const uint32_t dice) {
@@ -59,6 +62,10 @@ namespace merutilm::biome {
         return visible ? flicker(static_cast<float>(time - strike->start), strike->dice) : 0.0f;
     }
 
+    float Lightning::belowClouds(const double height) {
+        return 1.0f - glm::smoothstep(CLOUD_BOTTOM + 400.0f, CLOUD_TOP - 200.0f, static_cast<float>(height));
+    }
+
     float Lightning::ambient(const double time, const glm::dvec3 &camera) const {
         const float light = brightness(time);
         if (light <= 0.0f) return 0.0f;
@@ -66,9 +73,7 @@ namespace merutilm::biome {
         // the clouds between spread it
         const auto away = static_cast<float>(glm::distance(glm::dvec2(camera.x, camera.z), glm::dvec2(strike->foot.x, strike->foot.z)) / 2500.0);
 
-        // whoever is above the clouds sees them light up below, but the sky stays as it is; the layer: CLOUD_BOTTOM and CLOUD_TOP
-        // in clouds.glsl
-        const float below = 1.0f - glm::smoothstep(2400.0f, 4600.0f, static_cast<float>(camera.y));
-        return below * light * (strike->bolt ? 1.0f : 0.6f) / (1.0f + away * away);
+        // whoever is above the clouds sees them light up below, but the sky stays as it is
+        return belowClouds(camera.y) * light * (strike->bolt ? 1.0f : 0.6f) / (1.0f + away * away);
     }
 } // namespace merutilm::biome

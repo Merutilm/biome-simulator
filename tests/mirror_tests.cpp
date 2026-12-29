@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // The world is computed twice: in C++ (src/terrain) and in the shaders (shaders/include). This compares both at the places
 // where they are most involved, on the GPU without a window.
@@ -503,8 +504,8 @@ namespace {
                 {"lake", [=] { return stood(findWaterSpot(seed, HERE, calc::InlandWater::LAKE, EYE, 100.0f)); }},
                 {"volcano", [=] { return seen(findCrater(seed, HERE, true, EYE)); }},
                 {"crater lake", [=] { return seen(findCrater(seed, HERE, false, EYE)); }},
-                {"valley", [=] { return seen(findValley(seed, HERE, 45.0f)); }},
-                {"rock wall", [=] { return seen(findRockWall(seed, HERE, 70.0f)); }},
+                {"valley", [=] { return seen(findValley(seed, HERE, EYE)); }},
+                {"rock wall", [=] { return seen(findRockWall(seed, HERE, EYE)); }},
                 {"cave mouth", [=] { return seen(findCaveMouth(seed, HERE, EYE)); }},
                 {"cenote", [=] { return seen(findCenote(seed, HERE)); }},
                 {"peak", [=] { return stood(findHighestPeak(seed, HERE, EYE)); }},
