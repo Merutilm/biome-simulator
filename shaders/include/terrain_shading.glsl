@@ -335,8 +335,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
             if (KEY_ON) grainLight = mix(1.0, reliefShadow(relief, texturePos, height, n, KEY_DIR), nearby);
         }
     }
-    Surface surf = triplanarMaterials(texturePos, n, dpdx, dpdy, scene.cameraChunk.xyz, layers, weights, tints, texDetail,
-                                      relDistance < 220.0);
+    Surface surf = triplanarMaterials(texturePos, n, dpdx, dpdy, scene.cameraChunk.xyz, layers, weights, tints, texDetail, true);
     float roughness = surf.roughness;
 
     // the ledges and cracks of far rock faces: the same scan, 8 times larger

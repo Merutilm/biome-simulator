@@ -337,60 +337,57 @@ Surface triplanarMaterials(vec3 pos, vec3 n, vec3 dpdx, vec3 dpdy, ivec3 chunk, 
     const float DETAIL_SCALE = 5.0;
     float footprint = min(length(dpdx), length(dpdy)) * float(textureSize(matAlbedo, 0).x);
 
-    vec3 albedo[4];
-    float height[4];
-    vec4 surf[4];
-    vec2 tnX[4], tnY[4], tnZ[4];
-    for (int l = 0; l < 4; ++l) {
-        albedo[l] = vec3(0.0);
-        height[l] = 0.0;
-        surf[l] = vec4(0.0);
-        tnX[l] = tnY[l] = tnZ[l] = vec2(0.0);
+    // height blend: heights add to the weights and the shares grow steeply with both, the highest layers win. Everything is
+    // summed up on the way: arrays with the values of every layer cost more time than the textures (measured)
+    const float SHARPNESS = 18.0;
+    float sum = 0.0;
+    vec2 bx = vec2(0.0), by = vec2(0.0), bz = vec2(0.0);
+    [[dont_unroll]] for (int l = 0; l < 4; ++l) {
         if (weights[l] <= 0.0) continue;
         int layer = layers[l];
         vec2 tiles = materialTilesPerChunk(layer);
         vec2 inv = tiles / 64.0;
-        float relief = materialRelief(layer);
         float closeUp = footprint > 0.0 ? detail * (1.0 - smoothstep(0.2, 0.7, footprint * inv.y)) : 0.0;
+        vec3 mean = max(materialMean(layer), vec3(0.004));
+        vec4 albedoHeight = vec4(0.0);
+        vec2 rest = vec2(0.0);
+        vec2 tnX = vec2(0.0), tnY = vec2(0.0), tnZ = vec2(0.0);
         for (int a = 0; a < 3; ++a) {
             if (bw[a] <= 0.0) continue;
-            vec2 uv = projected(pos, a);
+            vec2 uv = projected(pos, a) * inv;
             vec2 du = projected(dpdx, a) * inv;
             vec2 dv = projected(dpdy, a) * inv;
             ivec2 tb = ivec2(projected(vec3(chunk), a)) * ivec2(tiles);
-            MatTap t = stochastic ? materialStochastic(uv * inv, tb, layer, du, dv) : materialTap(uv * inv, layer, du, dv);
+            MatTap t = stochastic ? materialStochastic(uv, tb, layer, du, dv) : materialTap(uv, layer, du, dv);
             if (closeUp * bw[a] > 0.1) {
-                MatTap fine = materialTap(uv * inv * DETAIL_SCALE, layer, du * DETAIL_SCALE, dv * DETAIL_SCALE);
-                vec3 grain = fine.albedoHeight.rgb / max(materialMean(layer), vec3(0.004));
-                t.albedoHeight.rgb *= mix(vec3(1.0), grain, 0.7 * closeUp);
+                MatTap fine = materialTap(uv * DETAIL_SCALE, layer, du * DETAIL_SCALE, dv * DETAIL_SCALE);
+                t.albedoHeight.rgb *= mix(vec3(1.0), fine.albedoHeight.rgb / mean, 0.7 * closeUp);
                 t.albedoHeight.a += 0.3 * closeUp * (fine.albedoHeight.a - 0.5);
                 t.surface.xy += 0.5 * closeUp * (fine.surface.xy - 0.5);
                 t.surface.a *= mix(1.0, fine.surface.a, closeUp);
             }
-            albedo[l] += bw[a] * t.albedoHeight.rgb;
-            height[l] += bw[a] * t.albedoHeight.a;
-            surf[l] += bw[a] * t.surface;
-            vec2 tn = (t.surface.xy * 2.0 - 1.0) * relief;
-            if (a == 0) tnX[l] = tn; else if (a == 1) tnY[l] = tn; else tnZ[l] = tn;
+            albedoHeight += bw[a] * t.albedoHeight;
+            rest += bw[a] * t.surface.ba;
+            vec2 tn = t.surface.xy * 2.0 - 1.0;
+            if (a == 0) tnX = tn; else if (a == 1) tnY = tn; else tnZ = tn;
         }
-        vec3 mean = materialMean(layer);
-        albedo[l] = tints[l].w > 0.5 ? tints[l].rgb * albedo[l] / max(mean, vec3(0.004)) : albedo[l] * tints[l].rgb;
+        float share = weights[l] * exp2(SHARPNESS * (albedoHeight.a + weights[l] - 1.0));
+        sum += share;
+        s.albedo += share * tints[l].rgb * albedoHeight.rgb / (tints[l].w > 0.5 ? mean : vec3(1.0));
+        s.roughness += share * rest.x;
+        s.ao += share * rest.y;
+        float relief = share * materialRelief(layer);
+        bx += relief * tnX;
+        by += relief * tnY;
+        bz += relief * tnZ;
     }
-    // height blend (blend depth 0.2): heights add to the weights, the highest layers win
-    float top = -1e9;
-    for (int l = 0; l < 4; ++l) if (weights[l] > 0.0) top = max(top, height[l] + weights[l]);
-    vec4 b = vec4(0.0);
-    for (int l = 0; l < 4; ++l) if (weights[l] > 0.0) b[l] = max(height[l] + weights[l] - (top - 0.2), 0.0);
-    b /= max(dot(b, vec4(1.0)), 1e-5);
-    vec2 bx = vec2(0.0), by = vec2(0.0), bz = vec2(0.0);
-    for (int l = 0; l < 4; ++l) {
-        s.albedo += b[l] * albedo[l];
-        s.roughness += b[l] * surf[l].b;
-        s.ao += b[l] * surf[l].a;
-        bx += b[l] * tnX[l];
-        by += b[l] * tnY[l];
-        bz += b[l] * tnZ[l];
-    }
+    sum = 1.0 / max(sum, 1e-9);
+    s.albedo *= sum;
+    s.roughness *= sum;
+    s.ao *= sum;
+    bx *= sum;
+    by *= sum;
+    bz *= sum;
     // whiteout blend per projection (Golus 2017), fading toward the geometric normal with distance
     bx *= detail;
     by *= detail;
