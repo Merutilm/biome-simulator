@@ -11,8 +11,8 @@
 namespace merutilm::biome::audio {
 
     /**
-     * One step of a foot: its parts meet the ground one after the other, each with a dull blow and with rubbing, and what lies on
-     * the ground breaks piece by piece under the weight.
+     * One step of a foot: its parts meet the ground one after the other, and the ground gives way under the weight in jerks: it
+     * rubs and breaks into pieces. The blow itself is dull and faint.
      */
     class Tread {
     public:
@@ -26,18 +26,17 @@ namespace merutilm::biome::audio {
             float quality;
             float rub;
 
-            // pieces that break per s under the full weight, their lowest and highest Hz, how long they ring, how loud they are
+            // pieces that break per s while it gives way, their lowest and highest Hz, how loud they are
             float pieces;
             float lowest;
             float highest;
-            float ring;
             float crackle;
+
+            // how often per s it gives way under the weight
+            float jerks;
 
             // 0: gives way under the foot .. 1: hard rock
             float hardness;
-
-            // the pieces are bubbles: their pitch rises
-            bool wet = false;
         };
 
     private:
@@ -47,16 +46,6 @@ namespace merutilm::biome::audio {
             float start = 0;
             float length = 0;
             float force = 0;
-
-            // Hz of the blow
-            float pitch = 100;
-        };
-
-        /** A piece that breaks. */
-        struct Piece {
-            Filter filter = {};
-            float frequency = 1000;
-            float age = 1;
         };
         Floor floor = {};
         std::array<Contact, 3> contacts = {};
@@ -71,13 +60,14 @@ namespace merutilm::biome::audio {
         float fade = 0.03f;
         Filter rubbing = {};
 
-        // the grip of the sole, a slow noise around 0.5
-        float uneven = 0.5f;
-        std::array<Piece, 4> pieces = {};
-        size_t next = 0;
+        Filter thud = {};
 
-        // cycles of the blow
-        float phase = 0;
+        // how much the ground gives way just now
+        float giving = 0;
+
+        // the last ones that broke
+        std::array<Filter, 6> pieces = {};
+        size_t next = 0;
 
     public:
         Tread() = default;
