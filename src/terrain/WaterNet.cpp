@@ -1,31 +1,20 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "WaterNet.hpp"
 
-#include <algorithm>
-#include <atomic>
 #include <cstring>
-#include <thread>
 #include "Drainage.hpp"
+#include "Parallel.hpp"
 
 namespace merutilm::biome {
 
     WaterNet WaterNet::assemble(const glm::ivec2 centre, const uint32_t seed, const int side) {
         std::vector<const calc::WaterTile *> tiles(static_cast<size_t>(side * side));
         const glm::ivec2 first = centre - side / 2;
-        {
-            std::atomic<int> next = 0;
-            std::vector<std::jthread> threads;
-
-            // the frames go on meanwhile
-            for (unsigned i = 0; i < std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u); ++i) {
-                threads.emplace_back([&] {
-                    for (int k = next++; k < side * side; k = next++) tiles[k] = &calc::water_tile(first + glm::ivec2(k % side, k / side), seed);
-                });
-            }
-        }
+        inParallel(side * side, halfWorkers(), [&](const int k) { tiles[k] = &calc::water_tile(first + glm::ivec2(k % side, k / side), seed); });
 
         // the places of the first bin, list entry, segment and lake; the tiles lie one behind the other in the lists
         const int binSide = side * calc::TILE_BINS;

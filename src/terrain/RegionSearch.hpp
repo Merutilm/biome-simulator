@@ -17,6 +17,7 @@
 #include "Climate.hpp"
 #include "TerrainLayout.hpp"
 #include "Waterfalls.hpp"
+#include "Parallel.hpp"
 
 namespace merutilm::biome {
 
@@ -70,18 +71,10 @@ namespace merutilm::biome {
             return best;
         };
         std::vector<Best> rows(SPAWN_SEARCH_ROWS);
-        {
-            std::atomic<int> next = 0;
-            std::vector<std::jthread> threads;
-            for (unsigned i = 0; i < std::clamp(std::thread::hardware_concurrency(), 1u, 8u); ++i) {
-                threads.emplace_back([&] {
-                    for (int row = next++; row < SPAWN_SEARCH_ROWS; row = next++) {
-                        rows[row] = searchRow(row - RADIUS);
-                        if (rowsDone != nullptr) ++*rowsDone;
-                    }
-                });
-            }
-        }
+        inParallel(SPAWN_SEARCH_ROWS, allWorkers(), [&](const int row) {
+            rows[row] = searchRow(row - RADIUS);
+            if (rowsDone != nullptr) ++*rowsDone;
+        });
 
         // the first one of equals
         const glm::vec2 bestTile = std::ranges::max_element(rows, {}, &Best::score)->tile;
@@ -806,15 +799,7 @@ namespace merutilm::biome {
             return best;
         };
         std::vector<Summit> rows(2 * RADIUS + 1);
-        {
-            std::atomic<int> next = 0;
-            std::vector<std::jthread> threads;
-            for (unsigned i = 0; i < std::clamp(std::thread::hardware_concurrency(), 1u, 8u); ++i) {
-                threads.emplace_back([&] {
-                    for (int row = next++; row <= 2 * RADIUS; row = next++) rows[row] = searchRow(row - RADIUS);
-                });
-            }
-        }
+        inParallel(static_cast<int>(rows.size()), allWorkers(), [&](const int row) { rows[row] = searchRow(row - RADIUS); });
         const Summit top = *std::ranges::max_element(rows, {}, &Summit::height);
         if (top.height < Constants::SEA_LEVEL) return std::nullopt;
 

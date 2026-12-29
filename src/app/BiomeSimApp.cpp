@@ -328,14 +328,22 @@ namespace merutilm::biome {
     }
 
     void BiomeSimApp::teleportFromMap(const glm::dvec2 place) {
-        const uint32_t seed = streamer->getSeed();
-        const auto xz = glm::vec2(place);
-        float mountain;
-        calc::InlandWater water;
-        calc::base_height_water(xz, seed, &mountain, water);
-        float ground = std::max(calc::surface_height(xz.x, xz.y, seed), Constants::SEA_LEVEL);
-        if (water.kind != calc::InlandWater::NONE && water.weight > 0.0f) ground = std::max(ground, water.level);
-        camera.position = {place.x, ground + settings.controls.eyeHeight, place.y};
+        mapTeleport = std::async(std::launch::async, [place, seed = streamer->getSeed(), eyeHeight = settings.controls.eyeHeight] {
+            const auto xz = glm::vec2(place);
+            float mountain;
+            calc::InlandWater water;
+            calc::base_height_water(xz, seed, &mountain, water);
+            float ground = std::max(calc::surface_height(xz.x, xz.y, seed), Constants::SEA_LEVEL);
+            if (water.kind != calc::InlandWater::NONE && water.weight > 0.0f) ground = std::max(ground, water.level);
+            return glm::dvec3(place.x, ground + eyeHeight, place.y);
+        });
+    }
+
+    void BiomeSimApp::finishTeleportFromMap() {
+        if (!mapTeleport.valid() || mapTeleport.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        const glm::dvec3 eye = mapTeleport.get();
+        if (!mapOpen) return;
+        camera.position = eye;
         renderer->resetHistory();
         renderer->resetGi();
         verticalSpeed = 0;
@@ -985,10 +993,7 @@ namespace merutilm::biome {
             teleportFromMenu(teleportRequested);
             teleportRequested = nullptr;
         }
-        if (mapTeleport) {
-            teleportFromMap(*mapTeleport);
-            mapTeleport.reset();
-        }
+        finishTeleportFromMap();
         if (renderScaleChanged) {
             renderScaleChanged = false;
             recreateContexts(rootWindowContext->getSwapchain().getSwapchainExtent());
@@ -1250,6 +1255,7 @@ namespace merutilm::biome {
             WorldMap &map = renderer->getWorldMap();
             const ui::MapActions actions = ui::drawMapScreen(uiContext, mapView,
                                                              {.picture = map.getTexture(),
+                                                              .summits = map.getSummits(),
                                                               .quads = map.getQuads(),
                                                               .clouds = map.getClouds(),
                                                               .weatherAt = [this](const glm::vec2 xz) {
@@ -1258,10 +1264,11 @@ namespace merutilm::biome {
                                                               .position = {camera.position.x, camera.position.z},
                                                               .yaw = camera.yaw,
                                                               .seed = streamer->getSeed(),
-                                                              .clickTeleports = debugOverlay},
+                                                              .clickTeleports = debugOverlay,
+                                                              .travelling = mapTeleport.valid()},
                                                              mapCursor);
             mapView = actions.view;
-            mapTeleport = actions.teleport;
+            if (actions.teleport) teleportFromMap(*actions.teleport);
         }
         if (debugOverlay) {
             const auto &props = engine->getCore().getPhysicalDeviceLoader().getPhysicalDeviceProperties();

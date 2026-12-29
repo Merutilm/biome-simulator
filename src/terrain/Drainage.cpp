@@ -15,6 +15,7 @@
 #include <queue>
 #include <unordered_map>
 #include "Density.hpp"
+#include "Parallel.hpp"
 
 namespace merutilm::biome::calc {
 
@@ -831,7 +832,28 @@ namespace merutilm::biome::calc {
             return cache.get(tile, seed, makeCourse);
         }
 
+        /**
+         * Works out what a tile of the water needs on several threads, one kind after the other: the nodes around it, their
+         * flows, the water in them and the courses. Seconds of work where nobody has been yet.
+         */
+        void prepareTile(const glm::ivec2 tile, const uint32_t seed) {
+            // whoever comes meanwhile works alone: else every tile of a net would start threads of its own
+            static std::mutex busy;
+            const std::unique_lock lock(busy, std::try_to_lock);
+            if (!lock) return;
+            const auto around = [&](const int reach, const auto &work) {
+                const int side = 2 * reach + 1;
+                inParallel(side * side, allWorkers(), [&](const int k) { work(tile + glm::ivec2(k % side, k / side) - reach); });
+            };
+            around(4, [seed](const glm::ivec2 at) { nodesOf(at, seed); });
+            around(3, [seed](const glm::ivec2 at) { flowsOf(at, seed); });
+            around(2, [seed](const glm::ivec2 at) { waterOf(at, seed); });
+            around(1, [seed](const glm::ivec2 at) { courseOf(at, seed); });
+        }
+
         WaterTile makeTile(const glm::ivec2 tile, const uint32_t seed) {
+            prepareTile(tile, seed);
+
             // m, how far a channel (with its warp) and a lake (in radii) change the ground
             constexpr float CHANNEL_REACH = 505.0f, LAKE_REACH = 3.0f;
             const glm::vec2 corner = glm::vec2(tile) * WATER_TILE;

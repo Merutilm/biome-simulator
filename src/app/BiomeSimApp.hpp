@@ -48,7 +48,9 @@ namespace merutilm::biome {
         MapView mapView = {};
         bool mapClouds = true;
         ui::MapCursor mapCursor = {};
-        std::optional<glm::dvec2> mapTeleport = std::nullopt; // requested place (x, z), see teleportFromMap
+
+        // camera position at the place clicked on the map, see teleportFromMap
+        std::future<glm::dvec3> mapTeleport = {};
         bool quitRequested = false;
         bool regenerateRequested = false;
         const char *teleportRequested = nullptr; // place, see teleport
@@ -235,8 +237,11 @@ namespace merutilm::biome {
         /** Menu request: teleport in the current movement mode; closes the menu, or leaves a message in it. */
         void teleportFromMenu(const char *place);
 
-        /** Onto the highest ground (or the water) at the place, in the current movement mode; closes the map. */
+        /** Looks for the highest ground (or the water) at the place in the background: rivers nobody has seen yet take seconds. */
         void teleportFromMap(glm::dvec2 place);
+
+        /** Goes there once it is found, in the current movement mode, and closes the map. A map closed before that cancels it. */
+        void finishTeleportFromMap();
 
         /** Opens the map around the camera, or closes it. */
         void toggleMap();

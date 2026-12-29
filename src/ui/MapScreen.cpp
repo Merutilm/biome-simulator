@@ -66,13 +66,19 @@ namespace merutilm::biome::ui {
         const ImGuiIO &io = ImGui::GetIO();
         const ImVec2 size = io.DisplaySize;
         ImDrawList &draw = *ImGui::GetBackgroundDrawList();
-        for (const MapQuad &quad: status.quads) {
-            draw.AddImage(reinterpret_cast<ImTextureID>(status.picture), {quad.from.x, quad.from.y}, {quad.to.x, quad.to.y},
-                          {quad.uvFrom.x, quad.uvFrom.y}, {quad.uvTo.x, quad.uvTo.y});
-        }
+        const auto drawLand = [&](const VkDescriptorSet picture) {
+            for (const MapQuad &quad: status.quads) {
+                draw.AddImage(reinterpret_cast<ImTextureID>(picture), {quad.from.x, quad.from.y}, {quad.to.x, quad.to.y},
+                              {quad.uvFrom.x, quad.uvFrom.y}, {quad.uvTo.x, quad.uvTo.y});
+            }
+        };
+        drawLand(status.picture);
 
         if (status.clouds.visible) {
             draw.AddImage(reinterpret_cast<ImTextureID>(status.clouds.picture), {0, 0}, size, {0, 0}, {status.clouds.uv.x, status.clouds.uv.y});
+
+            // the clouds end at the mountains
+            drawLand(status.summits);
         }
 
         const glm::dvec2 middle = glm::dvec2(size.x, size.y) * 0.5;
@@ -104,7 +110,7 @@ namespace merutilm::biome::ui {
         scaleBar(draw, size, view.metresPerPixel, ui);
         const float margin = MARGIN * ui.scale;
         label(draw, ui, {size.x * 0.5f, size.y - margin}, {0.5f, 1}, FontSize::SMALL, Palette::TEXT_DIM,
-              status.clickTeleports ? "끌기: 이동   휠: 확대·축소   C: 구름   클릭: 순간이동   M: 닫기" : "끌기: 이동   휠: 확대·축소   C: 구름   M: 닫기");
+              status.travelling ? "이동하는 중..." : status.clickTeleports ? "끌기: 이동   휠: 확대·축소   C: 구름   클릭: 순간이동   M: 닫기" : "끌기: 이동   휠: 확대·축소   C: 구름   M: 닫기");
 
         MapActions actions = {.view = view, .teleport = std::nullopt};
         if (io.WantCaptureMouse || !ImGui::IsMousePosValid()) return actions;
@@ -130,7 +136,7 @@ namespace merutilm::biome::ui {
         actions.view.centre = glm::clamp(actions.view.centre, -LIMIT, LIMIT);
         const bool clicked = ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
                              io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < CLICK_DISTANCE * CLICK_DISTANCE;
-        if (clicked && inside && status.clickTeleports) actions.teleport = place;
+        if (clicked && inside && status.clickTeleports && !status.travelling) actions.teleport = place;
         return actions;
     }
 } // namespace merutilm::biome::ui

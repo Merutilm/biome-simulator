@@ -17,6 +17,9 @@ namespace merutilm::biome::ui {
     struct MapStatus {
         VkDescriptorSet picture = VK_NULL_HANDLE;
 
+        // the mountains that stand out of the clouds, with the same quads
+        VkDescriptorSet summits = VK_NULL_HANDLE;
+
         // drawn in this order
         std::vector<MapQuad> quads = {};
         MapClouds clouds = {};
@@ -27,6 +30,9 @@ namespace merutilm::biome::ui {
         float yaw = 0;
         uint32_t seed = 0;
         bool clickTeleports = false;
+
+        // the clicked place is being worked out
+        bool travelling = false;
     };
 
     /** What the mouse did in this frame. */
