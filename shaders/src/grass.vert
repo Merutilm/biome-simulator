@@ -3,6 +3,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Grass: instanced indirect draw of the tufts the cull pass kept (gl_InstanceIndex -> visible list -> tuft).
 // 45 vertices per tuft (15 triangles), unit height, scaled per tuft. Far tufts (thinned by the cull pass) are widened
@@ -12,6 +13,7 @@
 #include "scene_common.glsl"
 #include "vegetation_common.glsl"
 #include "wind.glsl"
+#include "flowers.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
 
@@ -31,7 +33,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight;
 layout (location = 5) out vec2 outUv;
-layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 5 fern
+layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 5 fern, 9-11 FLOWER_*, 12-15 seed of the flower
 layout (location = 7) out vec3 outRestPos; // before the wind (steady shadow rays)
 
 const uint VERTICES_PER_TUFT = 45u; // GRASS_TUFT_TRIANGLES * 3
@@ -40,9 +42,26 @@ const float GRASS_RADIUS = 150.0;   // GrassSystem::RADIUS
 const float FULL_DENSITY_DISTANCE = 18.0;
 const uint GRASS_SEA = 11u;         // climate.glsl
 
+// the vertices of the flowers of a tuft follow those of its three stems (generateGrassTuft)
+const uint FIRST_FLOWER_VERTEX = 27u;
+
 layout (location = 8) out vec2 outFlow; // MF_FLOW
 
 invariant gl_Position; // the depth pass and the shading pass must agree exactly
+
+/** FLOWER_* of a tuft. */
+uint flowerOf(uint variant) {
+    return variant >= 8u && variant <= 10u ? FLOWER_BUTTERCUP + variant - 8u : variant >= 12u ? FLOWER_LAVENDER + variant - 12u : FLOWER_NONE;
+}
+
+/** uv of a vertex of a flower (flowers.glsl); k: its number from FIRST_FLOWER_VERTEX on. */
+vec2 flowerUv(uint flower, uint k) {
+    if (flower > FLOWER_CRANESBILL) return k % 3u == 0u ? vec2(-1.0, 0.0) : k % 3u == 1u ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+
+    // corners 0 1 2, 0 2 3 of a square
+    uint corner = k % 6u < 3u ? k % 6u : k % 6u == 3u ? 0u : k % 6u - 2u;
+    return vec2(corner == 1u || corner == 2u ? 1.0 : -1.0, corner >= 2u ? 1.0 : -1.0);
+}
 
 /** Where the wind (or the swell) moves a point of a tuft, by itself. up: 0 root .. 1 tip, across: place on the blade. */
 vec3 tuftSway(vec2 worldXZ, float up, float across, float height, bool seagrass, float time) {
@@ -91,13 +110,14 @@ void main() {
     // fresh and dry tufts side by side, in patches
     float dry = fract(float((t.packed >> 20) & 15u) * 0.618 + float(t.packed & 255u) * 0.137);
     dry = dry * dry * (0.5 + 0.5 * sin(worldXZ.x * 0.21 + 2.0 * sin(worldXZ.y * 0.17)));
-    outAlbedo = albedo * sqrt(tint * mix(vec3(1.0), vec3(1.7, 1.05, 0.9), 0.6 * dry));
+    uint flower = (v.packed >> 30) == 3u ? flowerOf(variant) : FLOWER_NONE;
+    outAlbedo = albedo * sqrt(flower != FLOWER_NONE ? vec3(tint) : tint * mix(vec3(1.0), vec3(1.7, 1.05, 0.9), 0.6 * dry));
     outMaterial = v.packed >> 30;
     uint card = (v.packed >> 26) & 15u; // generateGrassTuft: place of the vertex on its blade
     bool blade = (v.packed >> 30) == 1u;
     bool tip = (card & 4u) != 0u;
-    outUv = !blade ? vec2(0.0) : tip ? vec2(0.0, 1.0) : vec2((card & 1u) != 0u ? 1.0 : -1.0, (card & 2u) != 0u ? 0.55 : 0.0);
-    outKind = 3u | 8u | (blade && (card & 8u) != 0u ? 32u : 0u);
+    outUv = flower != FLOWER_NONE ? flowerUv(flower, uint(gl_VertexIndex) - FIRST_FLOWER_VERTEX) : !blade ? vec2(0.0) : tip ? vec2(0.0, 1.0) : vec2((card & 1u) != 0u ? 1.0 : -1.0, (card & 2u) != 0u ? 0.55 : 0.0);
+    outKind = 3u | 8u | (blade && (card & 8u) != 0u ? 32u : 0u) | flower << 9 | (flower != FLOWER_NONE ? ((t.packed >> 20) & 15u) << 12 : 0u);
     outHeight = v.position.y * 12.0; // vegetation.frag canopy term: dark at the root, full at the tip
     gl_Position = scene.viewProj * vec4(rel, 1.0);
 }

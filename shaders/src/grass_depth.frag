@@ -1,17 +1,29 @@
 #version 460
+#extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
-// Depth pass of the grass: cuts the leaflets out of the fern fronds. The shading pass (vegetation.frag) gets the shapes
+// Depth pass of the grass: cuts the leaflets out of the fern fronds and the petals out of the flowers. The shading pass (vegetation.frag) gets the shapes
 // through its EQUAL depth test.
 
-layout (location = 5) in vec2 inUv;           // x: across the blade (-1 .. 1), y: along it (0 root, 1 tip)
-layout (location = 6) flat in uint inKind;    // bit 5: fern
+#include "flowers.glsl"
+
+// x: across the blade (-1 .. 1), y: along it (0 root, 1 tip); of a flower see flowers.glsl
+layout (location = 5) in vec2 inUv;
+
+// bit 5: fern, 9-11: FLOWER_*, 12-15: seed of the flower
+layout (location = 6) flat in uint inKind;
 
 const uint KIND_FERN = 32u;
 const float LEAFLETS = 13.0; // per side
 
 void main() {
+    uint flower = (inKind >> 9) & 7u;
+    if (flower != FLOWER_NONE) {
+        float pixel = max(length(dFdx(inUv)), length(dFdy(inUv)));
+        if (!flowerCovers(flower, inUv, float(inKind >> 12), pixel)) discard;
+    }
     if ((inKind & KIND_FERN) != 0u) {
         float across = abs(inUv.x);
         // leaflets point toward the tip, those of the two sides alternate

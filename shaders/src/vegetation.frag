@@ -6,6 +6,7 @@
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Vegetation shading: two-sided leaves (normal flipped toward the viewer) with back-lit translucency, bark, glowing
 // mushroom spots. Sun shadows from the same TLAS as the terrain (trees shadow the ground, each other and themselves).
@@ -20,6 +21,7 @@ layout (set = 0, binding = 2) uniform accelerationStructureEXT tlas;
 
 #include "terrain_shading.glsl"
 #include "vegetation_common.glsl"
+#include "flowers.glsl"
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec3 inNormal;
@@ -65,6 +67,7 @@ void main() {
     float underground = inCave ? 1.0 : 0.0;
     uint card = inKind & 3u;
     int material = int(inKind >> 9); // MAT_* of the bark or the rock
+    uint flower = grass ? (inKind >> 9) & 7u : FLOWER_NONE;
     // leaves carry crown-bent shading normals (both faces shade alike, the canopy reads as a volume): no flip
     vec3 albedo = inAlbedo * inAlbedo; // stored as sqrt (gamma 2)
     float roughness = leaf ? (grass ? 0.8 : 0.5) : 0.85;
@@ -166,6 +169,11 @@ void main() {
             // horizontal bark-material surfaces (mushroom caps, gill undersides): soft mottling
             albedo *= 0.85 + 0.3 * (gradientNoise(pw * 2.2, 203u) * 0.5 + 0.5);
         }
+    } else if (flower != FLOWER_NONE) {
+        vec2 dome;
+        albedo = flowerColor(flower, inUv, float(inKind >> 12), albedo, near, dome);
+        n = normalize(mix(n, perturbNormal(n, inRelPos, inUv, vec3(dome, 1.0)), near));
+        roughness = 0.6;
     } else if (inMaterial == MATERIAL_FLESH) {
         // flesh: fine fibres along the surface (soft, no fissures), gentle mottling
         float fibre = gradientNoise(vec3(pw.x * 14.0, pw.y * 1.2, pw.z * 14.0), 206u) * 0.5 + 0.5;
@@ -186,7 +194,7 @@ void main() {
         roughness = mix(roughness, min(roughness, leaf ? 0.38 : 0.45), wet);
     }
     vec3 light = inMaterial == MATERIAL_GLOW ? MUSHROOM_GLOW : vec3(0.0);
-    if (inMaterial == MATERIAL_FLESH) {
+    if (inMaterial == MATERIAL_FLESH && flower == FLOWER_NONE) {
         // glowing warts: cyan vertices (g > r) blend smoothly across triangles -> round spots
         float glow = smoothstep(0.08, 0.2, inAlbedo.g - inAlbedo.r);
         light = MUSHROOM_GLOW * glow;
@@ -208,7 +216,7 @@ void main() {
     vec3 p = pw;
     float visibility = 0.0;
     float ndl = dot(n, sunDir);
-    float back = leaf ? max(-ndl, 0.0) : 0.0;
+    float back = leaf || flower != FLOWER_NONE ? max(-ndl, 0.0) : 0.0;
     if ((max(ndl, 0.0) > 0.0 || back > 0.0) && KEY_ON &&
         (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u) {
         // leaves: offset along the face toward the sun so the leaf itself does not occlude its translucency.
@@ -224,7 +232,7 @@ void main() {
     if (grass && p.y < SEA_LEVEL) visibility *= caustics(p, SEA_LEVEL, sunDir, scene.cameraFrac.w, distance);
     vec3 sun = KEY_COLOR * visibility * absorbed;
     // translucency: thin leaves / blades pass warm-green light through
-    vec3 direct = sun * (max(ndl, 0.0) + back * (grass ? 0.3 : 0.45) * mix(vec3(0.9, 1.1, 0.6), vec3(1.1, 0.8, 0.9), blossom) * (grass ? 1.0 : leafTex.a));
+    vec3 direct = sun * (max(ndl, 0.0) + back * (grass ? 0.3 : 0.45) * (flower != FLOWER_NONE ? vec3(1.2) : mix(vec3(0.9, 1.1, 0.6), vec3(1.1, 0.8, 0.9), blossom)) * (grass ? 1.0 : leafTex.a));
     vec3 v = -inRelPos / max(distance, 1e-3);
     vec3 spec = sun * ggxSpecular(n, v, sunDir, roughness, vec3(leaf ? 0.05 : 0.04)) * (grass ? 0.35 : 1.0);
 

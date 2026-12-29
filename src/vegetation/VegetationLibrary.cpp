@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "VegetationLibrary.hpp"
@@ -49,8 +50,8 @@ namespace merutilm::biome {
             glm::vec2 extent;
         };
 
-        // measured on bakeLeafCard: the leaves cover 27, 17 and 14 % of the card
-        constexpr std::array<LeafOutline, 3> LEAF_OUTLINES = {{{{0.519f, 0.441f}, {0.264f, 0.511f}},
+        // measured on bakeLeafCard: the leaves cover 29, 17 and 14 % of the card
+        constexpr std::array<LeafOutline, 3> LEAF_OUTLINES = {{{{0.525f, 0.488f}, {0.323f, 0.455f}},
                                                                {{0.508f, 0.454f}, {0.234f, 0.358f}},
                                                                {{0.535f, 0.492f}, {0.139f, 0.516f}}}};
 

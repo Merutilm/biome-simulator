@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Procedural trees. Branching: Space Colonization (Runions, Lane, Prusinkiewicz 2007) inside a crown envelope, or
 // rule-based models where it fits better (conifer whorls, palm, giant mushroom). Wood: pipe-model radii, tubes with
@@ -2041,8 +2042,8 @@ namespace merutilm::biome {
             glm::vec3 tip, base;
         };
         // 0-3 meadow (fresh, deep, dry, olive), 4 savanna, 5 tundra, 6 reed, 7 fern, 8 seagrass (variant 11), 9 lavender (variant 12),
-        // 10 heather (variant 13), 11 cotton grass (variant 14)
-        static constexpr Style STYLES[12] = {
+        // 10 heather (variant 13), 11 cotton grass (variant 14), 12 the stems of the flowers (variants 8-10)
+        static constexpr Style STYLES[13] = {
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.36f, 0.56f, 0.14f}, {0.13f, 0.25f, 0.06f}},
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.22f, 0.42f, 0.10f}, {0.08f, 0.19f, 0.04f}},
                 {{0.024f, 0.036f}, {0.15f, 0.50f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.55f, 0.54f, 0.22f}, {0.19f, 0.24f, 0.09f}},
@@ -2052,24 +2053,38 @@ namespace merutilm::biome {
                 {{0.018f, 0.028f}, {0.02f, 0.10f}, {0.8f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.42f, 0.50f, 0.20f}, {0.16f, 0.22f, 0.08f}},
                 {{0.13f, 0.17f}, {0.75f, 1.00f}, {0.8f, 1.0f}, 0.3f, 1.0f, 0.55f, 0.32f, {0.22f, 0.42f, 0.10f}, {0.09f, 0.19f, 0.05f}},
                 {{0.013f, 0.020f}, {0.05f, 0.35f}, {0.5f, 1.0f}, 1.0f, 1.1f, 0.6f, 1.0f, {0.17f, 0.27f, 0.07f}, {0.05f, 0.09f, 0.03f}},
-                {{0.010f, 0.014f}, {0.10f, 0.45f}, {0.75f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.34f, 0.40f, 0.24f}, {0.15f, 0.20f, 0.10f}},
+                {{0.010f, 0.014f}, {0.08f, 0.34f}, {0.75f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.34f, 0.40f, 0.24f}, {0.15f, 0.20f, 0.10f}},
                 {{0.020f, 0.028f}, {0.30f, 0.80f}, {0.55f, 1.0f}, 1.0f, 0.9f, 0.6f, 1.0f, {0.26f, 0.27f, 0.13f}, {0.15f, 0.11f, 0.07f}},
                 {{0.010f, 0.014f}, {0.06f, 0.30f}, {0.65f, 1.0f}, 1.0f, 0.8f, 0.6f, 1.0f, {0.42f, 0.44f, 0.22f}, {0.20f, 0.20f, 0.10f}},
+                {{0.012f, 0.018f}, {0.10f, 0.45f}, {0.6f, 1.0f}, 1.0f, 0.75f, 0.6f, 1.0f, {0.30f, 0.50f, 0.13f}, {0.12f, 0.24f, 0.06f}},
         };
-        // 8-10: flowering meadow tuft: 3 blades, the two tallest carry a 3-petal head (yellow, white, violet)
+        // 8-10: flowering meadow tuft (buttercup, daisy, cranesbill): 3 stems, each with a square head on top, 12-14: 3 stems
+        // that end in a spike of flowers (lavender, heather, cotton grass). flowers.glsl cuts both into shape
         const bool flowering = variant >= 8 && variant <= 10;
-        const Style &st = STYLES[flowering ? 0 : variant >= 11 ? variant - 3 : variant];
+        const Style &st = STYLES[flowering ? 12 : variant >= 11 ? variant - 3 : variant];
         MeshBuilder mb;
-        // stems with a head of flowers at the end: lavender, heather, cotton grass
+        struct Head {
+            glm::vec3 color;
+            glm::vec2 radius;
+        };
+        static constexpr Head HEADS[3] = {{{0.95f, 0.76f, 0.08f}, {0.055f, 0.080f}},
+                                          {{0.93f, 0.92f, 0.88f}, {0.075f, 0.105f}},
+                                          {{0.50f, 0.32f, 0.80f}, {0.065f, 0.095f}}};
         struct Spike {
             glm::vec3 color;
             float low, high, width;
         };
-        static constexpr Spike SPIKES[3] = {{{0.33f, 0.24f, 0.56f}, 0.24f, 0.10f, 0.034f},
-                                            {{0.42f, 0.25f, 0.36f}, 0.42f, 0.04f, 0.040f},
-                                            {{0.88f, 0.87f, 0.83f}, 0.05f, 0.13f, 0.075f}};
+        static constexpr Spike SPIKES[3] = {{{0.33f, 0.24f, 0.56f}, 0.24f, 0.12f, 0.050f},
+                                            {{0.38f, 0.17f, 0.31f}, 0.42f, 0.06f, 0.095f},
+                                            {{0.88f, 0.87f, 0.83f}, 0.09f, 0.17f, 0.105f}};
         const bool spiked = variant >= 12;
         const int BLADES = flowering || spiked ? 3 : 5;
+
+        // the flowers come after all stems: grass.vert tells them by the number of the vertex
+        struct Stem {
+            glm::vec3 mid, top, out, side;
+        };
+        std::vector<Stem> stems;
         for (int b = 0; b < BLADES; ++b) {
             const float yaw = (static_cast<float>(b) + rng.uniform(-0.35f, 0.35f)) * 6.2831853f / BLADES;
             const glm::vec3 out = {std::cos(yaw), 0, std::sin(yaw)};
@@ -2095,34 +2110,38 @@ namespace merutilm::biome {
             mb.triangle(v0, v1, v2);
             mb.triangle(v0, v2, v3);
             mb.triangle(v3, v2, v4);
+            stems.push_back({mid, top, out, side});
+        }
+        for (const Stem &stem: stems) {
             if (spiked) {
-                // the spike of flowers: two crossed triangles around the end of the stem
+                // two crossed triangles around the end of the stem
                 const Spike &spike = SPIKES[variant - 12];
                 const glm::vec3 petals = spike.color * rng.uniform(0.8f, 1.2f);
-                const glm::vec3 axis = glm::normalize(top - mid);
-                const glm::vec3 low = top - axis * spike.low, high = top + axis * spike.high;
-                for (const glm::vec3 across: {side, glm::normalize(glm::cross(side, axis))}) {
-                    const glm::vec3 spikeNormal = glm::normalize(glm::vec3(0, 0.7f, 0) + out * 0.5f);
+                const glm::vec3 axis = glm::normalize(stem.top - stem.mid);
+                const glm::vec3 low = stem.top - axis * spike.low, high = stem.top + axis * spike.high;
+                const glm::vec3 spikeNormal = glm::normalize(glm::vec3(0, 0.7f, 0) + stem.out * 0.3f);
+                for (const glm::vec3 across: {stem.side, glm::normalize(glm::cross(stem.side, axis))}) {
                     mb.triangle(mb.vertex(low - across * spike.width, spikeNormal, petals * 0.75f, VegetationMaterial::FLESH),
                                 mb.vertex(low + across * spike.width, spikeNormal, petals * 0.75f, VegetationMaterial::FLESH),
                                 mb.vertex(high, spikeNormal, petals * 1.15f, VegetationMaterial::FLESH));
                 }
             }
-            if (flowering && b < 2) {
-                // petal colours keep g - r small (the flesh material glows where g exceeds r)
-                static constexpr glm::vec3 PETALS[3] = {{0.95f, 0.78f, 0.12f}, {0.93f, 0.92f, 0.86f}, {0.58f, 0.36f, 0.86f}};
-                const glm::vec3 petal = PETALS[(variant - 8) % 3] * rng.uniform(0.85f, 1.05f);
-                const glm::vec3 up = {0, 1, 0};
-                const uint32_t c = mb.vertex(top + up * 0.01f, up, petal * 0.8f, VegetationMaterial::FLESH);
-                const float r = rng.uniform(0.12f, 0.18f); // (tuft units: x the tuft height, ~6-12 cm)
-                const float a0 = rng.uniform(0.0f, 6.2831853f);
-                for (int k = 0; k < 3; ++k) {
-                    const float a = a0 + static_cast<float>(k) * 2.0943951f;
-                    const glm::vec3 pa = top + glm::vec3(std::cos(a - 0.5f), 0.02f, std::sin(a - 0.5f)) * r;
-                    const glm::vec3 pb = top + glm::vec3(std::cos(a + 0.5f), 0.02f, std::sin(a + 0.5f)) * r;
-                    mb.triangle(c, mb.vertex(pa, up, petal, VegetationMaterial::FLESH),
-                                mb.vertex(pb, up, petal, VegetationMaterial::FLESH));
-                }
+            if (flowering) {
+                // a square that looks up and a little outward, turned about its axis at random
+                const Head &head = HEADS[variant - 8];
+                const glm::vec3 petals = head.color * rng.uniform(0.88f, 1.05f);
+                const glm::vec3 up = glm::normalize(glm::vec3(0, 1, 0) + stem.out * rng.uniform(0.1f, 0.8f) + stem.side * rng.uniform(-0.3f, 0.3f));
+                const float turn = rng.uniform(0.0f, 6.2831853f), radius = rng.uniform(head.radius.x, head.radius.y);
+                const glm::vec3 a = anyPerpendicular(up), b = glm::cross(up, a);
+                const glm::vec3 x = (a * std::cos(turn) + b * std::sin(turn)) * radius;
+                const glm::vec3 y = (b * std::cos(turn) - a * std::sin(turn)) * radius;
+                const glm::vec3 centre = stem.top + up * 0.005f;
+                const uint32_t v0 = mb.vertex(centre - x - y, up, petals, VegetationMaterial::FLESH);
+                const uint32_t v1 = mb.vertex(centre + x - y, up, petals, VegetationMaterial::FLESH);
+                const uint32_t v2 = mb.vertex(centre + x + y, up, petals, VegetationMaterial::FLESH);
+                const uint32_t v3 = mb.vertex(centre - x + y, up, petals, VegetationMaterial::FLESH);
+                mb.triangle(v0, v1, v2);
+                mb.triangle(v0, v2, v3);
             }
         }
         return std::move(mb.mesh);

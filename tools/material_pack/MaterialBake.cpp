@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "MaterialBake.hpp"
@@ -338,18 +339,34 @@ namespace merutilm::biome {
                 const int k = std::min(static_cast<int>(f), twigPoints - 1);
                 return twig[k] + (twig[k + 1] - twig[k]) * (f - static_cast<float>(k));
             };
-            if (kind == 0) { // broad leaves, alternate
-                const int n = 11;
-                for (int k = 0; k < n; ++k) {
-                    const float t = 0.12f + 0.85f * static_cast<float>(k) / n;
+            if (kind == 0) {
+                // broad leaves on side shoots that alternate: a card is about a metre long, a leaf a tenth of it. What is
+                // drawn first lies on top
+                const auto leafOn = [&](const glm::vec2 at, const float angle, const float length, const float level) {
+                    const float young = rng.next();
+                    const glm::vec3 col = base * rng.range(0.72f, 1.18f) * mix3(glm::vec3(0.92f, 1, 1), glm::vec3(1.28f, 1.12f, 0.85f), young * young);
+                    drawLeaf(c, at, glm::vec2(std::cos(angle), std::sin(angle)), length,
+                             LeafStyle{rng.range(0.29f, 0.36f), 0.9f, 6}, col, level, 0.10f, true);
+                };
+                static constexpr int SHOOTS = 10;
+                leafOn(twigAt(1.0f), PI * 0.5f + rng.range(-0.3f, 0.3f), 0.13f, 1.0f);
+                for (int k = SHOOTS - 1; k >= 0; --k) {
+                    const float t = 0.06f + 0.92f * static_cast<float>(k) / SHOOTS;
                     const float side = k % 2 ? 1.0f : -1.0f;
-                    const float ang = PI * 0.5f - side * rng.range(0.8f, 1.25f) * (1.0f - 0.35f * t);
-                    const glm::vec2 dir(std::cos(ang), std::sin(ang));
-                    const float len = rng.range(0.27f, 0.36f) * (1.0f - 0.3f * t);
-                    const glm::vec3 col = base * rng.range(0.8f, 1.2f) * glm::vec3(rng.range(0.9f, 1.15f), 1, 1);
-                    drawLeaf(c, twigAt(t), dir, len, LeafStyle{0.42f, 1.0f, 7}, col, 0.4f + 0.05f * k, 0.15f, true);
+                    const float ang = PI * 0.5f - side * rng.range(0.65f, 1.15f) * (1.0f - 0.35f * t);
+                    const glm::vec2 a = twigAt(t);
+                    const float length = rng.range(0.27f, 0.38f) * (1.0f - 0.35f * t);
+                    const glm::vec2 along(std::cos(ang), std::sin(ang));
+                    const float level = 0.35f + 0.05f * static_cast<float>(k);
+                    drawLine(c, a, a + along * length, 0.0035f, glm::vec3(0.23f, 0.18f, 0.12f), 0.3f, 0.85f);
+                    static constexpr int LEAVES = 7;
+                    leafOn(a + along * length, ang + rng.range(-0.3f, 0.3f), rng.range(0.10f, 0.13f), level + 0.04f);
+                    for (int l = LEAVES - 1; l >= 0; --l) {
+                        const float s = 0.12f + 0.86f * static_cast<float>(l) / LEAVES;
+                        const float turn = (l % 2 ? 1.0f : -1.0f) * rng.range(0.55f, 1.15f);
+                        leafOn(a + along * (length * s), ang + turn, rng.range(0.085f, 0.125f), level + 0.004f * static_cast<float>(l));
+                    }
                 }
-                drawLeaf(c, twigAt(0.97f), glm::vec2(0, 1), 0.2f, LeafStyle{0.4f, 1.0f, 6}, base * 1.1f, 1.0f, 0.15f, true);
             } else if (kind == 1) { // small round leaves on short side shoots
                 for (int k = 0; k < 9; ++k) {
                     const float t = 0.1f + 0.85f * static_cast<float>(k) / 9;
