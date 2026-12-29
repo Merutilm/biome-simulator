@@ -9,7 +9,7 @@ namespace merutilm::biome {
 
     /** A way to go on foot. */
     struct Gait {
-        // times SimSettings::Controls::moveSpeed
+        // times the speed of walking: WALK_SPEED, or SimSettings::Controls::moveSpeed while debugging
         float pace;
 
         // s from standing to the full speed
@@ -19,10 +19,13 @@ namespace merutilm::biome {
         double interval;
     };
 
+    // m/s
+    inline constexpr float WALK_SPEED = 6.0f;
+
     // Ctrl, no key, Shift
     inline constexpr Gait STROLL = {0.3f, 0.2, 0.5};
     inline constexpr Gait WALK = {1.0f, 0.6, 0.33};
-    inline constexpr Gait RUN = {4.0f, 1.0, 0.25};
+    inline constexpr Gait RUN = {1.5f, 1.0, 0.25};
 
     /** The weight of whoever walks: speeds up and slides to a stop, and the head sways with the steps. */
     class WalkMotion {

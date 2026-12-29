@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "Drainage.hpp"
@@ -28,6 +29,9 @@ namespace merutilm::biome::calc {
 
         // m of fall per m on the way through a gorge
         constexpr float GORGE_SLOPE = 0.0002f;
+
+        // m of fall per m that a river has where the land leaves it the choice: it does not stand still
+        constexpr float LEAST_SLOPE = 0.002f;
 
         // squares that a stream collects its water from, at least
         constexpr float SPRING = 3.0f;
@@ -157,6 +161,28 @@ namespace merutilm::biome::calc {
             return std::nullopt;
         }
 
+        /** Moves a node of dry land down into the valley beside it, inside of its square. */
+        void descend(Node &node, const glm::ivec2 square, const uint32_t seed) {
+            if (node.crater || node.height < 0.0f) return;
+
+            // every square has its own margins: no row of nodes along a line
+            const uint32_t h = hash_lattice({square.x, 26, square.y}, seed + 181u);
+            const auto margin = [h](const uint32_t shift) { return 0.15f + 0.12f * static_cast<float>((h >> shift) & 255u) / 255.0f; };
+            const glm::vec2 lo = (glm::vec2(square) + glm::vec2(margin(0), margin(8))) * NODE_SPACING;
+            const glm::vec2 hi = (glm::vec2(square) + 1.0f - glm::vec2(margin(16), margin(24))) * NODE_SPACING;
+            for (const float step: {240.0f, 120.0f}) {
+
+                // down the slope of the ground a step away
+                const glm::vec2 slope = {groundAt(node.xz + glm::vec2(step, 0.0f), seed) - node.height, groundAt(node.xz + glm::vec2(0.0f, step), seed) - node.height};
+                const float steep = glm::length(slope);
+                if (steep < 0.005f * step) continue;
+                Node lower;
+                lower.xz = glm::clamp(node.xz - 1.6f * step / steep * slope, lo, hi);
+                lower.height = groundAt(lower.xz, seed, &lower.wall, &lower.crater);
+                if (lower.height < node.height && lower.height >= 0.0f && !lower.crater) node = lower;
+            }
+        }
+
         PerNode<Node> makeNodes(const glm::ivec2 tile, const uint32_t seed) {
             PerNode<Node> nodes;
             for (int i = 0; i < TILE_NODES * TILE_NODES; ++i) {
@@ -180,6 +206,7 @@ namespace merutilm::biome::calc {
                         const bool better = node.crater == crater ? height < node.height : node.crater;
                         if (k == 0 || better) node = {.xz = xz, .height = height, .wall = wall, .crater = crater};
                     }
+                    descend(node, square, seed);
                 }
                 node.rain = node.height < 0.0f || node.crater ? 0.0f : glm::smoothstep(0.12f, 0.32f, climate_humidity(node.xz, seed)) + (node.lake > 0.0f ? LAKE_WATER : 0.0f);
             }
@@ -349,40 +376,15 @@ namespace merutilm::biome::calc {
 
         float halfWidthOf(const float water) { return std::min(1.6f + 1.5f * std::pow(std::max(water - SPRING, 0.0f), 0.62f), 36.0f); }
 
-        /** What a course needs of the net around its tile. */
-        struct Net {
-            uint32_t seed;
-            Around<Node> nodes;
-            Around<Flow> flows;
-            Around<float> water;
+        /** Whether a node has enough water for a stream. */
+        bool isStream(const Node &node, const float water) { return water >= SPRING && node.height >= 0.0f; }
 
-            Net(const glm::ivec2 tile, const uint32_t seed) :
-                seed(seed), nodes(tile, seed, nodesOf), flows(tile, seed, flowsOf), water(tile, seed, waterOf) {}
-
-            [[nodiscard]] bool carries(const glm::ivec2 at) const { return water[at] >= SPRING && nodes[at].height >= 0.0f; }
-
-            /** No stream runs into it. */
-            [[nodiscard]] bool isSource(const glm::ivec2 at) const {
-                return std::ranges::none_of(SIDES, [&](const glm::ivec2 side) { return carries(at + side) && flows[at + side].next == -side; });
-            }
-
-            /** The lake at a node: one of the land, the tarn a stream starts in, or the end of one that finds no way out. */
-            [[nodiscard]] std::optional<Lake> lakeAt(const glm::ivec2 at) const {
-                const Node &node = nodes[at];
-                if (node.lake > 0.0f) return Lake{node.xz, node.lake, node.height};
-                if (!carries(at)) return std::nullopt;
-                const bool ends = flows[at].next == glm::ivec2(0);
-                if (!ends && !isSource(at)) return std::nullopt;
-                const float size = static_cast<float>(hash_lattice({static_cast<int>(node.xz.x), 25, static_cast<int>(node.xz.y)}, seed + 181u) & 255u) / 255.0f;
-                const float radius = ends ? std::min(90.0f + 9.0f * water[at], 320.0f) : 65.0f + 75.0f * size;
-                const float level = std::min(node.height - 1.5f, rimOf(node.xz, radius, seed) - 1.0f);
-                const bool holds = ends || (node.height - level < 35.0f && level > flows[at + flows[at].next].level + 1.0f && level <= flows[at].level + 0.01f);
-                return holds && level > 0.5f ? std::optional(Lake{node.xz, radius, level}) : std::nullopt;
-            }
-        };
-
-        /** A winding line between two points that keeps to the low ground. */
-        std::vector<glm::vec2> layCourse(const glm::vec2 from, const glm::vec2 to, const uint32_t seed) {
+        /**
+         * A winding line between two points that keeps to the low ground, but not to ground below its end (goal: m, the
+         * height there): the water would not come up from it again.
+         */
+        std::vector<glm::vec2> layCourse(const glm::vec2 from, const glm::vec2 to, const float goal, const uint32_t seed) {
+            constexpr float CLIMB = 3.0f;
             std::vector<glm::vec2> points = {from, to};
             for (int level = 0; level < 3; ++level) {
                 std::vector<glm::vec2> finer;
@@ -395,8 +397,9 @@ namespace merutilm::biome::calc {
                     for (const float side: {-0.19f, -0.09f, 0.0f, 0.09f, 0.19f}) {
                         const glm::vec2 middle = 0.5f * (a + b) + (side + shift) * glm::vec2(-d.y, d.x);
                         const float height = groundAt(middle, seed);
-                        if (height < lowest) {
-                            lowest = height;
+                        const float cost = height + (1.0f + CLIMB) * std::max(goal - height, 0.0f);
+                        if (cost < lowest) {
+                            lowest = cost;
                             best = middle;
                         }
                     }
@@ -426,6 +429,125 @@ namespace merutilm::biome::calc {
             return line;
         }
 
+        /** The centre line of a channel. */
+        struct Way {
+            std::vector<glm::vec2> line = {};
+
+            // m from its start to each of the points
+            std::vector<float> along = {};
+
+            Way() = default;
+
+            explicit Way(std::vector<glm::vec2> points) : line(std::move(points)), along(line.size(), 0.0f) {
+                for (size_t i = 1; i < line.size(); ++i) along[i] = along[i - 1] + glm::distance(line[i - 1], line[i]);
+            }
+
+            [[nodiscard]] float length() const { return along.back(); }
+
+            [[nodiscard]] glm::vec2 pointAt(const float s) const {
+                size_t i = 1;
+                while (i + 1 < line.size() && along[i] < s) ++i;
+                return glm::mix(line[i - 1], line[i], glm::clamp((s - along[i - 1]) / std::max(along[i] - along[i - 1], 1e-3f), 0.0f, 1.0f));
+            }
+
+            /** m along the line to its point nearest to at; away: m between the two. */
+            [[nodiscard]] float nearest(const glm::vec2 at, float &away) const {
+                float s = 0.0f;
+                away = 1e9f;
+                for (size_t i = 1; i < line.size(); ++i) {
+                    const glm::vec2 d = line[i] - line[i - 1];
+                    const float u = glm::clamp(glm::dot(at - line[i - 1], d) / std::max(glm::dot(d, d), 1e-4f), 0.0f, 1.0f);
+                    const float here = glm::distance(at, line[i - 1] + u * d);
+                    if (here < away) {
+                        away = here;
+                        s = glm::mix(along[i - 1], along[i], u);
+                    }
+                }
+                return s;
+            }
+        };
+
+        /** What a course needs of the net around its tile. Not for several threads at once: it keeps what it worked out. */
+        class Net {
+            mutable std::map<std::pair<int, int>, Way> ways = {};
+            mutable std::map<std::pair<int, int>, float> levels = {};
+
+        public:
+            uint32_t seed;
+            Around<Node> nodes;
+            Around<Flow> flows;
+            Around<float> water;
+
+            Net(const glm::ivec2 tile, const uint32_t seed) :
+                seed(seed), nodes(tile, seed, nodesOf), flows(tile, seed, flowsOf), water(tile, seed, waterOf) {}
+
+            [[nodiscard]] bool carries(const glm::ivec2 at) const { return isStream(nodes[at], water[at]); }
+
+            /** The line of the channel from a node to the next one, before it is cut short at a river. */
+            [[nodiscard]] const Way &wayFrom(const glm::ivec2 at) const {
+                const auto [place, fresh] = ways.try_emplace({at.x, at.y});
+                if (fresh) {
+                    const Node &from = nodes[at], &to = nodes[at + flows[at].next];
+                    place->second = Way(layCourse(from.xz, to.xz, std::max(to.height, 0.0f), seed));
+                }
+                return place->second;
+            }
+
+            /**
+             * m, the water at a node. Lower than Flow::level where a stream comes over lower ground on its way there: the
+             * river cuts into the land instead of standing on it.
+             */
+            [[nodiscard]] float levelAt(const glm::ivec2 at) const {
+                const auto [place, fresh] = levels.try_emplace({at.x, at.y}, flows[at].level);
+                if (fresh) place->second = cutLevel(at);
+                return place->second;
+            }
+
+            /** No stream runs into it. */
+            [[nodiscard]] bool isSource(const glm::ivec2 at) const {
+                return std::ranges::none_of(SIDES, [&](const glm::ivec2 side) { return carries(at + side) && flows[at + side].next == -side; });
+            }
+
+            /** The lake at a node: one of the land, the tarn a stream starts in, or the end of one that finds no way out. */
+            [[nodiscard]] std::optional<Lake> lakeAt(const glm::ivec2 at) const {
+                const Node &node = nodes[at];
+                if (node.lake > 0.0f) return Lake{node.xz, node.lake, node.height};
+                if (!carries(at)) return std::nullopt;
+                const bool ends = flows[at].next == glm::ivec2(0);
+                if (!ends && !isSource(at)) return std::nullopt;
+                const float size = static_cast<float>(hash_lattice({static_cast<int>(node.xz.x), 25, static_cast<int>(node.xz.y)}, seed + 181u) & 255u) / 255.0f;
+                const float radius = ends ? std::min(90.0f + 9.0f * water[at], 320.0f) : 65.0f + 75.0f * size;
+                const float level = std::min(node.height - 1.5f, rimOf(node.xz, radius, seed) - 1.0f);
+                const bool holds = ends || (node.height - level < 35.0f && level > levelAt(at + flows[at].next) + 1.0f && level <= levelAt(at) + 0.01f);
+                return holds && level > 0.5f ? std::optional(Lake{node.xz, radius, level}) : std::nullopt;
+            }
+
+        private:
+            [[nodiscard]] float cutLevel(const glm::ivec2 at) const {
+                // m, the deepest cut
+                constexpr float DEEPEST = 30.0f;
+                constexpr int POINTS = 16;
+                const Node &node = nodes[at];
+                const Flow &flow = flows[at];
+                if (node.lake > 0.0f || node.height < 0.0f || flow.next == glm::ivec2(0)) return flow.level;
+                float wanted = flow.level;
+                for (const glm::ivec2 side: SIDES) {
+                    if (!carries(at + side) || flows[at + side].next != -side) continue;
+                    const Way &way = wayFrom(at + side);
+                    for (int k = 1; k < POINTS; ++k) {
+                        const float s = way.length() * static_cast<float>(k) / POINTS;
+                        wanted = std::min(wanted, groundAt(way.pointAt(s), seed) - 1.5f - LEAST_SLOPE * (way.length() - s));
+                    }
+                }
+
+                // still above the next node, whose own cut can only make it lower
+                const glm::ivec2 to = at + flow.next;
+                const float next = nodes[to].height < 0.0f ? 0.1f : flows[to].level;
+                const float least = next + LEAST_SLOPE * glm::distance(node.xz, nodes[to].xz);
+                return std::min(flow.level, std::max({wanted, least, flow.level - DEEPEST}));
+            }
+        };
+
         /** The level of a channel at one point; at a lip the water above and below. */
         struct Mark {
             float s;
@@ -446,7 +568,9 @@ namespace merutilm::biome::calc {
             std::vector<float> limit(ground.size());
             float lowest = first;
             for (int i = 0; i <= steps; ++i) {
-                lowest = std::min(lowest, std::max(ground[i] - 1.5f, last));
+                const float s = ds * static_cast<float>(i), here = std::max(ground[i] - 1.5f, last);
+                const float cut = s < startRest ? lowest : lowest - LEAST_SLOPE * ds;
+                lowest = std::min(lowest, std::max(std::min(cut, here), std::min(last + LEAST_SLOPE * (length - s), here)));
                 limit[i] = lowest;
             }
             limit[steps] = last;
@@ -496,44 +620,6 @@ namespace merutilm::biome::calc {
             std::ranges::reverse(marks);
             return marks;
         }
-
-        /** The centre line of a channel. */
-        struct Way {
-            std::vector<glm::vec2> line = {};
-
-            // m from its start to each of the points
-            std::vector<float> along = {};
-
-            Way() = default;
-
-            explicit Way(std::vector<glm::vec2> points) : line(std::move(points)), along(line.size(), 0.0f) {
-                for (size_t i = 1; i < line.size(); ++i) along[i] = along[i - 1] + glm::distance(line[i - 1], line[i]);
-            }
-
-            [[nodiscard]] float length() const { return along.back(); }
-
-            [[nodiscard]] glm::vec2 pointAt(const float s) const {
-                size_t i = 1;
-                while (i + 1 < line.size() && along[i] < s) ++i;
-                return glm::mix(line[i - 1], line[i], glm::clamp((s - along[i - 1]) / std::max(along[i] - along[i - 1], 1e-3f), 0.0f, 1.0f));
-            }
-
-            /** m along the line to its point nearest to at; away: m between the two. */
-            [[nodiscard]] float nearest(const glm::vec2 at, float &away) const {
-                float s = 0.0f;
-                away = 1e9f;
-                for (size_t i = 1; i < line.size(); ++i) {
-                    const glm::vec2 d = line[i] - line[i - 1];
-                    const float u = glm::clamp(glm::dot(at - line[i - 1], d) / std::max(glm::dot(d, d), 1e-4f), 0.0f, 1.0f);
-                    const float here = glm::distance(at, line[i - 1] + u * d);
-                    if (here < away) {
-                        away = here;
-                        s = glm::mix(along[i - 1], along[i], u);
-                    }
-                }
-                return s;
-            }
-        };
 
         /** A channel with its water, before it is cut into pieces. */
         struct Laid {
@@ -620,7 +706,7 @@ namespace merutilm::biome::calc {
             const uint32_t seed = net.seed;
             const glm::ivec2 to = at + net.flows[at].next;
             const Node &from = net.nodes[at], &next = net.nodes[to];
-            Laid out = {.way = Way(layCourse(from.xz, next.xz, seed))};
+            Laid out = {.way = net.wayFrom(at)};
             constexpr int GROUND_STEPS = 48;
             std::vector<float> coarse(GROUND_STEPS + 1);
             const auto survey = [&] {
@@ -630,8 +716,8 @@ namespace merutilm::biome::calc {
 
             // inside of the lakes at the ends the water lies as high as they do
             const std::optional<Lake> end = net.flows[to].next == glm::ivec2(0) || next.lake > 0.0f ? net.lakeAt(to) : std::nullopt;
-            float last = end ? end->level : next.height < 0.0f ? 0.1f : net.flows[to].level;
-            const float source = start ? start->level : net.flows[at].level;
+            float last = end ? end->level : next.height < 0.0f ? 0.1f : net.levelAt(to);
+            const float source = start ? start->level : net.levelAt(at);
             out.half0 = halfWidthOf(net.water[at]);
             out.half1 = next.height < 0.0f ? 1.3f * out.half0 : std::max(halfWidthOf(net.water[to]), out.half0);
             const bool joins = !end && next.height >= 0.0f;

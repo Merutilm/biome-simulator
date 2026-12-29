@@ -728,7 +728,7 @@ namespace merutilm::biome {
         const bool forward = window.isKeyPressed(GLFW_KEY_W);
         const bool descend = window.isKeyPressed(GLFW_KEY_LEFT_CONTROL); // stroll (walking) / descend (flying)
         gait = chooseGait();
-        const float pace = settings.controls.moveSpeed * gait.pace;
+        const float pace = (debugOverlay ? settings.controls.moveSpeed : WALK_SPEED) * gait.pace;
         // horizontal in both modes: looking up or down does not change the height
         const glm::dvec3 f = {std::sin(camera.yaw), 0.0, std::cos(camera.yaw)};
         const glm::dvec3 r = glm::cross(f, glm::dvec3(0, 1, 0));
@@ -737,7 +737,9 @@ namespace merutilm::biome {
         if (window.isKeyPressed(GLFW_KEY_S)) delta -= f;
         if (window.isKeyPressed(GLFW_KEY_D)) delta += r;
         if (window.isKeyPressed(GLFW_KEY_A)) delta -= r;
-        if (glm::length(delta) > 1.0) delta = glm::normalize(delta); // diagonals are not faster
+
+        // on a circle, x^2 + z^2 = 1: aslant as fast as straight on
+        if (glm::length(delta) > 1.0) delta = glm::normalize(delta);
         if (!settings.controls.walk) {
             if (window.isKeyPressed(GLFW_KEY_SPACE)) delta.y += 1.0;
             if (descend) delta.y -= 1.0;

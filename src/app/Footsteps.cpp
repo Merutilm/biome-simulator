@@ -31,7 +31,7 @@ namespace merutilm::biome {
         const double prints = std::max(std::round(speed * interval / stride), 1.0);
 
         // whoever hardly moves, as while stopping, makes fewer steps
-        const double pace = std::min(speed / 2.0, 1.0);
+        const double pace = std::min(speed / 1.5, 1.0);
         const double before = gait;
         gait = landed ? std::floor(gait) + 1.0 : gait + pace * dt / interval;
         const bool heard = std::floor(gait) > std::floor(before);
@@ -42,7 +42,7 @@ namespace merutilm::biome {
         const bool walking = moved > 1e-4;
         const float toes = walking ? static_cast<float>(std::atan2(way.x, way.y)) : yaw;
         const glm::dvec3 aside = glm::dvec3(std::cos(toes), 0.0, -std::sin(toes)) * (left ? HALF_GAIT : -HALF_GAIT);
-        const float strength = landed ? 1.0f : static_cast<float>(glm::mix(0.35, 0.8, glm::smoothstep(3.0, 30.0, speed)));
+        const float strength = landed ? 1.0f : static_cast<float>(glm::mix(0.35, 0.8, glm::smoothstep(1.5, 10.0, speed)));
         return Step{.at = at + aside, .yaw = toes, .strength = strength, .left = left, .heard = heard};
     }
 

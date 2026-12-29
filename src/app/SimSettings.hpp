@@ -74,7 +74,7 @@ namespace merutilm::biome {
 
         struct Controls {
             float mouseSensitivity = 1.0f;
-            float moveSpeed = 12.0f;  // m/s, x4 sprinting (Shift), x0.3 sneaking (Ctrl)
+            float moveSpeed = 12.0f;
             bool walk = true;         // follow the ground (no collision otherwise)
             float eyeHeight = 1.7f;
 

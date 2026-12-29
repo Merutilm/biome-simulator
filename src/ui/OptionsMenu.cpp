@@ -306,7 +306,7 @@ namespace merutilm::biome::ui {
         slider(ui, "소리 크기", sound.volume, 0.0f, 1.0f, "%.2f", {.zeroText = "끔"});
         gap(ui);
         slider(ui, "마우스 감도", controls.mouseSensitivity, 0.2f, 3.0f, "%.2f");
-        slider(ui, "이동 속도", controls.moveSpeed, 5.0f, 2000.0f, "%.0f m/s", {.logarithmic = true});
+        slider(ui, "이동 속도 (디버그)", controls.moveSpeed, 5.0f, 2000.0f, "%.0f m/s", {.logarithmic = true});
         toggle(ui, "지면 걷기", controls.walk);
         slider(ui, "걸을 때 카메라 흔들림", controls.cameraSway, 0.0f, 2.0f, "%.2f", {.zeroText = "끔"});
         gap(ui);
@@ -320,7 +320,7 @@ namespace merutilm::biome::ui {
                                                        {"점프, 상승 (비행)", "Space"},
                                                        {"비행 전환", "Space 두 번, F"},
                                                        {"천천히 걷기, 하강 (비행)", "Ctrl"},
-                                                       {"달리기 (4배)", "Shift"},
+                                                       {"달리기 (1.5배)", "Shift"},
                                                        {"머리등", "L"},
                                                        {"지도 (구름 표시: C)", "M"},
                                                        {"설정", "Esc"},
