@@ -10,7 +10,6 @@
 #include <vector>
 #include "Synthesis.hpp"
 #include "Throat.hpp"
-#include "Tread.hpp"
 #include "app/Footsteps.hpp"
 
 namespace merutilm::biome::audio {
@@ -105,9 +104,6 @@ namespace merutilm::biome::audio {
 
             // of animals that call
             Throat throat = {};
-
-            // steps
-            Tread tread = {};
         };
 
         /** The layers of one ear, so that the noise surrounds the listener. */
@@ -190,6 +186,8 @@ namespace merutilm::biome::audio {
         static float sound(Voice &voice);
 
         static float thunder(Voice &voice);
+
+        static float step(Voice &voice);
 
         /** A phrase of a songbird. */
         static float song(Voice &voice);

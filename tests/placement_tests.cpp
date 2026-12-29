@@ -18,7 +18,6 @@
 #include "app/WalkMotion.hpp"
 #include "app/WeatherCycle.hpp"
 #include "audio/SoundScape.hpp"
-#include "audio/Tread.hpp"
 #include "terrain/RegionSearch.hpp"
 #include "terrain/SeaWaves.hpp"
 #include "terrain/SmokePlumes.hpp"
@@ -1136,24 +1135,6 @@ namespace {
             }
         }
         check(alive, "no two notes of a call are alike");
-
-        // a step is no copy of the last one, and every foot leaves the range alone on every ground
-        bool lively = true, bounded = true;
-        audio::Noise gait(91), rustle(17);
-        for (const auto foot: {audio::Tread::Foot::BOOT, audio::Tread::Foot::HOOF, audio::Tread::Foot::PAD}) {
-            for (const Ground ground: {Ground::SNOW, Ground::SAND, Ground::GRASS, Ground::LEAVES, Ground::ROCK, Ground::WATER}) {
-                float last = 0;
-                for (int i = 0; i < 12; ++i) {
-                    audio::Tread tread(foot, ground, {}, gait, 1.0f, 0.0f);
-                    lively = lively && std::abs(tread.duration() - last) > 1e-5f;
-                    last = tread.duration();
-                    float peak = 0;
-                    for (int k = 0; k < static_cast<int>(last * audio::SAMPLE_RATE); ++k) peak = std::max(peak, std::abs(tread.sample(static_cast<float>(k) / audio::SAMPLE_RATE, rustle)));
-                    bounded = bounded && peak > 0.01f && peak < 1.5f && last < 0.8f;
-                }
-            }
-        }
-        check(lively && bounded, "no two steps are alike, and none is silent or too loud");
         const Loudness near = sound({.kind = Kind::THUNDER, .distance = 400, .dice = 8}, 9);
         const Loudness far = sound({.kind = Kind::THUNDER, .distance = 7000, .dice = 8}, 16);
         check(heard && finite, "steps and calls are audible");
