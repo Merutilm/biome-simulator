@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // The 2D fields of the world (base height, water, climate) and the shadow of the clouds from textures that follow the
 // camera (SurfaceCache, surface_cache.comp, cloud_shadow.comp), instead of evaluating their noise per pixel.
@@ -59,6 +60,12 @@ vec2 surfaceUV(vec2 xz, int level) { return fract((xz / float(1 << level) + 0.5)
 
 /** baseHeight alone. */
 float surfaceHeight(vec2 xz, int level) { return textureLod(surfaceHeights, vec3(surfaceUV(xz, level), float(2 * level)), 0.0).r; }
+
+/** m, height of the land around xz without mountains and hills: BiomeZone.level alone, filtered. */
+float landLevel(vec2 xz) {
+    int level = surfaceLevel(xz);
+    return textureLod(surfaceClimate, vec3(surfaceUV(xz, level), float(SURFACE_LEVELS + level)), 0.0).w;
+}
 
 /** SurfaceSample.cooled. lava, height: filtered at uv; the layer of the water level holds height - 3 + cooled * lava there. */
 float lavaCooling(vec2 uv, int level, float lava, float height) {

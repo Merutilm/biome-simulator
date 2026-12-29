@@ -6,6 +6,7 @@
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Floating dust / pollen motes around the camera: PARTICLES world-anchored points wrapped into a BOX-sized cube that
 // follows the camera, drifting slowly. Each mote is lit only where the sun reaches it (one TLAS ray per mote), with
@@ -91,15 +92,18 @@ void precipitationParticle(uint id, vec2 corner) {
     SurfaceSample column = surfaceAt(cam.xz);
     float temperature = column.temperature - 0.0065 * max(cam.y, 0.0);
     float sunY = normalize(scene.sunDir.xyz).y;
-    float storm = blizzard(cam.y + scene.params.y, 0.0, temperature, cam.y, sunY);
+
+    // height of the camera in the layer of the clouds
+    float above = cloudSpace(cam).y;
+    float storm = blizzard(cam.y + scene.params.y, 0.0, temperature, above, sunY);
     if (storm > 0.0) { // cold night in the mountains: are there trees?
         BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone, column.water);
-        storm = blizzard(column.height, mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend), bs.temperature, cam.y, sunY);
+        storm = blizzard(column.height, mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend), bs.temperature, above, sunY);
     }
     bool driven = storm > 0.3; // flakes racing by instead of falling
 
     // above the clouds nothing falls
-    float amount = max(rainAt(cam.xz).y * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, cam.y)), storm);
+    float amount = max(rainAt(cam.xz).y * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, above)), storm);
     vec3 h = hash3(id ^ 0x2545F491u);
     if (h.z > amount) return;
     bool snow = temperature < 0.5;

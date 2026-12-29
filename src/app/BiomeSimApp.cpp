@@ -527,7 +527,7 @@ namespace merutilm::biome {
                                                                 (settings.world.weather == SimSettings::World::Weather::CYCLE ? RENDER_FRONTS : 0u) |
                                                                 (settings.world.weather == SimSettings::World::Weather::STORM ? RENDER_STORM_EVERYWHERE : 0u)),
                                              packWeather(settings.graphics.lightShafts ? settings.graphics.lightShaftStrength : 0.0f,
-                                                         weather.getLevel(), weather.getWetness()))};
+                                                         weather.getLevel() * lightning.belowClouds(camera.position.y), weather.getWetness()))};
     }
 
     double BiomeSimApp::seaLevel() const {
@@ -1055,7 +1055,7 @@ namespace merutilm::biome {
         renderer->setScene(buildScene(), camera.position);
         renderer->setSea(weather.getSea());
         if (const auto &strike = lightning.getStrike()) {
-            renderer->setLightning(glm::vec3(strike->foot - camera.position), lightning.brightness(sceneTime), strike->dice, strike->bolt);
+            renderer->setLightning(glm::vec3(strike->foot - camera.position), lightning.brightness(sceneTime), strike->dice, strike->bolt, strike->clouds);
         }
         renderer->setMapOpen(mapOpen);
         if (mapOpen) {

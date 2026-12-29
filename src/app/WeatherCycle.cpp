@@ -15,7 +15,7 @@ namespace merutilm::biome {
 
     namespace {
         /** m to add to a place to follow the weather that drifts over it: cloudWind in weather_fields.glsl, WIND_DIRECTION */
-        glm::vec2 drift(const float time) { return -11.7f * time * glm::vec2(0.8f, 0.6f) * 0.6f; }
+        glm::vec2 drift(const float time) { return -11.7f * time * calc::WIND_DIRECTION * 0.6f; }
     } // namespace
 
     void WeatherCycle::update(const float dt, const double time, const uint32_t seed, const Choice choice, const glm::vec2 xz) {
@@ -44,7 +44,8 @@ namespace merutilm::biome {
         const glm::vec2 bent = at + system * glm::vec2(38000.0f, -27000.0f);
         const float front = 0.75f * system + 0.55f * calc::gradient_noise({bent / 21000.0f, t / 1000.0f}, seed + 305u) +
                             0.25f * calc::gradient_noise({bent / 7300.0f, t / 700.0f}, seed + 306u);
-        return glm::smoothstep(0.05f, 0.42f, front) * moisture(calc::climate_humidity(xz, seed));
+        const float humidity = calc::climate_humidity(xz, seed), more = 0.20f * glm::smoothstep(0.75f, 1.0f, humidity);
+        return glm::smoothstep(0.05f - more, 0.42f - more, front) * moisture(humidity);
     }
 
     float WeatherCycle::rainAt(const glm::vec2 xz, const float humidity, const float time, const uint32_t seed, const float level) {

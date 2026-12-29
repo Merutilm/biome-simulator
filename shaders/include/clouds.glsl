@@ -4,9 +4,9 @@
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
 //
-// Cumulus layer (2.0 - 4.8 km above sea level), shared by the cloud raymarch (clouds.frag) and the cloud shadows in
-// the surface shaders. Coverage: humidity climate field + a drifting 22 km weather noise; shape: 2.6 km base fbm with
-// a cumulus height profile (flat bases, rounded tops), eroded by 480 m detail noise. Wind drifts everything.
+// Cumulus layer (2.0 - 4.8 km above the land: higher over a plateau, with gaps where mountains reach into it), shared by the
+// cloud raymarch (clouds.frag) and the cloud shadows in the surface shaders. Coverage: humidity climate field + a drifting
+// 22 km weather noise; shape: 2.6 km base fbm with a cumulus height profile (flat bases, rounded tops), eroded by 480 m detail noise. Wind drifts everything.
 // Includers: density.glsl (noise, climate) and scene_common.glsl first, SURFACE_BINDING defined (surface_cache.glsl).
 
 #ifndef CLOUDS_GLSL
@@ -21,9 +21,21 @@ const uint RENDER_FRONTS = 256u;             // bad weather comes and goes from 
 const uint RENDER_STORM_EVERYWHERE = 1u << 23; // forced in the options
 const uint RENDER_WEATHER_FOG = 512u;   // forced: valley fog (options, BIOME_SIM_WEATHER=fog)
 
-/** Bad weather at a place, 0 none, 0.5 rain, 1 storm; stormLevel(scene) is that at the camera. */
+/** m by which the plateaus raise the layer of the clouds over xz. */
+float cloudLift(vec2 xz) { return max(landLevel(xz), 0.0); }
+
+/** p with its height above the lift: there the layer lies between CLOUD_BOTTOM and CLOUD_TOP everywhere. */
+vec3 cloudSpace(vec3 p) { return vec3(p.x, p.y - cloudLift(p.xz), p.z); }
+
+/** 1, 0 where mountains stand in the way: the clouds do not reach into the ground but end in front of it. */
+float cloudRoom(vec2 xz, float lift) {
+    // always the coarsest level: the same clouds from everywhere
+    return 1.0 - smoothstep(CLOUD_BOTTOM - 600.0, CLOUD_BOTTOM + 300.0, surfaceHeight(xz, SURFACE_LEVELS - 1) - lift);
+}
+
+/** Bad weather at a place, 0 none, 0.5 rain, 1 storm; stormLevel(scene) is that at the camera, none above the clouds. */
 float stormAt(vec2 xz, float humidity, float t, uint seed) {
-    if ((cameraFlags(scene) & RENDER_STORM_EVERYWHERE) != 0u) return stormLevel(scene);
+    if ((cameraFlags(scene) & RENDER_STORM_EVERYWHERE) != 0u) return 1.0;
     return (cameraFlags(scene) & RENDER_FRONTS) != 0u ? frontLevel(xz, humidity, t, seed) : 0.0;
 }
 
@@ -65,7 +77,7 @@ const float BLIZZARD_MAX_DEPTH = 4.0; // optical depth
 /**
  * Blizzard at night on the snowfields of the mountains with hardly any trees, 0 .. 1. It blows under the clouds: the
  * weaker, the higher in their layer, and never above. It rises during dusk and dies down at dawn.
- * ground: height of the terrain (m), treeCover, temperature (deg C): there, height: of the viewer (m), sunY: sine of the
+ * ground: height of the terrain (m), treeCover, temperature (deg C): there, height: of the viewer (m, cloudSpace), sunY: sine of the
  * sun's elevation
  */
 float blizzard(float ground, float treeCover, float temperature, float height, float sunY) {
@@ -81,25 +93,29 @@ vec2 cloudShadowPlane(vec3 p, vec3 sunDir) {
     return p.xz + sunDir.xz * ((CLOUD_SHADOW_HEIGHT - p.y) / max(sunDir.y, CLOUD_SHADOW_MIN_SUN));
 }
 
-/** Transmittance through the whole layer from p (at its bottom) toward the sun. */
+/** Transmittance through the whole layer from p (cloudSpace, at its bottom) toward the sun. */
 float cloudTransmittance(vec3 p, vec3 sunDir) {
     float t1 = (CLOUD_TOP - CLOUD_BOTTOM) / max(sunDir.y, CLOUD_SHADOW_MIN_SUN);
     uint seed = worldSeed(scene);
     float time = scene.cameraFrac.w;
     float coverage = cloudCoverage(p.xz + sunDir.xz * (0.5 * t1), time, seed);
-    if (coverage <= 0.01) return 1.0;
+    vec2 middle = p.xz + sunDir.xz * (0.5 * t1);
+    float room = coverage <= 0.01 ? 0.0 : cloudRoom(middle, cloudLift(middle));
+    if (room <= 0.0) return 1.0;
     const int STEPS = 4;
     float seg = t1 / float(STEPS);
     float tau = 0.0;
     for (int i = 0; i < STEPS; ++i) {
         tau += cloudDensity(p + sunDir * (seg * (float(i) + 0.5)), time, seed, coverage, 1) * seg * CLOUD_EXTINCTION;
     }
-    return exp(-tau);
+    return exp(-tau * room);
 }
 
 /** Direct-sun transmittance through the cloud layer above p (world position), from the shadow map. sunDir: KEY_DIR */
 float cloudShadow(vec3 p, vec3 sunDir) {
-    if ((cameraFlags(scene) & RENDER_NO_CLOUDS) != 0u || sunDir.y < CLOUD_SHADOW_MIN_SUN || p.y > CLOUD_TOP) return 1.0;
+    if ((cameraFlags(scene) & RENDER_NO_CLOUDS) != 0u || sunDir.y < CLOUD_SHADOW_MIN_SUN) return 1.0;
+    float height = p.y - cloudLift(p.xz);
+    if (height > CLOUD_TOP) return 1.0;
     vec2 q = cloudShadowPlane(p, sunDir);
     vec2 d = abs(q - cloudShadowPlane(cameraWorld(scene), sunDir));
     float distance = max(d.x, d.y);
@@ -109,7 +125,7 @@ float cloudShadow(vec3 p, vec3 sunDir) {
     // no map beyond its last level (25 km)
     transmittance = mix(transmittance, 1.0, smoothstep(0.8, 1.0, distance / (CLOUD_SHADOW_REACH * CLOUD_SHADOW_TEXEL[1])));
     // inside of the layer only the part above
-    if (p.y > CLOUD_BOTTOM) transmittance = pow(max(transmittance, 1e-6), (CLOUD_TOP - p.y) / (CLOUD_TOP - CLOUD_BOTTOM));
+    if (height > CLOUD_BOTTOM) transmittance = pow(max(transmittance, 1e-6), (CLOUD_TOP - height) / (CLOUD_TOP - CLOUD_BOTTOM));
     // forward scattering keeps a little direct light under thin clouds
     return max(transmittance, 0.03);
 }

@@ -5,6 +5,7 @@
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Volumetric cumulus (clouds.glsl), quarter resolution, composited by taa.frag. Ray: camera -> min(scene depth,
 // 60 km) clipped to the cloud slab; 28 steps with a per-pixel, per-frame jittered start. The noise is averaged here over
@@ -119,12 +120,24 @@ VeilLight veilLight(vec3 dir, vec3 cam) {
     return light;
 }
 
-/** Part of the ray in the layer of the clouds (m), y <= x: none. */
+/**
+ * Part of the ray from the first to the last place in the layer of the clouds (m), y <= x: none. The layer follows the plateaus:
+ * its height is taken at some places along the ray, closer together near the camera.
+ */
 vec2 cloudSpan(vec3 cam, vec3 dir, float sceneDist) {
-    float last = min(sceneDist, MAX_DISTANCE);
-    if (abs(dir.y) < 1e-4) return cam.y < CLOUD_BOTTOM || cam.y > CLOUD_TOP ? vec2(0.0) : vec2(0.0, last);
-    float a = (CLOUD_BOTTOM - cam.y) / dir.y, b = (CLOUD_TOP - cam.y) / dir.y;
-    return vec2(max(min(a, b), 0.0), min(max(a, b), last));
+    const int PARTS = 8;
+    float last = min(sceneDist, MAX_DISTANCE), from = 0.0, before = cloudSpace(cam).y;
+    vec2 span = vec2(last, 0.0);
+    [[dont_unroll]] for (int i = 1; i <= PARTS; ++i) {
+        float share = float(i) / float(PARTS), to = last * share * share, here = cloudSpace(cam + dir * to).y;
+        float rise = abs(here - before) < 0.01 ? 0.01 : here - before;
+        float a = (CLOUD_BOTTOM - before) / rise, b = (CLOUD_TOP - before) / rise;
+        float enter = max(min(a, b), 0.0), leave = min(max(a, b), 1.0);
+        if (leave > enter) span = vec2(min(span.x, mix(from, to, enter)), max(span.y, mix(from, to, leave)));
+        from = to;
+        before = here;
+    }
+    return span;
 }
 
 /** The clouds on the part between of the ray (cloudSpan). */
@@ -142,23 +155,28 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
     float coverage = cloudCoverage(cam.xz + dir.xz * (t0 + 0.5 * span), time, seed);
     float firstHit = -1.0;
     vec4 lightning = frames[frameSlot].lightning;
-    vec3 flashAt = vec3(cam.x + lightning.x, CLOUD_BOTTOM + 500.0, cam.z + lightning.z);
+    vec3 flashAt = vec3(cam.x + lightning.x, frames[frameSlot].lightningForm.w + 500.0, cam.z + lightning.z);
     vec3 flashLight = vec3(2.6, 2.8, 4.0) * lightning.w;
     for (int i = 0; i < steps; ++i) {
         float t = t0 + (float(i) + jitter) * dt;
         vec3 p = cam + dir * t;
         // coverage changes slowly: refresh it every 7 steps
         if (i % 7 == 6) coverage = cloudCoverage(p.xz, time, seed);
-        float d = cloudDensity(p, time, seed, coverage, 2);
+        float lift = cloudLift(p.xz), room = cloudRoom(p.xz, lift);
+        if (room <= 0.0) continue;
+
+        // cloudSpace
+        vec3 q = vec3(p.x, p.y - lift, p.z);
+        float d = room * cloudDensity(q, time, seed, coverage, 2);
         if (d <= 0.0) continue;
         if (firstHit < 0.0) firstHit = t;
         float sigma = d * CLOUD_EXTINCTION;
         // light march toward the sun (shape only)
         float tau = 0.0;
         if (light.dir.y > -0.05) {
-            float ls = min(220.0, (CLOUD_TOP - p.y) / max(light.dir.y, 0.05) / float(LIGHT_STEPS));
+            float ls = min(220.0, (CLOUD_TOP - q.y) / max(light.dir.y, 0.05) / float(LIGHT_STEPS));
             for (int j = 0; j < LIGHT_STEPS; ++j) {
-                tau += cloudDensity(p + light.dir * ls * (float(j) + 0.5), time, seed, coverage, 1) * ls * CLOUD_EXTINCTION;
+                tau += room * cloudDensity(q + light.dir * ls * (float(j) + 0.5), time, seed, coverage, 1) * ls * CLOUD_EXTINCTION;
             }
         }
         // multiple scattering octaves: extinction a^n, phase contrast c^n, contribution b^n
@@ -171,7 +189,7 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
             eb *= 0.5;
             ec *= 0.5;
         }
-        float h = clamp((p.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM), 0.0, 1.0);
+        float h = clamp((q.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM), 0.0, 1.0);
         vec3 ambient = mix(light.skyBottom, light.skyTop, h);
         // sun term: phase-weighted, x 4 pi x cloud albedo ~0.8 (Lambert-white units of the scene)
         // lightning shines through the clouds around it
@@ -201,6 +219,7 @@ float smokeSunlight(vec3 q, vec3 dir, SmokePlume plume, float radius, float t) {
 
 /** Share of the light of the sun that the clouds let through to p (world). */
 float underClouds(vec3 p, vec3 sunDir) {
+    p = cloudSpace(p);
     if (sunDir.y < CLOUD_SHADOW_MIN_SUN || p.y > CLOUD_TOP) return 1.0;
     float through = cloudTransmittance(p + sunDir * ((CLOUD_BOTTOM - p.y) / sunDir.y), sunDir);
 

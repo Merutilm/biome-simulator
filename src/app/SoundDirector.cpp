@@ -157,7 +157,7 @@ namespace merutilm::biome {
         state.leaves = survey.leaves * below;
 
         // above the clouds it is dry
-        state.rain = rain * (1.0f - glm::smoothstep(2000.0f, 4000.0f, static_cast<float>(listener.at.y)));
+        state.rain = rain * (1.0f - glm::smoothstep(2000.0f, 4000.0f, lightning.inClouds(listener.at.y)));
         state.grit = isBare(survey.biome) ? below : 0.0f;
         state.lava = source(survey.lava);
         state.cicadas = std::max(survey.leaves - 0.15f, 0.0f) * glm::smoothstep(19.0f, 26.0f, survey.temperature) *
@@ -193,7 +193,7 @@ namespace merutilm::biome {
         }
 
         // the thunder of a storm below the clouds does not come up through them
-        const float heard = Lightning::belowClouds(listener.at.y);
+        const float heard = lightning.belowClouds(listener.at.y);
         for (Rumble &rumble: rumbles) {
             rumble.event.strength *= rumble.due <= time ? heard : 1.0f;
             if (rumble.due <= time && heard > 0.0f) scape.play(rumble.event);

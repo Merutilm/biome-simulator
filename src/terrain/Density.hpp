@@ -181,8 +181,52 @@ namespace merutilm::biome::calc {
                0.00325f * plateau;
     }
 
+    // highest terrain (m); the plateaus and the ranges on them share it
+    inline constexpr float MAX_HEIGHT = 15000.0f;
+
+    /**
+     * m, how high the crests of the mountain ranges (250 km scale mask) may rise at xz: up to 4.5 km, in the cores of the
+     * highest ranges 1.1 * MAX_HEIGHT. inland: 0 .. 1, range: 0 .. 1, the mask.
+     */
+    inline float range_size(const glm::vec2 xz, const float inland, const uint32_t seed, float *range) {
+        const float r = fbm(glm::vec3(xz / 250000.0f, 14.5f), 3, seed + 80u) * 1.6f;
+        *range = glm::smoothstep(0.05f, 0.45f, r) * inland;
+        return *range * (4500.0f + (1.1f * MAX_HEIGHT - 4500.0f) * glm::smoothstep(0.55f, 0.85f, r));
+    }
+
+    /** Share of the ranges far enough from the ocean basins. ocean: Continent::ocean */
+    inline float range_inland(const float ocean) { return glm::smoothstep(-0.05f, 0.3f, ocean); }
+
+    /** m, the height of the land around xz as the wind of the weather feels it: plateaus and whole ranges, no single summit. */
+    inline float barrier_height(const glm::vec2 xz, const uint32_t seed) {
+        const Continent at = continent(xz, seed);
+        const float inland = range_inland(at.ocean);
+        float range;
+        const float crests = inland > 0.0f ? range_size(xz, inland, seed, &range) : 0.0f;
+        return at.plateau + 0.4f * crests * (1.0f - at.plateau / MAX_HEIGHT);
+    }
+
+    // where the weather comes from and drifts to: WIND_DIRECTION in wind.glsl
+    inline constexpr glm::vec2 WIND_DIRECTION = {0.8f, 0.6f};
+
+    /**
+     * What the mountains do to the humidity: where the wind has to climb them, its clouds rain out, and behind them the air
+     * is dry. The biomes, the rain and the clouds follow from the same humidity. -0.45 .. 0.35
+     */
+    inline float mountain_humidity(const glm::vec2 xz, const uint32_t seed) {
+        constexpr float NEAR = 22000.0f, FAR = 50000.0f, FARTHEST = 85000.0f;
+        const float here = barrier_height(xz, seed), before = barrier_height(xz - NEAR * WIND_DIRECTION, seed);
+
+        // the farther behind the mountains, the more of the moisture is back
+        const float crest = std::max(std::max(before - here, 0.85f * (barrier_height(xz - FAR * WIND_DIRECTION, seed) - here)),
+                                     0.6f * (barrier_height(xz - FARTHEST * WIND_DIRECTION, seed) - here));
+        const float dry = glm::smoothstep(300.0f, 1800.0f, crest);
+        const float climb = std::max(barrier_height(xz + NEAR * WIND_DIRECTION, seed), here) - before;
+        return 0.35f * glm::smoothstep(200.0f, 1200.0f, climb) * (1.0f - dry) - 0.45f * dry;
+    }
+
     inline float climate_humidity(const glm::vec2 xz, const uint32_t seed) {
-        return std::clamp(0.5f + 1.4f * fbm(glm::vec3(xz / CLIMATE_SCALE, 12.5f), 2, seed + 71u), 0.0f, 1.0f);
+        return std::clamp(0.5f + 1.4f * fbm(glm::vec3(xz / CLIMATE_SCALE, 12.5f), 2, seed + 71u) + mountain_humidity(xz, seed), 0.0f, 1.0f);
     }
 
     /** Kind of the ground, -1: old, worn and full of limestone .. 1: young and volcanic. 180 km features. */
@@ -255,9 +299,22 @@ namespace merutilm::biome::calc {
 
     /** The biome of the zone with this centre. */
     inline climate::ZoneBiome zone_biome(const glm::vec2 centre, const uint32_t seed) {
-        float level;
-        const float t = climate_temperature_sea(centre, seed, &level);
-        return climate::zone_biome_of(t, level, climate_humidity(centre, seed), climate_geology(centre, seed));
+        // thousands of points in a row ask for the same few zones
+        struct Known {
+            glm::vec2 centre = {};
+            uint32_t seed = 0;
+            bool filled = false;
+            climate::ZoneBiome biome = {};
+        };
+        thread_local std::array<Known, 64> known = {};
+        const glm::ivec2 cell = glm::ivec2(glm::floor(centre / (0.5f * ZONE_CELL)));
+        Known &slot = known[static_cast<uint32_t>(cell.x + 13 * cell.y) % known.size()];
+        if (!slot.filled || slot.centre != centre || slot.seed != seed) {
+            float level;
+            const float t = climate_temperature_sea(centre, seed, &level);
+            slot = {.centre = centre, .seed = seed, .filled = true, .biome = climate::zone_biome_of(t, level, climate_humidity(centre, seed), climate_geology(centre, seed))};
+        }
+        return slot.biome;
     }
 
     /** What the zones do to the shape of the ground at one point. */
@@ -354,9 +411,6 @@ namespace merutilm::biome::calc {
         return x / std::sqrt(std::sqrt(1.0f + x2 * x2));
     }
 
-    // highest terrain (m); the plateaus and the ranges on them share it
-    inline constexpr float MAX_HEIGHT = 15000.0f;
-
     /**
      * Mountain ranges (250 km scale mask) with ridged crests (40 km): peaks ~4.5 km, the cores of the highest ranges up
      * to 15 km (extreme altitude). Only the peaks are steep: crests above ~8 km are sharp, below 2.5 km they are round.
@@ -364,14 +418,12 @@ namespace merutilm::biome::calc {
      */
     inline float mountain_range(const glm::vec2 xz, const float inland, const uint32_t seed, float *rugged) {
         constexpr float CREST = 40000.0f;
-        const float r = fbm(glm::vec3(xz / 250000.0f, 14.5f), 3, seed + 80u) * 1.6f;
-        const float range = glm::smoothstep(0.05f, 0.45f, r) * inland;
+        float range;
+        const float scale = range_size(xz, inland, seed, &range);
         if (range <= 0.0f) {
             *rugged = 0.0f;
             return 0.0f;
         }
-        const float core = glm::smoothstep(0.55f, 0.85f, r);
-        const float scale = range * (4500.0f + (1.1f * MAX_HEIGHT - 4500.0f) * core);
         // bent lattice: else straight ridges run along it
         const glm::vec2 bent = xz + 11500.0f * glm::vec2(gradient_noise(glm::vec3(xz / 30000.0f, 3.5f), seed + 84u),
                                                         gradient_noise(glm::vec3(xz / 30000.0f, 7.5f), seed + 85u));
@@ -453,7 +505,7 @@ namespace merutilm::biome::calc {
 
         // ranges only inland, away from the ocean basins (a large-scale mask: the coast noise would cut them); lower on
         // the plateaus, which carry them up to the same MAX_HEIGHT
-        const float range = mountain_range(xz, glm::smoothstep(-0.05f, 0.3f, at.ocean), seed, &rugged);
+        const float range = mountain_range(xz, range_inland(at.ocean), seed, &rugged);
         const float swell = plateau_swell(xz, at.plateau, seed);
         float land = *level + hill + swell + range * (1.0f - (at.plateau + swell) / MAX_HEIGHT);
         land = steepen_shore(land);

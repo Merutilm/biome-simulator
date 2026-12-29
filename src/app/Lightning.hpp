@@ -27,13 +27,16 @@ namespace merutilm::biome {
 
             // false: it stays in the clouds
             bool bolt = true;
+
+            // m, height of the bottom of the clouds there
+            float clouds = 0;
         };
 
         // m, within which it strikes
         static constexpr float NEAREST = 350.0f;
         static constexpr float FARTHEST = 9000.0f;
 
-        // m, the layer of the clouds, as in weather_fields.glsl
+        // m above cloudLift, the layer of the clouds, as in weather_fields.glsl
         static constexpr float CLOUD_BOTTOM = 2000.0f;
         static constexpr float CLOUD_TOP = 4800.0f;
 
@@ -46,6 +49,9 @@ namespace merutilm::biome {
 
         // s until the next one
         float pause = 3.0f;
+
+        // m, cloudLift at the camera
+        float lift = 0;
 
     public:
         /** The newest strike, also after it has faded: its thunder comes later. */
@@ -61,8 +67,17 @@ namespace merutilm::biome {
         /** Light of the flash on the land and the sky around the camera, about 0 .. 1. */
         [[nodiscard]] float ambient(double time, const glm::dvec3 &camera) const;
 
-        /** 1 below the clouds .. 0 above them, where neither the light on the land nor the thunder of a storm arrives. */
-        static float belowClouds(double height);
+        /** m by which the plateaus raise the layer of the clouds over a place: cloudLift in clouds.glsl. */
+        static float cloudLift(glm::vec2 xz, uint32_t seed);
+
+        /** m, height in the layer of the clouds over the camera for a height above the sea. */
+        [[nodiscard]] float inClouds(const double height) const { return static_cast<float>(height) - lift; }
+
+        /**
+         * For a height (m) at the camera: 1 below the clouds .. 0 above them, where neither the light on the land nor the thunder of
+         * a storm arrives.
+         */
+        [[nodiscard]] float belowClouds(double height) const;
 
         /** The flashes of a strike t s after the first one: up to four through the same channel, each fading fast. */
         static float flicker(float t, uint32_t dice);

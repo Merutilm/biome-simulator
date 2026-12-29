@@ -18,6 +18,7 @@
 #include "app/WalkMotion.hpp"
 #include "app/WeatherCycle.hpp"
 #include "audio/SoundScape.hpp"
+#include "audio/Tread.hpp"
 #include "terrain/RegionSearch.hpp"
 #include "terrain/SeaWaves.hpp"
 #include "terrain/SmokePlumes.hpp"
@@ -292,6 +293,28 @@ namespace {
         check(percent(clouds) > 25 && percent(clouds) < 55 && percent(storm) > 4 && percent(storm) < 20, "fair weather most of the time, seldom a storm");
         check(percent(differs) > 20, "20 km away the weather may be another one");
         check(dry > 1000 && dryBad == 0, "no rain and no storm in the deserts");
+
+        // the mountains: rain where the wind climbs them, dry land behind them, seen over all of the time
+        std::array<int, 2> places = {}, wet = {}, arid = {};
+        bool floods = false;
+        for (int i = 0; i < 12000; ++i) {
+            const glm::vec2 xz = {static_cast<float>(i % 110 - 55) * 14300.0f, static_cast<float>(i / 110 - 55) * 14300.0f};
+            const float change = calc::mountain_humidity(xz, 1337);
+            if (std::abs(change) < 0.25f) continue;
+            const size_t side = change > 0.0f ? 0 : 1;
+            const float humidity = calc::climate_humidity(xz, 1337), level = WeatherCycle::levelAt(xz, 137.0 * (i % 97), 1337, Weather::CYCLE);
+            ++places[side];
+            wet[side] += level > 0.4f;
+            arid[side] += humidity < 0.2f;
+
+            // the ground there has the same humidity
+            floods = floods || (level > 0.4f && climate::humidity(xz, 1337) < 0.2f);
+        }
+        const auto share = [&](const std::array<int, 2> &count, const size_t side) { return 100.0 * count[side] / std::max(places[side], 1); };
+        std::printf("       before the mountains: rain %.0f %%, arid %.0f %%; behind them: rain %.0f %%, arid %.0f %%\n", share(wet, 0), share(arid, 0), share(wet, 1), share(arid, 1));
+        check(places[0] > 100 && places[1] > 100 && share(wet, 0) > 3.0 * share(wet, 1) && share(arid, 1) > 4.0 * share(arid, 0), "it rains before the mountains and is dry behind them");
+        check(!floods, "no flood in a desert");
+        check(Lightning::cloudLift({0.0f, 0.0f}, 1337) == 0.0f && Lightning::cloudLift({-462433.0f, -163944.0f}, 1337) > 3000.0f, "the clouds lie higher over a plateau");
 
         bool steady = true, calm = true;
         float highest = 0;
@@ -682,9 +705,9 @@ namespace {
         check(!shower.getStrike(), "no lightning in a mere shower");
         check(placed, "strikes stay within their distance and above the sea");
         check(bounded, "a flash lies between 0 and 1 and does not reach the sky above the clouds");
-        check(Lightning::belowClouds(100.0) == 1.0f && Lightning::belowClouds(6000.0) == 0.0f, "thunder is heard below the clouds only");
+        check(storm.belowClouds(100.0) == 1.0f && storm.belowClouds(6000.0) == 0.0f, "thunder is heard below the clouds only");
 
-        // among the peaks: the ground there lies in the clouds and above them
+        // among the peaks: the ground there reaches into the clouds and above them
         const auto peak = findHighestPeak(SEED, {0.0f, 0.0f}, 1.7f);
         Lightning high;
         bool low = peak.has_value();
@@ -693,11 +716,11 @@ namespace {
             high.update(0.05f, 0.05 * step, SEED, [](glm::vec2) { return 1.0f; }, peak->eye);
             const auto &strike = high.getStrike();
             if (!strike || strike->start != 0.05 * step) continue;
-            low = low && strike->foot.y <= Lightning::CLOUD_TOP && (!strike->bolt || strike->foot.y < Lightning::CLOUD_BOTTOM);
+            low = low && strike->foot.y <= strike->clouds;
             ++bolts;
         }
         std::printf("       %d strikes around a peak of %.0f m\n", bolts, peak ? peak->eye.y : 0.0);
-        check(low, "no lightning strikes a summit above the clouds");
+        check(low, "no lightning strikes a summit within or above the clouds");
     }
 
     void testSmoke() {
@@ -940,7 +963,7 @@ namespace {
     }
 
     void testPlacement() {
-        checkPlacement(placePlants(1337, {591, 230}, false), 19, 17.306, "trees of a swamp cell at a border");
+        checkPlacement(placePlants(1337, {-837, -381}, false), 32, 25.143, "trees of a swamp cell at a border");
         checkPlacement(placePlants(1337, {-131, -532}, true), 47, 121.592, "shrubs of a peat cell");
         const auto stones = placeCaveObjects(1337, {104, -3, -10});
         checkPlacement(stones, 517, -168.030, "dripstones of a limestone cell");
@@ -1113,6 +1136,24 @@ namespace {
             }
         }
         check(alive, "no two notes of a call are alike");
+
+        // a step is no copy of the last one, and every foot leaves the range alone on every ground
+        bool lively = true, bounded = true;
+        audio::Noise gait(91), rustle(17);
+        for (const auto foot: {audio::Tread::Foot::BOOT, audio::Tread::Foot::HOOF, audio::Tread::Foot::PAD}) {
+            for (const Ground ground: {Ground::SNOW, Ground::SAND, Ground::GRASS, Ground::LEAVES, Ground::ROCK, Ground::WATER}) {
+                float last = 0;
+                for (int i = 0; i < 12; ++i) {
+                    audio::Tread tread(foot, ground, {}, gait, 1.0f, 0.0f);
+                    lively = lively && std::abs(tread.duration() - last) > 1e-5f;
+                    last = tread.duration();
+                    float peak = 0;
+                    for (int k = 0; k < static_cast<int>(last * audio::SAMPLE_RATE); ++k) peak = std::max(peak, std::abs(tread.sample(static_cast<float>(k) / audio::SAMPLE_RATE, rustle)));
+                    bounded = bounded && peak > 0.01f && peak < 1.5f && last < 0.8f;
+                }
+            }
+        }
+        check(lively && bounded, "no two steps are alike, and none is silent or too loud");
         const Loudness near = sound({.kind = Kind::THUNDER, .distance = 400, .dice = 8}, 9);
         const Loudness far = sound({.kind = Kind::THUNDER, .distance = 7000, .dice = 8}, 16);
         check(heard && finite, "steps and calls are audible");

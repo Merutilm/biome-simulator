@@ -8,6 +8,7 @@
 #ifndef WEATHER_FIELDS_GLSL
 #define WEATHER_FIELDS_GLSL
 
+// m above the land without its mountains (cloudLift in clouds.glsl), also in src/app/Lightning.hpp
 const float CLOUD_BOTTOM = 2000.0;
 const float CLOUD_TOP = 4800.0;
 const float CLOUD_EXTINCTION = 0.04; // 1/m at density 1
@@ -41,13 +42,16 @@ float frontLevel(vec2 xz, float humidity, float t, uint seed) {
     vec2 bent = at + system * vec2(38000.0, -27000.0);
     float front = 0.75 * system + 0.55 * gradientNoise(vec3(bent / 21000.0, t / 1000.0), seed + 305u) +
                   0.25 * gradientNoise(vec3(bent / 7300.0, t / 700.0), seed + 306u);
-    return smoothstep(0.05, 0.42, front) * moisture(humidity);
+
+    // where the wind climbs a mountain range it rains more often and harder: climateHumidity knows it
+    float more = 0.20 * smoothstep(0.75, 1.0, humidity);
+    return smoothstep(0.05 - more, 0.42 - more, front) * moisture(humidity);
 }
 
 /** Bad weather closes the deck. */
 float stormyCoverage(float coverage, float storm) { return max(coverage, mix(coverage, 0.9, smoothstep(0.0, 0.5, storm))); }
 
-/** Density 0..1 (times CLOUD_EXTINCTION). detail: 2 = full (raymarch), 1 = shape only (shadows). */
+/** Density 0..1 (times CLOUD_EXTINCTION). p.y: height above cloudLift. detail: 2 = full (raymarch), 1 = shape only (shadows). */
 float cloudDensity(vec3 p, float t, uint seed, float coverage, int detail) {
     float h = (p.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
     if (h <= 0.0 || h >= 1.0 || coverage <= 0.01) return 0.0;

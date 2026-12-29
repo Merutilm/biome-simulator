@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Per-frame camera data for the temporal / camera passes (src/vulkan/FrameData.hpp), one slot per frame in flight.
 
@@ -27,9 +28,11 @@ struct FrameData {
     // xyz: foot of the bolt of lightning, relative to the camera (m), w: its brightness, 0 = none
     vec4 lightning;
 
-    // x: random number of the bolt, y: 1 it reaches the ground, 0 it stays in the clouds, z: its brightness. Pads the struct to the 512-byte
-    // slot stride of the buffer
+    // x: random number of the bolt, y: 1 it reaches the ground, 0 it stays in the clouds, z: its brightness,
+    // w: height of the bottom of the clouds there (m)
     vec4 lightningForm;
+
+    // pads the struct to the 512-byte slot stride of the buffer
     vec4 reserved[15];
 };
 

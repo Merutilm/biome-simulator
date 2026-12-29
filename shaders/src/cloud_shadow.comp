@@ -5,6 +5,7 @@
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Transmittance of the cloud layer toward the sun (at night the moon) for the points of the plane cloudShadowPlane
 // around the camera: what lies on one ray of the sun shares a texel. Both levels, a band of rows per call.
@@ -44,11 +45,13 @@ void main() {
     ivec2 origin = ivec2(floor(cloudShadowPlane(cameraWorld(scene), sunDir) / texel)) - SURFACE_SIZE / 2;
     ivec2 world = origin + ((slot - origin) & (SURFACE_SIZE - 1));
     vec2 xz = vec2(world) * texel;
-    // from the plane down to the bottom of the clouds
+    // from the plane along the ray to the bottom of the clouds, which rises and falls with the plateaus
     vec3 p = vec3(xz.x, CLOUD_SHADOW_HEIGHT, xz.y);
-    p += sunDir * ((CLOUD_BOTTOM - p.y) / max(sunDir.y, CLOUD_SHADOW_MIN_SUN));
+    [[dont_unroll]] for (int i = 0; i < 3; ++i) {
+        p += sunDir * ((CLOUD_BOTTOM + cloudLift(p.xz) - p.y) / max(sunDir.y, CLOUD_SHADOW_MIN_SUN));
+    }
 
     // the smoke stands below and in the clouds: from the sea on
     vec3 low = p - sunDir * (p.y / max(sunDir.y, CLOUD_SHADOW_MIN_SUN));
-    imageStore(outShadow, ivec3(slot, level), vec4(cloudTransmittance(p, sunDir) * smokeTransmittance(low, sunDir, scene.cameraFrac.w)));
+    imageStore(outShadow, ivec3(slot, level), vec4(cloudTransmittance(vec3(p.x, CLOUD_BOTTOM, p.z), sunDir) * smokeTransmittance(low, sunDir, scene.cameraFrac.w)));
 }

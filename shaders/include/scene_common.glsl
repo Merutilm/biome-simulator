@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #ifndef SCENE_COMMON_GLSL
@@ -35,7 +36,7 @@ float shaftStrength(ScenePush s) {
     return strength == 127u ? -1.0 : float(strength) / 32.0;
 }
 
-/** Weather of the moment (WeatherCycle), 0 .. 1: 0 as the climate wants it, 0.5 rain, 1 storm. */
+/** Weather of the moment (WeatherCycle), 0 .. 1: 0 as the climate wants it, 0.5 rain, 1 storm. It fades above the clouds. */
 float stormLevel(ScenePush s) { return float((uint(s.params.w) >> 7) & 1023u) / 1023.0; }
 
 /** How wet its rain left the ground, 0 .. 1. */
@@ -303,9 +304,9 @@ vec3 nightSky(vec3 dir, SkyLight l, float h, float time) {
     return result;
 }
 
-/** Light of the sky at height h (m) below the closed deck of a storm: grey, share: how much of it is left. */
-vec3 underDeck(vec3 light, SkyLight l, float h, float share) {
-    float grey = 0.92 * l.overcast * (1.0 - smoothstep(2000.0, 4800.0, h));
+/** Light of the sky below the closed deck of a storm: grey, share: how much of it is left. */
+vec3 underDeck(vec3 light, SkyLight l, float share) {
+    float grey = 0.92 * l.overcast;
     return mix(light, vec3(0.88, 0.96, 1.04) * dot(light, vec3(0.2126, 0.7152, 0.0722)) * share, grey);
 }
 
@@ -340,7 +341,7 @@ vec3 skyLightAt(vec3 dir, SkyLight l, float h) {
         sky += atmosphereInscatter(d, l.moonDir, h) * MOON_SKY * night * smoothstep(-0.05, 0.1, l.moonDir.y);
     }
 
-    return underDeck(whitened(sky, dir, eye), l, h, mix(0.32, 0.55, clamp(dir.y, 0.0, 1.0))) + FLASH_SKY * l.flash;
+    return underDeck(whitened(sky, dir, eye), l, mix(0.32, 0.55, clamp(dir.y, 0.0, 1.0))) + FLASH_SKY * l.flash;
 }
 
 /** The sky as it is drawn, without the disc of the sun. */
@@ -380,7 +381,7 @@ vec3 skyAmbient(SkyLight l, float h) {
     vec3 glow = SKY_RADIANCE * exp(-column * airMass(max(l.sunDir.y, 0.0) + 0.02)) * mie * MIE_HALO /
                 (BETA_R * exp(-a / H_R) + vec3(mie * 1.11)) * scattered * (max(l.sunDir.y, 0.0) + 0.04) / PI *
                 smoothstep(-0.18, 0.03, l.sunDir.y);
-    return (0.837 * air + 0.720 * underDeck(glow, l, h, 0.4)) * 0.11 + vec3(0.0008, 0.0010, 0.0015);
+    return (0.837 * air + 0.720 * underDeck(glow, l, 0.4)) * 0.11 + vec3(0.0008, 0.0010, 0.0015);
 }
 
 #define SKY_LIGHT skyLight(scene)
@@ -416,7 +417,7 @@ vec3 applyFog(vec3 color, vec3 relPos, SkyLight l, float sight, float camHeight)
     vec2 density = airDensity(camHeight, relPos.y);
     vec3 t, lit;
     vec3 inscatter = airLight(dir, l.sunDir, camHeight + relPos.y * 0.5, density, airPath(dist), t, lit);
-    vec3 c = color * t + underDeck(whitened(inscatter, dir, camHeight), l, camHeight, 0.4) * skyScale(l.sunDir, l.overcast);
+    vec3 c = color * t + underDeck(whitened(inscatter, dir, camHeight), l, 0.4) * skyScale(l.sunDir, l.overcast);
     return mix(c, skyColorNoDiscAt(dir, l, camHeight), hazeShare(dist, sight, density));
 }
 
@@ -498,7 +499,7 @@ vec3 sceneFog(vec3 color, vec3 relPos, ScenePush s) {
     }
 
     // rain hides what is farther than some km
-    if (l.overcast > 0.0) layers += 0.0007 * l.overcast * dist * (1.0 - smoothstep(1500.0, 2500.0, cam.y));
+    if (l.overcast > 0.0) layers += 0.0007 * l.overcast * dist;
     if (layers > 0.0) {
         vec3 fogColor = skyColorNoDiscAt(normalize(vec3(relPos.x, 0.02, relPos.z) + vec3(1e-4)), l, cam.y) * 0.9;
         air = mix(air, fogColor, 1.0 - exp(-layers));

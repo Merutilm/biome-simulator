@@ -17,6 +17,7 @@ namespace merutilm::biome {
                            const std::optional<glm::vec2> place) {
         // from this level of the weather on
         constexpr float THUNDERSTORM = 0.72f;
+        lift = cloudLift({camera.x, camera.z}, seed);
         if (place && strike) {
             strike->start = time;
             return;
@@ -35,12 +36,14 @@ namespace merutilm::biome {
         if (level < THUNDERSTORM) return;
         const float ground = std::max(calc::surface_height(xz.x, xz.y, seed), 0.0f);
 
-        // a summit above the clouds has no storm, one within them hides the bolt
-        if (ground > CLOUD_TOP && !place) return;
+        // the clouds end in front of the mountains that reach up to them (cloudRoom)
+        const float clouds = CLOUD_BOTTOM + cloudLift(xz, seed);
+        if (ground > clouds && !place) return;
         strike = Strike{.foot = {xz.x, ground, xz.y},
                         .start = time,
                         .dice = static_cast<uint32_t>(random()) & 0xFFFFFu,
-                        .bolt = place.has_value() || (share() < 0.7f && ground < CLOUD_BOTTOM)};
+                        .bolt = place.has_value() || share() < 0.7f,
+                        .clouds = clouds};
     }
 
     float Lightning::flicker(const float t, const uint32_t dice) {
@@ -62,8 +65,14 @@ namespace merutilm::biome {
         return visible ? flicker(static_cast<float>(time - strike->start), strike->dice) : 0.0f;
     }
 
-    float Lightning::belowClouds(const double height) {
-        return 1.0f - glm::smoothstep(CLOUD_BOTTOM + 400.0f, CLOUD_TOP - 200.0f, static_cast<float>(height));
+    float Lightning::cloudLift(const glm::vec2 xz, const uint32_t seed) {
+        float level;
+        calc::climate_temperature_sea(xz, seed, &level);
+        return std::max(level, 0.0f);
+    }
+
+    float Lightning::belowClouds(const double height) const {
+        return 1.0f - glm::smoothstep(CLOUD_BOTTOM + 400.0f, CLOUD_TOP - 200.0f, inClouds(height));
     }
 
     float Lightning::ambient(const double time, const glm::dvec3 &camera) const {

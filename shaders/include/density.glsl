@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Terrain density d(p): positive = solid. Mirrors src/terrain/Density.hpp line by line (CPU reference).
 // Any change here must be applied there too, or the CPU/GPU validation fails.
@@ -209,8 +210,47 @@ float climateTemperatureSea(vec2 xz, uint seed, out float level) {
     return 10.0 + 24.0 * clamp(fbm(vec3(xz / CLIMATE_SCALE, 11.5), 2, seed + 70u) * 2.0, -1.0, 1.0) + 0.00325 * plateau;
 }
 
+// highest terrain (m); the plateaus and the ranges on them share it
+const float MAX_HEIGHT = 15000.0;
+
+// m, how high the crests of the mountain ranges (250 km mask) may rise at xz: up to 4.5 km, in the cores of the highest ranges
+// 1.1 * MAX_HEIGHT. inland: 0 .. 1, range: 0 .. 1, the mask
+float rangeSize(vec2 xz, float inland, uint seed, out float range) {
+    float r = fbm(vec3(xz / 250000.0, 14.5), 3, seed + 80u) * 1.6;
+    range = smoothstep(0.05, 0.45, r) * inland;
+    return range * (4500.0 + (1.1 * MAX_HEIGHT - 4500.0) * smoothstep(0.55, 0.85, r));
+}
+
+float rangeInland(float ocean) { return smoothstep(-0.05, 0.3, ocean); }
+
+// m, the height of the land around xz as the wind of the weather feels it: plateaus and whole ranges, no single summit
+float barrierHeight(vec2 xz, uint seed) {
+    Continent at = continent(xz, seed);
+    float inland = rangeInland(at.ocean);
+    float range;
+    float crests = inland > 0.0 ? rangeSize(xz, inland, seed, range) : 0.0;
+    return at.plateau + 0.4 * crests * (1.0 - at.plateau / MAX_HEIGHT);
+}
+
+// What the mountains do to the humidity (mountain_humidity in Density.hpp): where the wind has to climb them, its clouds rain
+// out, and behind them the air is dry. The biomes, the rain and the clouds follow from the same humidity. -0.45 .. 0.35
+float mountainHumidity(vec2 xz, uint seed) {
+    // m along WIND_DIRECTION: here, behind, far behind, farthest, ahead
+    float at[5];
+    [[dont_unroll]] for (int i = 0; i < 5; ++i) {
+        float along = i == 0 ? 0.0 : i == 1 ? -22000.0 : i == 2 ? -50000.0 : i == 3 ? -85000.0 : 22000.0;
+        at[i] = barrierHeight(xz + along * vec2(0.8, 0.6), seed);
+    }
+
+    // the farther behind the mountains, the more of the moisture is back
+    float crest = max(max(at[1] - at[0], 0.85 * (at[2] - at[0])), 0.6 * (at[3] - at[0]));
+    float dry = smoothstep(300.0, 1800.0, crest);
+    float climb = max(at[4], at[0]) - at[1];
+    return 0.35 * smoothstep(200.0, 1200.0, climb) * (1.0 - dry) - 0.45 * dry;
+}
+
 float climateHumidity(vec2 xz, uint seed) {
-    return clamp(0.5 + 1.4 * fbm(vec3(xz / CLIMATE_SCALE, 12.5), 2, seed + 71u), 0.0, 1.0);
+    return clamp(0.5 + 1.4 * fbm(vec3(xz / CLIMATE_SCALE, 12.5), 2, seed + 71u) + mountainHumidity(xz, seed), 0.0, 1.0);
 }
 
 // Kind of the ground, -1: old, worn and full of limestone .. 1: young and volcanic. 180 km features.
@@ -392,20 +432,15 @@ float softenCrest(float ridge) {
     return x / sqrt(sqrt(1.0 + x2 * x2));
 }
 
-// highest terrain (m); the plateaus and the ranges on them share it
-const float MAX_HEIGHT = 15000.0;
-
 // Mountain ranges (250 km mask) with ridged crests (40 km): peaks ~4.5 km, cores of the highest ranges up to 15 km. Only
 // the peaks are steep: crests above ~8 km are sharp, below 2.5 km they are round.
 float mountainRange(vec2 xz, float inland, uint seed, out float rugged) {
     rugged = 0.0;
     if (inland <= 0.0) return 0.0;
     const float CREST = 40000.0;
-    float r = fbm(vec3(xz / 250000.0, 14.5), 3, seed + 80u) * 1.6;
-    float range = smoothstep(0.05, 0.45, r) * inland;
+    float range;
+    float scale = rangeSize(xz, inland, seed, range);
     if (range <= 0.0) return 0.0;
-    float core = smoothstep(0.55, 0.85, r);
-    float scale = range * (4500.0 + (1.1 * MAX_HEIGHT - 4500.0) * core);
     // bent lattice: else straight ridges run along it
     vec2 bent = xz + 11500.0 * vec2(gradientNoise(vec3(xz / 30000.0, 3.5), seed + 84u),
                                     gradientNoise(vec3(xz / 30000.0, 7.5), seed + 85u));
@@ -481,7 +516,7 @@ float rawLand(vec2 xz, Continent at, uint seed, out float mountain, out float le
 
     // ranges only inland, away from the ocean basins (a large-scale mask: the coast noise would cut them); lower on
     // the plateaus, which carry them up to the same MAX_HEIGHT
-    float range = mountainRange(xz, smoothstep(-0.05, 0.3, at.ocean), seed, rugged);
+    float range = mountainRange(xz, rangeInland(at.ocean), seed, rugged);
     float swell = plateauSwell(xz, at.plateau, seed);
     float h = level + hill + swell + range * (1.0 - (at.plateau + swell) / MAX_HEIGHT);
     h = steepenShore(h);

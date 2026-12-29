@@ -519,7 +519,7 @@ namespace merutilm::biome {
         // xyz: foot of the bolt relative to the camera (m), w: brightness
         glm::vec4 lightning;
 
-        // x: random number of the bolt, y: 1 it reaches the ground, z: brightness
+        // x: random number of the bolt, y: 1 it reaches the ground, z: brightness, w: bottom of the clouds there (m)
         glm::vec4 lightningForm;
 
         // std430 array stride = sizeof: padded to the slot stride

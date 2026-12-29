@@ -192,10 +192,10 @@ namespace merutilm::biome {
 
         void setSea(const float state) { sea = state; }
 
-        /** The bolt of the moment. foot: relative to the camera (m); light: Lightning::brightness; dice, bolt: of Lightning::Strike. */
-        void setLightning(const glm::vec3 foot, const float light, const uint32_t dice, const bool bolt) {
+        /** The bolt of the moment. foot: relative to the camera (m); light: Lightning::brightness; dice, bolt, clouds: of Lightning::Strike. */
+        void setLightning(const glm::vec3 foot, const float light, const uint32_t dice, const bool bolt, const float clouds) {
             lightning = glm::vec4(foot, light);
-            lightningForm = {static_cast<float>(dice), bolt ? 1.0f : 0.0f, light, 0.0f};
+            lightningForm = {static_cast<float>(dice), bolt ? 1.0f : 0.0f, light, clouds};
         }
 
         /** Full GI probe updates for a few frames (after a teleport). */
