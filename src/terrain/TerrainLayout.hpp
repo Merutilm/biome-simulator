@@ -16,8 +16,8 @@ namespace merutilm::biome {
         static constexpr uint32_t WORLD_SEED = 1337;   // default; the options menu can change it
         static constexpr float BASE_VOXEL = 2.0f;      // LOD 0 voxel (m); level k uses BASE_VOXEL * 2^k
         static constexpr int32_t CHUNK_CELLS = 32;         // cells per chunk edge, every level
-        static constexpr int32_t CHUNK_SAMPLES = CHUNK_CELLS + 3; // samples -1 .. 33 (gradient padding)
-        static constexpr int32_t FACE_SAMPLES = CHUNK_CELLS * 2 + 1; // transition face lattice per edge (half voxels)
+        static constexpr uint32_t CHUNK_SAMPLES = CHUNK_CELLS + 3; // samples -1 .. 33 (gradient padding)
+        static constexpr uint32_t FACE_SAMPLES = CHUNK_CELLS * 2 + 1; // transition face lattice per edge (half voxels)
         static constexpr int32_t HOLE_CHUNKS = 4;          // the hole of level k is HOLE_CHUNKS^3 level-k chunks
         static constexpr uint32_t NO_TRANSITION = 7;   // ChunkPassParams::b.z & 7 when the chunk has no transition face
         static constexpr double CHUNK_SIZE0 = CHUNK_CELLS * BASE_VOXEL; // 64 m, must equal CHUNK_SIZE0 in GLSL
@@ -31,7 +31,7 @@ namespace merutilm::biome {
         static constexpr uint32_t POOL_VERTICES = 4u << 20;  // 64 MiB; clamped to maxStorageBufferRange
         static constexpr uint32_t POOL_TRIANGLES = 6u << 20; // 36 MiB of indices
         static constexpr uint32_t MAX_CHUNK_VERTICES = 65535; // uint16 indices
-        static constexpr int32_t LATTICE_POINTS = CHUNK_CELLS + 1; // cell corners per axis
+        static constexpr uint32_t LATTICE_POINTS = CHUNK_CELLS + 1; // cell corners per axis
         static constexpr uint32_t MAX_CHUNK_SLOTS = 4096;
         static constexpr uint32_t MAX_VEGETATION_INSTANCES = 24576;      // TLAS (shadow casters)
         static constexpr uint32_t MAX_VEGETATION_DRAWS = 65536;          // drawn instances per frame

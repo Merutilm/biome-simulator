@@ -90,11 +90,11 @@ namespace merutilm::biome::calc {
         return {slope, glm::dot(across, weights)};
     }
 
-    inline float fbm(glm::vec3 p, const int32_t octaves, const uint32_t seed) {
+    inline float fbm(glm::vec3 p, const uint32_t octaves, const uint32_t seed) {
         float sum = 0.0f;
         float amp = 1.0f;
         float norm = 0.0f;
-        for (int32_t o = 0; o < octaves; ++o) {
+        for (uint32_t o = 0; o < octaves; ++o) {
             sum += amp * gradient_noise(p, seed + static_cast<uint32_t>(o) * 101u);
             norm += amp;
             amp *= 0.5f;
@@ -364,7 +364,7 @@ namespace merutilm::biome::calc {
         const ZoneWeights zones = zone_weights(xz, seed);
         ZoneGround ground = {.fade = 1.0f};
         float total = 0.0f;
-        for (int32_t i = 0; i < 3; ++i) {
+        for (uint32_t i = 0; i < 3; ++i) {
             const bool nearby = i == 0 || (climate::shaped(ground.biome) && zones.beyond[i] < RELIEF_FADE);
             if (nearby || zones.weights[i] > 0.0f) {
                 const climate::ZoneBiome zone = zone_biome(zones.centres[i], seed);
@@ -392,9 +392,9 @@ namespace merutilm::biome::calc {
      * Ridged multifractal (Musgrave), each octave weighted by the previous one. ~0 .. 1. roundness 0: sharp crests; the
      * larger, the rounder and the lower.
      */
-    inline float ridged_noise(const glm::vec2 p, const int32_t octaves, const uint32_t seed, const float roundness = 0.0f) {
+    inline float ridged_noise(const glm::vec2 p, const uint32_t octaves, const uint32_t seed, const float roundness = 0.0f) {
         float sum = 0, amplitude = 0.5f, frequency = 1, weight = 1;
-        for (int32_t i = 0; i < octaves; ++i) {
+        for (uint32_t i = 0; i < octaves; ++i) {
             const float g = gradient_noise(glm::vec3(p * frequency, 13.5f + static_cast<float>(i)), seed + static_cast<uint32_t>(i)) * 1.4f;
             float n = 1.0f - std::sqrt(g * g + roundness * roundness);
             n = std::max(n, 0.0f);
@@ -927,7 +927,7 @@ namespace merutilm::biome::calc {
         // no foot is wider than half a square: only the four nearest squares reach here
         const glm::ivec2 first = glm::ivec2(glm::floor(xz / cell - 0.5f));
         float highest = 0.0f;
-        for (int32_t i = 0; i < 4; ++i) {
+        for (uint32_t i = 0; i < 4; ++i) {
             const glm::ivec2 square = first + glm::ivec2(i & 1, i >> 1);
             const uint32_t h = hash_lattice({square.x, 11, square.y}, seed);
             const uint32_t k = hash_lattice({square.x, 12, square.y}, seed);
@@ -1006,7 +1006,7 @@ namespace merutilm::biome::calc {
         const float widest = 1900.0f + 2300.0f * dice_share(hash_lattice({square.x, 29, square.y}, seed + 180u), 0u, 255u);
         float room = -1.0f;
         centre = glm::vec2(1e9f);
-        for (int32_t i = 0; i < 3; ++i) {
+        for (uint32_t i = 0; i < 3; ++i) {
             const uint32_t h = hash_lattice({square.x, 32 + i, square.y}, seed + 180u);
             const glm::vec2 place = (glm::vec2(square) + glm::vec2(dice_share(h, 0u, 1023u), dice_share(h, 10u, 1023u))) * VOLCANO_CELL;
             const float beside = room_beside_lakes(place, seed) / 1.3f;
@@ -1071,10 +1071,10 @@ namespace merutilm::biome::calc {
      * of cooled lava beside them; beside: 0 .. 1, no ravines there; cooled, channel, heat: of Volcano.
      */
     inline float lava_streams(const glm::vec2 side, const float away, const float r, const float mouth, const uint32_t dice, float &bank, float &beside, float &cooled, float &channel, float &heat) {
-        const int32_t count = 1 + static_cast<int32_t>((dice >> 8) & 3u);
+        const uint32_t count = 1 + ((dice >> 8) & 3u);
         float lava = 0.0f;
-        for (int32_t j = 0; j < count; ++j) {
-            const uint32_t h = hash_lattice({j, 36, static_cast<int32_t>(dice >> 12)}, dice);
+        for (uint32_t j = 0; j < count; ++j) {
+            const uint32_t h = hash_lattice({static_cast<int32_t>(j), 36, static_cast<int32_t>(dice >> 12)}, dice);
             const float slice = static_cast<float>(j) + 0.5f;
             const float bend = 0.55f * gradient_noise(glm::vec3(2.3f * r, slice, 44.5f), dice) + 0.09f * gradient_noise(glm::vec3(11.0f * r, slice, 45.5f), dice);
             const float angle = 6.2831853f * dice_share(h, 0u, 1023u) + bend;
@@ -1116,7 +1116,7 @@ namespace merutilm::biome::calc {
         // no foot is wider than half a square: only the four nearest squares reach here
         const glm::ivec2 first = glm::ivec2(glm::floor(xz / VOLCANO_CELL - 0.5f));
         Volcano volcano;
-        for (int32_t i = 0; i < 4; ++i) {
+        for (uint32_t i = 0; i < 4; ++i) {
             const glm::ivec2 square = first + glm::ivec2(i & 1, i >> 1);
             const uint32_t h = hash_lattice({square.x, 14, square.y}, seed + 180u);
             const uint32_t k = hash_lattice({square.x, 29, square.y}, seed + 180u);
@@ -1187,7 +1187,7 @@ namespace merutilm::biome::calc {
         const float uneven = 1.0f + 0.3f * gradient_noise(glm::vec3(xz / 600.0f, 42.5f), seed + 180u);
         const glm::ivec2 first = glm::ivec2(glm::floor(xz / CELL - 0.5f));
         float highest = 0.0f;
-        for (int32_t i = 0; i < 4; ++i) {
+        for (uint32_t i = 0; i < 4; ++i) {
             const glm::ivec2 square = first + glm::ivec2(i & 1, i >> 1);
             const uint32_t h = hash_lattice({square.x, 30, square.y}, seed + 180u);
             const glm::vec2 centre = (glm::vec2(square) + glm::vec2(dice_share(h, 0u, 255u), dice_share(h, 8u, 255u))) * CELL;
@@ -1216,7 +1216,7 @@ namespace merutilm::biome::calc {
         const float along = 0.8f * xz.x + 0.6f * xz.y, across = 0.8f * xz.y - 0.6f * xz.x;
         const float bend = 0.55f * gradient_noise(glm::vec3(xz / 1900.0f, 42.5f), seed + 181u);
         float crest = 0.0f;
-        for (int32_t i = 0; i < 2; ++i) {
+        for (uint32_t i = 0; i < 2; ++i) {
             // moved downwind the more the higher it is
             const float n = gradient_noise({(along - 95.0f * crest) / 430.0f + bend, across / 1300.0f, 43.5f}, seed + 181u);
             crest = std::max(1.0f - 1.8f * std::abs(n), 0.0f);
@@ -1699,7 +1699,7 @@ namespace merutilm::biome::calc {
                                 MOUTH_CELL;
         entrance = start;
         float left = 1e9f;
-        for (int32_t i = 0; i < 5; ++i) {
+        for (uint32_t i = 0; i < 5; ++i) {
             const CliffLine line = cliff_line(entrance, canyon, seed);
             left = line.distance;
             inward = line.inward;
@@ -1836,7 +1836,7 @@ namespace merutilm::biome::calc {
     inline float squeeze_density(const glm::vec3 p, const uint32_t seed) {
         constexpr glm::vec3 CELL = {96.0f, 40.0f, 96.0f};
         float d = 1000.0f;
-        for (int32_t layer = 0; layer < 2; ++layer) {
+        for (uint32_t layer = 0; layer < 2; ++layer) {
             const glm::vec3 shift = static_cast<float>(layer) * 0.5f * CELL;
             const glm::ivec3 cell = glm::ivec3(glm::floor((p + shift) / CELL));
             const uint32_t h = hash_lattice(cell, seed + 190u + static_cast<uint32_t>(layer));
@@ -2096,7 +2096,7 @@ namespace merutilm::biome::calc {
         while (y > lowest) {
             if (is_solid(column, y, seed)) {
                 float lo = y, hi = y + step;
-                for (int32_t i = 0; i < 12; ++i) {
+                for (uint32_t i = 0; i < 12; ++i) {
                     const float mid = 0.5f * (lo + hi);
                     (is_solid(column, mid, seed) ? lo : hi) = mid;
                 }

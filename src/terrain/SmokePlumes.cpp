@@ -18,9 +18,9 @@ namespace merutilm::biome {
 
         /** Whether the foot of the volcano around centre stands in the sea. radius: m, of the foot */
         bool atTheCoast(const uint32_t seed, const glm::vec2 centre, const float radius) {
-            constexpr int32_t DIRECTIONS = 16;
+            constexpr uint32_t DIRECTIONS = 16;
             bool sea = false;
-            for (int32_t i = 0; i < 2 * DIRECTIONS && !sea; ++i) {
+            for (uint32_t i = 0; i < 2 * DIRECTIONS && !sea; ++i) {
                 const float angle = 6.2831853f * static_cast<float>(i) / DIRECTIONS;
                 const glm::vec2 xz = centre + radius * (i < DIRECTIONS ? 1.0f : 0.6f) * glm::vec2(std::cos(angle), std::sin(angle));
                 sea = calc::dry_land(xz, calc::continent(xz, seed), seed).height < 5.0f;

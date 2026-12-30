@@ -63,7 +63,7 @@ namespace merutilm::biome::calc {
 
         // the water that is here now rests somewhere else
         glm::vec2 rest = xz;
-        for (int32_t i = 0; i < 4; ++i) {
+        for (uint32_t i = 0; i < 4; ++i) {
             const glm::vec3 offset = sea_offset(rest, t, swell, storm);
             rest = xz - glm::vec2(offset.x, offset.z);
         }

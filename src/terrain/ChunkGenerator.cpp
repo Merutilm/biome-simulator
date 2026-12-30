@@ -255,10 +255,10 @@ namespace merutilm::biome {
         const std::vector<float> gpu = vkh::BufferImageContextUtils::readbackBuffer<float>(
                 engine.getCore(), commandPool, scratchBuffer, 0, sizeof(float) * samples);
         ChunkValidation &v = validation;
-        constexpr int32_t S = Constants::CHUNK_SAMPLES;
-        for (int32_t z = 0; z < S; ++z) {
-            for (int32_t y = 0; y < S; ++y) {
-                for (int32_t x = 0; x < S; ++x) {
+        constexpr uint32_t S = Constants::CHUNK_SAMPLES;
+        for (uint32_t z = 0; z < S; ++z) {
+            for (uint32_t y = 0; y < S; ++y) {
+                for (uint32_t x = 0; x < S; ++x) {
                     const float cpu = calc::chunk_sample({x, y, z}, origin, voxel, params.a.x, params.hole);
                     const float g = gpu[static_cast<size_t>(x + S * (y + S * z))];
                     const float diff = std::abs(g - cpu);

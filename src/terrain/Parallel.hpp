@@ -14,12 +14,12 @@ namespace merutilm::biome {
 
     /** Calls work(i) for i = 0 .. count - 1 on several threads, each of which takes the next free one, and waits for all. */
     template<typename Work>
-    void inParallel(const int32_t count, const uint32_t workers, Work &&work) {
-        std::atomic<int32_t> next = 0;
+    void inParallel(const uint32_t count, const uint32_t workers, Work &&work) {
+        std::atomic<uint32_t> next = 0;
         std::vector<std::jthread> threads;
-        for (uint32_t i = 0; i < std::min(workers, static_cast<uint32_t>(std::max(count, 0))); ++i) {
+        for (uint32_t i = 0; i < std::min(workers, count); ++i) {
             threads.emplace_back([&] {
-                for (int32_t k = next++; k < count; k = next++) work(k);
+                for (uint32_t k = next++; k < count; k = next++) work(k);
             });
         }
     }

@@ -63,8 +63,8 @@ namespace merutilm::biome {
         float crownRadius = 0.35f;            // crown radius as a fraction of the height
         CrownShape crownShape = CrownShape::ELLIPSOID;
         // space colonization
-        int32_t attractors = 900;
-        int32_t stems = 1;                        // > 1: shrub, several stems fan out from the root (no trunk)
+        uint32_t attractors = 900;
+        uint32_t stems = 1;                        // > 1: shrub, several stems fan out from the root (no trunk)
         float segment = 0.45f;                // growth step (m)
         float influence = 6.0f;               // in segments
         float kill = 2.2f;                    // in segments
@@ -79,13 +79,13 @@ namespace merutilm::biome {
         // leaves
         glm::vec3 leafColor = {0.20f, 0.36f, 0.10f};
         float leafSize = 0.16f;               // m (half length)
-        int32_t leavesPerTip = 6;
+        uint32_t leavesPerTip = 6;
         float leafRadiusLimit = 0.03f;        // nodes thinner than this carry leaves too
         int32_t targetTriangles = 30000;          // budget: leaves are thinned to stay under it
         bool needleLeaves = false;            // space-colonization tree with needle sprays (pines)
         bool leafless = false;                // dead trees
         // palm archetype (palms, tree ferns, yuccas)
-        int32_t fronds = 0;                       // 0: 18-24
+        uint32_t fronds = 0;                       // 0: 18-24
         float frondLength = 0;                // 0: 3.5-5 m
         bool stiffFronds = false;             // yucca: straight sword leaves, no leaflets
         float trunkRadius = 0.24f;            // palm-type trunk base radius (m)

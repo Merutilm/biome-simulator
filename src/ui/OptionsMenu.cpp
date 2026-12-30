@@ -149,12 +149,12 @@ namespace merutilm::biome::ui {
     }
 
     void OptionsMenu::drawTeleport(const UiContext &ui, const MenuStatus &status, MenuActions &actions) {
-        constexpr int32_t COLUMNS = 3;
+        constexpr uint32_t COLUMNS = 3;
         constexpr glm::vec3 WATER = {0.36f, 0.60f, 0.70f}, STONE = {0.66f, 0.63f, 0.57f};
         const float column = ImGui::GetContentRegionAvail().x / COLUMNS;
         ImVec2 start = ImGui::GetCursorPos();
         const float line = 46.0f * ui.scale;
-        int32_t count = 0;
+        uint32_t count = 0;
         const auto place = [&](const TextKey label, const char *name, const glm::vec3 &color) {
             const ImVec2 at = {start.x + column * static_cast<float>(count % COLUMNS), start.y + line * static_cast<float>(count / COLUMNS)};
             ++count;

@@ -27,8 +27,8 @@ namespace merutilm::biome::audio {
         // s of a note and of the silence after it, and how many of them
         float note = 0.5f;
         float pause = 0.1f;
-        int32_t least = 1;
-        int32_t most = 1;
+        uint32_t least = 1;
+        uint32_t most = 1;
 
         // octaves: from the beginning to the end of a note, and up to its middle
         float glide = 0;

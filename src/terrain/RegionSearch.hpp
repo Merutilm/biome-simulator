@@ -28,7 +28,7 @@ namespace merutilm::biome {
         glm::dvec3 lookAt;
     };
 
-    inline constexpr int32_t SPAWN_SEARCH_ROWS = 121;
+    inline constexpr uint32_t SPAWN_SEARCH_ROWS = 121;
 
     // m, slopes on both sides of a stream that make a valley
     inline constexpr float VALLEY_DEPTH = 60.0f;
@@ -73,8 +73,8 @@ namespace merutilm::biome {
             return best;
         };
         std::vector<Best> rows(SPAWN_SEARCH_ROWS);
-        inParallel(SPAWN_SEARCH_ROWS, allWorkers(), [&](const int32_t row) {
-            rows[row] = searchRow(row - RADIUS);
+        inParallel(SPAWN_SEARCH_ROWS, allWorkers(), [&](const uint32_t row) {
+            rows[row] = searchRow(static_cast<int32_t>(row) - RADIUS);
             if (rowsDone != nullptr) ++*rowsDone;
         });
 
@@ -111,7 +111,7 @@ namespace merutilm::biome {
     inline float longestOpenRun(const uint32_t seed, const glm::vec3 p, glm::vec3 &best) {
         float longest = 0;
         best = {1, 0, 0};
-        for (int32_t k = 0; k < 16; ++k) {
+        for (uint32_t k = 0; k < 16; ++k) {
             const float a = static_cast<float>(k) * 0.3926991f;
             const glm::vec3 dir = {std::cos(a), 0, std::sin(a)};
             float run = 0;
@@ -143,7 +143,7 @@ namespace merutilm::biome {
                     if ((filter && !filter(p)) || !open(p) || !open(p + glm::vec3(0, 5, 0))) {
                         continue;
                     }
-                    int32_t sides = 0; // clearance in at least two opposite directions (fissures are narrow)
+                    uint32_t sides = 0; // clearance in at least two opposite directions (fissures are narrow)
                     sides += open(p + glm::vec3(clearance, 0, 0)) && open(p - glm::vec3(clearance, 0, 0));
                     sides += open(p + glm::vec3(0, 0, clearance)) && open(p - glm::vec3(0, 0, clearance));
                     if (sides == 0) {
@@ -161,7 +161,7 @@ namespace merutilm::biome {
     /** The lowest ground at xz and up to reach metres around it: in front of a cliff it lies far below the rock overhead. */
     inline float lowestGround(const uint32_t seed, const glm::vec2 xz, const float reach) {
         float lowest = calc::terrain_column(xz, seed).height;
-        for (int32_t k = 0; k < 16; ++k) {
+        for (uint32_t k = 0; k < 16; ++k) {
             const float a = static_cast<float>(k % 8) * 0.7853982f;
             lowest = std::min(lowest, calc::terrain_column(xz + glm::vec2(std::cos(a), std::sin(a)) * (k < 8 ? reach : 0.5f * reach), seed).height);
         }
@@ -193,7 +193,7 @@ namespace merutilm::biome {
             const float free = target == CaveBiome::BASALT ? 4.5f : 2.5f;
             const auto clear = [&](const glm::vec3 p) {
                 bool open = true;
-                for (int32_t k = 0; k < 8 && open; ++k) {
+                for (uint32_t k = 0; k < 8 && open; ++k) {
                     const float a = static_cast<float>(k) * 0.7853982f;
                     open = calc::terrain_density(p + glm::vec3(std::cos(a), 0, std::sin(a)) * free, seed) < 0.0f;
                 }
@@ -270,7 +270,7 @@ namespace merutilm::biome {
                     // shore: nearest dry ground
                     float best = 1e9f;
                     glm::vec2 shore{};
-                    for (int32_t a = 0; a < 24; ++a) {
+                    for (uint32_t a = 0; a < 24; ++a) {
                         const glm::vec2 dir = {std::cos(a * 0.2618f), std::sin(a * 0.2618f)};
                         for (float d = 4.0f; d < 1500.0f; d += 4.0f) {
                             const glm::vec2 q = xz + dir * d;
@@ -309,7 +309,7 @@ namespace merutilm::biome {
                     const calc::Crater crater = calc::dry_land(centre, calc::continent(centre, seed), seed).crater;
                     const bool here = crater.share < 0.5f && crater.lava == lava;
                     float highest = -1e9f;
-                    for (int32_t k = 0; k < DIRECTIONS && here; ++k) {
+                    for (uint32_t k = 0; k < DIRECTIONS && here; ++k) {
                         const float a = 6.2831853f * static_cast<float>(k) / DIRECTIONS;
                         const glm::vec2 way = {std::cos(a), std::sin(a)};
                         float d = 0.3f * crater.radius;
@@ -330,7 +330,7 @@ namespace merutilm::biome {
     /** The lowest dry place on either bank of a stream whose middle is at middle; across: horizontal, over the stream. */
     inline std::optional<glm::dvec3> findBank(const uint32_t seed, const glm::vec2 middle, const glm::vec2 across, const float halfWidth) {
         std::optional<glm::dvec3> best;
-        for (int32_t k = 0; k < 160; ++k) {
+        for (uint32_t k = 0; k < 160; ++k) {
             const float side = (k % 2 == 0 ? 1.0f : -1.0f) * (0.5f * halfWidth + 1.5f * static_cast<float>(k / 2));
             const glm::vec2 stand = middle + across * side;
             const calc::TerrainColumn column = calc::terrain_column(stand, seed);
@@ -477,7 +477,7 @@ namespace merutilm::biome {
 
             // onto the line of the wall
             calc::Cliff cliff;
-            for (int32_t i = 0; i < 6; ++i) {
+            for (uint32_t i = 0; i < 6; ++i) {
                 cliff = calc::terrain_column(xz, seed).cliff;
                 if (cliff.wall < 0.5f * HIGH || std::abs(cliff.line.distance) > 2.0f * STEP) return std::nullopt;
                 xz -= cliff.line.inward * cliff.line.distance;
@@ -631,7 +631,7 @@ namespace merutilm::biome {
                     // per direction: near obstruction (true surface 3 .. 90 m), far obstruction / peaks / sea terms
                     float nearW[16], restW[16];
                     float most = 0.0f;
-                    for (int32_t k = 0; k < 16; ++k) {
+                    for (uint32_t k = 0; k < 16; ++k) {
                         const float a = 6.2831853f * static_cast<float>(k) / 16.0f;
                         const glm::vec2 dir = {std::cos(a), std::sin(a)};
                         float nearWorst = -1e9f;
@@ -682,7 +682,7 @@ namespace merutilm::biome {
                     float best = 1e9f;
                     float bestNear = 1e9f;
                     glm::vec2 bestDir = {1, 0};
-                    for (int32_t k = 0; k < 16; ++k) {
+                    for (uint32_t k = 0; k < 16; ++k) {
                         const float nearCone = std::max(nearW[k], std::max(nearW[(k + 15) % 16], nearW[(k + 1) % 16]));
                         const float score = shape > 0.0f ? std::max(nearCone - 0.25f, 0.0f) * 6.0f + restW[k]
                                                          : std::max(nearCone, 0.0f) * 6.0f + std::max(nearW[k], restW[k]);
@@ -761,7 +761,7 @@ namespace merutilm::biome {
         constexpr int32_t ZONE_RINGS = 50;
 
         // a zone reaches about 12 km from its centre
-        constexpr int32_t SPOT_RINGS = 36;
+        constexpr uint32_t SPOT_RINGS = 36;
         const bool ground = target == Biome::OCEAN || target == Biome::COAST || target == Biome::ALPINE || target == Biome::SNOW ||
                             target == Biome::EXTREME;
         if (ground) return findBiomeSpotAround(seed, near, target, eyeHeight);
@@ -804,7 +804,7 @@ namespace merutilm::biome {
             float mountain;
             return calc::base_height_dry(xz, seed, &mountain);
         };
-        const auto direction = [](const int32_t k) {
+        const auto direction = [](const uint32_t k) {
             const float a = 6.2831853f * static_cast<float>(k) / static_cast<float>(DIRECTIONS);
             return glm::vec2(std::cos(a), std::sin(a));
         };
@@ -819,7 +819,7 @@ namespace merutilm::biome {
                 if (const float h = heightAt(xz); h > best.height) best = {h, xz};
             }
             for (float stride = STEP * 0.5f; stride > FINEST; stride *= 0.7f) {
-                for (int32_t k = 0; k < DIRECTIONS; ++k) {
+                for (uint32_t k = 0; k < DIRECTIONS; ++k) {
                     const glm::vec2 xz = best.xz + direction(k) * stride;
                     if (const float h = heightAt(xz); h > best.height) best = {h, xz};
                 }
@@ -827,14 +827,14 @@ namespace merutilm::biome {
             return best;
         };
         std::vector<Summit> rows(2 * RADIUS + 1);
-        inParallel(static_cast<int32_t>(rows.size()), allWorkers(), [&](const int32_t row) { rows[row] = searchRow(row - RADIUS); });
+        inParallel(static_cast<uint32_t>(rows.size()), allWorkers(), [&](const uint32_t row) { rows[row] = searchRow(static_cast<int32_t>(row) - RADIUS); });
         const Summit top = *std::ranges::max_element(rows, {}, &Summit::height);
         if (top.height < Constants::SEA_LEVEL) return std::nullopt;
 
         const float ground = calc::surface_height(top.xz.x, top.xz.y, seed);
         glm::vec2 ahead = direction(0);
         float lowest = 1e9f;
-        for (int32_t k = 0; k < DIRECTIONS; ++k) {
+        for (uint32_t k = 0; k < DIRECTIONS; ++k) {
             float horizon = -1e9f;
             for (const float d: {8.0f, 20.0f, 45.0f, 100.0f, 250.0f, 600.0f}) {
                 const glm::vec2 xz = top.xz + direction(k) * d;

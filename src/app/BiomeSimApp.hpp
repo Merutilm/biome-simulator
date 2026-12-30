@@ -34,7 +34,7 @@ namespace merutilm::biome {
         DlssUpscaler dlss;
         std::unique_ptr<VegetationLibrary> vegetation = nullptr;
         std::unique_ptr<GrassSystem> grass = nullptr;
-        int32_t exposureResetFrames = 3; // eye adaptation jumps to the scene for the first frames
+        uint32_t exposureResetFrames = 3; // eye adaptation jumps to the scene for the first frames
         int32_t swingFrames = -1;        // capture hook BIOME_SIM_SWING: frames since the swing (-1: none)
         float swingDt = 0.3f;
         FlyCamera camera = {};

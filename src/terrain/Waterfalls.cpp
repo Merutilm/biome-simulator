@@ -18,7 +18,7 @@ namespace merutilm::biome {
         /** The place in the world whose point of the winding channel is at. */
         glm::vec2 unwarp(const glm::vec2 at, const uint32_t seed) {
             glm::vec2 xz = at;
-            for (int32_t i = 0; i < 6; ++i) xz = at - calc::channel_warp(xz, seed);
+            for (uint32_t i = 0; i < 6; ++i) xz = at - calc::channel_warp(xz, seed);
             return xz;
         }
 
@@ -35,7 +35,7 @@ namespace merutilm::biome {
 
             // the lip is not straight; m, farther away lies the wall of something else
             constexpr float NEARBY = 30.0f;
-            for (int32_t i = 0; i < 2; ++i) {
+            for (uint32_t i = 0; i < 2; ++i) {
                 const calc::Cliff cliff = columnAt(lip).cliff;
                 if (cliff.fall && std::abs(cliff.line.distance) < NEARBY) lip -= place.upstream * cliff.line.distance;
             }

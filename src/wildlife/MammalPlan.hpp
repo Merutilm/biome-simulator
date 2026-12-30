@@ -214,7 +214,7 @@ namespace merutilm::biome {
         std::vector<glm::vec3> trunk = {};
 
         // toes that part: 2 of a hoof, 4 of a paw, 0 a round foot
-        int32_t toes = 2;
+        uint32_t toes = 2;
 
         // how high they are, 1: as those of a deer
         float toeHigh = 1;

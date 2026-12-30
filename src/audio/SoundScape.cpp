@@ -372,13 +372,13 @@ namespace merutilm::biome::audio {
         Noise noise((type * VARIANTS + last + 1u) * 2654435761u);
         noise.share();
         const float higher = voice.noise.between(0.97f, 1.03f);
-        const auto notes = [&](const int32_t least, const int32_t most) { voice.parts = least + static_cast<int32_t>(noise.share() * static_cast<float>(most - least + 1)); };
+        const auto notes = [&](const uint32_t least, const uint32_t most) { voice.parts = least + static_cast<uint32_t>(noise.share() * static_cast<float>(most - least + 1)); };
         switch (event.kind) {
             case Kind::THUNDER: {
                 // the sound of the far end of the channel arrives later
                 const float spread = (0.8f + event.distance / 2200.0f) * std::exp2(0.6f * character.rhythm);
-                voice.parts = 6 + static_cast<int32_t>(2.0f * (character.colour + 1.0f));
-                for (int32_t i = 0; i < voice.parts; ++i) {
+                voice.parts = 6 + static_cast<uint32_t>(2.0f * (character.colour + 1.0f));
+                for (uint32_t i = 0; i < voice.parts; ++i) {
                     voice.starts[i] = i == 0 ? 0.0f : spread * noise.share() * 1.6f;
                     voice.weights[i] = i == 0 ? 1.0f : noise.between(0.25f, 0.9f);
                 }
@@ -404,7 +404,7 @@ namespace merutilm::biome::audio {
                     // a few notes, sung twice
                     notes(3, 6);
                     voice.pace = noise.between(0.09f, 0.16f);
-                    for (int32_t i = 0; i < voice.parts; ++i) {
+                    for (uint32_t i = 0; i < voice.parts; ++i) {
                         voice.starts[i] = pitch * noise.between(0.75f, 1.3f);
                         voice.weights[i] = noise.between(-0.35f, 0.35f);
                     }
@@ -422,7 +422,7 @@ namespace merutilm::biome::audio {
                     notes(4, 8);
                     voice.pace = noise.between(0.15f, 0.24f);
                     const float next = noise.between(0.86f, 1.05f);
-                    for (int32_t i = 0; i < voice.parts; ++i) {
+                    for (uint32_t i = 0; i < voice.parts; ++i) {
                         voice.starts[i] = pitch * 0.85f * std::pow(next, static_cast<float>(i));
                         voice.weights[i] = noise.between(-0.12f, 0.05f);
                     }
@@ -455,8 +455,8 @@ namespace merutilm::biome::audio {
             case Kind::PEBBLES: {
                 // each time it bounces less high
                 float at = 0, pause = noise.between(0.16f, 0.38f);
-                voice.parts = static_cast<int32_t>(voice.starts.size());
-                for (int32_t i = 0; i < voice.parts; ++i) {
+                voice.parts = static_cast<uint32_t>(voice.starts.size());
+                for (uint32_t i = 0; i < voice.parts; ++i) {
                     voice.starts[i] = at;
                     voice.weights[i] = std::pow(0.72f, static_cast<float>(i)) * noise.between(0.6f, 1.0f);
                     at += pause;
@@ -508,7 +508,7 @@ namespace merutilm::biome::audio {
     float SoundScape::thunder(Voice &voice) {
         const float near = std::exp(-voice.event.distance / 700.0f);
         float level = 0;
-        for (int32_t i = 0; i < voice.parts; ++i) {
+        for (uint32_t i = 0; i < voice.parts; ++i) {
             const float since = voice.age - voice.starts[i];
             if (since > 0.0f) level += voice.weights[i] * (1.0f - std::exp(-since / (0.004f + 0.05f * (1.0f - near)))) * std::exp(-since / (0.5f + 0.35f * voice.weights[i]));
         }
@@ -542,7 +542,7 @@ namespace merutilm::biome::audio {
 
     float SoundScape::song(Voice &voice) {
         const float at = voice.age / voice.pace;
-        const int32_t note = static_cast<int32_t>(at) % (voice.parts + voice.rests);
+        const uint32_t note = static_cast<uint32_t>(at) % (voice.parts + voice.rests);
         const float inside = at - std::floor(at);
         if (note >= voice.parts) return 0.0f;
         voice.phase += voice.starts[note] * (1.0f + voice.weights[note] * (inside - 0.5f)) * DT;
@@ -585,7 +585,7 @@ namespace merutilm::biome::audio {
             }
             case Kind::PEBBLES: {
                 float hit = 0;
-                for (int32_t i = 0; i < voice.parts; ++i) {
+                for (uint32_t i = 0; i < voice.parts; ++i) {
                     if (voice.age >= voice.starts[i] && voice.age < voice.starts[i] + DT) hit += 60.0f * voice.weights[i];
                 }
                 voice.filter.feed(hit);

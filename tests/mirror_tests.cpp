@@ -34,7 +34,7 @@ namespace {
     using namespace merutilm::biome;
 
     // ctest: skipped
-    constexpr int32_t NO_GPU = 77;
+    constexpr uint32_t NO_GPU = 77;
 
     // tiles along a side of the water net around a place, and m below the ground for the biome of the caves
     constexpr int32_t NET_SIDE = 3;
@@ -43,7 +43,7 @@ namespace {
     constexpr uint32_t EVERY_BIOME_SEED = 1337;
 
     // columns along a side of the square around a place
-    constexpr int32_t COLUMN_SIDE = 40;
+    constexpr uint32_t COLUMN_SIDE = 40;
     constexpr uint32_t COLUMNS = COLUMN_SIDE * COLUMN_SIDE;
 
     struct Place {
@@ -179,7 +179,7 @@ namespace {
     std::array<glm::vec2, 8> neighbours(const glm::vec2 xz) {
         const float reach = 0.03f + 4.0f * std::max(std::abs(xz.x), std::abs(xz.y)) * std::numeric_limits<float>::epsilon();
         std::array<glm::vec2, 8> around;
-        for (int32_t i = 0; i < 8; ++i) around[i] = xz + reach * glm::vec2(std::cos(0.785398f * i), std::sin(0.785398f * i));
+        for (uint32_t i = 0; i < 8; ++i) around[i] = xz + reach * glm::vec2(std::cos(0.785398f * i), std::sin(0.785398f * i));
         return around;
     }
 
@@ -190,12 +190,12 @@ namespace {
     }
 
     /** Calls work(i) for 0 .. count - 1 on all processors. */
-    void inParallel(const int32_t count, const auto &work) {
-        std::atomic<int32_t> next = 0;
+    void inParallel(const uint32_t count, const auto &work) {
+        std::atomic<uint32_t> next = 0;
         std::vector<std::jthread> threads;
         for (uint32_t t = 0; t < std::max(std::thread::hardware_concurrency(), 1u); ++t) {
             threads.emplace_back([&] {
-                for (int32_t i = next++; i < count; i = next++) work(i);
+                for (uint32_t i = next++; i < count; i = next++) work(i);
             });
         }
     }
@@ -428,7 +428,7 @@ namespace {
 
         void compareSquare(const Place &place) {
             std::vector<glm::vec2> points(COLUMNS);
-            for (int32_t i = 0; i < static_cast<int32_t>(COLUMNS); ++i) {
+            for (uint32_t i = 0; i < static_cast<uint32_t>(COLUMNS); ++i) {
                 const glm::vec2 cell = glm::vec2(i % COLUMN_SIDE, i / COLUMN_SIDE) - 0.5f * static_cast<float>(COLUMN_SIDE - 1);
                 points[i] = glm::vec2(place.at.x, place.at.z) + cell * place.spacing;
             }
@@ -436,8 +436,8 @@ namespace {
             const ColumnPush push = {place.seed, COLUMNS, CAVE_DEPTH};
             gpu.run(columnPass, COLUMN_BINDINGS, std::array{places, net, columns}, &push, sizeof(push), {(COLUMNS + 15) / 16, 1, 1});
             std::vector<ColumnValues> cpu(COLUMNS);
-            inParallel(COLUMN_SIDE, [&](const int32_t row) {
-                for (int32_t i = row * COLUMN_SIDE; i < (row + 1) * COLUMN_SIDE; ++i) cpu[i] = columnValues(points[i], place.seed);
+            inParallel(COLUMN_SIDE, [&](const uint32_t row) {
+                for (uint32_t i = row * COLUMN_SIDE; i < (row + 1) * COLUMN_SIDE; ++i) cpu[i] = columnValues(points[i], place.seed);
             });
             const auto *result = static_cast<const ColumnValues *>(columns.mapped);
             for (uint32_t i = 0; i < COLUMNS; ++i) compareColumns(place, points[i], cpu[i], result[i]);
@@ -457,7 +457,7 @@ namespace {
             gpu.run(densityPass, DENSITY_BINDINGS, std::array{scratch, net}, &params, sizeof(params), {(S + 3) / 4, (S + 15) / 16, (S + 3) / 4});
             std::vector<float> cpu(chunkSampleCount());
             const auto point = [&](const int32_t x, const int32_t y, const int32_t z) { return origin + (glm::vec3(x, y, z) - 1.0f) * voxel; };
-            inParallel(S * S, [&](const int32_t i) {
+            inParallel(S * S, [&](const uint32_t i) {
                 const int32_t x = i % S, z = i / S;
                 const glm::vec3 foot = point(x, 0, z);
                 const calc::TerrainColumn column = calc::terrain_column({foot.x, foot.z}, place.seed);
@@ -467,7 +467,7 @@ namespace {
             Difference &density = differences["density"];
             Difference &surface = differences["rock on one side, air on the other"];
             std::mutex adding;
-            inParallel(S * S, [&](const int32_t i) {
+            inParallel(S * S, [&](const uint32_t i) {
                 const int32_t x = i % S, z = i / S;
                 std::vector<calc::TerrainColumn> around;
                 for (int32_t y = 0; y < S; ++y) {
@@ -531,7 +531,7 @@ namespace {
             }
         }
         std::vector<std::optional<glm::vec3>> found(searches.size());
-        inParallel(static_cast<int32_t>(searches.size()), [&](const int32_t i) { found[i] = searches[i].second(); });
+        inParallel(static_cast<uint32_t>(searches.size()), [&](const uint32_t i) { found[i] = searches[i].second(); });
         std::vector<Place> places;
         for (size_t i = 0; i < searches.size(); ++i) {
             if (found[i]) places.push_back({.name = searches[i].first, .seed = seed, .at = *found[i], .chunks = i < involved});
@@ -541,7 +541,7 @@ namespace {
         // spread over a tile of the water net, far from the origin, too
         std::mt19937 random(seed);
         std::uniform_real_distribution<float> anywhere(-300000.0f, 300000.0f);
-        for (int32_t i = 0; i < 8; ++i) {
+        for (uint32_t i = 0; i < 8; ++i) {
             const float x = anywhere(random), z = anywhere(random);
             places.push_back({"anywhere", seed, {x, 0.0f, z}, 590.0f});
         }
@@ -549,7 +549,7 @@ namespace {
     }
 
     int32_t report() {
-        int32_t failures = 0;
+        uint32_t failures = 0;
         for (const auto &[name, difference]: differences) {
             const bool ok = difference.failed.empty();
             failures += ok ? 0 : 1;
@@ -557,7 +557,7 @@ namespace {
                         static_cast<uint64_t>(difference.beyond), static_cast<uint64_t>(difference.compared), difference.tolerance);
             for (const std::string &line: difference.failed) std::printf("       %s\n", line.c_str());
         }
-        std::printf("%d failed\n", failures);
+        std::printf("%u failed\n", failures);
         return failures == 0 ? 0 : 1;
     }
 } // namespace
@@ -594,7 +594,7 @@ int main(const int32_t argc, const char *const *argv) {
         for (int32_t k = 0; k < NET_SIDE * NET_SIDE; ++k) tiles.emplace(place.seed, centre.x + k % NET_SIDE - NET_SIDE / 2, centre.y + k / NET_SIDE - NET_SIDE / 2);
     }
     const std::vector<std::tuple<uint32_t, int32_t, int32_t>> all(tiles.begin(), tiles.end());
-    inParallel(static_cast<int32_t>(all.size()), [&](const int32_t i) { calc::water_tile({std::get<1>(all[i]), std::get<2>(all[i])}, std::get<0>(all[i])); });
+    inParallel(static_cast<uint32_t>(all.size()), [&](const uint32_t i) { calc::water_tile({std::get<1>(all[i]), std::get<2>(all[i])}, std::get<0>(all[i])); });
     comparison->compareRules();
     for (const Place &place: places) comparison->compare(place);
     std::printf("%zu places\n", places.size());

@@ -336,7 +336,7 @@ namespace merutilm::biome {
             for (uint32_t t = 0; t < chunk.range.triangles; ++t) {
                 uint32_t id[3];
                 glm::dvec3 p[3];
-                for (int32_t k = 0; k < 3; ++k) {
+                for (uint32_t k = 0; k < 3; ++k) {
                     const uint16_t index = indexData[(static_cast<size_t>(chunk.range.poolOffset) + t) * 3 + k];
                     if (index >= chunk.range.vertices) ++report.badIndices;
                     p[k] = origin + glm::dvec3(vertexData[chunk.range.vertexOffset + std::min<uint32_t>(index, chunk.range.vertices - 1)].local);
@@ -346,7 +346,7 @@ namespace merutilm::biome {
                 if (id[0] == id[1] || id[1] == id[2] || id[0] == id[2]) {
                     ++report.degenerate; // zero-length edge: the triangle collapses onto the edge it shares
                 }
-                for (int32_t k = 0; k < 3; ++k) {
+                for (uint32_t k = 0; k < 3; ++k) {
                     const uint32_t a = id[k], b = id[(k + 1) % 3];
                     if (a == b) continue;
                     const uint64_t e = static_cast<uint64_t>(std::min(a, b)) << 32 | std::max(a, b);

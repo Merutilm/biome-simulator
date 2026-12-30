@@ -16,7 +16,7 @@ namespace merutilm::biome {
     WaterNet WaterNet::assemble(const glm::ivec2 centre, const uint32_t seed, const int32_t side) {
         std::vector<const calc::WaterTile *> tiles(static_cast<size_t>(side * side));
         const glm::ivec2 first = centre - side / 2;
-        inParallel(side * side, halfWorkers(), [&](const int32_t k) { tiles[k] = &calc::water_tile(first + glm::ivec2(k % side, k / side), seed); });
+        inParallel(static_cast<uint32_t>(side * side), halfWorkers(), [&](const uint32_t k) { tiles[k] = &calc::water_tile(first + glm::ivec2(k % side, k / side), seed); });
 
         // the places of the first bin, list entry, segment and lake; the tiles lie one behind the other in the lists
         const int32_t binSide = side * calc::TILE_BINS;

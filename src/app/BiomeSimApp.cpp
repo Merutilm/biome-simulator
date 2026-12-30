@@ -710,9 +710,9 @@ namespace merutilm::biome {
         glm::dvec3 eye, target;
         double eyeHeight = 9.0;
         if (focus) {
-            int32_t c = 0;
+            uint32_t c = 0;
             float distance = 28.0f, eyeH = 3.0f, targetH = 7.0f;
-            std::sscanf(focus, "%d,%f,%f,%f", &c, &distance, &eyeH, &targetH);
+            std::sscanf(focus, "%u,%f,%f,%f", &c, &distance, &eyeH, &targetH);
             const double x = centre.x + (c - (static_cast<double>(columns) - 1) * 0.5) * 24.0;
             const float treeGround = calc::surface_height(static_cast<float>(x), static_cast<float>(centre.z), seed);
             eye = {x - distance * 0.5, 0, centre.z - distance * 0.866};

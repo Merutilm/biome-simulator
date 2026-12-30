@@ -17,20 +17,20 @@ namespace merutilm::biome::audio {
         constexpr float SOUND = 35000.0f;
 
         // samples for which the resonances stay as they are
-        constexpr int32_t TUNED = 32;
+        constexpr uint32_t TUNED = 32;
     } // namespace
 
     Throat::Throat(const Call &call, const Character &character, Noise &form, const float size, const float distance) : call(call) {
         this->call.pitch *= (1.0f + 1.4f * call.spread * character.pitch) / size;
         this->call.tract *= std::exp2(0.16f * character.colour) * std::sqrt(size);
         this->call.rough = std::min(call.rough * std::exp2(0.6f * character.colour), 1.0f);
-        const int32_t count = call.least + static_cast<int32_t>(form.share() * static_cast<float>(call.most - call.least + 1));
+        const uint32_t count = call.least + static_cast<uint32_t>(form.share() * static_cast<float>(call.most - call.least + 1));
         const float pace = std::exp2(0.35f * character.rhythm);
 
         // the breath runs out: a call begins short, swells and fades; where its strongest note is differs
         const float strongest = form.between(0.0f, 0.55f) * static_cast<float>(count);
         float at = 0;
-        for (int32_t i = 0; i < count; ++i) {
+        for (uint32_t i = 0; i < count; ++i) {
             const float off = (static_cast<float>(i) - strongest) / static_cast<float>(count + 1), effort = 1.0f - 0.7f * std::abs(off);
             const float length = call.note * pace * effort * form.between(0.70f, 1.35f);
             notes.push_back({.start = at,

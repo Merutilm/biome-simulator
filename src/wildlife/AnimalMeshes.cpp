@@ -21,12 +21,12 @@ namespace merutilm::biome {
         }
     }
 
-    void AnimalMeshes::addTube(const std::vector<Ring> &rings, const Part part, const int32_t sides, const float belly) {
+    void AnimalMeshes::addTube(const std::vector<Ring> &rings, const Part part, const uint32_t sides, const float belly) {
         const auto along = [&](const size_t r) {
             const size_t next = std::min(r + 1, rings.size() - 1), last = r == 0 ? 0 : r - 1;
             return glm::normalize(rings[next].centre - rings[last].centre);
         };
-        const auto at = [&](const size_t r, const int32_t side) {
+        const auto at = [&](const size_t r, const uint32_t side) {
             const glm::vec3 way = along(r);
 
             // across: horizontal, or toward x for a vertical tube
@@ -47,7 +47,7 @@ namespace merutilm::biome {
                                 .shade = std::abs(ring.shade) > below ? ring.shade : below};
         };
         for (size_t r = 0; r + 1 < rings.size(); ++r) {
-            for (int32_t side = 0; side < sides; ++side) {
+            for (uint32_t side = 0; side < sides; ++side) {
                 const AnimalVertex a = at(r, side), b = at(r, side + 1), c = at(r + 1, side + 1), d = at(r + 1, side);
                 for (const AnimalVertex &v: {a, b, c, a, c, d}) vertices.push_back(v);
             }

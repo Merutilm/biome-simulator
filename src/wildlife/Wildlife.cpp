@@ -64,7 +64,7 @@ namespace merutilm::biome {
 
         // the bed rises somewhere on their round: over its highest place they still have to fit
         float bed = ground;
-        for (int32_t i = 0; i < 8; ++i) {
+        for (uint32_t i = 0; i < 8; ++i) {
             const float a = 0.785398f * static_cast<float>(i), around = i % 2 == 0 ? 12.0f : 7.0f;
             bed = std::max(bed, calc::surface_height(x + around * std::sin(a), z + around * std::cos(a), seed));
         }
@@ -112,7 +112,7 @@ namespace merutilm::biome {
         // above every hill along the loop
         const float loop = group.species == Species::GOOSE ? 380.0f : group.species == Species::SONGBIRD ? 62.0f : 110.0f;
         float highest = std::max(ground, 0.0f);
-        for (int32_t i = 0; i < 8; ++i) {
+        for (uint32_t i = 0; i < 8; ++i) {
             const auto a = static_cast<float>(TWO_PI * i / 8.0);
             highest = std::max(highest, calc::surface_height(x + loop * std::sin(a), z + loop * std::cos(a), seed));
         }

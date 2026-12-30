@@ -63,7 +63,7 @@ namespace merutilm::biome::ui {
             return width;
         };
         char text[64];
-        std::snprintf(text, sizeof text, "%d", static_cast<int32_t>(fraction * 100.0f));
+        std::snprintf(text, sizeof text, "%u", static_cast<uint32_t>(fraction * 100.0f));
         const float number = write({left, horizon + 32.0f * ui.scale}, false, FontSize::NUMBER, Palette::TEXT, text);
         write({left + number + 8.0f * ui.scale, horizon + 68.0f * ui.scale}, false, FontSize::ITEM, Palette::TEXT_DIM, "%");
 

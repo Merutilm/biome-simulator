@@ -38,7 +38,7 @@
 using namespace merutilm::biome;
 
 namespace {
-    int32_t failures = 0;
+    uint32_t failures = 0;
 
     void check(const bool ok, const char *what) {
         std::printf("[%s] %s\n", ok ? "PASS" : "FAIL", what);
@@ -53,7 +53,7 @@ namespace {
         float y = h + 34.0f + (wall ? column.cliff.rise : 0.0f);
         while (y > h - 80.0f && calc::terrain_density({x, y, z}, seed) <= 0.0f) y -= 1.0f;
         float lo = y, hi = y + 1.0f;
-        for (int32_t i = 0; i < 12; ++i) {
+        for (uint32_t i = 0; i < 12; ++i) {
             const float mid = 0.5f * (lo + hi);
             (calc::terrain_density({x, mid, z}, seed) > 0.0f ? lo : hi) = mid;
         }
@@ -65,7 +65,7 @@ namespace {
         const auto coordinate = [&random] { return static_cast<float>(random() % 60000) - 30000.0f; };
         bool same = true, above = true;
         for (const uint32_t seed: {1337u, 1u, 7u}) {
-            for (int32_t i = 0; i < 200; ++i) {
+            for (uint32_t i = 0; i < 200; ++i) {
                 const float x = coordinate(), z = coordinate();
                 const float y = calc::surface_height(x, z, seed);
                 same = same && y == plainSurface(x, z, seed);
@@ -88,7 +88,7 @@ namespace {
 
         // the lakes of a high plateau
         bool level = true;
-        int32_t lakes = 0;
+        uint32_t lakes = 0;
         for (const calc::Lake &lake: calc::water_tile({13, -108}, 1337).lakes) {
             if (lake.radius < 200.0f || calc::continent(lake.centre, 1337).plateau < 3000.0f) continue;
             ++lakes;
@@ -107,8 +107,8 @@ namespace {
     void testHalls() {
         std::mt19937 random(2);
         const auto coordinate = [&random] { return static_cast<float>(random() % 60000) - 30000.0f; };
-        int32_t deep = 0, shallow = 0;
-        for (int32_t i = 0; i < 200000; ++i) {
+        uint32_t deep = 0, shallow = 0;
+        for (uint32_t i = 0; i < 200000; ++i) {
             const glm::vec3 p = {coordinate(), coordinate(), coordinate()};
             deep += calc::cave_hall(p, 1.0f, 200.0f, 0.0f, 1337) < 0.0f;
             shallow += calc::cave_hall(p, 1.0f, 20.0f, 0.0f, 1337) < 0.0f;
@@ -195,7 +195,7 @@ namespace {
     float drawnDensity(const glm::vec3 p, const uint32_t seed) {
         const glm::vec3 q = p / Constants::BASE_VOXEL, cell = glm::floor(q), f = q - cell;
         float sum = 0.0f;
-        for (int32_t k = 0; k < 8; ++k) {
+        for (uint32_t k = 0; k < 8; ++k) {
             const glm::vec3 corner = {k & 1, k >> 1 & 1, k >> 2};
             const glm::vec3 w = glm::mix(1.0f - f, f, corner);
             sum += w.x * w.y * w.z * calc::terrain_density((cell + corner) * Constants::BASE_VOXEL, seed);
@@ -208,7 +208,7 @@ namespace {
         constexpr uint32_t SEED = 3806370;
         constexpr std::array WANTED = {CaveSpecies::STALACTITE, CaveSpecies::BOULDER, CaveSpecies::CRYSTAL, CaveSpecies::BASALT_COLUMNS,
                                        CaveSpecies::BOULDER, CaveSpecies::STALAGMITE, CaveSpecies::MUSHROOM, CaveSpecies::ICICLE};
-        std::array<int32_t, WANTED.size()> counts = {}, loose = {}, walls = {};
+        std::array<uint32_t, WANTED.size()> counts = {}, loose = {}, walls = {};
         std::array<char, WANTED.size()> found = {}, whole = {};
         {
             std::vector<std::jthread> threads;
@@ -229,7 +229,7 @@ namespace {
                     if (!whole[b]) std::printf("       %s: sum %.4f, share %.2f\n", CAVE_BIOME_NAMES[b], sum, there.shares[b]);
                     const glm::ivec3 cell = glm::ivec3(glm::floor(glm::vec3(spot->eye) / CAVE_CELL));
                     size_t objects = 0;
-                    for (int32_t k = 0; k < 27; ++k) {
+                    for (uint32_t k = 0; k < 27; ++k) {
                         for (const CaveObject &o: placeCaveObjects(SEED, cell + glm::ivec3(k % 3, k / 3 % 3, k / 9) - 1)) {
                             ++objects;
                             counts[b] += o.kind == WANTED[b];
@@ -244,13 +244,13 @@ namespace {
         }
 
         // from other places and in other worlds: always below the ground, in the right kind of cave
-        std::atomic<int32_t> wrong = 0, missing = 0;
+        std::atomic<uint32_t> wrong = 0, missing = 0;
         {
-            std::atomic<int32_t> next = 0;
+            std::atomic<uint32_t> next = 0;
             std::vector<std::jthread> threads;
             for (uint32_t t = 0; t < std::clamp(std::thread::hardware_concurrency(), 1u, 8u); ++t) {
                 threads.emplace_back([&] {
-                    for (int32_t i = next++; i < 96; i = next++) {
+                    for (uint32_t i = next++; i < 96; i = next++) {
                         const auto target = static_cast<CaveBiome>(i % 8);
                         const uint32_t seed = std::array{3806370u, 1337u, 81993u}[i / 8 % 3];
                         const glm::vec2 near = {13480.0f + 5300.0f * static_cast<float>(i / 24), 26200.0f - 7100.0f * static_cast<float>(i / 24)};
@@ -268,16 +268,16 @@ namespace {
                 });
             }
         }
-        std::printf("       96 searches: %d without a result, %d wrong\n", missing.load(), wrong.load());
+        std::printf("       96 searches: %u without a result, %u wrong\n", missing.load(), wrong.load());
         check(missing == 0 && wrong == 0, "the way into the caves leads below the ground, into the right kind");
         for (size_t b = 0; b < WANTED.size(); ++b) {
-            if (counts[b] < 5 || loose[b] > 0) std::printf("       %s: %d wanted, %d loose\n", CAVE_BIOME_NAMES[b], counts[b], loose[b]);
+            if (counts[b] < 5 || loose[b] > 0) std::printf("       %s: %u wanted, %u loose\n", CAVE_BIOME_NAMES[b], counts[b], loose[b]);
         }
         check(std::ranges::count(found, 0) == 0, "every cave biome is found");
         check(std::ranges::count(whole, 0) == 0, "the shares make up 1, most of it where it was found");
-        check(std::ranges::all_of(counts, [](const int32_t n) { return n >= 5; }), "the caves hold what they are made of");
-        check(std::ranges::all_of(loose, [](const int32_t n) { return n == 0; }), "everything in the caves is rooted");
-        std::printf("       %d crystals on the walls around the crystal cave\n", walls[static_cast<size_t>(CaveBiome::CRYSTAL)]);
+        check(std::ranges::all_of(counts, [](const uint32_t n) { return n >= 5; }), "the caves hold what they are made of");
+        check(std::ranges::all_of(loose, [](const uint32_t n) { return n == 0; }), "everything in the caves is rooted");
+        std::printf("       %u crystals on the walls around the crystal cave\n", walls[static_cast<size_t>(CaveBiome::CRYSTAL)]);
         check(walls[static_cast<size_t>(CaveBiome::CRYSTAL)] >= 20, "crystals grow out of the walls");
     }
 
@@ -285,11 +285,11 @@ namespace {
     void testBorders() {
         std::vector<float> widths;
         float largest = 0.0f;
-        for (int32_t line = 0; line < 12; ++line) {
+        for (uint32_t line = 0; line < 12; ++line) {
             const float z = static_cast<float>(line) * 23000.0f - 130000.0f;
             constexpr float STEP = 20.0f;
-            int32_t mixed = 0;
-            for (int32_t i = 0; i < 8000; ++i) {
+            uint32_t mixed = 0;
+            for (uint32_t i = 0; i < 8000; ++i) {
                 const glm::vec2 xz = {static_cast<float>(i) * STEP - 80000.0f, z};
                 const climate::Zone zone = climate::zone_at(xz, 1337);
                 if (zone.blend > 0.0f) {
@@ -317,9 +317,9 @@ namespace {
         constexpr float STEP = 0.25f;
 
         // over the land: how often there is which weather, and that it differs from place to place
-        int32_t moist = 0, dry = 0, clouds = 0, rain = 0, storm = 0, dryBad = 0, differs = 0;
+        uint32_t moist = 0, dry = 0, clouds = 0, rain = 0, storm = 0, dryBad = 0, differs = 0;
         for (const uint32_t seed: {1337u, 3806370u, 7u}) {
-            for (int32_t i = 0; i < 20000; ++i) {
+            for (uint32_t i = 0; i < 20000; ++i) {
                 const glm::vec2 xz = {static_cast<float>(i % 200) * 7100.0f - 700000.0f, static_cast<float>(i / 200) * 13700.0f - 700000.0f};
                 const double time = 137.0 * (i % 97);
                 const float humidity = calc::climate_humidity(xz, seed), level = WeatherCycle::levelAt(xz, time, seed, Weather::CYCLE);
@@ -335,8 +335,8 @@ namespace {
                 }
             }
         }
-        const auto percent = [&](const int32_t count) { return 100.0 * count / moist; };
-        std::printf("       moist land: %.0f %% bad weather, %.0f %% at least rain, %.0f %% storm; %.0f %% differ 20 km away; dry: %d of %d\n",
+        const auto percent = [&](const uint32_t count) { return 100.0 * count / moist; };
+        std::printf("       moist land: %.0f %% bad weather, %.0f %% at least rain, %.0f %% storm; %.0f %% differ 20 km away; dry: %u of %u\n",
                     percent(clouds), percent(rain), percent(storm), percent(differs), dryBad, dry);
         check(percent(clouds) > 25 && percent(clouds) < 55 && percent(storm) > 4 && percent(storm) < 20, "fair weather most of the time, seldom a storm");
         check(percent(differs) > 20, "20 km away the weather may be another one");
@@ -370,7 +370,7 @@ namespace {
             WeatherCycle weather;
             weather.update(0.0f, 0.0, seed, Weather::CYCLE, {});
             float level = weather.getLevel(), sea = weather.getSea();
-            for (int32_t i = 1; i < 8000; ++i) {
+            for (uint32_t i = 1; i < 8000; ++i) {
                 // someone who flies at 100 m/s
                 weather.update(STEP, i * STEP, seed, Weather::CYCLE, {25.0f * static_cast<float>(i), 0.0f});
                 steady = steady && std::abs(weather.getLevel() - level) < 0.02f && std::abs(weather.getSea() - sea) < 0.01f;
@@ -388,7 +388,7 @@ namespace {
         // m between the highest and the lowest water at a place
         const auto range = [](const float depth, const float sea) {
             float low = 0, high = 0;
-            for (int32_t i = 0; i < 2400; ++i) {
+            for (uint32_t i = 0; i < 2400; ++i) {
                 const float y = calc::sea_height({300.0f, -80.0f}, 0.25f * static_cast<float>(i), depth, sea);
                 low = std::min(low, y);
                 high = std::max(high, y);
@@ -404,10 +404,10 @@ namespace {
 
     /** Rivers join instead of crossing each other: only one in some hundred kilometres still does. */
     void testCrossings() {
-        int32_t crossings = 0;
+        uint32_t crossings = 0;
         float length = 0.0f;
         for (const uint32_t seed: {1337u, 3806370u}) {
-            for (int32_t k = 0; k < 9; ++k) {
+            for (uint32_t k = 0; k < 9; ++k) {
                 const glm::ivec2 place = glm::ivec2(k % 3, k / 3) - 1;
                 const glm::vec2 corner = glm::vec2(place) * calc::WATER_TILE;
                 const std::vector<calc::ChannelSegment> &segments = calc::water_tile(place, seed).segments;
@@ -437,7 +437,7 @@ namespace {
                 }
             }
         }
-        std::printf("       %d crossings in %.0f km of rivers\n", crossings, length / 1000.0f);
+        std::printf("       %u crossings in %.0f km of rivers\n", crossings, length / 1000.0f);
         check(static_cast<float>(crossings) * 250000.0f < length, "rivers do not cross");
     }
 
@@ -447,7 +447,7 @@ namespace {
      */
     void testRivers() {
         bool down = true, onward = true, joined = true;
-        int32_t streams = 0, points = 0, dry = 0, fromLakes = 0, hanging = 0, standing = 0, pits = 0;
+        uint32_t streams = 0, points = 0, dry = 0, fromLakes = 0, hanging = 0, standing = 0, pits = 0;
 
         // a doline with a pit below it
         const auto openBelow = [](const glm::vec2 at, const uint32_t seed) {
@@ -492,7 +492,7 @@ namespace {
 
                 // the middle of the piece in the world; behind a lip it may lie in the falling water
                 glm::vec2 at = 0.5f * (segment.from + segment.to);
-                for (int32_t k = 0; k < 6; ++k) at = 0.5f * (segment.from + segment.to) - calc::channel_warp(at, seed);
+                for (uint32_t k = 0; k < 6; ++k) at = 0.5f * (segment.from + segment.to) - calc::channel_warp(at, seed);
                 const float land = calc::base_height_dry(at, seed, &mountain);
                 if (segment.halfWidth.x < 1.6f || land < 1.0f) continue;
                 standing += 0.5f * (segment.level.x + segment.level.y) > land + 3.0f;
@@ -506,7 +506,7 @@ namespace {
                 hanging += !falls && water.kind == calc::InlandWater::RIVER && water.weight > 0.0f && water.level - bed > 4.0f + 0.14f * segment.halfWidth.y;
             }
         }
-        std::printf("       %d streams, %d of them from lakes, %d of %d points dry, at %d the water hangs in the air, at %d it stands above the land\n", streams, fromLakes, dry, points, hanging, standing);
+        std::printf("       %u streams, %u of them from lakes, %u of %u points dry, at %u the water hangs in the air, at %u it stands above the land\n", streams, fromLakes, dry, points, hanging, standing);
         check(streams > 200 && fromLakes > 40, "streams that start in lakes");
         check(down, "no river runs upward");
         check(joined, "a river is not interrupted");
@@ -523,13 +523,13 @@ namespace {
     /** The rivers fall over their steps and have water above and below them. */
     void testWaterfalls() {
         bool found = true, same = true;
-        int32_t falls = 0, wide = 0, wet = 0;
+        uint32_t falls = 0, wide = 0, wet = 0;
         for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
             const auto nearest = nearestWaterfall(seed, {0.0f, 0.0f}, 80000.0f);
             found = found && nearest && findWaterfall(seed, {0.0f, 0.0f}, 1.7f);
             if (!nearest) continue;
             const std::vector<Waterfall> around = waterfallsNear(seed, nearest->lip, 4000.0f);
-            falls += static_cast<int32_t>(around.size());
+            falls += static_cast<uint32_t>(around.size());
             for (const Waterfall &fall: around) {
                 // the search from elsewhere finds the same ones
                 const std::vector<Waterfall> again = waterfallsNear(seed, fall.lip + glm::vec2(310.0f, -170.0f), 360.0f);
@@ -543,7 +543,7 @@ namespace {
                 wet += above.height < fall.upper && below.height < fall.lower && std::abs(above.water.level - below.water.level) > 0.9f * fall.drop();
             }
         }
-        std::printf("       %d waterfalls around the nearest ones, %d of %d with water above and below\n", falls, wet, wide);
+        std::printf("       %u waterfalls around the nearest ones, %u of %u with water above and below\n", falls, wet, wide);
         check(found, "every seed has a waterfall and a place to look at it");
         check(same, "a waterfall does not depend on where the search starts");
         check(wide > 10 && wet * 10 > wide * 8, "water above and below the falls");
@@ -556,13 +556,13 @@ namespace {
         size_t beasts = 0, birds = 0, fish = 0;
         bool placed = true, sorted = true, bounded = true;
         double slowest = 0, sum = 0;
-        int32_t updates = 0;
+        uint32_t updates = 0;
 
         // tundra, temperate forest, reef, savanna
         for (const glm::vec2 place: {glm::vec2(97685.0f, -56451.0f), glm::vec2(142248.0f, -63971.0f), glm::vec2(151292.0f, -30633.0f), glm::vec2(132214.0f, 64475.0f)}) {
             Wildlife wildlife;
             const glm::dvec3 camera = {place.x, calc::surface_height(place.x, place.y, SEED) + 2.0, place.y};
-            for (int32_t i = 0; i < 1800; ++i) {
+            for (uint32_t i = 0; i < 1800; ++i) {
                 // as long as a frame: the groups are born in the background
                 if (i < 220) std::this_thread::sleep_for(std::chrono::milliseconds(12));
                 const auto start = std::chrono::steady_clock::now();
@@ -589,18 +589,18 @@ namespace {
                         const auto above = static_cast<float>(animal.at.y - ground);
                         bounded = bounded && std::isfinite(animal.at.x + animal.yaw + animal.roll + animal.phase) && animal.effort >= 0.0f && animal.effort <= 1.0f;
                         const bool swims = animal.kind == AnimalKind::BIRD ? above > 3.0f : above > -0.5f && animal.at.y < -0.5;
-                        if (!swims) std::printf("       kind %d is %.2f m above the ground at %.2f m\n", static_cast<int32_t>(animal.kind), above, animal.at.y);
+                        if (!swims) std::printf("       kind %u is %.2f m above the ground at %.2f m\n", static_cast<uint32_t>(animal.kind), above, animal.at.y);
                         placed = placed && swims;
                     }
                 }
             }
             const auto &animals = wildlife.getAnimals();
             const auto count = [&](const AnimalKind kind) { return static_cast<size_t>(std::ranges::count(animals, kind, &Animal::kind)); };
-            std::array<int32_t, MAMMALS> kinds = {};
+            std::array<uint32_t, MAMMALS> kinds = {};
             for (const Beast &beast: wildlife.getHerds().getBeasts()) ++kinds[static_cast<size_t>(beast.mammal)];
             std::printf("       at %.0f, %.0f:", place.x, place.y);
             for (size_t i = 0; i < MAMMALS; ++i) {
-                if (kinds[i] > 0) std::printf(" %d %s", kinds[i], planOf(static_cast<Mammal>(i)).name.data());
+                if (kinds[i] > 0) std::printf(" %u %s", kinds[i], planOf(static_cast<Mammal>(i)).name.data());
             }
             std::printf("\n");
             beasts += wildlife.getHerds().getBeasts().size();
@@ -621,7 +621,7 @@ namespace {
         Herds herds;
         glm::dvec3 camera = {97685.0, 0.0, -56451.0};
         camera.y = calc::surface_height(97685.0f, -56451.0f, SEED) + 1.7;
-        for (int32_t i = 0; i < 250; ++i) {
+        for (uint32_t i = 0; i < 250; ++i) {
             herds.update(FRAME, SEED, {.camera = camera});
             std::this_thread::sleep_for(std::chrono::milliseconds(8));
         }
@@ -640,7 +640,7 @@ namespace {
         const glm::dvec3 beside = one.at + glm::dvec3(12.0, 1.7, 0.0);
         const double before = nearest(beside);
         size_t steps = 0, cries = 0;
-        for (int32_t i = 0; i < 150; ++i) {
+        for (uint32_t i = 0; i < 150; ++i) {
             herds.update(FRAME, SEED, {.camera = beside, .speed = 9.0f});
             steps += herds.getFootfalls().size();
             cries += herds.getCries().size();
@@ -663,7 +663,7 @@ namespace {
                 float slip = 0, hangs = 0;
                 constexpr float STEP = 1.0f / 200.0f;
                 const GaitPlan used = MammalRig::gaitAt(plan, gait.speed);
-                for (int32_t k = 0; k < 200; ++k) {
+                for (uint32_t k = 0; k < 200; ++k) {
                     const float phase = STEP * static_cast<float>(k);
                     const MammalRig::Pose now = rig.pose({.phase = phase, .speed = gait.speed}, &strain), next = rig.pose({.phase = phase + STEP, .speed = gait.speed});
                     for (const bool hind: {false, true}) {
@@ -701,7 +701,7 @@ namespace {
         const auto stepsAt = [](const double speed, const double interval) {
             Footsteps walker;
             int32_t steps = 0, lefts = 0, heard = 0;
-            for (int32_t i = 0; i < 600; ++i) {
+            for (uint32_t i = 0; i < 600; ++i) {
                 if (const auto step = walker.update({0.0, 0.0, speed * FRAME * i}, 1.0f, true, interval, FRAME)) {
                     ++steps;
                     heard += step->heard ? 1 : 0;
@@ -757,7 +757,7 @@ namespace {
 
         WalkMotion motion;
         double highest = 0, rest = 0;
-        for (int32_t i = 0; i < 600; ++i) {
+        for (uint32_t i = 0; i < 600; ++i) {
             const bool walking = i < 300;
             const WalkMotion::Sway sway = motion.sway(2.0 * i / 60.0, walking ? WALK_SPEED : 0.0f, true, 1.0f, 0.7f, 1.0f / 60.0f);
             highest = std::max(highest, glm::length(sway.offset));
@@ -770,10 +770,10 @@ namespace {
         constexpr uint32_t SEED = 1337;
         const glm::dvec3 camera = {1000.0, 100.0, -4000.0};
         Lightning storm, shower;
-        int32_t strikes = 0;
+        uint32_t strikes = 0;
         bool placed = true, bounded = true;
         double last = -1.0;
-        for (int32_t step = 0; step < 60000; ++step) {
+        for (uint32_t step = 0; step < 60000; ++step) {
             const double time = 0.02 * step;
             storm.update(0.02f, time, SEED, [](glm::vec2) { return 1.0f; }, camera);
             shower.update(0.02f, time, SEED, [](glm::vec2) { return 0.5f; }, camera);
@@ -787,7 +787,7 @@ namespace {
             const float light = storm.brightness(time);
             bounded = bounded && light >= 0.0f && light <= 1.0f && storm.ambient(time, camera) <= light && storm.ambient(time, {camera.x, 6000.0, camera.z}) == 0.0f;
         }
-        std::printf("       %d strikes in 20 minutes of storm\n", strikes);
+        std::printf("       %u strikes in 20 minutes of storm\n", strikes);
         check(strikes > 80 && strikes < 300, "a storm strikes every few seconds");
         check(!shower.getStrike(), "no lightning in a mere shower");
         check(placed, "strikes stay within their distance and above the sea");
@@ -798,28 +798,28 @@ namespace {
         const auto peak = findHighestPeak(SEED, {0.0f, 0.0f}, 1.7f);
         Lightning high;
         bool low = peak.has_value();
-        int32_t bolts = 0;
-        for (int32_t step = 0; step < 20000 && peak; ++step) {
+        uint32_t bolts = 0;
+        for (uint32_t step = 0; step < 20000 && peak; ++step) {
             high.update(0.05f, 0.05 * step, SEED, [](glm::vec2) { return 1.0f; }, peak->eye);
             const auto &strike = high.getStrike();
             if (!strike || strike->start != 0.05 * step) continue;
             low = low && strike->foot.y <= strike->clouds;
             ++bolts;
         }
-        std::printf("       %d strikes around a peak of %.0f m\n", bolts, peak ? peak->eye.y : 0.0);
+        std::printf("       %u strikes around a peak of %.0f m\n", bolts, peak ? peak->eye.y : 0.0);
         check(low, "no lightning strikes a summit within or above the clouds");
     }
 
     void testSmoke() {
         constexpr uint32_t SEED = 1337;
-        int32_t smoke = 0, steam = 0;
+        uint32_t smoke = 0, steam = 0;
         bool molten = true, same = true;
 
         // the last two: volcanoes whose lava runs into the sea
-        std::vector<int32_t> steamAt;
+        std::vector<uint32_t> steamAt;
         for (const glm::vec2 place: {glm::vec2(360688.0f, 579828.0f), glm::vec2(866871.0f, -107388.0f), glm::vec2(1101881.0f, 294247.0f)}) {
             const std::vector<SmokePlume> plumes = smokePlumesNear(SEED, place, 16000.0f, 20);
-            const int32_t before = steam;
+            const uint32_t before = steam;
             const std::vector<SmokePlume> again = smokePlumesNear(SEED, place + glm::vec2(900.0f, -700.0f), 20000.0f, 40);
             for (const SmokePlume &plume: plumes) {
                 const glm::vec2 xz = {plume.vent.x, plume.vent.z};
@@ -831,7 +831,7 @@ namespace {
             }
             steamAt.push_back(steam - before);
         }
-        std::printf("       %d plumes of smoke, %d of steam\n", smoke, steam);
+        std::printf("       %u plumes of smoke, %u of steam\n", smoke, steam);
         check(smoke >= 4 && steamAt[1] > 0 && steamAt[2] > 0, "craters with lava smoke, lava in the sea steams");
         check(molten, "every plume rises from lava");
         check(same, "a plume does not depend on where the search starts");
@@ -848,7 +848,7 @@ namespace {
     /** Beaches and reefs end in shallow water, all of the deep sea is ocean. */
     void testSeas() {
         constexpr uint32_t SEED = 1337;
-        int32_t deep = 0, wrong = 0, reefs = 0;
+        uint32_t deep = 0, wrong = 0, reefs = 0;
         for (int32_t i = 0; i < 160 * 160; ++i) {
             const glm::vec2 xz = {static_cast<float>(i % 160 - 80) * 9011.0f, static_cast<float>(i / 160 - 80) * 9011.0f};
             float mountain;
@@ -858,14 +858,14 @@ namespace {
             wrong += height < -climate::DEEP_WATER && (there.primary != Biome::OCEAN || there.blend > 0.0f);
             reefs += height < -1.0f && there.primary == Biome::CORAL_COAST;
         }
-        std::printf("       %d places in the deep sea, %d of them a coast; %d reefs\n", deep, wrong, reefs);
+        std::printf("       %u places in the deep sea, %u of them a coast; %u reefs\n", deep, wrong, reefs);
         check(deep > 1000 && wrong == 0, "the deep sea is no coast");
         check(reefs > 5, "there are reefs in shallow water");
     }
 
     /** Every step of the rivers in the net has falling water: none is cut away by the valley of another river. */
     void testLips() {
-        int32_t lips = 0, swallowed = 0, missing = 0;
+        uint32_t lips = 0, swallowed = 0, missing = 0;
 
         // the first one: rivers beside deep valleys
         const std::array<std::pair<uint32_t, glm::vec2>, 5> places = {
@@ -897,7 +897,7 @@ namespace {
                 missing += !falling && !lost;
             }
         }
-        std::printf("       %d steps of rivers, %d without falling water, %d in the bed of a lower river\n", lips, missing, swallowed);
+        std::printf("       %u steps of rivers, %u without falling water, %u in the bed of a lower river\n", lips, missing, swallowed);
         check(lips > 200 && missing * 100 < lips && swallowed * 50 < lips, "falling water at the steps of the rivers");
     }
 
@@ -939,7 +939,7 @@ namespace {
     /** The entrances of the teleport menu: a way of 150 m into the rock, below a wall that leans out in many places. */
     void testCliffs() {
         bool found = true, open = true;
-        int32_t steep = 0, leaning = 0;
+        uint32_t steep = 0, leaning = 0;
         for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
             const auto spot = findCaveMouth(seed, {0.0f, 0.0f}, 1.7f);
             found = found && spot;
@@ -969,7 +969,7 @@ namespace {
                 }
             }
         }
-        std::printf("       %d of %d crossings of the walls lean out\n", leaning, steep);
+        std::printf("       %u of %u crossings of the walls lean out\n", leaning, steep);
         check(found, "every seed has a cave entrance");
         check(open, "the way into the caves is open");
         check(leaning > 100, "cliffs lean out beyond 90 degrees");
@@ -989,7 +989,7 @@ namespace {
             tall = tall && top - foot > 650.0f;
 
             // the surface in the steps of the wall: area of the faces by their slope
-            int32_t steep = 0, leaning = 0, faces = 0;
+            uint32_t steep = 0, leaning = 0, faces = 0;
             constexpr float E = 2.0f;
             for (float across = -300.0f; across <= 300.0f; across += 30.0f) {
                 for (float y = foot + 0.25f * (top - foot); y < top - 0.1f * (top - foot); y += 9.0f) {
@@ -1010,7 +1010,7 @@ namespace {
                     }
                 }
             }
-            std::printf("       seed %u: %.0f m, %d of %d places on the face at 60 degrees or more, %d lean out\n", seed, top - foot, steep, faces, leaning);
+            std::printf("       seed %u: %.0f m, %u of %u places on the face at 60 degrees or more, %u lean out\n", seed, top - foot, steep, faces, leaning);
             rock = rock && steep > 0.8f * static_cast<float>(faces) && leaning > faces / 20;
         }
         check(found, "every seed has a rock wall");
@@ -1020,7 +1020,7 @@ namespace {
         // the lines of the walls cannot close: they are crossed in one direction only
         bool open = true;
         for (const uint32_t seed: {1337u, 3806370u, 1u, 7u}) {
-            for (int32_t i = 0; i < 40; ++i) {
+            for (uint32_t i = 0; i < 40; ++i) {
                 const float a = 0.7853982f * static_cast<float>(i % 8);
                 const glm::vec2 ahead = {std::cos(a), std::sin(a)};
                 const glm::vec2 from = glm::vec2(-ahead.y, ahead.x) * (static_cast<float>(i) - 20.0f) * 9000.0f;
@@ -1032,7 +1032,7 @@ namespace {
         check(open, "no rock wall runs around a tower");
 
         // points on the faces of the walls, by the eighth of the compass they look to
-        std::array<int32_t, 8> facing = {};
+        std::array<uint32_t, 8> facing = {};
         for (int32_t i = 0; i < 300 * 300; ++i) {
             const glm::vec2 xz = glm::vec2(i % 300 - 150, i / 300 - 150) * 1500.0f;
             const calc::DryLand land = calc::dry_land(xz, calc::continent(xz, 1337), 1337);
@@ -1041,7 +1041,7 @@ namespace {
             ++facing[static_cast<int32_t>(std::floor(std::atan2(inward.y, inward.x) / 0.7853982f)) & 7];
         }
         const auto [fewest, most] = std::ranges::minmax(facing);
-        std::printf("       faces of the walls by direction: %d to %d in every eighth\n", fewest, most);
+        std::printf("       faces of the walls by direction: %u to %u in every eighth\n", fewest, most);
         check(fewest > 0 && most < 6 * fewest, "the rock walls face all directions");
     }
 
@@ -1058,7 +1058,7 @@ namespace {
 
     /** Whoever falls into a pit lands on rock, however deep it is. */
     void testPits() {
-        int32_t pits = 0, deep = 0, hanging = 0;
+        uint32_t pits = 0, deep = 0, hanging = 0;
         for (int32_t i = 0; i < 90000; ++i) {
             const glm::vec2 xz = (glm::vec2(-1600 + i % 300, -700 + i / 300) + 0.5f) * calc::KARST_CELL;
             calc::Doline dl;
@@ -1071,7 +1071,7 @@ namespace {
                 hanging += !calc::is_solid(column, ground - 0.1f, 1337);
             }
         }
-        std::printf("       %d open pits, %d of them deeper than 85 m, %d with a floor of air\n", pits, deep, hanging);
+        std::printf("       %u open pits, %u of them deeper than 85 m, %u with a floor of air\n", pits, deep, hanging);
         check(deep > 10 && hanging == 0, "the floor of a pit is rock");
     }
 
@@ -1126,7 +1126,7 @@ namespace {
 
     /** Every stone of the ruins stands in the ground, lies on it, or rests on the standing ones; no tree among them. */
     void testRuins() {
-        int32_t sites = 0;
+        uint32_t sites = 0;
         size_t stones = 0;
         bool grounded = true, clear = true;
         for (int32_t x = -12; x < 12; ++x) {
@@ -1151,7 +1151,7 @@ namespace {
                 }
             }
         }
-        std::printf("       %d sites in 576 grid cells, %zu stones\n", sites, stones);
+        std::printf("       %u sites in 576 grid cells, %zu stones\n", sites, stones);
         check(sites > 0 && stones > 0, "there are ruins");
         check(grounded, "the stones of the ruins touch the ground or lie on the others");
         check(clear, "no trees in the ruins");
@@ -1240,7 +1240,7 @@ namespace {
         // a call is no row of the same notes
         bool alive = true;
         audio::Noise form(77);
-        for (int32_t i = 0; i < 40; ++i) {
+        for (uint32_t i = 0; i < 40; ++i) {
             const audio::Throat throat({.least = 3, .most = 8}, {}, form, 1.0f, 10.0f);
             const std::vector<audio::Throat::Note> &notes = throat.getNotes();
             for (size_t k = 1; k < notes.size(); ++k) {
@@ -1270,9 +1270,9 @@ namespace {
         // from the sea to the land: somewhere between lies the shore
         const glm::vec2 water = {151292.0f, -30633.0f};
         float surf = 0;
-        for (int32_t i = 0; i < 160; ++i) surf = std::max(surf, glm::length(SoundDirector::look(SEED, water + glm::vec2(25.0f * static_cast<float>(i), 0.0f)).surf));
+        for (uint32_t i = 0; i < 160; ++i) surf = std::max(surf, glm::length(SoundDirector::look(SEED, water + glm::vec2(25.0f * static_cast<float>(i), 0.0f)).surf));
         const auto started = std::chrono::steady_clock::now();
-        for (int32_t i = 0; i < 50; ++i) SoundDirector::look(SEED, water + glm::vec2(0.0f, 40.0f * static_cast<float>(i)));
+        for (uint32_t i = 0; i < 50; ++i) SoundDirector::look(SEED, water + glm::vec2(0.0f, 40.0f * static_cast<float>(i)));
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() / 50.0;
         std::printf("       waterfall %.2f, 5 km away %.2f, loudest shore %.2f, %.2f ms per look\n", loud, gone, surf, ms);
         check(loud > 0.3f && gone < loud, "a waterfall is loud beside it");
@@ -1317,6 +1317,6 @@ int main(const int32_t argc, const char *const *argv) {
                                   testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing, testTexts};
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
-    std::printf("%d failed\n", failures);
+    std::printf("%u failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

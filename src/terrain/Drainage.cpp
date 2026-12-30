@@ -139,7 +139,7 @@ namespace merutilm::biome::calc {
         /** The lowest ground on the shore of a lake. */
         float rimOf(const glm::vec2 centre, const float radius, const uint32_t seed) {
             float rim = 1e9f;
-            for (int32_t k = 0; k < 8; ++k) {
+            for (uint32_t k = 0; k < 8; ++k) {
                 const float a = 0.7853982f * static_cast<float>(k);
                 rim = std::min(rim, groundAt(centre + 1.2f * radius * glm::vec2(std::cos(a), std::sin(a)), seed));
             }
@@ -149,7 +149,7 @@ namespace merutilm::biome::calc {
         /** The lake whose middle lies in a square of nodes. */
         std::optional<Lake> lakeIn(const glm::ivec2 square, const uint32_t seed) {
             const glm::vec2 corner = glm::vec2(square) * NODE_SPACING;
-            for (int32_t k = 0; k < 4; ++k) {
+            for (uint32_t k = 0; k < 4; ++k) {
                 glm::vec2 centre;
                 float radius;
                 const glm::ivec2 cell = glm::ivec2(glm::floor((corner + NODE_SPACING * glm::vec2(k % 2, k / 2)) / LAKE_CELL));
@@ -195,9 +195,9 @@ namespace merutilm::biome::calc {
                     node = {.xz = lake->centre, .height = lake->level, .lake = lake->radius};
                 } else {
                     // the lowest of some points: the nodes lie in the valleys
-                    constexpr int32_t TRIES = 4;
+                    constexpr uint32_t TRIES = 4;
                     node.height = 1e9f;
-                    for (int32_t k = 0; k < TRIES; ++k) {
+                    for (uint32_t k = 0; k < TRIES; ++k) {
                         const uint32_t h = hash_lattice({square.x, 21 + k, square.y}, seed + 181u);
                         const glm::vec2 shift = glm::vec2(static_cast<float>(h & 255u), static_cast<float>((h >> 8) & 255u)) / 255.0f;
                         const glm::vec2 xz = (glm::vec2(square) + 0.22f + 0.56f * shift) * NODE_SPACING;
@@ -275,7 +275,7 @@ namespace merutilm::biome::calc {
         std::vector<glm::ivec2> wayOut(const Around<Node> &nodes, const glm::ivec2 hollow) {
             struct Visit {
                 float highest;
-                int32_t steps;
+                uint32_t steps;
                 glm::ivec2 at;
                 glm::ivec2 from;
             };
@@ -318,7 +318,7 @@ namespace merutilm::biome::calc {
         PerNode<Flow> makeFlows(const glm::ivec2 tile, const uint32_t seed) {
             const Around nodes(tile, seed, nodesOf);
             PerNode<Flow> flows;
-            for (int32_t i = 0; i < TILE_NODES * TILE_NODES; ++i) {
+            for (uint32_t i = 0; i < TILE_NODES * TILE_NODES; ++i) {
                 const glm::ivec2 at = {i % TILE_NODES, i / TILE_NODES};
                 flows[i] = {.next = nodes[at].height < 0.0f ? glm::ivec2(0) : downhill(nodes, at), .level = ownLevel(nodes[at])};
             }
@@ -361,7 +361,7 @@ namespace merutilm::biome::calc {
                     glm::ivec2 at = {x, z};
                     const float rain = nodes[at].rain;
                     bool runs = rain > 0.0f;
-                    for (int32_t step = 0; step <= COLLECT && runs; ++step) {
+                    for (uint32_t step = 0; step <= COLLECT && runs; ++step) {
                         if (inWindow(at, 0)) water[at.y * TILE_NODES + at.x] += rain;
                         const glm::ivec2 next = flows[at].next;
                         at += next;
@@ -419,12 +419,12 @@ namespace merutilm::biome::calc {
             for (size_t i = 1; i + 1 < points.size(); ++i) points[i] = 0.25f * sharp[i - 1] + 0.5f * sharp[i] + 0.25f * sharp[i + 1];
 
             // round
-            constexpr int32_t PIECES = 3;
+            constexpr uint32_t PIECES = 3;
             std::vector<glm::vec2> line;
             for (size_t i = 0; i + 1 < points.size(); ++i) {
                 const glm::vec2 b = points[i], c = points[i + 1];
                 const glm::vec2 a = i == 0 ? b : points[i - 1], d = i + 2 < points.size() ? points[i + 2] : c;
-                for (int32_t k = 0; k < PIECES; ++k) {
+                for (uint32_t k = 0; k < PIECES; ++k) {
                     const float u = static_cast<float>(k) / PIECES;
                     line.push_back(0.5f * (2.0f * b + (c - a) * u + (2.0f * a - 5.0f * b + 4.0f * c - d) * u * u + (3.0f * b - a - 3.0f * c + d) * u * u * u));
                 }
@@ -578,7 +578,7 @@ namespace merutilm::biome::calc {
             [[nodiscard]] float cutLevel(const glm::ivec2 at) const {
                 // m, the deepest cut
                 constexpr float DEEPEST = 30.0f;
-                constexpr int32_t POINTS = 16;
+                constexpr uint32_t POINTS = 16;
                 const Node &node = nodes[at];
                 const Flow &flow = flows[at];
                 if (node.lake > 0.0f || node.height < 0.0f || flow.next == glm::ivec2(0)) return flow.level;
@@ -586,7 +586,7 @@ namespace merutilm::biome::calc {
                 for (const glm::ivec2 side: SIDES) {
                     if (!carries(at + side) || flows[at + side].next != -side) continue;
                     const Way &way = wayFrom(at + side);
-                    for (int32_t k = 1; k < POINTS; ++k) {
+                    for (uint32_t k = 1; k < POINTS; ++k) {
                         const float s = way.length() * static_cast<float>(k) / POINTS;
                         wanted = std::min(wanted, groundAt(way.pointAt(s), seed) - 1.5f - LEAST_SLOPE * (way.length() - s));
                     }
@@ -759,10 +759,10 @@ namespace merutilm::biome::calc {
             const glm::ivec2 to = at + net.flows[at].next;
             const Node &from = net.nodes[at], &next = net.nodes[to];
             Laid out = {.way = net.wayFrom(at)};
-            constexpr int32_t GROUND_STEPS = 48;
+            constexpr uint32_t GROUND_STEPS = 48;
             std::vector<float> coarse(GROUND_STEPS + 1);
             const auto survey = [&] {
-                for (int32_t i = 0; i <= GROUND_STEPS; ++i) coarse[i] = groundAt(out.way.pointAt(out.way.length() * static_cast<float>(i) / GROUND_STEPS), seed);
+                for (uint32_t i = 0; i <= GROUND_STEPS; ++i) coarse[i] = groundAt(out.way.pointAt(out.way.length() * static_cast<float>(i) / GROUND_STEPS), seed);
             };
             survey();
 
@@ -779,7 +779,7 @@ namespace merutilm::biome::calc {
                 out.half1 = 1.1f * out.half0;
                 const Way whole = out.way;
                 const auto lowest = [&](const float s) {
-                    const auto steps = static_cast<int32_t>(std::ceil(s / whole.length() * GROUND_STEPS));
+                    const auto steps = static_cast<uint32_t>(std::ceil(s / whole.length() * GROUND_STEPS));
                     return std::min(source, *std::min_element(coarse.begin(), coarse.begin() + std::min(steps, GROUND_STEPS) + 1));
                 };
 
@@ -798,12 +798,12 @@ namespace merutilm::biome::calc {
                 river.land = coarse.back();
             }
             const float length = out.way.length(), first = std::max(source, last);
-            const int32_t steps = static_cast<int32_t>(std::ceil(length / 8.0f));
+            const uint32_t steps = static_cast<uint32_t>(std::ceil(length / 8.0f));
             std::vector<float> ground(steps + 1);
             out.shore = length;
-            for (int32_t i = 0; i <= steps; ++i) {
+            for (uint32_t i = 0; i <= steps; ++i) {
                 const float s = length * static_cast<float>(i) / static_cast<float>(steps), u = s / length * GROUND_STEPS;
-                const int32_t k = std::min(static_cast<int32_t>(u), GROUND_STEPS - 1);
+                const uint32_t k = std::min(static_cast<uint32_t>(u), GROUND_STEPS - 1);
                 ground[i] = glm::mix(coarse[k], coarse[k + 1], u - static_cast<float>(k));
                 if (start && s < 1.45f * start->radius) ground[i] = std::max(ground[i], first + 2.0f);
                 if (ground[i] < -3.0f) out.shore = std::min(out.shore, s);
@@ -869,7 +869,7 @@ namespace merutilm::biome::calc {
             const Net net(tile, seed);
             Course course;
             LaidChannels known;
-            for (int32_t i = 0; i < TILE_NODES * TILE_NODES; ++i) {
+            for (uint32_t i = 0; i < TILE_NODES * TILE_NODES; ++i) {
                 const glm::ivec2 at = {i % TILE_NODES, i / TILE_NODES};
                 const std::optional<Lake> lake = net.lakeAt(at);
                 if (lake) course.lakes.push_back(*lake);
@@ -894,7 +894,7 @@ namespace merutilm::biome::calc {
             if (!lock) return;
             const auto around = [&](const int32_t reach, const auto &work) {
                 const int32_t side = 2 * reach + 1;
-                inParallel(side * side, allWorkers(), [&](const int32_t k) { work(tile + glm::ivec2(k % side, k / side) - reach); });
+                inParallel(static_cast<uint32_t>(side * side), allWorkers(), [&](const uint32_t k) { work(tile + glm::ivec2(k % side, k / side) - reach); });
             };
             around(4, [seed](const glm::ivec2 at) { nodesOf(at, seed); });
             around(3, [seed](const glm::ivec2 at) { flowsOf(at, seed); });
@@ -928,7 +928,7 @@ namespace merutilm::biome::calc {
                     }
                 }
             }
-            for (int32_t i = 0; i < TILE_BINS * TILE_BINS; ++i) {
+            for (uint32_t i = 0; i < TILE_BINS * TILE_BINS; ++i) {
                 const glm::vec2 lo = corner + glm::vec2(i % TILE_BINS, i / TILE_BINS) * WATER_BIN;
                 WaterTile::Bin bin = {.firstChannel = static_cast<uint32_t>(out.channelList.size()), .firstLake = static_cast<uint32_t>(out.lakeList.size())};
                 for (uint32_t k = 0; k < out.segments.size(); ++k) {

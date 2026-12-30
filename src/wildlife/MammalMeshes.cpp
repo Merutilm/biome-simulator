@@ -51,14 +51,14 @@ namespace merutilm::biome {
         }
 
         /** The bones of each point of a skin, evened out over its neighbours so that it bends without folds. */
-        std::vector<FleshField::Weights> bonesOf(const FleshField &field, const SkinMesh &skin, const int32_t rounds) {
+        std::vector<FleshField::Weights> bonesOf(const FleshField &field, const SkinMesh &skin, const uint32_t rounds) {
             using Shares = std::array<float, BONES>;
             std::vector<Shares> all(skin.points.size(), Shares{});
             for (size_t i = 0; i < all.size(); ++i) {
                 const FleshField::Weights weights = field.weights(skin.points[i]);
                 for (size_t k = 0; k < 4; ++k) all[i][weights.bones[k]] += weights.shares[k];
             }
-            for (int32_t round = 0; round < rounds; ++round) {
+            for (uint32_t round = 0; round < rounds; ++round) {
                 std::vector<Shares> sums = all;
                 std::vector<float> counts(all.size(), 1.0f);
                 for (const glm::uvec3 &face: skin.triangles) {
@@ -220,12 +220,12 @@ namespace merutilm::biome {
 
                         // it lies on the shoulder, never in it
                         const float free = 0.085f * std::min(4.0f * v, 1.0f) - 0.045f;
-                        for (int32_t step = 0; step < 12; ++step) p.x += std::max(free - field.distance(p), 0.0f);
+                        for (uint32_t step = 0; step < 12; ++step) p.x += std::max(free - field.distance(p), 0.0f);
                         of(i, k) = p;
                         least[static_cast<size_t>(i * columns + k)] = p.x;
                     }
                 }
-                for (int32_t round = 0; round < 12; ++round) {
+                for (uint32_t round = 0; round < 12; ++round) {
                     const std::vector<glm::vec3> before = net;
                     for (int32_t i = 0; i < rows; ++i) {
                         for (int32_t k = 1; k + 1 < columns; ++k) {
@@ -340,15 +340,15 @@ namespace merutilm::biome {
 
         for (const bool hind: {false, true}) {
             const LegPlan &leg = hind ? plan.hind : plan.fore;
-            const auto count = static_cast<int32_t>(leg.joints.size());
+            const auto count = static_cast<uint32_t>(leg.joints.size());
             Flesh strand = {.nodes = {}, .blend = 0.055f * size};
 
             // the shoulder and the thigh melt into the trunk
             Flesh root = {.nodes = {}, .blend = (hind ? 0.11f : 0.17f) * size};
             const Bone first = hind ? Bone::FEMUR : Bone::SCAPULA;
-            for (int32_t i = 0; i + 1 < count; ++i) {
+            for (uint32_t i = 0; i + 1 < count; ++i) {
                 const LegPlan::Joint &joint = leg.joints[i];
-                const auto own = static_cast<Bone>(static_cast<int32_t>(first) + i);
+                const auto own = static_cast<Bone>(static_cast<uint32_t>(first) + i);
                 if (i <= 1) root.nodes.push_back({joint.at, joint.wide, joint.high, own});
                 if (i > 0) strand.nodes.push_back({joint.at, joint.wide, joint.high, own});
                 if (joint.middle.x > 0.0f) strand.nodes.push_back({0.5f * (joint.at + leg.joints[i + 1].at), joint.middle.x, joint.middle.y, own});
@@ -366,7 +366,7 @@ namespace merutilm::biome {
                 out.push_back({{{ankle.at, ankle.wide, ankle.high, bone}, {{toe.at.x, 0.02f * size, middle}, wide, 0.5f * long_, bone}, {{toe.at.x, -0.05f * size, middle}, wide, 0.5f * long_, bone}}, 0.04f * size});
                 continue;
             }
-            for (int32_t k = 0; k < plan.toes; ++k) {
+            for (uint32_t k = 0; k < plan.toes; ++k) {
                 const float side = plan.toes == 1 ? 0.0f : 2.0f * static_cast<float>(k) / static_cast<float>(plan.toes - 1) - 1.0f;
                 const float own = plan.toes == 2 ? 0.50f * wide : 0.34f * wide, x = side * (wide - own);
                 const float high = plan.toeHigh * (plan.toes == 2 ? 0.34f : 0.24f) * long_;
@@ -408,7 +408,7 @@ namespace merutilm::biome {
         for (size_t detail = 0; detail < DETAILS; ++detail) {
             skin = skin.simplified(TRIANGLES[detail]);
             Body &body = bodies[detail];
-            constexpr std::array<int32_t, DETAILS> ROUNDS = {15, 7, 3, 1};
+            constexpr std::array<uint32_t, DETAILS> ROUNDS = {15, 7, 3, 1};
             const std::vector<FleshField::Weights> bones = bonesOf(field, skin, ROUNDS[detail]);
             for (size_t i = 0; i < skin.points.size(); ++i) {
                 const glm::vec3 at = field.onSkin(skin.points[i]), normal = field.normal(at);

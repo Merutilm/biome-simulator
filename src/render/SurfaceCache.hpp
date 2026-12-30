@@ -30,14 +30,14 @@ namespace merutilm::biome {
     public:
         static constexpr int32_t SIZE = 512;  // SURFACE_SIZE
         static constexpr int32_t LEVELS = 11; // SURFACE_LEVELS: texels of 1, 2, 4 .. 1024 m
-        static constexpr int32_t CLOUD_LEVELS = 2;
+        static constexpr uint32_t CLOUD_LEVELS = 2;
 
         // layers behind the cloud shadow: wetness of the ground and rain, texels of RAIN_TEXEL (surface_cache.glsl)
-        static constexpr int32_t RAIN_LAYERS = 2;
+        static constexpr uint32_t RAIN_LAYERS = 2;
 
         // FAR_SHADOW_LAYER: the shadow of the mountains beyond the chunks
-        static constexpr int32_t FAR_SHADOW_LAYERS = 1;
-        static constexpr int32_t SHADOW_LAYERS = CLOUD_LEVELS + RAIN_LAYERS + FAR_SHADOW_LAYERS;
+        static constexpr uint32_t FAR_SHADOW_LAYERS = 1;
+        static constexpr uint32_t SHADOW_LAYERS = CLOUD_LEVELS + RAIN_LAYERS + FAR_SHADOW_LAYERS;
         static constexpr int32_t CLOUD_ROWS = 32; // rows of the cloud shadow per frame
 
     private:
@@ -45,7 +45,7 @@ namespace merutilm::biome {
         vkh::ImageContext heights{};
 
         // LEVELS layers of the climate, as many of the biome zones and of the rivers
-        static constexpr int32_t CLIMATE_LAYERS = 3 * LEVELS;
+        static constexpr uint32_t CLIMATE_LAYERS = 3 * LEVELS;
         vkh::ImageContext climate{};
         vkh::ImageContext cloudShadow{};
         std::array<glm::ivec2, LEVELS> origins = {}; // world texel of the corner of each level

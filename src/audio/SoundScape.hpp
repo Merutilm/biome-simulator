@@ -97,12 +97,12 @@ namespace merutilm::biome::audio {
 
             // songs: s of a note, and notes of silence between two verses
             float pace = 0.115f;
-            int32_t rests = 1;
+            uint32_t rests = 1;
 
             // thunder: start and weight of its claps; songs: pitch (Hz) and bend of the notes
             std::array<float, 10> starts = {};
             std::array<float, 10> weights = {};
-            int32_t parts = 0;
+            uint32_t parts = 0;
 
             // of animals that call
             Throat throat = {};

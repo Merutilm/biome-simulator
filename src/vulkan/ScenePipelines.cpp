@@ -234,8 +234,8 @@ namespace merutilm::biome {
     namespace {
         /** Whether a box (m, relative to the camera) lies outside one of the sides of the picture. */
         bool outsidePicture(const ScenePush &scene, const glm::vec3 low, const glm::vec3 high) {
-            std::array<int32_t, 5> beyond = {};
-            for (int32_t i = 0; i < 8; ++i) {
+            std::array<uint32_t, 5> beyond = {};
+            for (uint32_t i = 0; i < 8; ++i) {
                 const glm::vec4 p = scene.viewProj * glm::vec4(i & 1 ? high.x : low.x, i & 4 ? high.y : low.y, i & 2 ? high.z : low.z, 1.0f);
                 beyond[0] += p.x > p.w;
                 beyond[1] += p.x < -p.w;

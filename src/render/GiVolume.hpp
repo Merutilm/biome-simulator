@@ -22,7 +22,7 @@ namespace merutilm::biome {
      */
     class GiVolume {
     public:
-        static constexpr int32_t DX = 32, DY = 16, DZ = 32;
+        static constexpr uint32_t DX = 32, DY = 16, DZ = 32;
         static constexpr int32_t CASCADES = 2;
         static constexpr int32_t SPACING[CASCADES] = {4, 32};
         static constexpr uint32_t PROBES = DX * DY * DZ * CASCADES;

@@ -74,8 +74,8 @@ namespace merutilm::biome {
         }
 
         // the sea in 12 directions; only the shore roars, neither the open sea nor the land far from it
-        constexpr int32_t DIRECTIONS = 12;
-        for (int32_t i = 0; i < DIRECTIONS; ++i) {
+        constexpr uint32_t DIRECTIONS = 12;
+        for (uint32_t i = 0; i < DIRECTIONS; ++i) {
             const float angle = 6.2831853f * static_cast<float>(i) / DIRECTIONS;
             const glm::vec2 way = {std::sin(angle), std::cos(angle)};
             bool before = land;

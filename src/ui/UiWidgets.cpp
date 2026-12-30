@@ -227,7 +227,7 @@ namespace merutilm::biome::ui {
             float hour;
         };
         constexpr std::array<Moment, 4> MOMENTS = {{{TextKey::SUN_RISE, 6.0f}, {TextKey::SUN_NOON, 12.0f}, {TextKey::SUN_SET, 18.4f}, {TextKey::SUN_NIGHT, 23.0f}}};
-        constexpr int32_t STEPS = 96;
+        constexpr uint32_t STEPS = 96;
         constexpr float LAST_MINUTE = 24.0f - 1.0f / 60.0f;
         const float before = hour;
         const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -243,7 +243,7 @@ namespace merutilm::biome::ui {
         };
         ImDrawList &draw = *ImGui::GetWindowDrawList();
         draw.AddLine({at.x, horizon}, {at.x + size.x, horizon}, colorOf(Palette::LINE), ui.scale);
-        for (int32_t i = 0; i < STEPS; ++i) {
+        for (uint32_t i = 0; i < STEPS; ++i) {
             const float h = 24.0f * static_cast<float>(i) / STEPS;
             const bool up = h >= 6.0f && h < 18.0f;
             draw.AddLine(place(h), place(h + 24.0f / STEPS), colorOf(Palette::TEXT, up ? 0.8f : 0.3f), 2.0f * ui.scale);
@@ -301,24 +301,24 @@ namespace merutilm::biome::ui {
     }
 
     void glow(ImDrawList &draw, const ImVec2 centre, const ImVec2 radius, const ImVec4 &color) {
-        constexpr int32_t RINGS = 16, SEGMENTS = 48;
+        constexpr uint32_t RINGS = 16, SEGMENTS = 48;
         const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
         const auto first = static_cast<ImDrawIdx>(draw._VtxCurrentIdx);
         draw.PrimReserve(RINGS * SEGMENTS * 6, (RINGS + 1) * SEGMENTS);
-        for (int32_t ring = 0; ring <= RINGS; ++ring) {
+        for (uint32_t ring = 0; ring <= RINGS; ++ring) {
             const float r = static_cast<float>(ring) / RINGS;
             const float falloff = (1.0f - r * r) * (1.0f - r * r);
             const ImU32 ringColor = colorOf(color, falloff);
-            for (int32_t s = 0; s < SEGMENTS; ++s) {
+            for (uint32_t s = 0; s < SEGMENTS; ++s) {
                 const float a = 2.0f * PI * static_cast<float>(s) / SEGMENTS;
                 draw.PrimWriteVtx({centre.x + std::cos(a) * r * radius.x, centre.y + std::sin(a) * r * radius.y}, uv, ringColor);
             }
         }
-        for (int32_t ring = 0; ring < RINGS; ++ring) {
-            for (int32_t s = 0; s < SEGMENTS; ++s) {
-                const int32_t next = (s + 1) % SEGMENTS;
-                const int32_t a = ring * SEGMENTS + s, b = ring * SEGMENTS + next;
-                for (const int32_t v: {a, b, b + SEGMENTS, a, b + SEGMENTS, a + SEGMENTS}) draw.PrimWriteIdx(static_cast<ImDrawIdx>(first + v));
+        for (uint32_t ring = 0; ring < RINGS; ++ring) {
+            for (uint32_t s = 0; s < SEGMENTS; ++s) {
+                const uint32_t next = (s + 1) % SEGMENTS;
+                const uint32_t a = ring * SEGMENTS + s, b = ring * SEGMENTS + next;
+                for (const uint32_t v: {a, b, b + SEGMENTS, a, b + SEGMENTS, a + SEGMENTS}) draw.PrimWriteIdx(static_cast<ImDrawIdx>(first + v));
             }
         }
     }

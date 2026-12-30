@@ -147,12 +147,12 @@ namespace merutilm::biome {
         if (const auto it = columnRanges.find(key); it != columnRanges.end()) {
             return it->second;
         }
-        constexpr int32_t N = 8;
+        constexpr uint32_t N = 8;
         const double size = chunkSize(level);
         const float spacing = static_cast<float>(size / N);
         float lo = 1e9f, hi = -1e9f, mouthBottom = 1e9f;
-        for (int32_t z = 0; z <= N; ++z) {
-            for (int32_t x = 0; x <= N; ++x) {
+        for (uint32_t z = 0; z <= N; ++z) {
+            for (uint32_t x = 0; x <= N; ++x) {
                 float mountain;
                 calc::InlandWater water;
                 calc::Cliff cliff;

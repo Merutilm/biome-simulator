@@ -12,7 +12,7 @@ using namespace merutilm::biome;
 int main(int32_t argc, char **argv) {
     const uint32_t seed = argc > 1 ? std::atoi(argv[1]) : 1337;
     float minH = 1e9; glm::vec2 minAt{};
-    int32_t n = 0, ocean = 0, abyss = 0, trench = 0;
+    uint32_t n = 0, ocean = 0, abyss = 0, trench = 0;
     for (int32_t z = -100; z <= 100; ++z)
         for (int32_t x = -100; x <= 100; ++x) {
             float m;
@@ -33,8 +33,8 @@ int main(int32_t argc, char **argv) {
     std::printf("refined min %.0f m at (%.0f, %.0f)\n", minH, minAt.x, minAt.y);
     // cave volume fraction by depth below base height (LOD 0 density)
     for (float depth : {50.f, 500.f, 3000.f, 8000.f, 12000.f}) {
-        int32_t open = 0, total = 0;
-        for (int32_t i = 0; i < 20000; ++i) {
+        uint32_t open = 0, total = 0;
+        for (uint32_t i = 0; i < 20000; ++i) {
             const glm::vec2 xz = {11000.0f + (i % 141) * 37.0f, -18000.0f + (i / 141) * 41.0f};
             float m; const float h = calc::base_height(xz, seed, &m);
             const float y = h - depth;
