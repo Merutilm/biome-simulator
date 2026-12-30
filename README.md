@@ -25,7 +25,7 @@ The same world in C++ and in the shaders (GPU, no window, 40 s): cmake --build c
 Requires glslangValidator (shaders/compile.sh runs as part of the build).
 
 ## keys
-Esc 설정 (이동 탭: 바이옴·강·호수·유적으로 순간이동) · F3 디버그 정보 (켜져 있으면 비행 중 키를 누르고 있는 동안 점점 빨라짐, 최고 5 km/s) · WASD 이동 · 마우스/방향키 시점 · Space 점프/상승 · Space 두 번(또는 F) 비행 전환 · Ctrl 천천히 걷기/하강 · Shift 달리기 1.5배 (걷기 6 m/s, 달리기 9 m/s 고정; F3이 켜져 있으면 설정의 이동 속도) · L 머리등 · M 전체 지도 (C 구름 표시, 끌기 이동, 휠 확대·축소, F3이 켜져 있으면 클릭으로 순간이동)
+Esc 설정 · F3 디버그 모드 (켜져 있을 때만 비행과 순간이동 가능: Esc의 이동 탭, 지도 클릭. 비행 중 키를 누르고 있는 동안 점점 빨라짐, 최고 5 km/s) · WASD 이동 · 마우스/방향키 시점 · Space 점프/상승 · Space 두 번(또는 F) 비행 전환(F3) · Ctrl 천천히 걷기/하강 · Shift 달리기 1.5배 (걷기 6 m/s, 달리기 9 m/s 고정; F3이 켜져 있으면 설정의 이동 속도) · L 머리등 · M 전체 지도 (C 구름 표시, V 동굴 종류, 끌기 이동, 휠 확대·축소, F3이 켜져 있으면 클릭으로 순간이동)
 
 ## fonts
 res/fonts: Pretendard (SIL Open Font License 1.1, see Pretendard-LICENSE.txt)

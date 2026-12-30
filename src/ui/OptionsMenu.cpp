@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "OptionsMenu.hpp"
@@ -62,9 +63,11 @@ namespace merutilm::biome::ui {
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                              (open ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoInputs));
 
-        constexpr std::array<const char *, 5> TABS = {"시간", "월드", "이동", "그래픽", "조작·소리"};
+        // in the order of Tab; moving to a place is only for the debug mode and comes last
+        constexpr std::array<const char *, 5> TABS = {"시간", "월드", "그래픽", "조작·소리", "이동"};
+        if (tab == Tab::TELEPORT && !status.debug) tab = Tab::TIME;
         int selected = static_cast<int>(tab);
-        if (choice(ui, nullptr, TABS, selected)) tab = static_cast<Tab>(selected);
+        if (choice(ui, nullptr, std::span(TABS).first(TABS.size() - (status.debug ? 0 : 1)), selected)) tab = static_cast<Tab>(selected);
         ImGui::Dummy({0, 20.0f * ui.scale});
 
         // the scroll bar stands beside the content, which keeps its width
@@ -74,9 +77,9 @@ namespace merutilm::biome::ui {
         switch (tab) {
             case Tab::TIME: drawTime(ui, settings.time); break;
             case Tab::WORLD: drawWorld(ui, settings.world, status, actions); break;
-            case Tab::TELEPORT: drawTeleport(ui, status, actions); break;
             case Tab::GRAPHICS: drawGraphics(ui, settings.graphics, status, actions); break;
             case Tab::CONTROLS: drawControls(ui, settings.controls, settings.sound, status); break;
+            case Tab::TELEPORT: drawTeleport(ui, status, actions); break;
         }
         ImGui::EndChild();
 
@@ -324,7 +327,7 @@ namespace merutilm::biome::ui {
                                                        {"머리등", "L"},
                                                        {"지도 (구름 표시: C)", "M"},
                                                        {"설정", "Esc"},
-                                                       {"디버그 정보, 비행", "F3"},
+                                                       {"디버그 정보, 비행, 순간이동", "F3"},
                                                        {"슬라이더에 숫자 입력", "Ctrl + 클릭"}}};
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 2.0f * ui.scale));
         for (const auto &[action, keys]: BINDINGS) valueRow(ui, action, keys);

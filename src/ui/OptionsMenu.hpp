@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -46,11 +47,11 @@ namespace merutilm::biome::ui {
     };
 
     /**
-     * Esc options menu at the left side, tabs 시간 / 월드 / 이동 / 그래픽 / 조작. The blurred landscape behind it is drawn by
+     * Esc options menu at the left side, tabs 시간 / 월드 / 그래픽 / 조작, and 이동 in the debug mode. The blurred landscape behind it is drawn by
      * present.frag (PanelSettings).
      */
     class OptionsMenu {
-        enum class Tab { TIME, WORLD, TELEPORT, GRAPHICS, CONTROLS };
+        enum class Tab { TIME, WORLD, GRAPHICS, CONTROLS, TELEPORT };
         Tab tab = Tab::TIME;
         int renderScalePercent = 100;
 

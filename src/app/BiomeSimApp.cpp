@@ -209,7 +209,9 @@ namespace merutilm::biome {
         if (const char *ui = std::getenv("BIOME_SIM_UI")) {
             menuOpen = std::strncmp(ui, "menu", 4) == 0; // menu[:time|world|teleport|graphics|controls]
             if (const char *tabName = std::strchr(ui, ':')) optionsMenu.selectTab(tabName + 1);
-            debugOverlay = std::strcmp(ui, "debug") == 0;
+
+            // the tab for moving to a place is only in the debug mode
+            debugOverlay = std::strcmp(ui, "debug") == 0 || std::strcmp(ui, "menu:teleport") == 0;
         }
         if (const char *hour = std::getenv("BIOME_SIM_HOUR")) {
             settings.time.hour = std::clamp(static_cast<float>(std::atof(hour)), 0.0f, 23.99f);
@@ -343,7 +345,7 @@ namespace merutilm::biome {
     void BiomeSimApp::finishTeleportFromMap() {
         if (!mapTeleport.valid() || mapTeleport.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
         const glm::dvec3 eye = mapTeleport.get();
-        if (!mapOpen) return;
+        if (!mapOpen || !debugOverlay) return;
         camera.position = eye;
         renderer->resetHistory();
         renderer->resetGi();
