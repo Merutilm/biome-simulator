@@ -26,6 +26,7 @@
 #include <thread>
 #include "HeadlessCompute.hpp"
 #include "terrain/CaveBiome.hpp"
+#include "terrain/Passages.hpp"
 #include "terrain/Puddles.hpp"
 #include "terrain/RegionSearch.hpp"
 #include "terrain/TerrainLayout.hpp"
@@ -84,7 +85,7 @@ namespace {
         float flowZ = 0;
         float waterHeat = 0;
         float puddle = 0;
-        uint32_t unused = 0;
+        float passage = 0;
         std::array<float, static_cast<size_t>(CaveBiome::COUNT)> caves = {};
     };
     static_assert(sizeof(ColumnValues) == 32 * sizeof(float));
@@ -207,6 +208,7 @@ namespace {
         const climate::ClimateColumn weather = climate::climate_column(xz, seed);
         const BiomeSample biome = climate::sample(weather, column.height, 1.0f, column.water);
         const CaveSurroundings above = climate::cave_surroundings(weather, column.height);
+        const Passage passage = calc::passage_at(column, column.height - CAVE_DEPTH, seed);
         return {.height = column.height,
                 .mountain = column.mountain,
                 .swamp = column.swamp,
@@ -230,6 +232,9 @@ namespace {
                 .flowZ = column.water.flow.y,
                 .waterHeat = column.water.heat,
                 .puddle = calc::rain_puddle({xz.x, 0.0f, xz.y}, 1.0f, 1.0f),
+                .passage = passage.kind == Passage::Kind::OPEN      ? passage.ground - (column.height - CAVE_DEPTH)
+                           : passage.kind == Passage::Kind::OUTSIDE ? 2000.0f
+                                                                    : 1000.0f,
                 .caves = climate::cave_shares({xz.x, column.height - CAVE_DEPTH, xz.y}, CAVE_DEPTH, above, seed).shares};
     }
 
@@ -291,6 +296,9 @@ namespace {
 
         // far from the origin one rounding of a coordinate moves the steep edge of a puddle
         add("puddle", &ColumnValues::puddle, 0.3f);
+
+        // a wall that just touches the line may be missed on one side
+        add("ground of the passages (m)", &ColumnValues::passage, 0.5f);
         if (std::min(cpu.waterWeight, gpu.waterWeight) > 0.01f) {
             add("water level (m)", &ColumnValues::waterLevel, 0.1f);
             add("flow (m/s)", &ColumnValues::flowX, 0.05f);

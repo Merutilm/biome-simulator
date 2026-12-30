@@ -64,6 +64,9 @@ namespace merutilm::biome {
         static constexpr size_t MIN_TILES = 6, MAX_TILES = 32;
         static constexpr double SLOW_FRAME = 0.02;
 
+        // m per texel of the map of the caves at least: they have no finer details
+        static constexpr double FINEST_PASSAGES = 0.5;
+
         // scale of the last map to that of the new one while it is worth showing
         static constexpr double MIN_SCALING = 0.25, MAX_SCALING = COARSE_STEP;
 
@@ -121,8 +124,11 @@ namespace merutilm::biome {
 
         [[nodiscard]] const vkh::BufferContext &getWaterNet() const { return waterNet.getBuffer(); }
 
-        /** The map covers the whole window (pixels). Chooses the tiles that the next frame draws. caves: of WorldMapPush */
-        void setView(const MapView &view, glm::dvec2 window, uint32_t seed, float caves);
+        /** The map covers the whole window (pixels). Chooses the tiles that the next frame draws. */
+        void setView(const MapView &view, glm::dvec2 window, uint32_t seed, const MapContent &content);
+
+        /** Shows the caves: the pass of cmdUpdate has to be that of cave_map.comp. */
+        [[nodiscard]] bool showsPassages() const { return current.getContent().passages; }
 
         /** Records the drawing of the chosen tiles with the barriers around it. */
         void cmdUpdate(VkCommandBuffer cbh, uint32_t frameIndex, CPCWorldMap &pass);

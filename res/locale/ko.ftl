@@ -142,7 +142,7 @@ action-fly = 비행 전환 (디버그)
 action-sneak = 천천히 걷기, 하강 (비행)
 action-run = 달리기 (1.5배)
 action-headlamp = 머리등
-action-map = 지도 (구름 표시: C)
+action-map = 지도 (동굴 안에서는 동굴 지도)
 action-settings = 설정
 action-debug = 디버그 정보, 비행, 순간이동
 action-type-number = 슬라이더에 숫자 입력
@@ -240,12 +240,24 @@ cave-ice = 얼음 동굴
 
 # the map
 map-travelling = 이동하는 중...
-map-help = 끌기: 이동   휠: 확대·축소   C: 구름   V: 동굴   M: 닫기
-map-help-debug = 끌기: 이동   휠: 확대·축소   C: 구름   V: 동굴   클릭: 순간이동   M: 닫기
+map-help = 끌기: 이동   휠: 확대·축소   C: 구름   V: 동굴 종류   B: 동굴 지도   M: 닫기
+map-help-debug = 끌기: 이동   휠: 확대·축소   C: 구름   V: 동굴 종류   B: 동굴 지도   클릭: 순간이동   M: 닫기
 map-caves-at-depth = 지하 { $depth } m의 동굴
 map-cave-here = 지하 { $depth } m: { $cave }
 map-place-on-land = { $weather }     높이 { $height } m     x { $x }, z { $z }
 map-place-in-water = { $weather }     수심 { $height } m     x { $x }, z { $z }
+
+# the map of the caves
+passages-help = 끌기: 이동   휠: 확대·축소   ↑ ↓: 높이   B: 지상 지도   M: 닫기
+passages-help-debug = 끌기: 이동   휠: 확대·축소   ↑ ↓: 높이   클릭: 순간이동   B: 지상 지도   M: 닫기
+passages-title = 동굴 지도   높이 { $height } m
+passages-above = { $height } m 위
+passages-same = 같은 높이
+passages-below = { $height } m 아래
+passages-daylight = 햇빛이 드는 곳
+passages-outside = 바깥
+passages-rock = 암벽
+passages-place = 바닥 높이 { $height } m (지도 기준 { $above } m)     x { $x }, z { $z }
 
 # loading screen
 loading-shaders = 셰이더 준비

@@ -123,6 +123,8 @@ namespace merutilm::biome {
         cloudShadow->bindImages();
         worldMapPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCWorldMap>(computeConfigurators, engine, wc);
         worldMapPass->bindImage(worldMap->getImage(), worldMap->getWaterNet());
+        caveMapPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCCaveMap>(computeConfigurators, engine, wc);
+        caveMapPass->bindImage(worldMap->getImage(), worldMap->getWaterNet());
         mapCloudsPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCMapClouds>(computeConfigurators, engine, wc);
         mapCloudsPass->bindImage(worldMap->getCloudImage(), worldMap->getWaterNet());
         giPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCGiUpdate>(computeConfigurators, engine, wc);
@@ -264,7 +266,7 @@ namespace merutilm::biome {
 
         if (loading) return;
         if (mapOpen) {
-            worldMap->cmdUpdate(cbh, frameIndex, *worldMapPass);
+            worldMap->cmdUpdate(cbh, frameIndex, worldMap->showsPassages() ? *caveMapPass : *worldMapPass);
             worldMap->cmdUpdateClouds(cbh, frameIndex, *mapCloudsPass);
             return;
         }

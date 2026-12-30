@@ -59,12 +59,16 @@ namespace merutilm::biome {
         return view;
     }
 
-    void WorldMap::setView(const MapView &view, const glm::dvec2 window, const uint32_t seed, const float caves) {
+    void WorldMap::setView(const MapView &view, const glm::dvec2 window, const uint32_t seed, const MapContent &content) {
         adaptToSpeed();
 
-        // m; on the grid of the texels, so that they lie on the pixels
-        const double texel = view.metresPerPixel * std::max({window.x / (MapLayer::TILE * (SIDE.x - 2)), window.y / 1200.0, 1.0});
-        area = {.corner = glm::round((view.centre - window * 0.5 * view.metresPerPixel) / texel) * texel,
+        // m
+        const double fitting = view.metresPerPixel * std::max({window.x / (MapLayer::TILE * (SIDE.x - 2)), window.y / 1200.0, 1.0});
+        const double texel = content.passages ? std::max(fitting, FINEST_PASSAGES) : fitting;
+
+        // the texels lie on the pixels; magnified ones would make the map move in jumps
+        const double grid = texel == fitting ? texel : view.metresPerPixel;
+        area = {.corner = glm::round((view.centre - window * 0.5 * view.metresPerPixel) / grid) * grid,
                 .window = window,
                 .metresPerPixel = view.metresPerPixel};
         if (texel <= DrainageBuffer::MAP_DETAIL && waterNet.follow(glm::vec2(view.centre), seed, false)) ++netVersion;
@@ -72,14 +76,20 @@ namespace merutilm::biome {
         // not drawn yet, as after a resize of the window
         if (!planned.empty()) return;
 
-        // while the scale keeps changing, the last finished map stays
-        if (texel != current.getTexel() && current.complete()) std::swap(last, current);
-        current.prepare(texel, seed, caves);
-        coarse.prepare(texel * COARSE_STEP, seed, caves);
-        last.prepare(last.getTexel(), seed, caves);
+        // while the scale or the level keeps changing, the last finished map stays
+        const bool changed = texel != current.getTexel() || content != current.getContent();
+        if (changed && current.complete()) std::swap(last, current);
+        current.prepare(texel, seed, content);
+        coarse.prepare(texel * COARSE_STEP, seed, content);
+
+        // but not the other map
+        const bool alike = last.getContent().passages == content.passages;
+        last.prepare(last.getTexel(), seed, alike ? last.getContent() : content);
         coarse.cover(area);
         current.cover(area);
-        coarse.plan(static_cast<size_t>(COARSE_SIDE.x * COARSE_SIDE.y), texel, waterNet, netVersion, planned);
+
+        // on a coarse map the caves would be nothing but dots
+        if (!content.passages) coarse.plan(static_cast<size_t>(COARSE_SIDE.x * COARSE_SIDE.y), texel, waterNet, netVersion, planned);
         current.plan(tilesPerFrame, texel, waterNet, netVersion, planned);
     }
 

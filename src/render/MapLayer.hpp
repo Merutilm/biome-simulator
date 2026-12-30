@@ -12,7 +12,17 @@
 
 namespace merutilm::biome {
 
-    /** world_map.comp push constants: one tile of the map. */
+    /** Which map: that of the land (world_map.comp) or that of the caves (cave_map.comp). */
+    struct MapContent {
+        bool passages = false;
+
+        // land: m below the ground, the kinds of caves there are drawn over it, 0: none; caves: world y of the eye
+        float level = 0;
+
+        bool operator==(const MapContent &) const = default;
+    };
+
+    /** world_map.comp and cave_map.comp push constants: one tile of the map. */
     struct WorldMapPush {
         glm::vec2 corner; // world (x, z) of the first texel
         float texel;      // m
@@ -20,8 +30,8 @@ namespace merutilm::biome {
         glm::ivec2 target; // first texel in the picture
         float detail;      // m per texel of the finished map: exaggeration of the slopes, rivers
 
-        // m below the ground: the kinds of caves there are drawn over the land; 0: none
-        float caves;
+        // MapContent
+        float level;
     };
 
     /** A tile on the window (pixels) and in the picture (texture coordinates). */
@@ -66,8 +76,7 @@ namespace merutilm::biome {
         double texel = 0;
         uint32_t seed = 0;
 
-        // of WorldMapPush
-        float caves = 0;
+        MapContent content = {};
 
         // tiles on the window
         glm::ivec2 first = {0, 0};
@@ -76,8 +85,8 @@ namespace merutilm::biome {
     public:
         MapLayer(glm::ivec2 origin, glm::ivec2 side);
 
-        /** Forgets the tiles if they belong to another scale or world, or show caves at another depth. */
-        void prepare(double newTexel, uint32_t newSeed, float newCaves);
+        /** Forgets the tiles if they belong to another scale or world, or show something else. */
+        void prepare(double newTexel, uint32_t newSeed, const MapContent &newContent);
 
         /** The tiles on the window; at most as many as the layer holds. */
         void cover(const MapArea &area);
@@ -94,6 +103,8 @@ namespace merutilm::biome {
         [[nodiscard]] double getTexel() const { return texel; }
 
         [[nodiscard]] uint32_t getSeed() const { return seed; }
+
+        [[nodiscard]] const MapContent &getContent() const { return content; }
 
     private:
         [[nodiscard]] size_t slotOf(glm::ivec2 tile) const;

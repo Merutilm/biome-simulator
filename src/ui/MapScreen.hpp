@@ -29,6 +29,9 @@ namespace merutilm::biome::ui {
         // the kinds of caves are drawn over the land
         bool caves = false;
 
+        // the map of the caves: world y of the eye it is drawn for
+        std::optional<float> level = std::nullopt;
+
         // name of the weather at a place, world (x, z)
         std::function<TextKey(glm::vec2)> weatherAt = {};
         glm::dvec2 position = {0, 0}; // of the camera, world (x, z)

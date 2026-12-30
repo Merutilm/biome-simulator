@@ -58,6 +58,8 @@
     X(CAVE_DRIPSTONE) X(CAVE_GRANITE) X(CAVE_CRYSTAL) X(CAVE_BASALT) X(CAVE_LAVA) X(CAVE_HALL) X(CAVE_MUSHROOM) X(CAVE_ICE)  \
     /* the map */                                                                                                            \
     X(MAP_TRAVELLING) X(MAP_HELP) X(MAP_HELP_DEBUG) X(MAP_CAVES_AT_DEPTH) X(MAP_CAVE_HERE) X(MAP_PLACE_ON_LAND)              \
+    X(PASSAGES_HELP) X(PASSAGES_HELP_DEBUG) X(PASSAGES_TITLE) X(PASSAGES_ABOVE) X(PASSAGES_SAME) X(PASSAGES_BELOW)           \
+    X(PASSAGES_DAYLIGHT) X(PASSAGES_OUTSIDE) X(PASSAGES_ROCK) X(PASSAGES_PLACE)                                             \
     X(MAP_PLACE_IN_WATER)                                                                                                    \
     /* loading screen */                                                                                                     \
     X(LOADING_SHADERS) X(LOADING_SPAWN) X(LOADING_TERRAIN) X(LOADING_PLANTS)                                                 \

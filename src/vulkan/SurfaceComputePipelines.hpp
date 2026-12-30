@@ -78,8 +78,8 @@ namespace merutilm::biome {
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
     };
 
-    /** world_map.comp: draws the map. Bindings: 0 its picture (storage image), 1 DrainageBuffer. */
-    class CPCWorldMap final : public vkh::ComputePipelineConfigurator {
+    /** world_map.comp or cave_map.comp: draws the map. Bindings: 0 its picture (storage image), 1 DrainageBuffer. */
+    class CPCWorldMap : public vkh::ComputePipelineConfigurator {
         std::unique_ptr<vkh::PushConstant> push = nullptr;
 
     public:
@@ -87,7 +87,7 @@ namespace merutilm::biome {
         static constexpr uint32_t PUSH_AREA = 0;
 
         CPCWorldMap(vkh::Engine &engine, vkh::WindowContext &wc) :
-            ComputePipelineConfigurator(engine, wc, "world_map.comp") {}
+            CPCWorldMap(engine, wc, "world_map.comp") {}
 
         void updateQueue(vkh::DescriptorUpdateQueue &, uint32_t) override {}
 
@@ -100,9 +100,19 @@ namespace merutilm::biome {
         void setTile(const WorldMapPush &tile);
 
     protected:
+        CPCWorldMap(vkh::Engine &engine, vkh::WindowContext &wc, const std::string &shader) :
+            ComputePipelineConfigurator(engine, wc, shader) {}
+
         void configurePushConstant(vkh::PipelineLayoutManager &manager) override;
 
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+    };
+
+    /** The map of the caves. */
+    class CPCCaveMap final : public CPCWorldMap {
+    public:
+        CPCCaveMap(vkh::Engine &engine, vkh::WindowContext &wc) :
+            CPCWorldMap(engine, wc, "cave_map.comp") {}
     };
 
     /** map_clouds.comp: the clouds over the map. Binding 0: their picture (storage image). */

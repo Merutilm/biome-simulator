@@ -8,6 +8,7 @@
 #include <optional>
 #include <glm/glm.hpp>
 #include "../terrain/CaveBiome.hpp"
+#include "../terrain/Passages.hpp"
 
 namespace merutilm::biome::ui {
 
@@ -23,8 +24,12 @@ namespace merutilm::biome::ui {
         float height = 0;
         Biome biome = {};
 
-        // the most common kind at MAP_CAVE_DEPTH
+        // the most common kind at MAP_CAVE_DEPTH, or in the passage
         CaveBiome cave = {};
+
+        // on the map of the caves: world y of the eye, and the passage around it
+        std::optional<float> level = std::nullopt;
+        Passage passage = {};
     };
 
     /** Reads the place under the cursor on another thread: the rivers of a new region take up to a second. */
@@ -35,11 +40,15 @@ namespace merutilm::biome::ui {
     public:
         /**
          * The last place read, usually that of the frame before; nothing until the first one is there.
-         * rivers: false where the map shows none.
+         * rivers: false where the map shows none. level: of the map of the caves
          */
-        const std::optional<MapPlace> &follow(glm::vec2 xz, uint32_t seed, bool rivers);
+        const std::optional<MapPlace> &follow(glm::vec2 xz, uint32_t seed, bool rivers, std::optional<float> level);
 
     private:
         [[nodiscard]] static MapPlace read(glm::vec2 xz, uint32_t seed, bool rivers);
+
+        [[nodiscard]] static MapPlace readPassage(glm::vec2 xz, uint32_t seed, float level);
+
+        [[nodiscard]] static CaveBiome commonest(const CaveShares &caves);
     };
 } // namespace merutilm::biome::ui

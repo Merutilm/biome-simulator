@@ -52,8 +52,13 @@ namespace merutilm::biome {
         bool mapCaves = false;
         ui::MapCursor mapCursor = {};
 
+        // the map of the caves instead of that of the land, drawn for an eye at this world y
+        bool mapPassages = false;
+        float mapLevel = 0;
+        MapView passagesView = {.metresPerPixel = 0.4};
+
         // camera position at the place clicked on the map, see teleportFromMap
-        std::future<glm::dvec3> mapTeleport = {};
+        std::future<std::optional<glm::dvec3>> mapTeleport = {};
         bool quitRequested = false;
         bool regenerateRequested = false;
         const char *teleportRequested = nullptr; // place, see teleport
@@ -240,14 +245,20 @@ namespace merutilm::biome {
         /** Menu request: teleport in the current movement mode; closes the menu, or leaves a message in it. */
         void teleportFromMenu(const char *place);
 
-        /** Looks for the highest ground (or the water) at the place in the background: rivers nobody has seen yet take seconds. */
+        /**
+         * Looks for the highest ground (or the water) at the place in the background: rivers nobody has seen yet take seconds.
+         * On the map of the caves for the passage there.
+         */
         void teleportFromMap(glm::dvec2 place);
 
         /** Goes there once it is found, in the current movement mode, and closes the map. A map closed before that cancels it. */
         void finishTeleportFromMap();
 
-        /** Opens the map around the camera, or closes it. */
+        /** Opens the map around the camera, or closes it. Under the rock it is that of the caves. */
         void toggleMap();
+
+        /** Changes between the map of the land and that of the caves, at the same place. */
+        void switchMap();
 
         void applyStartupOverrides();
 

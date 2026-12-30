@@ -10,10 +10,12 @@
 
 namespace merutilm::biome::ui {
 
-    const std::optional<MapPlace> &MapCursor::follow(const glm::vec2 xz, const uint32_t seed, const bool rivers) {
+    const std::optional<MapPlace> &MapCursor::follow(const glm::vec2 xz, const uint32_t seed, const bool rivers, const std::optional<float> level) {
         if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) latest = pending.get();
-        const bool moved = !latest || latest->xz != xz || latest->seed != seed;
-        if (!pending.valid() && moved) pending = std::async(std::launch::async, read, xz, seed, rivers);
+        const bool moved = !latest || latest->xz != xz || latest->seed != seed || latest->level != level;
+        if (!pending.valid() && moved) {
+            pending = level ? std::async(std::launch::async, readPassage, xz, seed, *level) : std::async(std::launch::async, read, xz, seed, rivers);
+        }
         return latest;
     }
 
@@ -33,6 +35,22 @@ namespace merutilm::biome::ui {
                 .seed = seed,
                 .height = height,
                 .biome = climate::sample(column, height, 1.0f, water).primary,
-                .cave = static_cast<CaveBiome>(std::ranges::max_element(caves.shares) - caves.shares.begin())};
+                .cave = commonest(caves)};
+    }
+
+    MapPlace MapCursor::readPassage(const glm::vec2 xz, const uint32_t seed, const float level) {
+        const calc::TerrainColumn column = calc::terrain_column(xz, seed);
+        const Passage passage = calc::passage_at(column, level, seed);
+        const CaveSurroundings above = climate::cave_surroundings(climate::climate_column(xz, seed), column.height);
+        return {.xz = xz,
+                .seed = seed,
+                .height = column.height,
+                .cave = commonest(climate::cave_shares({xz.x, passage.ground, xz.y}, column.height - passage.ground, above, seed)),
+                .level = level,
+                .passage = passage};
+    }
+
+    CaveBiome MapCursor::commonest(const CaveShares &caves) {
+        return static_cast<CaveBiome>(std::ranges::max_element(caves.shares) - caves.shares.begin());
     }
 } // namespace merutilm::biome::ui

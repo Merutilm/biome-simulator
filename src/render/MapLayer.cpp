@@ -13,11 +13,11 @@ namespace merutilm::biome {
     MapLayer::MapLayer(const glm::ivec2 origin, const glm::ivec2 side) :
         origin(origin), side(side), slots(static_cast<size_t>(side.x) * static_cast<size_t>(side.y)) {}
 
-    void MapLayer::prepare(const double newTexel, const uint32_t newSeed, const float newCaves) {
-        if (texel == newTexel && seed == newSeed && caves == newCaves) return;
+    void MapLayer::prepare(const double newTexel, const uint32_t newSeed, const MapContent &newContent) {
+        if (texel == newTexel && seed == newSeed && content == newContent) return;
         texel = newTexel;
         seed = newSeed;
-        caves = newCaves;
+        content = newContent;
         std::ranges::fill(slots, Slot{});
     }
 
@@ -77,7 +77,7 @@ namespace merutilm::biome {
                            .seed = seed,
                            .target = origin + place * TILE,
                            .detail = static_cast<float>(detail),
-                           .caves = caves});
+                           .level = content.level});
         }
     }
 

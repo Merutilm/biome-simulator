@@ -141,6 +141,7 @@ namespace merutilm::biome {
         CPCCloudShadow *cloudShadow = nullptr;
         std::unique_ptr<WorldMap> worldMap = nullptr;
         CPCWorldMap *worldMapPass = nullptr;
+        CPCCaveMap *caveMapPass = nullptr;
         CPCMapClouds *mapCloudsPass = nullptr;
         bool mapOpen = false; // the map covers the window: the scene is not drawn
         vkh::BufferContext exposureBuffer = {};

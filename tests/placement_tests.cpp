@@ -18,6 +18,7 @@
 #include <thread>
 #include "terrain/Density.hpp"
 #include "app/Footsteps.hpp"
+#include "terrain/Passages.hpp"
 #include "terrain/Puddles.hpp"
 #include "app/Lightning.hpp"
 #include "app/SoundDirector.hpp"
@@ -768,6 +769,31 @@ namespace {
         check(deep > 20 && splashes == deep, "feet splash in shallow rivers");
     }
 
+    /** The map of the caves shows places where one can stand: air over rock, near the asked level. */
+    void testPassages() {
+        constexpr uint32_t SEED = 1337;
+        uint32_t open = 0, sound = 0, outside = 0, wrong = 0;
+        for (uint32_t i = 0; i < 1500; ++i) {
+            const glm::vec2 xz = {25000.0f + 13.0f * static_cast<float>(i % 50), -27000.0f + 17.0f * static_cast<float>(i / 50)};
+            const calc::TerrainColumn column = calc::terrain_column(xz, SEED);
+            const float level = column.height - 90.0f;
+            const Passage passage = calc::passage_at(column, level, SEED);
+            if (passage.kind == Passage::Kind::OPEN) {
+                ++open;
+                const bool air = calc::terrain_density(column, passage.ground + 0.3f, SEED) < 0.0f;
+                const bool rock = calc::terrain_density(column, passage.ground - 0.3f, SEED) > 0.0f;
+
+                // the ground is not found below the deepest halls
+                sound += (air && rock) || passage.ground < level - 95.0f ? 1 : 0;
+                wrong += passage.away > 25.0f || passage.ground > level + 25.0f ? 1 : 0;
+            }
+            outside += calc::passage_at(column, column.height + 60.0f, SEED).kind == Passage::Kind::OUTSIDE ? 1 : 0;
+        }
+        std::printf("       %.1f %% of 1500 lines meet a passage, %u of %u with a ground to stand on\n", 100.0 * open / 1500, sound, open);
+        check(open > 100 && sound == open && wrong == 0, "the map of the caves shows places to stand on");
+        check(outside == 1500, "above the ground it shows no caves");
+    }
+
     /** Walking starts and stops softly, equally at every frame rate, and the head comes to rest again. */
     void testWalkMotion() {
         const auto speedAfter = [](const Gait &gait, const double seconds, const float frame) {
@@ -1389,7 +1415,7 @@ namespace {
 
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testDirections, testHearing, testTexts};
+                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testDirections, testHearing, testTexts};
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%u failed\n", failures);

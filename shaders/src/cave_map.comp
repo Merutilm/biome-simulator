@@ -1,0 +1,77 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2026-12-30.
+//
+// The map of the caves around a level (WORLD_MAP_DESIGN.md): the ground of the passages, coloured by its height above or
+// below the feet of the player and shaded like a relief. Passages above and below the level are dimmer.
+
+// 8 x 8 texels and one more row and column, for the slope: each invocation works out one place, so that the compiler sees
+// the terrain only once
+const int SIDE = 9;
+layout (local_size_x = 9, local_size_y = 9) in;
+
+layout (set = 0, binding = 0, rgba8) uniform writeonly image2D outMap;
+
+// WorldMapPush
+layout (push_constant) uniform Push {
+    vec2 corner;  // world (x, z) of the first texel
+    float texel;  // m
+    uint seed;
+    ivec2 target; // first texel in the picture
+    float detail;
+
+    // world y of the eye
+    float level;
+};
+
+#define WATER_NET_BINDING 1
+#include "density.glsl"
+#include "passages.glsl"
+
+shared Passage passages[SIDE * SIDE];
+
+/** PASSAGE_TINTS in Passages.hpp. above: m, height of the ground above the feet */
+vec3 passageColor(float above) {
+    vec3 c = mix(vec3(0.17, 0.27, 0.54), vec3(0.22, 0.56, 0.62), smoothstep(-25.0, -8.0, above));
+    c = mix(c, vec3(0.93, 0.80, 0.54), smoothstep(-8.0, 0.0, above));
+    c = mix(c, vec3(0.88, 0.48, 0.26), smoothstep(0.0, 8.0, above));
+    return mix(c, vec3(0.62, 0.20, 0.30), smoothstep(8.0, 25.0, above));
+}
+
+/** How strongly the passages at the level stand out: 0 in the rock, 1 at the level. */
+float presence(Passage p) { return p.kind == PASSAGE_NONE ? 0.0 : p.away == 0.0 ? 1.0 : 0.5; }
+
+void main() {
+    ivec2 pixel = ivec2(gl_WorkGroupID.xy) * 8 + ivec2(gl_LocalInvocationID.xy);
+    int own = int(gl_LocalInvocationIndex);
+    vec2 at = corner + vec2(pixel) * texel;
+    passages[own] = passageAt(terrainColumn(at, seed), at, level, seed);
+    barrier();
+    if (gl_LocalInvocationID.x == 8u || gl_LocalInvocationID.y == 8u) return;
+
+    Passage here = passages[own], right = passages[own + 1], down = passages[own + SIDE];
+
+    // rock
+    vec3 color = vec3(0.050, 0.052, 0.068);
+    if (here.kind != PASSAGE_NONE) {
+        // m from the eye to the feet
+        const float EYE = 1.7;
+        bool outside = here.kind == PASSAGE_OUTSIDE;
+        color = outside ? vec3(0.42, 0.50, 0.40) : mix(passageColor(here.ground - level + EYE), vec3(0.78, 0.93, 1.00), here.daylight ? 0.7 : 0.0);
+        vec2 slope = vec2(right.kind == here.kind ? right.ground - here.ground : 0.0, down.kind == here.kind ? down.ground - here.ground : 0.0) / texel;
+        slope = clamp(slope, -2.0, 2.0);
+        vec3 n = normalize(vec3(-slope.x, 1.6, -slope.y));
+
+        // from the north-west, as on the map of the land
+        const vec3 LIGHT = normalize(vec3(-1.0, 1.3, -1.0));
+        color *= 0.35 + 0.65 * max(dot(n, LIGHT), 0.0) / LIGHT.y;
+        color *= outside ? 0.75 : here.away == 0.0 ? 1.0 : mix(0.46, 0.20, here.away / 25.0);
+    }
+
+    // the walls
+    float edge = max(abs(presence(here) - presence(right)), abs(presence(here) - presence(down)));
+    color = mix(color, vec3(1.00, 0.95, 0.84), 0.75 * edge * edge);
+    imageStore(outMap, target + pixel, vec4(clamp(color, 0.0, 1.0), 0.0));
+}

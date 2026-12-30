@@ -24,6 +24,7 @@
 #include <cstring>
 #include <imgui.h>
 #include <vulkan-helper/engine/window/PlatformWindow.hpp>
+#include "../terrain/Passages.hpp"
 #include "../terrain/Puddles.hpp"
 #include "../terrain/RegionSearch.hpp"
 #include "../localization/Localization.hpp"
@@ -337,8 +338,14 @@ namespace merutilm::biome {
     }
 
     void BiomeSimApp::teleportFromMap(const glm::dvec2 place) {
-        mapTeleport = std::async(std::launch::async, [place, seed = streamer->getSeed(), eyeHeight = settings.controls.eyeHeight] {
+        const std::optional<float> level = mapPassages ? std::optional(mapLevel) : std::nullopt;
+        mapTeleport = std::async(std::launch::async, [place, level, seed = streamer->getSeed(), eyeHeight = settings.controls.eyeHeight]() -> std::optional<glm::dvec3> {
             const auto xz = glm::vec2(place);
+            if (level) {
+                const Passage passage = calc::passage_at(calc::terrain_column(xz, seed), *level, seed);
+                if (passage.kind == Passage::Kind::NONE) return std::nullopt;
+                if (passage.kind == Passage::Kind::OPEN) return glm::dvec3(place.x, passage.ground + eyeHeight, place.y);
+            }
             float mountain;
             calc::InlandWater water;
             calc::base_height_water(xz, seed, &mountain, water);
@@ -350,9 +357,9 @@ namespace merutilm::biome {
 
     void BiomeSimApp::finishTeleportFromMap() {
         if (!mapTeleport.valid() || mapTeleport.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-        const glm::dvec3 eye = mapTeleport.get();
-        if (!mapOpen || !debugOverlay) return;
-        camera.position = eye;
+        const std::optional<glm::dvec3> eye = mapTeleport.get();
+        if (!eye || !mapOpen || !debugOverlay) return;
+        camera.position = *eye;
         renderer->resetHistory();
         renderer->resetGi();
         verticalSpeed = 0;
@@ -365,6 +372,22 @@ namespace merutilm::biome {
     void BiomeSimApp::toggleMap() {
         mapOpen = !mapOpen;
         mapView.centre = {camera.position.x, camera.position.z};
+        passagesView.centre = mapView.centre;
+
+        // m of rock above
+        constexpr double UNDERGROUND = 4.0;
+        mapPassages = cameraDepth > UNDERGROUND;
+        mapLevel = static_cast<float>(camera.position.y);
+    }
+
+    void BiomeSimApp::switchMap() {
+        mapPassages = !mapPassages;
+        (mapPassages ? passagesView : mapView).centre = (mapPassages ? mapView : passagesView).centre;
+
+        // m below the ground: from the open air one looks for the caves under it
+        constexpr float BELOW = 40.0f;
+        const bool above = camera.position.y > surfaceHeight;
+        if (mapPassages && above) mapLevel = surfaceHeight - BELOW;
     }
 
     void BiomeSimApp::respawn() {
@@ -496,6 +519,12 @@ namespace merutilm::biome {
             if (key == GLFW_KEY_M && !menuOpen && !loading) toggleMap();
             if (key == GLFW_KEY_C && mapOpen) mapClouds = !mapClouds;
             if (key == GLFW_KEY_V && mapOpen) mapCaves = !mapCaves;
+            if (key == GLFW_KEY_B && mapOpen) switchMap();
+
+            // m, about as high as a passage
+            constexpr float FLOOR = 5.0f;
+            if (key == GLFW_KEY_UP && mapOpen) mapLevel += FLOOR;
+            if (key == GLFW_KEY_DOWN && mapOpen) mapLevel -= FLOOR;
             if (menuOpen || mapOpen) return;
             const double now = rootWindowContext->getWindow()->getTime();
             // events are timed per frame: allow for one more at low frame rates
@@ -1084,9 +1113,10 @@ namespace merutilm::biome {
         renderer->setMapOpen(mapOpen);
         if (mapOpen) {
             const VkExtent2D extent = rootWindowContext->getSwapchain().getSwapchainExtent();
-            renderer->getWorldMap().setView(mapView, {extent.width, extent.height}, streamer->getSeed(), mapCaves ? ui::MAP_CAVE_DEPTH : 0.0f);
+            renderer->getWorldMap().setView(mapPassages ? passagesView : mapView, {extent.width, extent.height}, streamer->getSeed(),
+                                            {.passages = mapPassages, .level = mapPassages ? mapLevel : mapCaves ? ui::MAP_CAVE_DEPTH : 0.0f});
             const auto choice = settings.world.weather;
-            renderer->getWorldMap().setClouds(mapClouds, static_cast<float>(sceneTime),
+            renderer->getWorldMap().setClouds(mapClouds && !mapPassages, static_cast<float>(sceneTime),
                                               choice == WeatherCycle::Choice::STORM ? weather.getLevel() : choice == WeatherCycle::Choice::CYCLE ? -1.0f : -2.0f);
         }
         {
@@ -1272,12 +1302,13 @@ namespace merutilm::biome {
         }
         if (mapOpen) {
             WorldMap &map = renderer->getWorldMap();
-            const ui::MapActions actions = ui::drawMapScreen(uiContext, mapView,
+            const ui::MapActions actions = ui::drawMapScreen(uiContext, mapPassages ? passagesView : mapView,
                                                              {.picture = map.getTexture(),
                                                               .summits = map.getSummits(),
                                                               .quads = map.getQuads(),
                                                               .clouds = map.getClouds(),
                                                               .caves = mapCaves,
+                                                              .level = mapPassages ? std::optional(mapLevel) : std::nullopt,
                                                               .weatherAt = [this](const glm::vec2 xz) {
                                                                   return WeatherCycle::describe(xz, sceneTime, streamer->getSeed(), settings.world.weather);
                                                               },
@@ -1287,7 +1318,7 @@ namespace merutilm::biome {
                                                               .clickTeleports = debugOverlay,
                                                               .travelling = mapTeleport.valid()},
                                                              mapCursor);
-            mapView = actions.view;
+            (mapPassages ? passagesView : mapView) = actions.view;
             if (actions.teleport) teleportFromMap(*actions.teleport);
         }
         if (debugOverlay) {
