@@ -121,7 +121,10 @@ BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum
     float tidal = edge.primary == BIOME_MANGROVE ? 4.0 * (1.0 - edge.blend) : 0.0;
     float c = 1.0 - smoothstep(1.5 + tidal, 3.5 + tidal, height);
     if (c > w) { w = c; rule = edge.primary; }
-    c = smoothstep(0.62, 0.5, upY) * smoothstep(15.0, 30.0, height);
+
+    // cliffs, and between the tree line and the lasting snow all slopes of a mountain: scree and bare rock
+    float scree = mountain * (1.0 - smoothstep(1.0, 4.0, tEff)) * smoothstep(-12.0, -8.0, tEff) * (1.0 - smoothstep(0.90, 0.96, upY));
+    c = max(1.0 - smoothstep(0.5, 0.62, upY), scree) * smoothstep(15.0, 30.0, height);
     if (c > w) { w = c; rule = BIOME_ALPINE; }
     c = swampWeight(height, swampShare(zone));
     bool peat = zoneKind((zone.first & ZONE_SWAMPY) != 0u ? zone.first : zone.second) == BIOME_PEAT_BOG;

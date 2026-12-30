@@ -6,6 +6,7 @@
 // Modified by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Sea surface: GRID_QUADS^2 quads centred on the camera, uniform 0.5 m cells near the camera growing quartically to
 // the view distance. The centre snaps to the 0.5 m lattice so near vertices stay fixed in the world (no swimming).
@@ -61,7 +62,9 @@ void main() {
         InlandWater water = column.water;
         float base = column.height;
         float swampW = swampWeight(base, swampShare(column.zone));
-        bool river = swampW < 0.5 && water.kind != WATER_NONE;
+
+        // a river through a swamp keeps its level over its low bed: swamp water only where it stands higher
+        bool river = water.kind != WATER_NONE && (swampW < 0.5 || water.level > base + SWAMP_WATER_OFFSET);
         // outside any water the vertex sinks below the ground, so triangles that straddle a bank slope under it
         // instead of lifting a sheet of water over the land
         float level = river ? water.level : swampW >= 0.5 ? base + SWAMP_WATER_OFFSET : base - 3.0;
@@ -90,14 +93,14 @@ void main() {
         }
 
         // the waves of the rapids near the camera; where they may be frozen the ice lies flat (water.frag)
-        if (river && dist < 90.0 && column.temperature - 0.0065 * max(level, 0.0) > -2.0) {
+        if (river && dist < 90.0 && column.temperature - 0.0065 * max(level, 0.0) > LAKE_FREEZES) {
             float rapid = rapidShare(length(flowAt(xz))) * smoothstep(0.2, 1.0, level - base);
             if (rapid > 0.0) outLift += rapidWave(xz, scene.cameraFrac.w, rapid).z * (1.0 - smoothstep(50.0, 90.0, dist));
         }
         world = vec3(xz.x, level + outLift, xz.y);
         normal = vec3(0.0, 1.0, 0.0);
-        outSwamp = swampW;
-        outRiver = river ? water.weight : 0.0;
+        outSwamp = river ? min(swampW, 0.4) : swampW;
+        outRiver = river ? water.weight : swampW >= 0.5 ? 1.0 : 0.0;
         fade = 0.0;
     } else {
         // on the shallow ground the waves of the shore take over (water.frag computes their normals)

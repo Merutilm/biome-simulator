@@ -4,12 +4,14 @@
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Vegetation: vertex pulling from the vegetation pool (gl_VertexIndex = index + mesh base), per-instance yaw / scale /
 // position relative to the camera's LOD-0 chunk (the same transform as the TLAS instance).
 
 #include "scene_common.glsl"
 #include "vegetation_common.glsl"
+#include "flowers.glsl"
 #include "wind.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
@@ -22,7 +24,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight; // canopy occlusion term (m above the root)
 layout (location = 5) out vec2 outUv;      // leaf cards: card uv (u across, v base -> tip)
-layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 6 ice, 7 crystal, 8 dry, from 9 on MAT_* of the bark or the rock
+layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, from 9 on MAT_* of the bark or the rock
 layout (location = 7) out vec3 outRestPos; // before the wind: where the TLAS has this point
 
 layout (location = 8) out vec2 outFlow; // MF_FLOW
@@ -87,6 +89,9 @@ void main() {
         uint corner = bits & 3u;
         outUv = vec2(corner == 1u || corner == 2u ? 1.0 : 0.0, corner >= 2u ? 1.0 : 0.0);
         albedo.b = leafBlue(albedo);
+
+        // pink: blossom (leaves under snow have as much blue as green)
+        if (outKind < 3u && albedo.b > 1.1 * albedo.g) outKind |= LEAF_BLOSSOM;
     }
     uint kind = uint(inst.params.z + 0.5);
     if (kind != KIND_PLANT && kind != KIND_MUSHROOM) outKind |= 4u;

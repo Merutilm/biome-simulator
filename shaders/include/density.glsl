@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Terrain density d(p): positive = solid. Mirrors src/terrain/Density.hpp line by line (CPU reference).
 // Any change here must be applied there too, or the CPU/GPU validation fails.
@@ -383,6 +384,10 @@ float swampShare(BiomeZone zone) {
 
 // swamps: the low ground of the swamp zones; flat hummocky relief with standing water at base + SWAMP_WATER_OFFSET
 const float SWAMP_WATER_OFFSET = 0.15;
+
+// degC of the air: below it lakes and slow rivers are frozen, about where snow stays on the ground (snowOnGround)
+const float LAKE_FREEZES = -5.0;
+
 float swampWeight(float base, float share) {
     return share * (1.0 - smoothstep(21.0, 28.0, base)) * smoothstep(-0.5, 1.0, base);
 }

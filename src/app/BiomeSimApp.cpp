@@ -269,9 +269,9 @@ namespace merutilm::biome {
         const glm::vec2 near = {camera.position.x, camera.position.z};
         std::optional<SpawnPoint> spot;
         if (std::strncmp(place, "river", 5) == 0 || std::strncmp(place, "lake", 4) == 0) {
-            // -frozen: one where the water is frozen, air below -5 degC
+            // -frozen: one where the water is frozen, air below -8 degC
             const auto kind = place[0] == 'r' ? calc::InlandWater::RIVER : calc::InlandWater::LAKE;
-            spot = findWaterSpot(seed, near, kind, eyeHeight, std::strstr(place, "frozen") ? -5.0f : 100.0f);
+            spot = findWaterSpot(seed, near, kind, eyeHeight, std::strstr(place, "frozen") ? -8.0f : 100.0f);
         } else if (std::strcmp(place, "ruin") == 0) {
             if (const auto site = findRuin(seed, near)) { // in front of it, a little off its axis
                 const glm::dvec2 at = site->centre + glm::dvec2(std::cos(site->yaw + 0.4), -std::sin(site->yaw + 0.4)) * (site->radius + 9.0);

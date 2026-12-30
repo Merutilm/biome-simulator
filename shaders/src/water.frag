@@ -85,7 +85,7 @@ vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
     return sceneFog(color, r * (length(rel) + t), scene);
 }
 
-// Ice: inland water freezes below -2 degC (air temperature at the water level), the sea below -7 degC as floes
+// Ice: inland water freezes below LAKE_FREEZES (air temperature at the water level), the sea below -7 degC as floes
 // broken by leads of open water. Matte white-blue with pressure cracks and wind-blown snow, a faint clear-coat
 // reflection; lit like the ground (RT sun shadow, cloud shadow, GI ambient).
 vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow) {
@@ -177,10 +177,10 @@ void main() {
                                                              0.12 * (-7.0 - airT));
 
         // swift water and the pool of a waterfall stay open longer
-        float freezes = river ? -2.0 - 5.0 * rapid - 6.0 * smoothstep(0.05, 0.4, broken) : inland ? -2.0 : -7.0;
+        float freezes = river ? LAKE_FREEZES - 5.0 * rapid - 6.0 * smoothstep(0.05, 0.4, broken) : inland ? LAKE_FREEZES : -7.0;
         bool frozen = airT < freezes && floes > 0.5;
         if (frozen && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
-            float snow = smoothstep(-0.2, 0.5, gradientNoise(vec3(p.xz * 0.02, 8.1), 88u) + 0.05 * (-airT - 2.0));
+            float snow = smoothstep(-0.2, 0.5, gradientNoise(vec3(p.xz * 0.02, 8.1), 88u) + 0.05 * (LAKE_FREEZES - airT));
             outColor = vec4(sceneFog(shadeIce(p, inRelPos, sunDir, snow), inRelPos, scene), 1.0);
             return;
         }
@@ -337,6 +337,9 @@ void main() {
         color = mix(color, vec3(0.85, 0.88, 0.9) * foamLight, foam * 0.9);
         alpha = mix(alpha, 1.0, foam);
     }
+
+    // the last centimetres are a clear film: the edge follows the ground, not the triangles that the water cuts
+    if (!swamp) alpha *= smoothstep(0.0, 0.06, waterDepth);
     color = sceneFog(color, inRelPos, scene);
     outColor = vec4(color, alpha);
 }

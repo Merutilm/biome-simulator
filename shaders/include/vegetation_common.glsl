@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Vegetation vertex / instance layouts shared by vegetation.vert and grass.vert.
 
@@ -43,7 +44,9 @@ vec3 unpackVegetationAlbedo(uint packed) {
  */
 float leafBlue(vec3 albedo) {
     float ratio = albedo.r / max(albedo.g, 0.02);
-    float pink = smoothstep(1.15, 1.20, ratio) * (1.0 - smoothstep(1.45, 1.53, ratio));
+
+    // cherry 1.25 - 1.42; the reddest leaves of a ginkgo reach 1.24
+    float pink = smoothstep(1.22, 1.25, ratio) * (1.0 - smoothstep(1.45, 1.53, ratio));
     float snowy = smoothstep(0.965, 0.985, ratio) * (1.0 - smoothstep(1.02, 1.04, ratio));
 
     // 0.62: 0.38 x the green

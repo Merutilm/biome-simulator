@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "FallingWater.hpp"
@@ -57,9 +58,9 @@ namespace merutilm::biome {
         std::vector<Place> places;
         for (const Waterfall &fall: waterfallsNear(seed, camera, FALL_DISTANCE)) {
 
-            // falling water freezes later than a pond: from -2 degC on, all of it below -8 degC
+            // falling water freezes later than a pond: from -5 degC on (LAKE_FREEZES), all of it below -11 degC
             const float air = calc::climate_temperature_sea(fall.lip, seed) - 0.0065f * std::max(fall.upper, 0.0f);
-            const float frozen = glm::smoothstep(2.0f, 8.0f, -air);
+            const float frozen = glm::smoothstep(5.0f, 11.0f, -air);
             places.push_back({.lip = {fall.lip.x, fall.upper, fall.lip.y, fall.halfWidth},
                               .direction = {fall.upstream.x, fall.upstream.y, fall.lower, -frozen}});
         }

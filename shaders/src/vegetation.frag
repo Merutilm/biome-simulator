@@ -104,7 +104,17 @@ void main() {
 
     // not the seagrass, which is dark already
     if (leaf && grass && pw.y > SEA_LEVEL) albedo = grassReflectance(albedo);
-    if (leaf && card < 3u) {
+    if (leaf && !grass && card < 3u && (inKind & LEAF_BLOSSOM) != 0u) {
+        vec4 there = blossomAt(inUv, 0.0);
+        float petals = 1.0 - smoothstep(4.0, 18.0, distance);
+        float r = length(there.xy);
+
+        // paler toward the rim, a red heart with stamens; no two blossoms alike
+        vec3 tone = mix(vec3(1.0), mix(vec3(0.92, 0.62, 0.72), vec3(1.10, 1.12, 1.10), smoothstep(0.05, 0.75, r)), petals);
+        albedo = mix(albedo, vec3(0.80, 0.64, 0.69), 0.55) * tone * (0.86 + 0.28 * flowerHash(there.z + 3.0));
+        n = perturbNormal(n, inRelPos, inUv, vec3(-there.xy * 0.35 * petals, 1.0));
+        roughness = 0.6;
+    } else if (leaf && card < 3u) {
         int layer = MAT_LEAF_BROAD + int(card);
         leafTex = texture(matAlbedo, vec3(inUv, float(layer)));
         vec4 surf = texture(matSurface, vec3(inUv, float(layer)));
@@ -250,6 +260,9 @@ void main() {
         visibility = 1.0 - underground;
     }
     if (visibility > 0.0) visibility *= distantShadow(p, sunDir);
+
+    // the bumps of the bark still catch light where the trunk turns away from the sun: it fades out toward its own shadow
+    if (!leaf && flower == FLOWER_NONE) visibility *= smoothstep(0.0, 0.25, dot(geomN, sunDir));
 
     vec3 absorbed = grass ? waterAbsorption(SEA_LEVEL - p.y) : vec3(1.0); // seagrass
     if (grass && p.y < SEA_LEVEL) visibility *= caustics(p, SEA_LEVEL, sunDir, scene.cameraFrac.w, distance);

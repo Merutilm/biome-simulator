@@ -102,7 +102,7 @@ void main() {
     // as in water.frag
     float hot = !sea && column.water.kind != WATER_CRATER ? smoothstep(0.35, 0.65, volcanicShare(column.zone)) * inland.y : 0.0;
     airT += SPRING_WARMTH * hot;
-    bool frozen = water && airT < (sea ? -7.0 : -2.0) &&
+    bool frozen = water && airT < (sea ? -7.0 : LAKE_FREEZES) &&
                   (!sea || smoothstep(0.05, 0.25, gradientNoise(vec3(xz * 0.004, 6.1), 86u) + 0.12 * (-7.0 - airT)) > 0.5);
 
     // wide texels cut the steepest places off
@@ -155,7 +155,7 @@ void main() {
     }
     if (molten > 0.0) color += molten * openLavaGlow(p, n, column.cooled, scene.cameraFrac.w, distance);
     if (!water && inland.x > 0.01) {
-        vec3 stream = airT < -2.0 ? vec3(0.82, 0.87, 0.91) * (KEY_COLOR * max(lightDir.y, 0.0) * lit + ambient) : waterFar(p, 2.0, false, 0.0, v, lit);
+        vec3 stream = airT < LAKE_FREEZES ? vec3(0.82, 0.87, 0.91) * (KEY_COLOR * max(lightDir.y, 0.0) * lit + ambient) : waterFar(p, 2.0, false, 0.0, v, lit);
         color = mix(color, stream, inland.x);
     }
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);

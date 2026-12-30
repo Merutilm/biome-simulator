@@ -1,7 +1,9 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
-// Flowers of the grass tufts (generateGrassTuft): their outline (grass_depth.frag) and their colours (vegetation.frag).
+// Flowers of the grass tufts (generateGrassTuft): their outline (grass_depth.frag) and their colours (vegetation.frag);
+// blossoms on the leaf cards of trees (blossomAt).
 // uv of a head: -1 .. 1 on both sides of its middle; of a spike: x -1 .. 1 across, y 0 .. 1 along the stem, a triangle
 // that is as wide as 1 - y. seed: 0 .. 15, one per tuft.
 
@@ -14,6 +16,9 @@ const uint FLOWER_HEATHER = 5u;
 const uint FLOWER_COTTON = 6u;
 
 const float FLOWER_TURN = 6.2831853;
+
+// bit of the kind of a leaf card: a cluster of blossoms instead of leaves
+const uint LEAF_BLOSSOM = 32u;
 
 float flowerHash(float x) { return fract(sin(x * 12.9898) * 43758.547); }
 
@@ -104,4 +109,27 @@ vec3 flowerColor(uint flower, vec2 uv, float seed, vec3 petals, float detail, ou
         dome = mix(dome, uv / heart * 0.7, middle);
     }
     return color;
+}
+
+/**
+ * Blossoms on a card (uv 0 .. 1, base to tip): five petals each, in a grid whose rows are shifted. xy: place in the
+ * blossom at uv (-1 .. 1), z: its number, w: 1 where a blossom is, else 0. pixel: size of a pixel in uv.
+ */
+vec4 blossomAt(vec2 uv, float pixel) {
+    const vec2 GRID = vec2(8.0, 11.0);
+    float row = floor(uv.y * GRID.y);
+    vec2 place = vec2(uv.x * GRID.x + 0.5 * mod(row, 2.0), uv.y * GRID.y);
+    vec2 cell = floor(place);
+    float number = cell.x + 13.0 * cell.y;
+
+    // no two alike in place, turn and size
+    vec2 shift = vec2(flowerHash(number + 1.0), flowerHash(number + 5.0)) - 0.5;
+    vec2 q = (fract(place) - 0.5 - 0.22 * shift) * 2.0 / (0.86 + 0.24 * flowerHash(number + 9.0));
+    float turn = FLOWER_TURN * flowerHash(number + 13.0);
+    q = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q;
+
+    // the cluster is round, and some places in it are empty
+    vec2 middle = (cell + 0.5 - vec2(0.5 * mod(row, 2.0), 0.0)) / GRID - 0.5;
+    bool there = length(middle * vec2(1.9, 1.75)) < 0.80 + 0.25 * flowerHash(number + 17.0) && flowerHash(number + 21.0) > 0.10;
+    return vec4(q, number, there && flowerCovers(FLOWER_CRANESBILL, q, number, pixel * 2.0 * GRID.y) ? 1.0 : 0.0);
 }

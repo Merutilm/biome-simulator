@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -558,12 +559,17 @@ namespace merutilm::biome {
      * alpine and snow: 1 km out to 300 km), or any biome within rings * 300 m: the biome must be primary with a small blend at
      * the sample and at four neighbours 150 m away (coast: next to the sea; alpine, snow, extreme: high,
      * rugged mountains, the sample alone). The eye
-     * is placed eyeHeight above the true surface, looking toward the most open of 16 directions.
+     * is placed eyeHeight above the true surface, looking toward the most open of 16 directions. Dunes,
+     * terraces and karst: toward the greatest of their shapes. Where there are none in view the search goes on for
+     * FARTHER rings.
      */
     inline std::optional<SpawnPoint> findBiomeSpotAround(const uint32_t seed, const glm::vec2 near, const Biome target,
                                                          const float eyeHeight, const int rings = 300, const float stepSize = 300.0f) {
         const bool summits = target == Biome::ALPINE || target == Biome::SNOW || target == Biome::EXTREME; // small, rugged
         const bool coast = climate::is_coast(target);
+
+        // least rise of the ground ahead (height / distance) that shows what the biome is known for
+        const float shape = target == Biome::KARST ? 0.35f : target == Biome::DUNES || target == Biome::TERRACE_STEPPE ? 0.06f : 0.0f;
         const auto classify = [&](const glm::vec2 xz, float &height, float &mountain) {
             height = calc::base_height(xz, seed, &mountain);
             const float bx = calc::base_height(xz + glm::vec2(4, 0), seed, &mountain) - height;
@@ -575,14 +581,19 @@ namespace merutilm::biome {
         const auto matches = [&](const glm::vec2 xz) {
             float h, m;
             const BiomeSample s = classify(xz, h, m);
-            if (target == Biome::ALPINE) return h > 1800.0f && h < 3200.0f && m > 0.2f; // high, rugged, below the snow
+
+            // between the trees and the snow
+            if (target == Biome::ALPINE) return s.primary == target && s.temperature > -7.0f && s.temperature < 0.0f && h > 1200.0f;
             if (target == Biome::SNOW) return s.primary == Biome::SNOW && h > 2500.0f;     // snowfields on the ranges
             if (coast) return s.primary == target && h > 1.6f;
             if (climate::is_shore(target)) return s.primary == target;
             return s.primary == target && s.blend < 0.2f;
         };
         const float step = target == Biome::EXTREME ? 5000.0f : summits ? 1000.0f : stepSize;
-        for (int ring = 0; ring <= rings; ++ring) {
+        constexpr int FARTHER = 25;
+        std::optional<SpawnPoint> plain;
+        int last = rings;
+        for (int ring = 0; ring <= last; ++ring) {
             for (int i = -ring; i <= ring; ++i) {
                 for (int side = 0; side < 4; ++side) {
                     if (ring > 0 && (side >= 2) && (i == -ring || i == ring)) continue; // corners once
@@ -618,6 +629,7 @@ namespace merutilm::biome {
                     // near the eye: hillocks, ledges and cliffs of the 3D density; base height beyond 90 m)
                     // per direction: near obstruction (true surface 3 .. 90 m), far obstruction / peaks / sea terms
                     float nearW[16], restW[16];
+                    float most = 0.0f;
                     for (int k = 0; k < 16; ++k) {
                         const float a = 6.2831853f * static_cast<float>(k) / 16.0f;
                         const glm::vec2 dir = {std::cos(a), std::sin(a)};
@@ -652,6 +664,15 @@ namespace merutilm::biome {
                             }
                             worst = std::max(worst, 0.0f) * 2.0f - peak;
                         }
+                        if (shape > 0.0f) {
+                            float rise = 0.0f;
+                            for (const float d: {60.0f, 100.0f, 160.0f, 260.0f, 400.0f}) {
+                                float mtn;
+                                rise = std::max(rise, (calc::base_height(xz + dir * d, seed, &mtn) - ground - eyeHeight) / d);
+                            }
+                            worst = -rise;
+                            most = std::max(most, rise);
+                        }
                         nearW[k] = nearWorst;
                         restW[k] = worst;
                     }
@@ -662,7 +683,8 @@ namespace merutilm::biome {
                     glm::vec2 bestDir = {1, 0};
                     for (int k = 0; k < 16; ++k) {
                         const float nearCone = std::max(nearW[k], std::max(nearW[(k + 15) % 16], nearW[(k + 1) % 16]));
-                        const float score = std::max(nearCone, 0.0f) * 6.0f + std::max(nearW[k], restW[k]);
+                        const float score = shape > 0.0f ? std::max(nearCone - 0.25f, 0.0f) * 6.0f + restW[k]
+                                                         : std::max(nearCone, 0.0f) * 6.0f + std::max(nearW[k], restW[k]);
                         if (score < best) {
                             best = score;
                             bestNear = nearCone;
@@ -671,13 +693,18 @@ namespace merutilm::biome {
                         }
                     }
                     // a view blocked within 90 m in every direction (gully, against a cliff): try the next sample
-                    if (bestNear > (target == Biome::ALPINE || target == Biome::SNOW ? 0.15f : 0.2f)) continue;
+                    if (bestNear > (shape > 0.0f || target == Biome::ALPINE ? 0.35f : target == Biome::SNOW ? 0.15f : 0.2f)) continue;
                     const glm::dvec3 eye = {xz.x, ground + eyeHeight, xz.y};
-                    return SpawnPoint{eye, eye + glm::dvec3(bestDir.x, 0.0, bestDir.y) * 100.0};
+                    const SpawnPoint spot = {eye, eye + glm::dvec3(bestDir.x, 0.0, bestDir.y) * 100.0};
+                    if (most >= shape) return spot;
+                    if (!plain) {
+                        plain = spot;
+                        last = std::min(rings, ring + FARTHER);
+                    }
                 }
             }
         }
-        return std::nullopt;
+        return plain;
     }
 
     /** The nearest beach of a kind other than sand: every 3 km out to 900 km where the climate is right and the sea near. */

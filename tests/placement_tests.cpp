@@ -127,10 +127,15 @@ namespace {
                         const auto target = static_cast<Biome>(b);
                         const auto spot = target == Biome::EXTREME ? std::nullopt : findBiomeSpot(SEED, {0.0f, 0.0f}, target, 1.7f);
                         found[b] = spot.has_value() || target == Biome::EXTREME;
-                        if (!spot || target == Biome::ALPINE) continue;
+                        if (!spot) continue;
                         const glm::vec2 xz = {spot->eye.x, spot->eye.z};
                         const calc::TerrainColumn column = calc::terrain_column(xz, SEED);
-                        const BiomeSample there = climate::sample(climate::climate_column(xz, SEED), column.height, 1.0f, column.water);
+
+                        // bare rock of the mountains lies on slopes only
+                        const glm::vec2 slope = {calc::terrain_column(xz + glm::vec2(4.0f, 0.0f), SEED).height - column.height,
+                                                 calc::terrain_column(xz + glm::vec2(0.0f, 4.0f), SEED).height - column.height};
+                        const float upY = target == Biome::ALPINE ? 4.0f / std::sqrt(16.0f + glm::dot(slope, slope)) : 1.0f;
+                        const BiomeSample there = climate::sample(climate::climate_column(xz, SEED), column.height, upY, column.water);
                         matching[b] = there.primary == target || there.secondary == target;
                     }
                 });
@@ -141,6 +146,41 @@ namespace {
         }
         check(std::ranges::count(found, 0) == 0, "every biome is found");
         check(std::ranges::count(matching, 0) == 0, "the biomes stand where they were found");
+    }
+
+    /** Dunes, terraces and karst rise ahead of the place that is found for them. */
+    void testShapes() {
+        constexpr uint32_t SEED = 3806370;
+        for (const auto [target, least]: {std::pair(Biome::DUNES, 5.0f), std::pair(Biome::TERRACE_STEPPE, 10.0f), std::pair(Biome::KARST, 50.0f)}) {
+            const auto spot = findBiomeSpot(SEED, {0.0f, 0.0f}, target, 1.7f);
+            float highest = -1e9f;
+            if (spot) {
+                const glm::vec2 eye = {spot->eye.x, spot->eye.z};
+                const glm::vec2 ahead = glm::normalize(glm::vec2(spot->lookAt.x, spot->lookAt.z) - eye);
+                for (float d = 60.0f; d <= 400.0f; d += 10.0f) {
+                    highest = std::max(highest, calc::terrain_column(eye + d * ahead, SEED).height - static_cast<float>(spot->eye.y));
+                }
+            }
+            std::printf("       %s: %.0f m above the eye ahead\n", BIOME_NAMES[static_cast<size_t>(target)], highest);
+            check(highest > least, "the shape of the biome is in view");
+        }
+    }
+
+    /** The lighter and darker rings of a trunk keep the hue of its bark. */
+    void testBarkHues() {
+        const auto &all = defaultSpecies();
+        const auto baobab = std::ranges::find(all, "바오밥", &TreeSpecies::name);
+        const VegetationMesh mesh = generateTree(*baobab, 1337, static_cast<uint32_t>(baobab - all.begin()), 0);
+        float worst = 0.0f;
+        for (const VegetationVertex &v: mesh.vertices) {
+            if (v.packed >> 30 != static_cast<uint32_t>(VegetationMaterial::BARK)) continue;
+            const glm::vec3 levels = {v.packed >> 16 & 31u, v.packed >> 21 & 31u, v.packed >> 26 & 15u};
+            const glm::vec3 c = levels * levels / glm::vec3(961.0f, 961.0f, 225.0f);
+            const glm::vec3 hue = c / (c.r + c.g + c.b) - baobab->barkColor / (baobab->barkColor.r + baobab->barkColor.g + baobab->barkColor.b);
+            worst = std::max(worst, glm::length(hue));
+        }
+        std::printf("       greatest difference in hue %.4f\n", worst);
+        check(worst < 0.022f, "the bark has one hue");
     }
 
     // rounding far away from the origin: a few centimetres
@@ -1237,7 +1277,7 @@ namespace {
 } // namespace
 
 int main(const int argc, const char *const *argv) {
-    constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
+    constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
                                   testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();

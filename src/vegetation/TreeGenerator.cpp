@@ -38,13 +38,39 @@ namespace merutilm::biome {
             return snorm8(e.x) | snorm8(e.y) << 8;
         }
 
+        /**
+         * The levels (31, 31, 15 of the square root) around a colour whose hue is nearest to it: plain rounding turns the
+         * lighter and darker rings of one trunk pink or green.
+         */
+        glm::uvec3 colorLevels(const glm::vec3 c) {
+            constexpr glm::vec3 STEPS = {31.0f, 31.0f, 15.0f};
+            const float brightness = c.r + c.g + c.b + 1e-4f;
+            const glm::vec3 first = glm::floor(glm::sqrt(c) * STEPS);
+            glm::vec3 best = first;
+            float least = 1e9f;
+            for (int k = 0; k < 8; ++k) {
+                const glm::vec3 levels = glm::min(first + glm::vec3(k & 1, k >> 1 & 1, k >> 2), STEPS);
+                const glm::vec3 there = levels * levels / (STEPS * STEPS);
+                const float other = there.r + there.g + there.b + 1e-4f;
+                const glm::vec3 hue = there / other - c / brightness;
+                const float light = other / brightness - 1.0f;
+                const float error = glm::dot(hue, hue) + 0.02f * light * light;
+                if (error < least) {
+                    least = error;
+                    best = levels;
+                }
+            }
+            return {best};
+        }
+
         uint32_t packAlbedo(const glm::vec3 c, VegetationMaterial material) {
-            const glm::vec3 s = glm::sqrt(glm::clamp(c, 0.0f, 1.0f)); // gamma 2: more precision in dark colours
-            const uint32_t r = static_cast<uint32_t>(std::lround(s.r * 31.0f));
-            const uint32_t g = static_cast<uint32_t>(std::lround(s.g * 31.0f));
+            // gamma 2: more precision in dark colours
+            const glm::vec3 clamped = glm::clamp(c, 0.0f, 1.0f);
+            const glm::uvec3 levels = material == VegetationMaterial::LEAF ? glm::uvec3(glm::round(glm::sqrt(clamped) * 31.0f)) : colorLevels(clamped);
+
             // leaves: blue follows green in the shader; the 4 bits hold card corner / variant (default 3 = no card)
-            const uint32_t b = material == VegetationMaterial::LEAF ? 12u : static_cast<uint32_t>(std::lround(s.b * 15.0f));
-            return (r | g << 5 | b << 10) << 16 | static_cast<uint32_t>(material) << 30;
+            const uint32_t b = material == VegetationMaterial::LEAF ? 12u : levels.b;
+            return (levels.r | levels.g << 5 | b << 10) << 16 | static_cast<uint32_t>(material) << 30;
         }
 
         struct MeshBuilder {

@@ -153,7 +153,10 @@ namespace merutilm::biome {
             // mangroves reach farther inland than sand
             const float tidal = edge.primary == Biome::MANGROVE ? 4.0f * (1.0f - edge.blend) : 0.0f;
             consider(edge.primary, 1.0f - glm::smoothstep(1.5f + tidal, 3.5f + tidal, height));
-            consider(Biome::ALPINE, glm::smoothstep(0.62f, 0.5f, upY) * glm::smoothstep(15.0f, 30.0f, height));
+
+            // cliffs, and between the tree line and the lasting snow all slopes of a mountain: scree and bare rock
+            const float scree = mountain * (1.0f - glm::smoothstep(1.0f, 4.0f, tEff)) * glm::smoothstep(-12.0f, -8.0f, tEff) * (1.0f - glm::smoothstep(0.90f, 0.96f, upY));
+            consider(Biome::ALPINE, std::max(1.0f - glm::smoothstep(0.5f, 0.62f, upY), scree) * glm::smoothstep(15.0f, 30.0f, height));
             const bool peat = (zone.first.swampy ? zone.first : zone.second).biome == Biome::PEAT_BOG;
             consider(peat ? Biome::PEAT_BOG : Biome::SWAMP, calc::swamp_weight(height, zone.swamp));
 
