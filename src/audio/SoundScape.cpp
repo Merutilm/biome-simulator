@@ -337,9 +337,11 @@ namespace merutilm::biome::audio {
         switch (ground) {
             case Ground::SNOW: return {1150.0f, 0.8f, 0.23f, 900.0f, 0.38f, 0.10f, 0.85f};
             case Ground::SAND: return {850.0f, 0.7f, 0.21f, 200.0f, 0.15f, 0.12f, 0.8f};
+
+            // the ground of a puddle is as soft; the water comes on top (SoundScape::water)
+            case Ground::WATER:
             case Ground::GRASS: return {1350.0f, 0.6f, 0.19f, 260.0f, 0.14f, 0.12f, 0.7f};
             case Ground::LEAVES: return {1450.0f, 0.8f, 0.23f, 300.0f, 0.38f, 0.10f, 0.75f};
-            case Ground::WATER: return {900.0f, 0.7f, 0.24f, 500.0f, 0.20f, 0.10f, 0.7f};
             case Ground::ROCK: break;
         }
         return {1050.0f, 0.9f, 0.13f, 320.0f, 0.14f, 0.24f, 0.9f};
@@ -399,8 +401,7 @@ namespace merutilm::biome::audio {
 
     void SoundScape::beginWater(Voice &voice) {
         Noise &noise = voice.noise;
-        const bool puddle = voice.event.ground == Ground::WATER;
-        voice.slap.tune(1300.0f * std::exp2(noise.between(-0.35f, 0.35f)) * (puddle ? 1.0f : 0.8f), 0.6f);
+        voice.slap.tune(1040.0f * std::exp2(noise.between(-0.35f, 0.35f)), 0.6f);
         Squish &squish = voice.squish;
         squish.seconds = 0.16f * std::exp2(noise.between(-0.4f, 0.4f));
         squish.start = voice.starts[1] * noise.between(0.9f, 1.2f) + 0.015f;
@@ -591,9 +592,10 @@ namespace merutilm::biome::audio {
         const float fades = smooth(voice.duration, voice.duration * 0.8f, voice.age);
         float x = sole.loudness * (voice.filter.band + 7.0f * sole.thump * voice.second.band);
 
-        // outside of the water only a little, and less and less while the shoes dry
+        // only a little of it over the sound of the ground: more sounds like deep water. Less and less while the shoes dry
+        constexpr float SHALLOW = 0.22f;
         const float wet = voice.event.wet;
-        if (wet > 0.0f) x += (voice.event.ground == Ground::WATER ? 1.0f : 0.55f * wet * std::sqrt(wet)) * water(voice);
+        if (wet > 0.0f) x += SHALLOW * wet * std::sqrt(wet) * water(voice);
         return 0.7f / (1.0f + voice.event.distance / 9.0f) * fades * x;
     }
 
