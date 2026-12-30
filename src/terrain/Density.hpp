@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // CPU reference of shaders/include/density.glsl. Keep the two in lockstep (same operation order).
 
@@ -28,15 +29,15 @@ namespace merutilm::biome::calc {
         return h;
     }
 
-    inline float grad_dot(const uint32_t h, const glm::vec3 f) {
-        const uint32_t axis = h % 3u;
+    /** The edge direction of a hash: grad_dot(h, f) == dot(grad_direction(h), f). */
+    inline glm::vec3 grad_direction(const uint32_t h) {
         glm::vec3 g = {((h >> 2) & 1u) == 1u ? 1.0f : -1.0f, ((h >> 3) & 1u) == 1u ? 1.0f : -1.0f,
                        ((h >> 4) & 1u) == 1u ? 1.0f : -1.0f};
-        if (axis == 0u) g.x = 0.0f;
-        else if (axis == 1u) g.y = 0.0f;
-        else g.z = 0.0f;
-        return g.x * f.x + g.y * f.y + g.z * f.z;
+        g[static_cast<int>(h % 3u)] = 0.0f;
+        return g;
     }
+
+    inline float grad_dot(const uint32_t h, const glm::vec3 f) { return glm::dot(grad_direction(h), f); }
 
     inline float gradient_noise(const glm::vec3 p, const uint32_t seed) {
         const glm::vec3 fl = glm::floor(p);
@@ -60,6 +61,33 @@ namespace merutilm::biome::calc {
         const float y0 = glm::mix(x00, x10, u.y);
         const float y1 = glm::mix(x01, x11, u.y);
         return glm::mix(y0, y1, u.z);
+    }
+
+    /** gradient_noise and its exact derivative: xyz = gradient per lattice cell, w = value. */
+    inline glm::vec4 gradient_noise_slope(const glm::vec3 p, const uint32_t seed) {
+        const glm::vec3 fl = glm::floor(p);
+        const glm::ivec3 cell = glm::ivec3(fl);
+        const glm::vec3 f = p - fl;
+        const glm::vec3 u = f * f * f * (f * (f * 6.0f - 15.0f) + 10.0f);
+        const glm::vec3 du = 30.0f * f * f * (f * (f - 2.0f) + 1.0f);
+        const glm::vec4 weights = {(1.0f - u.y) * (1.0f - u.z), u.y * (1.0f - u.z), (1.0f - u.y) * u.z, u.y * u.z};
+
+        // values at the corners (y, z) = 00, 10, 01, 11: at x = 0 and x = 1
+        glm::vec4 low, high;
+        glm::vec3 slope(0.0f);
+        for (int i = 0; i < 4; ++i) {
+            const glm::ivec3 corner = {0, i & 1, i >> 1};
+            const glm::vec3 d0 = grad_direction(hash_lattice(cell + corner, seed));
+            const glm::vec3 d1 = grad_direction(hash_lattice(cell + corner + glm::ivec3(1, 0, 0), seed));
+            const glm::vec3 from = f - glm::vec3(corner);
+            low[i] = glm::dot(d0, from);
+            high[i] = glm::dot(d1, from) - d1.x;
+            slope += weights[i] * glm::mix(d0, d1, u.x);
+        }
+        const glm::vec4 across = glm::mix(low, high, u.x);
+        slope += du * glm::vec3(glm::dot(high - low, weights), glm::mix(across.y - across.x, across.w - across.z, u.z),
+                                glm::mix(across.z - across.x, across.w - across.y, u.y));
+        return {slope, glm::dot(across, weights)};
     }
 
     inline float fbm(glm::vec3 p, const int octaves, const uint32_t seed) {
@@ -1829,16 +1857,34 @@ namespace merutilm::biome::calc {
     }
 
     /**
+     * Distance (m) to the nearest line where two noises are both 0, a = gradient_noise_slope of the one, b = of the other,
+     * scale: m per lattice cell. First order, exact near the line: passages around it keep their width, |a| + |b| makes
+     * sheets where the noises change slowly and threads thinner than the grid where they change fast.
+     */
+    inline float line_distance(const glm::vec4 a, const glm::vec4 b, const float scale) {
+        // the shortest step to both zeros at once, by the inverse of the 2 x 2 matrix of the products of the gradients
+        const glm::vec3 da = glm::vec3(a), db = glm::vec3(b);
+        const float aa = glm::dot(da, da) + 0.02f, bb = glm::dot(db, db) + 0.02f, ab = glm::dot(da, db);
+        return scale * std::sqrt(std::max((a.w * a.w * bb - 2.0f * a.w * b.w * ab + b.w * b.w * aa) / (aa * bb - ab * ab), 0.0f));
+    }
+
+    /**
      * Rooms and passages of the noise caves: open below 0. offset moves the walls by about that many metres (> 0: more
-     * rock); the two fields have different slopes, so each gets its own factor. w: passage width in noise units.
+     * rock); the two fields have different slopes, so each gets its own factor. w: radius of the passages (m), none gets
+     * thinner than MIN_PASSAGE: the grid of 1 to 2 m would tear it into pieces.
      * Cave coordinates are scaled by reciprocals: GPUs round divisions differently, and these terms amplify it.
      */
     inline float cave_core(const glm::vec3 q, const float w, const float roomThreshold, const float offset,
                                const uint32_t seed) {
         const float room = (roomThreshold - gradient_noise(q * (1.0f / 38.0f), seed + 10u)) * 5.0f + offset * 0.16f;
-        const float s1 = gradient_noise(q * (1.0f / 26.0f), seed + 11u);
-        const float s2 = gradient_noise(q * (1.0f / 26.0f) + glm::vec3(17.3f, 5.1f, -9.7f), seed + 12u);
-        return std::min(room, (std::abs(s1) + std::abs(s2) - w) * 12.0f + offset * 0.55f);
+        constexpr float SCALE = 26.0f, MIN_PASSAGE = 1.8f;
+        const glm::vec4 s1 = gradient_noise_slope(q * (1.0f / SCALE), seed + 11u);
+        const glm::vec4 s2 = gradient_noise_slope(q * (1.0f / SCALE) + glm::vec3(17.3f, 5.1f, -9.7f), seed + 12u);
+        const float passage = (line_distance(s1, s2, SCALE) - std::max(w - offset, MIN_PASSAGE)) * 0.5f;
+
+        // rounded where a passage meets a room: no blades of rock between them
+        const float k = std::max(0.5f - std::abs(room - passage), 0.0f);
+        return std::min(room, passage) - 0.5f * k * k;
     }
 
     /**
@@ -1860,7 +1906,7 @@ namespace merutilm::biome::calc {
                                  gradient_noise(p * (1.0f / 45.0f), seed + 122u));
         const float zone = gradient_noise(p * (1.0f / 600.0f), seed + 129u);
         const float narrow = 1.0f - glm::smoothstep(-0.2f, 0.0f, zone);
-        const float w = (0.045f + 0.085f * glm::smoothstep(-0.35f, 0.45f, gradient_noise(p * (1.0f / 90.0f), seed + 123u))) *
+        const float w = (1.0f + 1.9f * glm::smoothstep(-0.35f, 0.45f, gradient_noise(p * (1.0f / 90.0f), seed + 123u))) *
                         (1.0f - 0.35f * narrow);
         const float roomThreshold = 0.36f + 0.14f * narrow + 0.12f * glm::smoothstep(500.0f, 9000.0f, depth); // rooms widen with depth
         // beds of ~11 m, wavy, missing in places: hard ones stand out of the wall
@@ -1873,12 +1919,17 @@ namespace merutilm::biome::calc {
         constexpr float SPACING = 9.0f, FILL = 4.0f;
         const float lift = 2.5f * gradient_noise(glm::vec3(p.x * (1.0f / 40.0f), 0.5f, p.z * (1.0f / 40.0f)), seed + 127u);
         const float plane = std::ceil((p.y - lift - 2.0f) / SPACING) * SPACING + lift;
-        const float under = plane - p.y; // -2 .. 7 m
-        if (under < FILL + 2.0f) {
+
+        // -2 .. 7 m
+        const float under = plane - p.y;
+
+        // the same slope on both sides of the surface, or the mesh would snap it to the grid. Steep from 1.5 m outside of the
+        // layer on: below any cave value where the plane changes, so the density stays continuous
+        const float fill = std::min(under, FILL + 1.0f - under);
+        const float layer = std::min(fill * 0.55f, fill * 8.0f + 11.0f);
+        if (layer > d) {
             const float bottom = cave_core(q + glm::vec3(0.0f, under - FILL, 0.0f), w, roomThreshold, 0.0f, seed);
-            const float fill = std::min(under, FILL + 1.0f - under);
-            // steep outside of the layer: below any cave value where the plane changes, so the density stays continuous
-            d = std::max(d, std::min(fill * (fill < 0.0f ? 5.0f : 0.55f), bottom * 1.5f));
+            d = std::max(d, std::min(layer, bottom * 1.5f));
         }
         // after the sediment: its layers would fill the halls
         const float vast = glm::smoothstep(0.05f, 0.25f, zone);

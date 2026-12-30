@@ -224,7 +224,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     CaveShares cave = NO_CAVE;
     if (depth > 4.0) cave = caveShares(p, depth, caveSurroundings(column.temperature, column.humidity, column.zone, column.height), seed);
     Melt melt;
-    vec3 e = emission(p, n, depth, t, cave, melt);
+    vec3 e = emission(p, relPos + scene.cameraFrac.xyz, n, depth, t, cave, melt);
     float lava = depth < 6.0 ? openLavaCover(p, n, column.lava) : 0.0;
     if (lava > 0.0) {
         e = mix(e, openLavaGlow(p, n, column.cooled, t, length(relPos), melt.height), lava);

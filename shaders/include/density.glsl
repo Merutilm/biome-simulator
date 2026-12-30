@@ -66,7 +66,7 @@ vec3 gradDirection(uint h) {
 
 /**
  * gradientNoise and its exact derivative: xyz = gradient per lattice cell, w = value. Costs little more than the value,
- * differences of neighbouring values cost three or four times as much. Only for shading: no mirror in Density.hpp.
+ * differences of neighbouring values cost three or four times as much.
  */
 vec4 gradientNoiseSlope(ivec3 cell, vec3 f, uint seed) {
     vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -1845,15 +1845,32 @@ float terrainNoise(vec3 p, float mountain, float waterWeight, float swamp, float
 }
 
 /**
+ * Distance (m) to the nearest line where two noises are both 0, a = gradientNoiseSlope of the one, b = of the other,
+ * scale: m per lattice cell. First order, exact near the line: passages around it keep their width, |a| + |b| makes
+ * sheets where the noises change slowly and threads thinner than the grid where they change fast.
+ */
+float lineDistance(vec4 a, vec4 b, float scale) {
+    // the shortest step to both zeros at once, by the inverse of the 2 x 2 matrix of the products of the gradients
+    float aa = dot(a.xyz, a.xyz) + 0.02, bb = dot(b.xyz, b.xyz) + 0.02, ab = dot(a.xyz, b.xyz);
+    return scale * sqrt(max((a.w * a.w * bb - 2.0 * a.w * b.w * ab + b.w * b.w * aa) / (aa * bb - ab * ab), 0.0));
+}
+
+/**
  * Rooms and passages of the noise caves: open below 0. offset moves the walls by about that many metres (> 0: more
- * rock); the two fields have different slopes, so each gets its own factor. w: passage width in noise units.
+ * rock); the two fields have different slopes, so each gets its own factor. w: radius of the passages (m), none gets
+ * thinner than MIN_PASSAGE: the grid of 1 to 2 m would tear it into pieces.
  * Cave coordinates are scaled by reciprocals: GPUs round divisions differently, and these terms amplify it.
  */
 float caveCore(vec3 q, float w, float roomThreshold, float offset, uint seed) {
     float room = (roomThreshold - gradientNoise(q * (1.0 / 38.0), seed + 10u)) * 5.0 + offset * 0.16;
-    float s1 = gradientNoise(q * (1.0 / 26.0), seed + 11u);
-    float s2 = gradientNoise(q * (1.0 / 26.0) + vec3(17.3, 5.1, -9.7), seed + 12u);
-    return min(room, (abs(s1) + abs(s2) - w) * 12.0 + offset * 0.55);
+    const float SCALE = 26.0, MIN_PASSAGE = 1.8;
+    vec4 s1 = gradientNoiseSlope(q * (1.0 / SCALE), seed + 11u);
+    vec4 s2 = gradientNoiseSlope(q * (1.0 / SCALE) + vec3(17.3, 5.1, -9.7), seed + 12u);
+    float passage = (lineDistance(s1, s2, SCALE) - max(w - offset, MIN_PASSAGE)) * 0.5;
+
+    // rounded where a passage meets a room: no blades of rock between them
+    float k = max(0.5 - abs(room - passage), 0.0);
+    return min(room, passage) - 0.5 * k * k;
 }
 
 /**
@@ -1875,7 +1892,7 @@ float caveShape(vec3 p, float depth, uint seed) {
                              gradientNoise(p * (1.0 / 45.0), seed + 122u));
     float zone = gradientNoise(p * (1.0 / 600.0), seed + 129u);
     float narrow = 1.0 - smoothstep(-0.2, 0.0, zone);
-    float w = (0.045 + 0.085 * smoothstep(-0.35, 0.45, gradientNoise(p * (1.0 / 90.0), seed + 123u))) * (1.0 - 0.35 * narrow);
+    float w = (1.0 + 1.9 * smoothstep(-0.35, 0.45, gradientNoise(p * (1.0 / 90.0), seed + 123u))) * (1.0 - 0.35 * narrow);
     float roomThreshold = 0.36 + 0.14 * narrow + 0.12 * smoothstep(500.0, 9000.0, depth); // rooms widen with depth
     // beds of ~11 m, wavy, missing in places: hard ones stand out of the wall
     float bed = fract(p.y * (1.0 / 11.0) + 1.6 * gradientNoise(p * (1.0 / 60.0), seed + 124u));
@@ -1887,12 +1904,17 @@ float caveShape(vec3 p, float depth, uint seed) {
     const float SPACING = 9.0, FILL = 4.0;
     float lift = 2.5 * gradientNoise(vec3(p.x * (1.0 / 40.0), 0.5, p.z * (1.0 / 40.0)), seed + 127u);
     float plane = ceil((p.y - lift - 2.0) / SPACING) * SPACING + lift;
-    float under = plane - p.y; // -2 .. 7 m
-    if (under < FILL + 2.0) {
+
+    // -2 .. 7 m
+    float under = plane - p.y;
+
+    // the same slope on both sides of the surface, or the mesh would snap it to the grid. Steep from 1.5 m outside of the
+    // layer on: below any cave value where the plane changes, so the density stays continuous
+    float fill = min(under, FILL + 1.0 - under);
+    float layer = min(fill * 0.55, fill * 8.0 + 11.0);
+    if (layer > d) {
         float bottom = caveCore(q + vec3(0.0, under - FILL, 0.0), w, roomThreshold, 0.0, seed);
-        float fill = min(under, FILL + 1.0 - under);
-        // steep outside of the layer: below any cave value where the plane changes, so the density stays continuous
-        d = max(d, min(fill * (fill < 0.0 ? 5.0 : 0.55), bottom * 1.5));
+        d = max(d, min(layer, bottom * 1.5));
     }
     // after the sediment: its layers would fill the halls
     float vast = smoothstep(0.05, 0.25, zone);

@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Cave surfaces, shared by the terrain, the dripstones and the probe GI. Includers: scene_common.glsl, density.glsl, climate.glsl.
 
@@ -100,8 +101,18 @@ float openLavaCover(vec3 p, vec3 n, float lava) {
     return smoothstep(0.4, 0.6, lava + 0.3 * gradientNoise(p / 2.6, 89u) * (1.0 - abs(2.0 * lava - 1.0))) * smoothstep(-0.15, 0.05, n.y);
 }
 
-// self-emission (HDR), underground (and on trench floors)
-vec3 emission(vec3 p, vec3 n, float depthBelowSurface, float t, CaveShares cave, out Melt melt) {
+/**
+ * gradientNoise of cells lattice cells per 64 m chunk, as fine as needed at any distance from the origin of the world.
+ * chunkPos: position in the frame of chunk.
+ */
+float chunkNoise(vec3 chunkPos, ivec3 chunk, ivec3 cells, uint seed) {
+    vec3 q = chunkPos * (vec3(cells) / 64.0);
+    vec3 fl = floor(q);
+    return gradientNoise(chunk * cells + ivec3(fl), q - fl, seed);
+}
+
+/** Self-emission (HDR), underground (and on trench floors). chunkPos: p in the camera's chunk frame, for the finest patterns. */
+vec3 emission(vec3 p, vec3 chunkPos, vec3 n, float depthBelowSurface, float t, CaveShares cave, out Melt melt) {
     melt = Melt(0.0, 0.0);
     float below = -p.y;
     vec3 e = vec3(0.0);
@@ -115,14 +126,18 @@ vec3 emission(vec3 p, vec3 n, float depthBelowSurface, float t, CaveShares cave,
 
         // their glitter, even farther away
         float near = 1.0 - smoothstep(15.0, 45.0, distance(p, cameraWorld(scene)));
-        if (vein > 0.0) vein *= mix(0.25, smoothstep(0.10, 0.45, gradientNoise(p * 11.0, 72u)) * (1.0 + 1.6 * gradientNoise(p * 31.0, 76u)), near);
+        if (vein > 0.0) vein *= mix(0.25, smoothstep(0.10, 0.45, chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(704), 72u)) *
+                                      (1.0 + 1.6 * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(1984), 76u)), near);
         e += crystalColor(p) * 0.4 * vein * cave.crystal * caveMask;
     }
 
     // tiny fungi in the moss: a faint glow in dots, crowded here and there
     if (cave.mushroom > 0.0) {
-        vec3 q = p * 6.0;
-        uint h = hashLattice(ivec3(floor(q)), 69u);
+        // per chunk
+        const int CELLS = 384;
+
+        vec3 q = chunkPos * (float(CELLS) / 64.0);
+        uint h = hashLattice(scene.cameraChunk.xyz * CELLS + ivec3(floor(q)), 69u);
         vec3 centre = 0.3 + 0.4 * vec3(h & 255u, (h >> 8) & 255u, (h >> 16) & 255u) / 255.0;
         float crowd = smoothstep(-0.05, 0.35, gradientNoise(p / 3.0, 70u));
         float fungus = smoothstep(0.28, 0.08, distance(fract(q), centre)) * step(float(h >> 24) / 255.0, 0.5 * crowd);
@@ -146,14 +161,12 @@ vec3 emission(vec3 p, vec3 n, float depthBelowSurface, float t, CaveShares cave,
 
 vec3 emission(vec3 p, vec3 n, float depthBelowSurface, float t, CaveShares cave) {
     Melt melt;
-    return emission(p, n, depthBelowSurface, t, cave, melt);
+    return emission(p, p - vec3(scene.cameraChunk.xyz) * 64.0, n, depthBelowSurface, t, cave, melt);
 }
 
 // bumps with a crease along their feet, about -0.3 .. 0.7; cells: lattice cells per 64 m chunk
 float caveBump(vec3 chunkPos, ivec3 chunk, ivec3 cells, uint seed) {
-    vec3 q = chunkPos * (vec3(cells) / 64.0);
-    vec3 fl = floor(q);
-    float h = gradientNoise(chunk * cells + ivec3(fl), q - fl, seed);
+    float h = chunkNoise(chunkPos, chunk, cells, seed);
     return h + 0.35 * (sqrt(h * h + 0.004) - 0.063);
 }
 
