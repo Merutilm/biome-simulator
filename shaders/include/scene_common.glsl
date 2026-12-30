@@ -3,6 +3,7 @@
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #ifndef SCENE_COMMON_GLSL
@@ -81,6 +82,18 @@ bool insideDetail(vec3 p, float margin, ScenePush s) {
     vec3 d = abs(p - vec3((s.cameraChunk.xyz >> shift) << shift) * 64.0);
     return max(max(d.x, d.y), d.z) < detailReach(s) - margin;
 }
+
+/** m along dir (unit length) until a ray from p (world) leaves the box of the chunks; 0 outside of it. */
+float detailExit(vec3 p, vec3 dir, ScenePush s) {
+    if (!insideDetail(p, 0.0, s)) return 0.0;
+    int shift = detailLevel(s) + 1;
+    vec3 q = p - vec3((s.cameraChunk.xyz >> shift) << shift) * 64.0;
+    vec3 way = (detailReach(s) - q * sign(dir)) / max(abs(dir), vec3(1e-5));
+    return min(way.x, min(way.y, way.z));
+}
+
+/** m by which the round Earth has sunk away at this distance; the air bends the light a little after it. */
+float earthDrop(float way) { return way * way / (2.0 * 7430000.0); }
 
 // 0 at night, 1 in daylight
 float daylight(vec3 sunDir) {

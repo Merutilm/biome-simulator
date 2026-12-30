@@ -5,6 +5,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // One instance per place of FallingWater. Waterfall: a sheet of water that bends over the lip and falls on a parabola,
 // then puffs of mist from the pool. Surf: puffs only, thrown up when a wave reaches the cliff.
@@ -63,7 +64,7 @@ vec3 waterLight(vec3 rel) {
         while (rayQueryProceedEXT(query)) {
         }
         bool open = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT;
-        lit = open ? cloudShadow(rel + cameraWorld(scene), keyDir) : 0.0;
+        lit = open ? distantShadow(rel + cameraWorld(scene), keyDir) : 0.0;
     }
 
     // white water mixes the light of the sky and of the ground

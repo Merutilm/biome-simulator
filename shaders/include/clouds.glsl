@@ -3,6 +3,7 @@
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Cumulus layer (2.0 - 4.8 km above the land: higher over a plateau, with gaps where mountains reach into it), shared by the
 // cloud raymarch (clouds.frag) and the cloud shadows in the surface shaders. Coverage: humidity climate field + a drifting
@@ -24,8 +25,10 @@ const uint RENDER_WEATHER_FOG = 512u;   // forced: valley fog (options, BIOME_SI
 /** m by which the plateaus raise the layer of the clouds over xz. */
 float cloudLift(vec2 xz) { return max(landLevel(xz), 0.0); }
 
-/** p with its height above the lift: there the layer lies between CLOUD_BOTTOM and CLOUD_TOP everywhere. */
-vec3 cloudSpace(vec3 p) { return vec3(p.x, p.y - cloudLift(p.xz), p.z); }
+/** p with its height above the lift and the round Earth: there the layer lies between CLOUD_BOTTOM and CLOUD_TOP everywhere. */
+vec3 cloudSpace(vec3 p) {
+    return vec3(p.x, p.y - cloudLift(p.xz) + earthDrop(distance(p.xz, cameraWorld(scene).xz)), p.z);
+}
 
 /** 1, 0 where mountains stand in the way: the clouds do not reach into the ground but end in front of it. */
 float cloudRoom(vec2 xz, float lift) {
@@ -128,6 +131,21 @@ float cloudShadow(vec3 p, vec3 sunDir) {
     if (height > CLOUD_BOTTOM) transmittance = pow(max(transmittance, 1e-6), (CLOUD_TOP - height) / (CLOUD_TOP - CLOUD_BOTTOM));
     // forward scattering keeps a little direct light under thin clouds
     return max(transmittance, 0.03);
+}
+
+/**
+ * Share of the light of the sun that gets to p (world) past the clouds and the mountains beyond the chunks, which no shadow ray
+ * meets. sunDir: KEY_DIR
+ */
+float distantShadow(vec3 p, vec3 sunDir) {
+    vec2 d = abs(p.xz - cameraWorld(scene).xz);
+    float lit = 1.0;
+    if ((cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u && max(d.x, d.y) < RAIN_REACH * RAIN_TEXEL) {
+        const float EDGE = 14.0;
+        vec2 uv = fract((p.xz / RAIN_TEXEL + 0.5) / float(SURFACE_SIZE));
+        lit = smoothstep(0.0, EDGE, p.y - textureLod(cloudShadowMap, vec3(uv, float(FAR_SHADOW_LAYER)), 0.0).r);
+    }
+    return lit > 0.0 ? lit * cloudShadow(p, sunDir) : 0.0;
 }
 
 #endif

@@ -7,6 +7,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Probe GI update (lighting.glsl): one thread per probe, a rotating subset of both cascades per frame.
 // Each probe casts GI_RAYS rays (spherical Fibonacci, rotated per update along a low-discrepancy sequence) and averages
@@ -166,7 +167,7 @@ void main() {
                 vec3 origin = hitLocal - dir * 0.05;
                 vec3 arriving = vec3(0.0);
                 if (sunDir.y > 0.0 && scene.sunDir.w > 0.0 && !shadowed(origin, sunDir, TERRAIN_RAY_MASK)) {
-                    arriving = sun * sunDir.y * cloudShadow(hitWorld, sunDir);
+                    arriving = sun * sunDir.y * distantShadow(hitWorld, sunDir);
                 }
                 float lit = arriving == vec3(0.0) || shadowed(origin, sunDir, 0xFFu) ? 0.0 : 0.5;
                 float coverage;
@@ -201,7 +202,7 @@ void main() {
                     float ndl = max(dot(n, sunDir), 0.0);
                     vec3 direct = vec3(0.0);
                     if (ndl > 0.0 && scene.sunDir.w > 0.0 && !shadowed(hitLocal + n * 0.1, sunDir, 0xFFu)) {
-                        direct = sun * ndl * cloudShadow(hitWorld, sunDir);
+                        direct = sun * ndl * distantShadow(hitWorld, sunDir);
                     }
                     float coverage;
                     float underground = smoothstep(6.0, 18.0, depth);

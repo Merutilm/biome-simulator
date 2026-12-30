@@ -4,6 +4,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Fills a rectangle of one level of the surface cache (surface_cache.glsl) with the 2D fields of the world.
 
@@ -24,6 +25,20 @@ layout (push_constant) uniform Push {
     int level;
     uint seed;
 };
+
+/** Share of a square of size m around xz that the rivers cover: thin ones stay lines on the wide texels instead of being missed. */
+float riverShare(vec2 xz, float size) {
+    uvec4 nearby = waterNearby(xz);
+    vec2 warp = channelWarp(xz, seed);
+    float share = 0.0;
+    [[dont_unroll]] for (uint i = 0u; i < nearby.y; ++i) {
+        ChannelPoint at = nearestOn(waterSegment(waterListed(nearby.x + i)), xz, warp);
+        float halfWidth = at.halfWidth * riverOpen(at.halfWidth);
+        float covered = min(at.t + 0.5 * size, halfWidth) - max(at.t - 0.5 * size, -halfWidth);
+        share = max(share, covered / size);
+    }
+    return clamp(share, 0.0, 1.0);
+}
 
 void main() {
     if (any(greaterThanEqual(ivec2(gl_GlobalInvocationID.xy), size))) return;
@@ -49,7 +64,8 @@ void main() {
     float landLevel;
     float temperatureSea = climateTemperatureSea(xz, seed, landLevel);
     imageStore(outClimate, ivec3(slot, level), vec4(temperatureSea, climateHumidity(xz, seed), mountain, water.weight - lava));
-    if (level < FLOW_LEVELS) imageStore(outClimate, ivec3(slot, 2 * SURFACE_LEVELS + level), vec4(water.flow, 0.0, 0.0));
+    bool lake = water.weight > 0.0 && water.kind != WATER_RIVER;
+    imageStore(outClimate, ivec3(slot, 2 * SURFACE_LEVELS + level), vec4(water.flow, lake ? 0.0 : riverShare(xz, float(1 << level)), lake ? 1.0 : 0.0));
     BiomeZone zone = zoneAt(xz, landLevel, seed);
     imageStore(outClimate, ivec3(slot, SURFACE_LEVELS + level), vec4(float(zone.first + (water.kind == WATER_CRATER ? CRATER_TEXEL : 0u)), float(zone.second), zone.blend, zone.level));
 }

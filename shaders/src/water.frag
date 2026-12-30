@@ -7,10 +7,12 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Sea surface: Gerstner normal (vertex) + fine noise ripples, Schlick Fresnel (F0 = 0.02), sun glint, and ray-traced
 // reflections: the reflected ray is tested against the terrain TLAS; a hit is shaded like the terrain itself
-// (interpolated triangle normal from the vertex / index pools, sun shadow ray included), a miss shows the sky.
+// (interpolated triangle normal from the vertex / index pools, sun shadow ray included), a miss shows the far mountains
+// (far_colors.glsl) or the sky.
 
 #include "terrain_common.glsl"
 #include "scene_common.glsl"
@@ -29,6 +31,7 @@ layout (set = 0, binding = 3) uniform accelerationStructureEXT tlas;
 #define FALLING_BINDING 10
 #include "falling_water.glsl"
 #include "river_flow.glsl"
+#include "far_colors.glsl"
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec3 inWorldPos;
@@ -50,7 +53,11 @@ vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
     while (rayQueryProceedEXT(query)) {
     }
     if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT) {
-        return skyColor(r, sky) + nightSky(r, sky, 0.0, scene.cameraFrac.w); // moon / stars on still water
+        vec3 land;
+        if (mirroredLand(rel + cameraWorld(scene), r, length(rel), land)) return land;
+
+        // moon / stars on still water
+        return skyColor(r, sky) + nightSky(r, sky, 0.0, scene.cameraFrac.w);
     }
     float t = rayQueryGetIntersectionTEXT(query, true);
     uint slot = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
@@ -90,7 +97,7 @@ vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow) {
     albedo *= 1.0 - 0.35 * crack * (1.0 - snow);
     vec3 n = vec3(0.0, 1.0, 0.0);
     vec3 keyDir = KEY_DIR;
-    float sun = KEY_ON ? max(keyDir.y, 0.0) * sunVisibility(rel, n, keyDir) * cloudShadow(p, keyDir) : 0.0;
+    float sun = KEY_ON ? max(keyDir.y, 0.0) * sunVisibility(rel, n, keyDir) * distantShadow(p, keyDir) : 0.0;
     vec3 lit = albedo * (KEY_COLOR * sun + ambientIrradiance(rel, n, n, 0.0));
     vec3 v = normalize(-rel);
     float fresnel = 0.02 + 0.98 * pow(1.0 - max(v.y, 0.0), 5.0);
@@ -266,7 +273,7 @@ void main() {
     vec3 sediment = (swamp ? vec3(0.035, 0.032, 0.018) : river ? vec3(0.06, 0.07, 0.05) : vec3(0.075, 0.085, 0.060)) * skyLevel(sky);
     float stir = 0.6 + 0.4 * gradientNoise(vec3(p.xz * 0.05, t * 0.05), 79u);
     deep = mix(deep, sediment, shallow * stir * (swamp ? 0.5 : 0.85));
-    float keyVis = cloudShadow(p, keyDir); // clouds in front of the sun, at night of the moon
+    float keyVis = distantShadow(p, keyDir); // clouds and far mountains in front of the sun, at night of the moon
     glint *= fresnel * keyVis * (1.0 - sky.overcast);
 
     // no glitter in the shadow of cliffs, trees and bridges; the ray is only worth it where it would show

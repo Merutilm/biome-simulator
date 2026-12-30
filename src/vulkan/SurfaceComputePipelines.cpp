@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "SurfaceComputePipelines.hpp"
@@ -79,7 +80,7 @@ namespace merutilm::biome {
     void CPCCloudShadow::setRows(ScenePush scene, const int first, const int count) {
         scene.viewProj[0].x = static_cast<float>(first); // the matrix is not used by the pass
         scenePush->getHostObject().set<ScenePush>(PUSH_SCENE, scene);
-        setGroupCount({SurfaceCache::SIZE / 8, static_cast<uint32_t>(count) / 8, SurfaceCache::CLOUD_LEVELS + SurfaceCache::RAIN_LAYERS});
+        setGroupCount({SurfaceCache::SIZE / 8, static_cast<uint32_t>(count) / 8, SurfaceCache::SHADOW_LAYERS});
     }
 
     // ---------------- world map ----------------

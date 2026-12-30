@@ -5,6 +5,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Feathers and scales in the light of the sun, with the shadows of the land and the plants on them.
 
@@ -52,7 +53,7 @@ void main() {
     float visibility = 0.0;
     if (max(ndl, through) > 0.0 && KEY_ON) {
         visibility = (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u ? sunVisibility(inRelPos, n, sunDir) : 1.0;
-        visibility *= cloudShadow(p, sunDir);
+        visibility *= distantShadow(p, sunDir);
     }
     vec3 absorbed = fish ? waterAbsorption(SEA_LEVEL - p.y) : vec3(1.0);
     if (fish && visibility > 0.0) visibility *= caustics(p, SEA_LEVEL, sunDir, scene.cameraFrac.w, distance);

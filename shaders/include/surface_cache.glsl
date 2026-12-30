@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The 2D fields of the world (base height, water, climate) and the shadow of the clouds from textures that follow the
 // camera (SurfaceCache, surface_cache.comp, cloud_shadow.comp), instead of evaluating their noise per pixel.
@@ -15,7 +16,7 @@ const int SURFACE_SIZE = 512;   // SurfaceCache::SIZE: texels per side
 const int SURFACE_LEVELS = 11;  // SurfaceCache::LEVELS: texels of 1, 2, 4 .. 1024 m
 const float SURFACE_REACH = 240.0; // texels around the camera that are always filled
 
-// SurfaceCache::FLOW_LEVELS: the finest levels, whose layers with the flow of the rivers lie behind those of the zones
+// the finest levels, where the water is seen to flow (flowAt)
 const int FLOW_LEVELS = 4;
 const int CLOUD_SHADOW_LEVELS = 2;
 const float CLOUD_SHADOW_TEXEL[2] = float[](16.0, 128.0); // m, SurfaceCache::CLOUD_TEXEL
@@ -23,6 +24,9 @@ const float CLOUD_SHADOW_REACH = 200.0;
 
 // SurfaceCache::RAIN_LAYER: the two layers behind the cloud shadow, wetness and rain around the camera
 const int RAIN_LAYER = 2;
+
+// behind them: the height below which mountains beyond the chunks take the sun away, texels of RAIN_TEXEL (distantShadow)
+const int FAR_SHADOW_LAYER = 4;
 
 // added to the first zone of a texel: the water there is a crater lake. Above ZONE_YOUNG and ZONE_SWAMPY
 const uint CRATER_TEXEL = 512u;
@@ -33,7 +37,7 @@ const float RAIN_REACH = 200.0;
 
 #ifdef SURFACE_BINDING
 layout (set = 0, binding = SURFACE_BINDING) uniform sampler2DArray surfaceHeights; // layer 2 l: height, 2 l + 1: water level
-layout (set = 0, binding = SURFACE_BINDING + 1) uniform sampler2DArray surfaceClimate; // layer l: temperature, humidity, mountain, water weight (< 0: that of lava); SURFACE_LEVELS + l: BiomeZone
+layout (set = 0, binding = SURFACE_BINDING + 1) uniform sampler2DArray surfaceClimate; // layer l: temperature, humidity, mountain, water weight (< 0: that of lava); SURFACE_LEVELS + l: BiomeZone; 2 SURFACE_LEVELS + l: flow of the rivers, share of the texel under them, 1 in a lake
 layout (set = 0, binding = SURFACE_BINDING + 2) uniform sampler2DArray cloudShadowMap; // transmittance, in the plane of cloudShadowPlane
 
 struct SurfaceSample {

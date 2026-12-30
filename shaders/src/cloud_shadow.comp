@@ -6,11 +6,13 @@
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Transmittance of the cloud layer toward the sun (at night the moon) for the points of the plane cloudShadowPlane
 // around the camera: what lies on one ray of the sun shares a texel. Both levels, a band of rows per call.
 // The smoke of the volcanoes shades the land too.
-// The two layers behind them hold the rain around the camera (rainAt).
+// The two layers behind them hold the rain around the camera (rainAt), the last one the shadow of the far mountains
+// (distantShadow).
 
 #include "scene_common.glsl"
 #include "density.glsl"
@@ -26,6 +28,27 @@ layout (local_size_x = 8, local_size_y = 8) in;
 
 layout (set = 0, binding = 3, r32f) uniform writeonly image2DArray outShadow;
 
+/** m, height over xz below which mountains beyond the chunks take away the light that comes along lightDir. */
+float shadowHeight(vec2 xz, vec3 lightDir) {
+    const float NOTHING = -1e5, FARTHEST = 200000.0, HIGHEST = 16000.0, GROWTH = 1.08;
+    float across = length(lightDir.xz), rise = lightDir.y / max(across, 1e-3);
+    if (across < 1e-3 || rise <= 0.0) return NOTHING;
+    vec2 along = lightDir.xz / across;
+    vec3 ground = vec3(xz.x, surfaceHeight(xz, surfaceLevel(xz)), xz.y);
+    float top = NOTHING, end = min((HIGHEST - ground.y) / rise, FARTHEST);
+
+    // the chunks throw their own shadows, up to a little before the end of their box
+    [[dont_unroll]] for (float way = max(0.97 * detailExit(ground, lightDir, scene) * across, 400.0); way < end; way *= GROWTH) {
+        vec2 there = xz + along * way;
+        int level = surfaceLevel(there);
+
+        // the disc of the sun is 0.0093 wide, and the texels are wide, too
+        float height = surfaceHeight(there, level) - earthDrop(way) - 0.005 * way - 0.2 * float(1 << level);
+        top = max(top, height - rise * way);
+    }
+    return top;
+}
+
 void main() {
     ivec2 slot = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, int(scene.viewProj[0].x));
     vec3 sunDir = KEY_DIR;
@@ -33,6 +56,10 @@ void main() {
     if (level >= RAIN_LAYER) {
         ivec2 corner = ivec2(floor(cameraWorld(scene).xz / RAIN_TEXEL)) - SURFACE_SIZE / 2;
         vec2 place = vec2(corner + ((slot - corner) & (SURFACE_SIZE - 1))) * RAIN_TEXEL;
+        if (level == FAR_SHADOW_LAYER) {
+            imageStore(outShadow, ivec3(slot, level), vec4(shadowHeight(place, sunDir)));
+            return;
+        }
         float humidity = surfaceAt(place).humidity;
         float t = scene.cameraFrac.w;
         uint seed = worldSeed(scene);

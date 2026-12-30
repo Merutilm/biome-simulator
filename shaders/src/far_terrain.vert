@@ -3,6 +3,7 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The land beyond the chunks (far_terrain.glsl). A block of 32 x 32 cells is 32 strips, one per instance. Toward the end of
 // its level the odd vertices move onto the even ones: the grid is that of the next level there, without a crack.
@@ -44,10 +45,8 @@ void main() {
     // close to the camera the chunks are always there, and through the mouth of a cave one would look at it from inside
     gl_ClipDistance[0] = length(rel.xz) - min(600.0, 0.4 * detailReach(scene));
 
-    // the Earth is round, the air bends the light a little after it: mountains sink behind the horizon
-    const float RADIUS = 7430000.0;
-    float beyond = max(length(rel.xz) - 1.6 * detailReach(scene), 0.0);
-    rel.y -= beyond * beyond / (2.0 * RADIUS);
+    // mountains sink behind the horizon
+    rel.y -= earthDrop(max(length(rel.xz) - 1.6 * detailReach(scene), 0.0));
     gl_Position = scene.viewProj * vec4(rel, 1.0);
     if (covered) gl_Position.z = mix(gl_Position.w, gl_Position.z, 0.7);
 }

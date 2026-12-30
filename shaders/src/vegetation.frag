@@ -7,6 +7,7 @@
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Vegetation shading: two-sided leaves (normal flipped toward the viewer) with back-lit translucency, bark, glowing
 // mushroom spots. Sun shadows from the same TLAS as the terrain (trees shadow the ground, each other and themselves).
@@ -248,7 +249,7 @@ void main() {
     } else if ((cameraFlags(scene) & RENDER_NO_SHADOWS) != 0u) {
         visibility = 1.0 - underground;
     }
-    if (visibility > 0.0) visibility *= cloudShadow(p, sunDir);
+    if (visibility > 0.0) visibility *= distantShadow(p, sunDir);
 
     vec3 absorbed = grass ? waterAbsorption(SEA_LEVEL - p.y) : vec3(1.0); // seagrass
     if (grass && p.y < SEA_LEVEL) visibility *= caustics(p, SEA_LEVEL, sunDir, scene.cameraFrac.w, distance);

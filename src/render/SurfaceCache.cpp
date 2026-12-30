@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "SurfaceCache.hpp"
@@ -33,7 +34,7 @@ namespace merutilm::biome {
         };
         heights = create(VK_FORMAT_R32_SFLOAT, 2 * LEVELS);
         climate = create(VK_FORMAT_R16G16B16A16_SFLOAT, CLIMATE_LAYERS);
-        cloudShadow = create(VK_FORMAT_R32_SFLOAT, CLOUD_LEVELS + RAIN_LAYERS);
+        cloudShadow = create(VK_FORMAT_R32_SFLOAT, SHADOW_LAYERS);
         current = this;
     }
 
@@ -127,10 +128,10 @@ namespace merutilm::biome {
         cloudCamera = camera;
         cloudSun = sun;
         cloudTime = time;
-        cmdTransition(cbh, cloudShadow, CLOUD_LEVELS + RAIN_LAYERS, true, cloudFilled);
+        cmdTransition(cbh, cloudShadow, SHADOW_LAYERS, true, cloudFilled);
         clouds.setRows(scene, all ? 0 : cloudRow, all ? SIZE : CLOUD_ROWS);
         clouds.cmdRender(cbh, frameIndex, {});
-        cmdTransition(cbh, cloudShadow, CLOUD_LEVELS + RAIN_LAYERS, false, true);
+        cmdTransition(cbh, cloudShadow, SHADOW_LAYERS, false, true);
         cloudRow = (cloudRow + CLOUD_ROWS) % SIZE;
         cloudFilled = true;
     }

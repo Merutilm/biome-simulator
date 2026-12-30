@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Terrain surface shading, shared by terrain.frag and the water reflections (water.frag).
 // The includer declares `scene` (ScenePush push constant) and `tlas` (accelerationStructureEXT) before including,
@@ -434,12 +435,10 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     }
     // wet ground: swamps, shorelines, seabed near the surface. Soil draws the water in and turns dark, a film that shines
     // stands on it only just above the water and on level ground of the swamps, in patches
-    float swampy = bs.primary == BIOME_SWAMP || bs.primary == BIOME_PEAT_BOG || bs.primary == BIOME_MANGROVE ? 1.0 - bs.blend : 0.0;
+    float bog = swampy(bs);
     float film = 1.0 - smoothstep(0.3, 1.5, p.y - SEA_LEVEL);
-    float wet = max(swampy, film);
-    if (swampy > 0.0) {
-        film = max(film, swampy * smoothstep(0.95, 0.99, geomN.y) * smoothstep(0.0, 0.3, gradientNoise(p / 6.0, 188u)));
-    }
+    float wet = max(bog, film);
+    if (bog > 0.0) film = max(film, bog * swampFilm(p, geomN.y));
     if (inland.kind != WATER_NONE) {
         // river / lake banks. The slope below a waterfall lies under the level of the river above it, too, but is dry
         float above = p.y - inland.level;
@@ -518,7 +517,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u) {
         visibility *= sunVisibility(inRelPos, geomN, sunDir);
     }
-    if (visibility * ndl > 0.0) visibility *= cloudShadow(p, sunDir);
+    if (visibility * ndl > 0.0) visibility *= distantShadow(p, sunDir);
 #ifdef SHADE_BINDING
     if (shadeHeader.y > 0u && relDistance < 120.0 && underground <= 0.0) {
         float near;

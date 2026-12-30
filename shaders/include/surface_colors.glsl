@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Colour of the bare rock and cover of the snow, shared by the chunks (terrain_shading.glsl) and the far terrain
 // (far_terrain.frag). Includers include density.glsl and climate.glsl before.
@@ -87,5 +88,13 @@ vec2 snowOnGround(vec3 p, float slope, BiomeSample bs, float pixel) {
     }
     return vec2(snowCover, ice);
 }
+
+/** 0 .. 1, ground that is always wet. */
+float swampy(BiomeSample bs) {
+    return bs.primary == BIOME_SWAMP || bs.primary == BIOME_PEAT_BOG || bs.primary == BIOME_MANGROVE ? 1.0 - bs.blend : 0.0;
+}
+
+/** 0 .. 1, the film of water that stands in patches on level ground of the swamps. p: world, up: height of the normal */
+float swampFilm(vec3 p, float up) { return smoothstep(0.95, 0.99, up) * smoothstep(0.0, 0.3, gradientNoise(p / 6.0, 188u)); }
 
 #endif

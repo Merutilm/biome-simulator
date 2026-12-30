@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Climate and biomes: GPU mirror of src/terrain/Climate.hpp (keep in sync), plus per-biome ground and grass data.
 // Requires density.glsl (fbm), which includes the table of the biomes (biome_table.glsl).
@@ -272,7 +273,10 @@ struct GroundNoise {
 
 GroundNoise groundNoise(vec3 p, float relDistance) {
     GroundNoise noise;
-    noise.clumps = gradientNoise(vec3(p.xz * 0.25, 1.7), 102u) * 0.5 + 0.5;
+
+    // clumps of 4 m: their mean where they get as small as the pixels
+    float seen = 1.0 - smoothstep(900.0, 2200.0, relDistance);
+    noise.clumps = seen > 0.0 ? 0.5 * seen * gradientNoise(vec3(p.xz * 0.25, 1.7), 102u) + 0.5 : 0.5;
     noise.dry = smoothstep(0.05, 0.45, fbm(vec3(p.xz / 60.0, 3.1), 2, 101u));
     float near = 1.0 - smoothstep(20.0, 60.0, relDistance);
     noise.speck = near > 0.0 ? mix(1.0, 0.9 + 0.2 * (gradientNoise(p * 2.0, 103u) * 0.5 + 0.5), near) : 1.0;

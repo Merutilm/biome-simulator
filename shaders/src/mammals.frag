@@ -4,6 +4,7 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Fur, bristles, wool and wrinkled skin in the light of the sun, with the shadows of the land and the plants on them.
 
@@ -101,7 +102,7 @@ void main() {
     float visibility = 0.0;
     if (ndl > 0.0 && KEY_ON) {
         visibility = (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u ? sunVisibility(inRelPos, n, sunDir) : 1.0;
-        visibility *= cloudShadow(p, sunDir) * mix(0.55, 1.0, sky);
+        visibility *= distantShadow(p, sunDir) * mix(0.55, 1.0, sky);
     }
     vec3 sun = KEY_COLOR * visibility;
     vec3 color = albedo * (sun * ndl + ambientIrradiance(inRelPos, n, n, 0.0) * sky);

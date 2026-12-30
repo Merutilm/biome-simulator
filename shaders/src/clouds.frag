@@ -6,9 +6,11 @@
 // Modified by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Volumetric cumulus (clouds.glsl), quarter resolution, composited by taa.frag. Ray: camera -> min(scene depth,
-// 60 km) clipped to the cloud slab; 28 steps with a per-pixel, per-frame jittered start. The noise is averaged here over
+// 60 km, from mountains 200 km) clipped to the cloud slab; 28 steps and more, longer with the distance, with a per-pixel,
+// per-frame jittered start. The noise is averaged here over
 // the last frames (accumulate): the TAA sees one value of the clouds per pixel and cannot tell noise from motion.
 // Lighting per sample: sun transmittance from a 4-step light march (shape only), dual-lobe Henyey-Greenstein phase,
 // a multiple-scattering approximation (Wrenninge 2013: 3 octaves of attenuated extinction / phase), sky ambient
@@ -41,7 +43,9 @@ layout (location = 0) out vec4 outCloud;
 
 const int STEPS = 28;
 const int LIGHT_STEPS = 4;
-const float MAX_DISTANCE = 60000.0;
+
+/** m, how far clouds are seen: down in the haze not beyond 60 km. */
+float cloudReach() { return mix(60000.0, 200000.0, smoothstep(1500.0, 5000.0, cameraWorld(scene).y)); }
 
 float hg(float c, float g) {
     float g2 = g * g;
@@ -69,13 +73,13 @@ vec4 accumulate(vec4 current, vec3 dir, float distance, vec3 velocity, float dep
     if (any(lessThan(at, vec2(-0.5))) || any(greaterThan(at, size - 0.5))) return current;
     ivec2 first = ivec2(floor(at));
     vec2 f = at - vec2(first);
-    float z = min(viewDepth(depth), MAX_DISTANCE);
+    float farthest = cloudReach(), z = min(viewDepth(depth), farthest);
     vec4 sum = vec4(0.0);
     float total = 0.0;
     for (int i = 0; i < 4; ++i) {
         ivec2 o = ivec2(i & 1, i >> 1);
         ivec2 texel = clamp(first + o, ivec2(0), ivec2(size) - 1);
-        float before = min(viewDepth(textureLod(previousDepth, (vec2(texel) + 0.5) / size, 0.0).r), MAX_DISTANCE);
+        float before = min(viewDepth(textureLod(previousDepth, (vec2(texel) + 0.5) / size, 0.0).r), farthest);
         float weight = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
         if (min(z, before) < 0.6 * max(z, before)) weight = 0.0;
         sum += texelFetch(previousClouds, texel, 0) * weight;
@@ -126,7 +130,7 @@ VeilLight veilLight(vec3 dir, vec3 cam) {
  */
 vec2 cloudSpan(vec3 cam, vec3 dir, float sceneDist) {
     const int PARTS = 8;
-    float last = min(sceneDist, MAX_DISTANCE), from = 0.0, before = cloudSpace(cam).y;
+    float last = min(sceneDist, cloudReach()), from = 0.0, before = cloudSpace(cam).y;
     vec2 span = vec2(last, 0.0);
     [[dont_unroll]] for (int i = 1; i <= PARTS; ++i) {
         float share = float(i) / float(PARTS), to = last * share * share, here = cloudSpace(cam + dir * to).y;
@@ -147,9 +151,11 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
     uint seed = worldSeed(scene);
     float time = scene.cameraFrac.w;
     float span = t1 - t0;
-    // longer steps far away (the slab is crossed at grazing angles near the horizon)
-    int steps = STEPS;
-    float dt = span / float(steps);
+
+    // longer steps far away (the slab is crossed at grazing angles near the horizon): each by the same factor from START on
+    const float START = 20000.0, COARSE = 2000.0;
+    int steps = STEPS + int(20.0 * clamp((span - 40000.0) / 80000.0, 0.0, 1.0));
+    float growth = pow((t1 + START) / (t0 + START), 1.0 / float(steps)), from = t0, reach = cloudReach();
     vec3 scatter = vec3(0.0);
     float transmittance = 1.0;
     float coverage = cloudCoverage(cam.xz + dir.xz * (t0 + 0.5 * span), time, seed);
@@ -158,16 +164,17 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
     vec3 flashAt = vec3(cam.x + lightning.x, frames[frameSlot].lightningForm.w + 500.0, cam.z + lightning.z);
     vec3 flashLight = vec3(2.6, 2.8, 4.0) * lightning.w;
     for (int i = 0; i < steps; ++i) {
-        float t = t0 + (float(i) + jitter) * dt;
+        float dt = (from + START) * (growth - 1.0), t = from + jitter * dt;
+        from += dt;
         vec3 p = cam + dir * t;
         // coverage changes slowly: refresh it every 7 steps
-        if (i % 7 == 6) coverage = cloudCoverage(p.xz, time, seed);
+        if (i % 7 == 6 || dt > COARSE) coverage = cloudCoverage(p.xz, time, seed);
         float lift = cloudLift(p.xz), room = cloudRoom(p.xz, lift);
         if (room <= 0.0) continue;
 
         // cloudSpace
-        vec3 q = vec3(p.x, p.y - lift, p.z);
-        float d = room * cloudDensity(q, time, seed, coverage, 2);
+        vec3 q = vec3(p.x, p.y - lift + earthDrop(t * length(dir.xz)), p.z);
+        float d = room * cloudDensity(q, time, seed, coverage, dt > COARSE ? 1 : 2) * (1.0 - smoothstep(0.75, 1.0, t / reach));
         if (d <= 0.0) continue;
         if (firstHit < 0.0) firstHit = t;
         float sigma = d * CLOUD_EXTINCTION;
@@ -234,7 +241,7 @@ Veil marchSmoke(SmokePlume plume, vec3 cam, vec3 dir, float sceneDist, float jit
     Veil veil = Veil(vec3(0.0), 1.0, -1.0);
     vec3 q = smokeSpace(cam, plume), along = smokeDirection(dir), toSun = smokeDirection(light.dir);
     vec2 span = smokeSpan(q, along, plume);
-    float t = span.x, end = min(span.y, min(sceneDist, MAX_DISTANCE)), time = scene.cameraFrac.w;
+    float t = span.x, end = min(span.y, min(sceneDist, cloudReach())), time = scene.cameraFrac.w;
     float ash = plume.nature.w, shine = 1.0;
     vec3 albedo = mix(vec3(0.97), vec3(0.25, 0.225, 0.21), ash);
     [[dont_unroll]] for (int i = 0; i < SMOKE_STEPS && t < end && veil.transmittance > 0.01; ++i) {
@@ -331,7 +338,7 @@ void main() {
     for (int i = 0; i < plumes; ++i) {
         SmokePlume plume = smokePlume(i);
         vec2 span = smokeSpan(smokeSpace(cam, plume), smokeDirection(dir), plume);
-        if (span.x < min(span.y, min(sceneDist, MAX_DISTANCE))) met |= 1u << i;
+        if (span.x < min(span.y, min(sceneDist, cloudReach()))) met |= 1u << i;
     }
     if (between.y <= between.x && met == 0u) {
         outCloud = vec4(0.0, 0.0, 0.0, 1.0);

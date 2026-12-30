@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The land beyond the chunks (GPCFarTerrain): a grid over the heights of the surface cache, whose cells grow with the
 // distance like the texels of its levels. Includers include surface_cache.glsl with SURFACE_BINDING before.
@@ -25,6 +26,11 @@ float farWater(vec2 xz, float ground, int level) {
     vec3 at = vec3(surfaceUV(xz, level), float(level));
     float inland = textureLod(surfaceClimate, at, 0.0).w > 0.5 ? textureLod(surfaceHeights, vec3(at.xy, float(2 * level + 1)), 0.0).r : -1e9;
     return ground < SEA_LEVEL ? max(inland, SEA_LEVEL) : inland;
+}
+
+/** x: share of the ground at xz under rivers, y: 1 in a lake. */
+vec2 riversAndLakes(vec2 xz, int level) {
+    return textureLod(surfaceClimate, vec3(surfaceUV(xz, level), float(2 * SURFACE_LEVELS + level)), 0.0).zw;
 }
 
 #endif
