@@ -1822,6 +1822,34 @@ float fissureDensity(vec3 p, uint seed) {
     return (abs(n) - width * open) * 260.0 * 0.45;
 }
 
+/**
+ * Squeezes: straight joints in the rock, 0.5 to 0.9 m wide, 4 to 8 m high and up to 70 m long, that a person just fits
+ * through. The grid of the mesh is wider than they are. They survive because the middle of each lies on lattice points of
+ * every level that has caves (even metres, along an axis or a diagonal): these are open, their neighbours are rock, and
+ * the walls between them come out exactly as wide as here.
+ */
+float squeezeDensity(vec3 p, uint seed) {
+    const vec3 CELL = vec3(96.0, 40.0, 96.0);
+    float d = 1000.0;
+    for (int layer = 0; layer < 2; ++layer) {
+        vec3 shift = float(layer) * 0.5 * CELL;
+        ivec3 cell = ivec3(floor((p + shift) / CELL));
+        uint h = hashLattice(cell, seed + 190u + uint(layer));
+        vec3 middle = (vec3(cell) + 0.5) * CELL - shift + 2.0 * vec3(ivec3((h >> 4) % 13u, (h >> 8) % 15u, (h >> 12) % 13u) - ivec3(6, 7, 6));
+        vec3 q = p - middle;
+        uint course = (h >> 2) & 3u;
+        vec2 way = course == 0u ? q.xz : (course == 1u ? q.zx : vec2(q.x + (course == 2u ? q.z : -q.z), q.x + (course == 2u ? -q.z : q.z)) * 0.70710678);
+        float reach = 22.0 + 14.0 * float((h >> 16) & 255u) / 255.0;
+        float rise = 2.2 + 1.8 * float(h >> 24) / 255.0;
+        if ((h & 3u) != 0u && abs(way.y) < reach + 4.0 && abs(q.y) < rise + 4.0) {
+            // closing toward its ends and to a crack at the top
+            float halfWidth = 0.35 + 0.2 * gradientNoise(p / 4.0, seed + 192u) - 0.08 * max(abs(way.y) - reach + 4.0, 0.0) - 0.2 * max(q.y - rise + 1.5, 0.0);
+            d = min(d, max((abs(way.x) - halfWidth) * 0.5, (-rise - q.y) * 0.5));
+        }
+    }
+    return d;
+}
+
 // lava tubes below ~8 km: flattened, gently inclined tunnels (spaghetti in a vertically squashed domain)
 float lavaTubeDensity(vec3 p, uint seed) {
     // ~20% of the deep rock holds tube systems
@@ -1862,15 +1890,17 @@ float lineDistance(vec4 a, vec4 b, float scale) {
  * Cave coordinates are scaled by reciprocals: GPUs round divisions differently, and these terms amplify it.
  */
 float caveCore(vec3 q, float w, float roomThreshold, float offset, uint seed) {
-    float room = (roomThreshold - gradientNoise(q * (1.0 / 38.0), seed + 10u)) * 5.0 + offset * 0.16;
-    const float SCALE = 26.0, MIN_PASSAGE = 1.8;
+    float room = (roomThreshold - gradientNoise(q * (1.0 / 95.0), seed + 10u)) * 12.5 + offset * 0.16;
+    const float SCALE = 60.0, MIN_PASSAGE = 2.8;
     vec4 s1 = gradientNoiseSlope(q * (1.0 / SCALE), seed + 11u);
     vec4 s2 = gradientNoiseSlope(q * (1.0 / SCALE) + vec3(17.3, 5.1, -9.7), seed + 12u);
     float passage = (lineDistance(s1, s2, SCALE) - max(w - offset, MIN_PASSAGE)) * 0.5;
 
     // rounded where a passage meets a room: no blades of rock between them
     float k = max(0.5 - abs(room - passage), 0.0);
-    return min(room, passage) - 0.5 * k * k;
+
+    // no deeper: the sealed ground below the surface and the sea has to hold above the largest rooms
+    return max(min(room, passage) - 0.5 * k * k, -1.8);
 }
 
 /**
@@ -1892,7 +1922,7 @@ float caveShape(vec3 p, float depth, uint seed) {
                              gradientNoise(p * (1.0 / 45.0), seed + 122u));
     float zone = gradientNoise(p * (1.0 / 600.0), seed + 129u);
     float narrow = 1.0 - smoothstep(-0.2, 0.0, zone);
-    float w = (1.0 + 1.9 * smoothstep(-0.35, 0.45, gradientNoise(p * (1.0 / 90.0), seed + 123u))) * (1.0 - 0.35 * narrow);
+    float w = (3.5 + 5.5 * smoothstep(-0.35, 0.45, gradientNoise(p * (1.0 / 90.0), seed + 123u))) * (1.0 - 0.35 * narrow);
     float roomThreshold = 0.36 + 0.14 * narrow + 0.12 * smoothstep(500.0, 9000.0, depth); // rooms widen with depth
     // beds of ~11 m, wavy, missing in places: hard ones stand out of the wall
     float bed = fract(p.y * (1.0 / 11.0) + 1.6 * gradientNoise(p * (1.0 / 60.0), seed + 124u));
@@ -1900,18 +1930,18 @@ float caveShape(vec3 p, float depth, uint seed) {
                    smoothstep(-0.3, 0.3, gradientNoise(p * (1.0 / 75.0), seed + 126u));
     float crags = (0.4 - 2.0 * abs(gradientNoise(p * (1.0 / 9.0), seed + 125u))) * 1.8;
     float d = caveCore(q, w, roomThreshold, ledges + crags, seed);
-    // sediment: a gently rolling plane every 9 m, filled up to where the cave bottom lies less than FILL below it
-    const float SPACING = 9.0, FILL = 4.0;
+    // sediment: a gently rolling plane every 16 m, filled up to where the cave bottom lies less than FILL below it
+    const float SPACING = 16.0, FILL = 6.0;
     float lift = 2.5 * gradientNoise(vec3(p.x * (1.0 / 40.0), 0.5, p.z * (1.0 / 40.0)), seed + 127u);
     float plane = ceil((p.y - lift - 2.0) / SPACING) * SPACING + lift;
 
-    // -2 .. 7 m
+    // -2 .. 14 m
     float under = plane - p.y;
 
     // the same slope on both sides of the surface, or the mesh would snap it to the grid. Steep from 1.5 m outside of the
     // layer on: below any cave value where the plane changes, so the density stays continuous
     float fill = min(under, FILL + 1.0 - under);
-    float layer = min(fill * 0.55, fill * 8.0 + 11.0);
+    float layer = min(fill * 0.55, fill * 12.0 + 17.0);
     if (layer > d) {
         float bottom = caveCore(q + vec3(0.0, under - FILL, 0.0), w, roomThreshold, 0.0, seed);
         d = max(d, min(layer, bottom * 1.5));
@@ -1998,7 +2028,7 @@ float terrainDensity(TerrainColumn column, vec3 p, uint seed, float voxel) {
     }
     // the penalty grows without bound toward the region's edge: skipping the caves beyond it leaves no step
     float shape = region > 0.0 ? caveShape(p, depth, seed) + 3.0 * (1.0 / region - 1.0) - wider : 1000.0;
-    float cave = min(shape, min(fissureDensity(p, seed), lavaTubeDensity(p, seed)));
+    float cave = min(shape, min(min(fissureDensity(p, seed), squeezeDensity(p, seed)), lavaTubeDensity(p, seed)));
     // under the sea the first ~100 m stay sealed (smoothstep needs edge0 < edge1, else undefined)
     cave += (1.0 - smoothstep(-2.0, 6.0, h)) * 8.0 * (1.0 - smoothstep(60.0, 120.0, depth));
     // seal the first meters below the surface; only strong cave values (big caverns) break through

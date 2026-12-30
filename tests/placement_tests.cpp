@@ -1074,7 +1074,7 @@ namespace {
         checkPlacement(placePlants(1337, {-837, -381}, false), 32, 25.143, "trees of a swamp cell at a border");
         checkPlacement(placePlants(1337, {-131, -532}, true), 47, 121.592, "shrubs of a peat cell");
         const auto stones = placeCaveObjects(1337, {104, -3, -10});
-        checkPlacement(stones, 551, -166.848, "dripstones of a limestone cell");
+        checkPlacement(stones, 628, -159.966, "dripstones of a limestone cell");
         bool rooted = true;
         for (const CaveObject &d: stones) {
             rooted = rooted && drawnDensity(glm::vec3(d.position), 1337) > -LOOSE;

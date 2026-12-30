@@ -1809,6 +1809,37 @@ namespace merutilm::biome::calc {
         return (std::abs(n) - width * open) * 260.0f * 0.45f;
     }
 
+    /**
+     * Squeezes: straight joints in the rock, 0.5 to 0.9 m wide, 4 to 8 m high and up to 70 m long, that a person just fits
+     * through. The grid of the mesh is wider than they are. They survive because the middle of each lies on lattice points of
+     * every level that has caves (even metres, along an axis or a diagonal): these are open, their neighbours are rock, and
+     * the walls between them come out exactly as wide as here.
+     */
+    inline float squeeze_density(const glm::vec3 p, const uint32_t seed) {
+        constexpr glm::vec3 CELL = {96.0f, 40.0f, 96.0f};
+        float d = 1000.0f;
+        for (int layer = 0; layer < 2; ++layer) {
+            const glm::vec3 shift = static_cast<float>(layer) * 0.5f * CELL;
+            const glm::ivec3 cell = glm::ivec3(glm::floor((p + shift) / CELL));
+            const uint32_t h = hash_lattice(cell, seed + 190u + static_cast<uint32_t>(layer));
+            const glm::ivec3 aside = glm::ivec3((h >> 4) % 13u, (h >> 8) % 15u, (h >> 12) % 13u) - glm::ivec3(6, 7, 6);
+            const glm::vec3 q = p - ((glm::vec3(cell) + 0.5f) * CELL - shift + 2.0f * glm::vec3(aside));
+            const uint32_t course = (h >> 2) & 3u;
+            const float turned = course == 2u ? q.z : -q.z;
+            const glm::vec2 way = course == 0u ? glm::vec2(q.x, q.z) : course == 1u ? glm::vec2(q.z, q.x)
+                                                                                      : glm::vec2(q.x + turned, q.x - turned) * 0.70710678f;
+            const float reach = 22.0f + 14.0f * static_cast<float>((h >> 16) & 255u) / 255.0f;
+            const float rise = 2.2f + 1.8f * static_cast<float>(h >> 24) / 255.0f;
+            if ((h & 3u) != 0u && std::abs(way.y) < reach + 4.0f && std::abs(q.y) < rise + 4.0f) {
+                // closing toward its ends and to a crack at the top
+                const float halfWidth = 0.35f + 0.2f * gradient_noise(p / 4.0f, seed + 192u) - 0.08f * std::max(std::abs(way.y) - reach + 4.0f, 0.0f) -
+                                        0.2f * std::max(q.y - rise + 1.5f, 0.0f);
+                d = std::min(d, std::max((std::abs(way.x) - halfWidth) * 0.5f, (-rise - q.y) * 0.5f));
+            }
+        }
+        return d;
+    }
+
     inline float lava_tube_density(const glm::vec3 p, const uint32_t seed) {
         const float g = glm::smoothstep(7500.0f, 9000.0f, -p.y) *
                         glm::smoothstep(0.2f, 0.35f, gradient_noise(p / 900.0f, seed + 72u));
@@ -1876,15 +1907,17 @@ namespace merutilm::biome::calc {
      */
     inline float cave_core(const glm::vec3 q, const float w, const float roomThreshold, const float offset,
                                const uint32_t seed) {
-        const float room = (roomThreshold - gradient_noise(q * (1.0f / 38.0f), seed + 10u)) * 5.0f + offset * 0.16f;
-        constexpr float SCALE = 26.0f, MIN_PASSAGE = 1.8f;
+        const float room = (roomThreshold - gradient_noise(q * (1.0f / 95.0f), seed + 10u)) * 12.5f + offset * 0.16f;
+        constexpr float SCALE = 60.0f, MIN_PASSAGE = 2.8f;
         const glm::vec4 s1 = gradient_noise_slope(q * (1.0f / SCALE), seed + 11u);
         const glm::vec4 s2 = gradient_noise_slope(q * (1.0f / SCALE) + glm::vec3(17.3f, 5.1f, -9.7f), seed + 12u);
         const float passage = (line_distance(s1, s2, SCALE) - std::max(w - offset, MIN_PASSAGE)) * 0.5f;
 
         // rounded where a passage meets a room: no blades of rock between them
         const float k = std::max(0.5f - std::abs(room - passage), 0.0f);
-        return std::min(room, passage) - 0.5f * k * k;
+
+        // no deeper: the sealed ground below the surface and the sea has to hold above the largest rooms
+        return std::max(std::min(room, passage) - 0.5f * k * k, -1.8f);
     }
 
     /**
@@ -1906,7 +1939,7 @@ namespace merutilm::biome::calc {
                                  gradient_noise(p * (1.0f / 45.0f), seed + 122u));
         const float zone = gradient_noise(p * (1.0f / 600.0f), seed + 129u);
         const float narrow = 1.0f - glm::smoothstep(-0.2f, 0.0f, zone);
-        const float w = (1.0f + 1.9f * glm::smoothstep(-0.35f, 0.45f, gradient_noise(p * (1.0f / 90.0f), seed + 123u))) *
+        const float w = (3.5f + 5.5f * glm::smoothstep(-0.35f, 0.45f, gradient_noise(p * (1.0f / 90.0f), seed + 123u))) *
                         (1.0f - 0.35f * narrow);
         const float roomThreshold = 0.36f + 0.14f * narrow + 0.12f * glm::smoothstep(500.0f, 9000.0f, depth); // rooms widen with depth
         // beds of ~11 m, wavy, missing in places: hard ones stand out of the wall
@@ -1915,18 +1948,18 @@ namespace merutilm::biome::calc {
                        glm::smoothstep(-0.3f, 0.3f, gradient_noise(p * (1.0f / 75.0f), seed + 126u));
         const float crags = (0.4f - 2.0f * std::abs(gradient_noise(p * (1.0f / 9.0f), seed + 125u))) * 1.8f;
         float d = cave_core(q, w, roomThreshold, ledges + crags, seed);
-        // sediment: a gently rolling plane every 9 m, filled up to where the cave bottom lies less than FILL below it
-        constexpr float SPACING = 9.0f, FILL = 4.0f;
+        // sediment: a gently rolling plane every 16 m, filled up to where the cave bottom lies less than FILL below it
+        constexpr float SPACING = 16.0f, FILL = 6.0f;
         const float lift = 2.5f * gradient_noise(glm::vec3(p.x * (1.0f / 40.0f), 0.5f, p.z * (1.0f / 40.0f)), seed + 127u);
         const float plane = std::ceil((p.y - lift - 2.0f) / SPACING) * SPACING + lift;
 
-        // -2 .. 7 m
+        // -2 .. 14 m
         const float under = plane - p.y;
 
         // the same slope on both sides of the surface, or the mesh would snap it to the grid. Steep from 1.5 m outside of the
         // layer on: below any cave value where the plane changes, so the density stays continuous
         const float fill = std::min(under, FILL + 1.0f - under);
-        const float layer = std::min(fill * 0.55f, fill * 8.0f + 11.0f);
+        const float layer = std::min(fill * 0.55f, fill * 12.0f + 17.0f);
         if (layer > d) {
             const float bottom = cave_core(q + glm::vec3(0.0f, under - FILL, 0.0f), w, roomThreshold, 0.0f, seed);
             d = std::max(d, std::min(layer, bottom * 1.5f));
@@ -1979,7 +2012,7 @@ namespace merutilm::biome::calc {
         }
         // the penalty grows without bound toward the region's edge: skipping the caves beyond it leaves no step
         const float shape = region > 0.0f ? cave_shape(p, depth, seed) + 3.0f * (1.0f / region - 1.0f) - wider : 1000.0f;
-        float cave = std::min(shape, std::min(fissure_density(p, seed), lava_tube_density(p, seed)));
+        float cave = std::min(shape, std::min(std::min(fissure_density(p, seed), squeeze_density(p, seed)), lava_tube_density(p, seed)));
         cave += (1.0f - glm::smoothstep(-2.0f, 6.0f, h)) * 8.0f * (1.0f - glm::smoothstep(60.0f, 120.0f, depth));
         cave += std::max(0.0f, 9.0f - depth) * 0.45f;
 

@@ -519,6 +519,10 @@ namespace merutilm::biome {
         constexpr float FAR_PLANE = 400000.0f;
         FlyCamera view = camera;
         view.farPlane = FAR_PLANE;
+
+        // between the walls of a squeeze. Not in the open: the depth of far mountains needs the larger one
+        constexpr float CLOSE_PLANE = 0.1f;
+        if (cameraDepth > 6.0) view.nearPlane = CLOSE_PLANE;
         const glm::vec3 sun = sunDirection();
         const float intensity = 2.3f * glm::smoothstep(-0.05f, 0.20f, sun.y);
         const uint32_t moonAge = static_cast<uint32_t>(settings.time.moonAge * MOON_AGE_STEPS) % MOON_AGE_STEPS;
@@ -1082,9 +1086,9 @@ namespace merutilm::biome {
             post.autoExposure = settings.graphics.autoExposure;
             post.compensation = settings.graphics.exposureCompensation;
 
-            // a lamp in a cave: the eye is used to the lamp, so that black rock stays black instead of being lifted to grey
+            // a lamp in a cave: the eye opens a little further than outside, or nothing could be seen between black rock
             if (settings.graphics.headlamp) {
-                post.exposureFloor = glm::mix(post.exposureFloor, 0.13f, glm::smoothstep(5.0f, 20.0f, static_cast<float>(cameraDepth)));
+                post.exposureFloor = glm::mix(post.exposureFloor, 0.045f, glm::smoothstep(5.0f, 20.0f, static_cast<float>(cameraDepth)));
             }
             post.particles = settings.graphics.particles;
             post.taa = settings.graphics.taa;

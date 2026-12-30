@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The viewer's headlamp (RENDER_HEADLAMP): a spot light just beside the eye (at the eye itself neither shadows nor
 // relief would show), ray-traced shadows. Direct light only: the probes average over many frames, the light of a
@@ -10,8 +11,14 @@
 #ifndef HEADLAMP_GLSL
 #define HEADLAMP_GLSL
 
-const float HEADLAMP_RANGE = 40.0; // m
-const vec3 HEADLAMP_INTENSITY = vec3(1.0, 0.93, 0.82) * 40.0; // far away: irradiance x distance^2, in the units of KEY_COLOR
+// m
+const float HEADLAMP_RANGE = 110.0;
+
+// far away: irradiance x distance^2, in the units of KEY_COLOR
+const vec3 HEADLAMP_INTENSITY = vec3(1.0, 0.93, 0.82) * 850.0;
+
+// m^2, added to distance^2: the ground at the feet must not outshine the far walls, the exposure follows the brightest
+const float HEADLAMP_SOFTNESS = 220.0;
 
 /** Place of the lamp relative to the camera. */
 vec3 headlampPosition() {
@@ -27,12 +34,11 @@ vec3 headlampBeam(vec3 relPos, out vec3 l, out float d) {
     l = toLamp / max(d, 1e-3);
     if ((cameraFlags(scene) & RENDER_HEADLAMP) == 0u || d >= HEADLAMP_RANGE) return vec3(0.0);
 
-    // 50 .. 25 degrees off the axis
-    float cone = smoothstep(0.64, 0.91, dot(-l, forward));
+    // 80 .. 35 degrees off the axis: it fills the view
+    float cone = smoothstep(0.17, 0.82, dot(-l, forward));
     float window = 1.0 - pow(d / HEADLAMP_RANGE, 4.0);
 
-    // + 9: wide reflector, no glare close by
-    return HEADLAMP_INTENSITY * cone * window * window / (d * d + 9.0);
+    return HEADLAMP_INTENSITY * cone * window * window / (d * d + HEADLAMP_SOFTNESS);
 }
 
 #ifndef HEADLAMP_BEAM_ONLY
@@ -41,9 +47,9 @@ vec3 headlampBounce(vec3 relPos, vec3 n, vec3 geomN, float enclosed) {
     vec3 forward = normalize(vec3(scene.viewProj[0][3], scene.viewProj[1][3], scene.viewProj[2][3]));
     float d = length(relPos);
     if (enclosed <= 0.0 || d >= HEADLAMP_RANGE) return vec3(0.0);
-    float cone = smoothstep(0.2, 0.9, dot(relPos / max(d, 1e-3), forward));
+    float cone = smoothstep(-0.2, 0.8, dot(relPos / max(d, 1e-3), forward));
     float window = 1.0 - pow(d / HEADLAMP_RANGE, 4.0);
-    return HEADLAMP_INTENSITY * vec3(1.0, 0.90, 0.78) * 0.28 * enclosed * cone * window * window * (0.6 + 0.4 * dot(n, geomN)) / (d * d + 60.0);
+    return HEADLAMP_INTENSITY * vec3(1.0, 0.90, 0.78) * 0.12 * enclosed * cone * window * window * (0.6 + 0.4 * dot(n, geomN)) / (d * d + 260.0);
 }
 
 /**
