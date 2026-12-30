@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -31,7 +32,7 @@ namespace merutilm::biome {
      * Pure, thread-safe: what the biomes of the caves (climate::cave_shares) have in one cell (cell x 64 m).
      * Dripstones belong to the cell of their ceiling, only in damp limestone: water dripping from a stalactite grows the
      * stalagmite right below it, until both meet in a column; in the ice caves they are of ice. Crystals, mushrooms, basalt
-     * columns and boulders belong to the cell of the floor (or ceiling) they grow on.
+     * columns and boulders belong to the cell of the floor (or ceiling, or wall) they grow on.
      */
     std::vector<CaveObject> placeCaveObjects(uint32_t seed, glm::ivec3 cell);
 } // namespace merutilm::biome

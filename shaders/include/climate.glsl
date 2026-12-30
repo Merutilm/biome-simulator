@@ -58,6 +58,9 @@ float flagShare(BiomeZone zone, uint flag) {
     return ((zone.first & flag) != 0u ? 1.0 - zone.blend : 0.0) + ((zone.second & flag) != 0u ? zone.blend : 0.0);
 }
 
+// m, the coast has become the open sea there
+const float DEEP_WATER = 40.0;
+
 /** The kind of the coast: ice shelves, mangroves, coral sand or black sand; they change over about 1 km. */
 BiomeSample coastSample(float temperatureSea, float hum, BiomeZone zone) {
     BiomeSample s = BiomeSample(BIOME_COAST, BIOME_COAST, 0.0, temperatureSea, hum);
@@ -70,13 +73,17 @@ BiomeSample coastSample(float temperatureSea, float hum, BiomeZone zone) {
     return s;
 }
 
+/** Share of the zones with volcanoes: hot springs, warm lakes. */
+float volcanicShare(BiomeZone zone) {
+    return (zoneKind(zone.first) == BIOME_VOLCANIC ? 1.0 - zone.blend : 0.0) + (zoneKind(zone.second) == BIOME_VOLCANIC ? zone.blend : 0.0);
+}
+
 /** The kind of the banks of rivers and lakes; secondary: with its share. BIOME_COAST: nothing special there. */
 BiomeSample shoreSample(float temperature, float hum, BiomeZone zone) {
     BiomeSample s = BiomeSample(BIOME_COAST, BIOME_COAST, 0.0, temperature, hum);
     overlayBiome(s, BIOME_REEDS, smoothstep(4.8, 5.2, temperature) * smoothstep(22.2, 21.8, temperature) * smoothstep(0.44, 0.46, hum));
     overlayBiome(s, BIOME_OASIS, smoothstep(20.8, 21.2, temperature) * smoothstep(0.19, 0.17, hum));
-    overlayBiome(s, BIOME_HOT_SPRINGS, (zoneKind(zone.first) == BIOME_VOLCANIC ? 1.0 - zone.blend : 0.0) +
-                                       (zoneKind(zone.second) == BIOME_VOLCANIC ? zone.blend : 0.0));
+    overlayBiome(s, BIOME_HOT_SPRINGS, volcanicShare(zone));
     return s;
 }
 
@@ -107,12 +114,13 @@ BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum
     BiomeSample edge = BiomeSample(BIOME_COAST, BIOME_COAST, 0.0, tEff, hum);
     if (height < 8.0) edge = coastSample(temperatureSea, hum, zone);
 
+    // corals and beaches end where the light does; beyond that all seas are alike
+    overlayBiome(edge, BIOME_OCEAN, 1.0 - smoothstep(-DEEP_WATER, -0.5 * DEEP_WATER, height));
+
     // mangroves reach farther inland than sand
     float tidal = edge.primary == BIOME_MANGROVE ? 4.0 * (1.0 - edge.blend) : 0.0;
     float c = 1.0 - smoothstep(1.5 + tidal, 3.5 + tidal, height);
     if (c > w) { w = c; rule = edge.primary; }
-    c = 1.0 - smoothstep(-3.0, -1.0, height);
-    if (c > w) { w = c; rule = BIOME_OCEAN; }
     c = smoothstep(0.62, 0.5, upY) * smoothstep(15.0, 30.0, height);
     if (c > w) { w = c; rule = BIOME_ALPINE; }
     c = swampWeight(height, swampShare(zone));

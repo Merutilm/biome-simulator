@@ -28,9 +28,4 @@ float farWater(vec2 xz, float ground, int level) {
     return ground < SEA_LEVEL ? max(inland, SEA_LEVEL) : inland;
 }
 
-/** x: share of the ground at xz under rivers, y: 1 in a lake. */
-vec2 riversAndLakes(vec2 xz, int level) {
-    return textureLod(surfaceClimate, vec3(surfaceUV(xz, level), float(2 * SURFACE_LEVELS + level)), 0.0).zw;
-}
-
 #endif

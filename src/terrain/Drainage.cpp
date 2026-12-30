@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "Drainage.hpp"
@@ -382,9 +383,10 @@ namespace merutilm::biome::calc {
 
         /**
          * A winding line between two points that keeps to the low ground, but not to ground below its end (goal: m, the
-         * height there): the water would not come up from it again.
+         * height there): the water would not come up from it again. sway: how far it may wind, 1: freely, < 0: to the
+         * other side.
          */
-        std::vector<glm::vec2> layCourse(const glm::vec2 from, const glm::vec2 to, const float goal, const uint32_t seed) {
+        std::vector<glm::vec2> layCourse(const glm::vec2 from, const glm::vec2 to, const float goal, const float sway, const uint32_t seed) {
             constexpr float CLIMB = 3.0f;
             std::vector<glm::vec2> points = {from, to};
             for (int level = 0; level < 3; ++level) {
@@ -396,7 +398,7 @@ namespace merutilm::biome::calc {
                     glm::vec2 best = {};
                     float lowest = 1e9f;
                     for (const float side: {-0.19f, -0.09f, 0.0f, 0.09f, 0.19f}) {
-                        const glm::vec2 middle = 0.5f * (a + b) + (side + shift) * glm::vec2(-d.y, d.x);
+                        const glm::vec2 middle = 0.5f * (a + b) + sway * (side + shift) * glm::vec2(-d.y, d.x);
                         const float height = groundAt(middle, seed);
                         const float cost = height + (1.0f + CLIMB) * std::max(goal - height, 0.0f);
                         if (cost < lowest) {
@@ -466,10 +468,25 @@ namespace merutilm::biome::calc {
                 }
                 return s;
             }
+
+            /** Not where they only meet at their ends. */
+            [[nodiscard]] bool crosses(const Way &other) const {
+                const auto side = [](const glm::vec2 a, const glm::vec2 b, const glm::vec2 p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 0.0f; };
+                for (size_t i = 1; i < line.size(); ++i) {
+                    const glm::vec2 a = line[i - 1], b = line[i];
+                    for (size_t k = 1; k < other.line.size(); ++k) {
+                        const glm::vec2 c = other.line[k - 1], d = other.line[k];
+                        const bool meet = a == c || a == d || b == c || b == d;
+                        if (!meet && side(a, b, c) != side(a, b, d) && side(c, d, a) != side(c, d, b)) return true;
+                    }
+                }
+                return false;
+            }
         };
 
         /** What a course needs of the net around its tile. Not for several threads at once: it keeps what it worked out. */
         class Net {
+            mutable std::map<std::pair<int, int>, Way> free = {};
             mutable std::map<std::pair<int, int>, Way> ways = {};
             mutable std::map<std::pair<int, int>, float> levels = {};
 
@@ -484,13 +501,13 @@ namespace merutilm::biome::calc {
 
             [[nodiscard]] bool carries(const glm::ivec2 at) const { return isStream(nodes[at], water[at]); }
 
-            /** The line of the channel from a node to the next one, before it is cut short at a river. */
+            /**
+             * The line of the channel from a node to the next one, before it is cut short at a river. It winds less where it
+             * would cross a greater stream, or the one it runs into.
+             */
             [[nodiscard]] const Way &wayFrom(const glm::ivec2 at) const {
                 const auto [place, fresh] = ways.try_emplace({at.x, at.y});
-                if (fresh) {
-                    const Node &from = nodes[at], &to = nodes[at + flows[at].next];
-                    place->second = Way(layCourse(from.xz, to.xz, std::max(to.height, 0.0f), seed));
-                }
+                if (fresh) place->second = wayBeside(at);
                 return place->second;
             }
 
@@ -524,6 +541,39 @@ namespace merutilm::biome::calc {
             }
 
         private:
+            [[nodiscard]] Way layWay(const glm::ivec2 at, const float sway) const {
+                const Node &from = nodes[at], &to = nodes[at + flows[at].next];
+                return Way(layCourse(from.xz, to.xz, std::max(to.height, 0.0f), sway, seed));
+            }
+
+            /** The line of a channel as if it were alone. */
+            [[nodiscard]] const Way &freeWay(const glm::ivec2 at) const {
+                const auto [place, fresh] = free.try_emplace({at.x, at.y});
+                if (fresh) place->second = layWay(at, 1.0f);
+                return place->second;
+            }
+
+            [[nodiscard]] Way wayBeside(const glm::ivec2 at) const {
+                constexpr int REACH = 2, SIDE = 2 * REACH + 1;
+                const auto rank = [&](const glm::ivec2 node) { return std::tuple(water[node], node.x, node.y); };
+
+                // ways wind sideways by a quarter of their length at most
+                const auto middle = [&](const glm::ivec2 node) { return 0.5f * (nodes[node].xz + nodes[node + flows[node].next].xz); };
+                const auto reach = [&](const glm::ivec2 node) { return 0.56f * glm::distance(nodes[node].xz, nodes[node + flows[node].next].xz); };
+                std::vector<glm::ivec2> greater;
+                for (int k = 0; k < SIDE * SIDE; ++k) {
+                    const glm::ivec2 other = at + glm::ivec2(k % SIDE, k / SIDE) - REACH, next = flows[other].next;
+                    const bool runs = next != glm::ivec2(0) && carries(other) && rank(other) > rank(at);
+                    if (runs && glm::distance(middle(at), middle(other)) < reach(at) + reach(other)) greater.push_back(other);
+                }
+                Way way = freeWay(at);
+                for (const float sway: {0.45f, -0.45f, 0.0f}) {
+                    if (std::ranges::none_of(greater, [&](const glm::ivec2 other) { return way.crosses(freeWay(other)); })) return way;
+                    way = layWay(at, sway);
+                }
+                return way;
+            }
+
             [[nodiscard]] float cutLevel(const glm::ivec2 at) const {
                 // m, the deepest cut
                 constexpr float DEEPEST = 30.0f;

@@ -18,6 +18,24 @@ float extremeAltitude(float height) {
 
 bool icyBiome(uint biome) { return biome == BIOME_GLACIER || biome == BIOME_ICE_SHELF; }
 
+// deg C that hot springs warm a lake
+const float SPRING_WARMTH = 40.0;
+
+/**
+ * Light that comes out of the water of a hot spring, under a sky of brightness 1: blue where it is deep and too hot for life,
+ * then green, and yellow to rust-red mats of microbes in the shallows. Some lakes are milky with silica instead.
+ */
+vec3 springColor(vec2 xz, float depth) {
+    float torn = gradientNoise(vec3(xz / 23.0, 3.5), 211u) + 0.5 * gradientNoise(vec3(xz / 7.0, 5.5), 212u);
+    float d = depth * (1.0 + 0.5 * torn);
+    vec3 color = mix(vec3(0.17, 0.045, 0.012), vec3(0.30, 0.17, 0.018), smoothstep(0.3, 1.1, d));
+    color = mix(color, vec3(0.10, 0.20, 0.05), smoothstep(1.3, 2.4, d));
+    color = mix(color, vec3(0.02, 0.21, 0.20), smoothstep(2.6, 4.2, d));
+    color = mix(color, vec3(0.006, 0.085, 0.21), smoothstep(5.0, 10.0, d));
+    vec3 milky = mix(vec3(0.26, 0.31, 0.27), vec3(0.10, 0.27, 0.32), smoothstep(0.4, 4.0, d));
+    return mix(color, milky, smoothstep(0.05, 0.20, gradientNoise(vec3(xz / 5200.0, 8.5), 213u)));
+}
+
 /** gradientNoise that fades to its mean where a pixel covers a whole cell. cells: size of a pixel in the lattice. */
 float seenNoise(vec3 p, uint seed, float cells) {
     if (cells >= 1.2) return 0.0;

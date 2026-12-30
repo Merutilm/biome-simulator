@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "BiomeSimApp.hpp"
@@ -486,6 +487,7 @@ namespace merutilm::biome {
             }
             if (key == GLFW_KEY_M && !menuOpen && !loading) toggleMap();
             if (key == GLFW_KEY_C && mapOpen) mapClouds = !mapClouds;
+            if (key == GLFW_KEY_V && mapOpen) mapCaves = !mapCaves;
             if (menuOpen || mapOpen) return;
             const double now = rootWindowContext->getWindow()->getTime();
             // events are timed per frame: allow for one more at low frame rates
@@ -1065,7 +1067,7 @@ namespace merutilm::biome {
         renderer->setMapOpen(mapOpen);
         if (mapOpen) {
             const VkExtent2D extent = rootWindowContext->getSwapchain().getSwapchainExtent();
-            renderer->getWorldMap().setView(mapView, {extent.width, extent.height}, streamer->getSeed());
+            renderer->getWorldMap().setView(mapView, {extent.width, extent.height}, streamer->getSeed(), mapCaves ? ui::MAP_CAVE_DEPTH : 0.0f);
             const auto choice = settings.world.weather;
             renderer->getWorldMap().setClouds(mapClouds, static_cast<float>(sceneTime),
                                               choice == WeatherCycle::Choice::STORM ? weather.getLevel() : choice == WeatherCycle::Choice::CYCLE ? -1.0f : -2.0f);
@@ -1258,6 +1260,7 @@ namespace merutilm::biome {
                                                               .summits = map.getSummits(),
                                                               .quads = map.getQuads(),
                                                               .clouds = map.getClouds(),
+                                                              .caves = mapCaves,
                                                               .weatherAt = [this](const glm::vec2 xz) {
                                                                   return WeatherCycle::describe(xz, sceneTime, streamer->getSeed(), settings.world.weather);
                                                               },

@@ -160,6 +160,10 @@ void main() {
     float rapid = rapidShare(length(flow));
     bool flowing = dot(flow, flow) > 0.01;
 
+    // 0 .. 1, a lake over hot springs
+    float hot = river && column.water.kind != WATER_CRATER ? volcanicShare(column.zone) : 0.0;
+    if (hot > 0.0) hot = smoothstep(0.35, 0.65, hot) * riversAndLakes(p.xz, surfaceLevel(p.xz)).y;
+
     SkyLight sky = SKY_LIGHT;
     vec3 sunDir = sky.sunDir;
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
@@ -167,7 +171,7 @@ void main() {
         return;
     }
     {
-        float airT = column.temperature - 0.0065 * max(p.y, 0.0);
+        float airT = column.temperature - 0.0065 * max(p.y, 0.0) + SPRING_WARMTH * hot;
         float floes = inland ? 1.0 : smoothstep(0.05, 0.25, gradientNoise(vec3(p.xz * 0.004, 6.1), 86u) +
                                                              0.35 * gradientNoise(vec3(p.xz * 0.03, 7.1), 87u) +
                                                              0.12 * (-7.0 - airT));
@@ -273,6 +277,7 @@ void main() {
     vec3 sediment = (swamp ? vec3(0.035, 0.032, 0.018) : river ? vec3(0.06, 0.07, 0.05) : vec3(0.075, 0.085, 0.060)) * skyLevel(sky);
     float stir = 0.6 + 0.4 * gradientNoise(vec3(p.xz * 0.05, t * 0.05), 79u);
     deep = mix(deep, sediment, shallow * stir * (swamp ? 0.5 : 0.85));
+    if (hot > 0.0) deep = mix(deep, springColor(p.xz, waterDepth) * skyLevel(sky), hot);
     float keyVis = distantShadow(p, keyDir); // clouds and far mountains in front of the sun, at night of the moon
     glint *= fresnel * keyVis * (1.0 - sky.overcast);
 

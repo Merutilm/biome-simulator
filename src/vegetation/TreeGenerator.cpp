@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Procedural trees. Branching: Space Colonization (Runions, Lane, Prusinkiewicz 2007) inside a crown envelope, or
 // rule-based models where it fits better (conifer whorls, palm, giant mushroom). Wood: pipe-model radii, tubes with
@@ -1220,13 +1221,14 @@ namespace merutilm::biome {
             }
         }
 
-        /** About 1 m high: crystals that fan out from one root (s.hanging: downward). The same at every distance. */
+        /** About 1 m high: crystals that fan out from one root (s.hanging: downward, s.sideways: toward +x). The same at every distance. */
         void buildCrystals(MeshBuilder &mb, const TreeSpecies &s, Rng &rng) {
             const int count = 6 + static_cast<int>(rng.uniform(0, 7));
             const float up = s.hanging ? -1.0f : 1.0f;
             for (int i = 0; i < count; ++i) {
                 const float lean = i == 0 ? rng.uniform(0.0f, 0.25f) : rng.uniform(0.25f, 1.15f), around = rng.uniform(0, 2 * PI);
-                const glm::vec3 axis = {std::sin(lean) * std::cos(around), up * std::cos(lean), std::sin(lean) * std::sin(around)};
+                const glm::vec3 grown = {std::sin(lean) * std::cos(around), up * std::cos(lean), std::sin(lean) * std::sin(around)};
+                const glm::vec3 axis = s.sideways ? glm::vec3(grown.y, grown.x, grown.z) : grown;
                 const float length = i == 0 ? 1.1f : rng.uniform(0.35f, 0.9f);
                 const float radius = length * rng.uniform(0.07f, 0.15f);
                 addPrism(mb, axis * -0.1f, axis, length, radius, radius * rng.uniform(1.2f, 2.2f), rng.uniform(0, 2 * PI),
@@ -1948,6 +1950,8 @@ namespace merutilm::biome {
             fallen.barkColor = {0.44f, 0.39f, 0.37f};
             fallen.cave = true;
             fallen.kind = InstanceKind::DRY_ROCK;
+            prisms.sideways = true;
+            prism("벽 수정", InstanceKind::CRYSTAL, {0.7f, 0.7f, 0.7f}, false);
 
             // the scans closest to them. Shrubs, cacti, corals and mushrooms keep the computed bark
             for (TreeSpecies &t: v) if (t.rock) t.material = MaterialLayer::ROCK;
@@ -2151,7 +2155,7 @@ namespace merutilm::biome {
     uint32_t caveSpecies(const CaveSpecies species) {
         static const auto indices = [] {
             constexpr std::array<const char *, static_cast<size_t>(CaveSpecies::COUNT)> NAMES = {
-                    "종유석", "석순", "석주", "고드름", "얼음 석순", "얼음 기둥", "수정", "매달린 수정", "현무암 주상절리", "거대 버섯 (동굴)", "동굴 바위"};
+                    "종유석", "석순", "석주", "고드름", "얼음 석순", "얼음 기둥", "수정", "매달린 수정", "현무암 주상절리", "거대 버섯 (동굴)", "동굴 바위", "벽 수정"};
             std::array<uint32_t, NAMES.size()> found = {};
             const auto &all = defaultSpecies();
             for (size_t i = 0; i < NAMES.size(); ++i) {

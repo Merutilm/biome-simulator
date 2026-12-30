@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "WorldMap.hpp"
@@ -58,7 +59,7 @@ namespace merutilm::biome {
         return view;
     }
 
-    void WorldMap::setView(const MapView &view, const glm::dvec2 window, const uint32_t seed) {
+    void WorldMap::setView(const MapView &view, const glm::dvec2 window, const uint32_t seed, const float caves) {
         adaptToSpeed();
 
         // m; on the grid of the texels, so that they lie on the pixels
@@ -73,9 +74,9 @@ namespace merutilm::biome {
 
         // while the scale keeps changing, the last finished map stays
         if (texel != current.getTexel() && current.complete()) std::swap(last, current);
-        current.prepare(texel, seed);
-        coarse.prepare(texel * COARSE_STEP, seed);
-        last.prepare(last.getTexel(), seed);
+        current.prepare(texel, seed, caves);
+        coarse.prepare(texel * COARSE_STEP, seed, caves);
+        last.prepare(last.getTexel(), seed, caves);
         coarse.cover(area);
         current.cover(area);
         coarse.plan(static_cast<size_t>(COARSE_SIDE.x * COARSE_SIDE.y), texel, waterNet, netVersion, planned);

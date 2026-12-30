@@ -1,9 +1,12 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "SmokePlumes.hpp"
+#include "Climate.hpp"
 #include "Density.hpp"
+#include "Drainage.hpp"
 #include <algorithm>
 
 namespace merutilm::biome {
@@ -57,6 +60,11 @@ namespace merutilm::biome {
                                   .glow = {0.0f, 1000.0f * calc::dice_share(dice, 8u, 1023u), 0.0f, 0.0f}});
             }
         }
+        /** Keeps the nearest limit ones, in this order. */
+        void keepNearest(std::vector<SmokePlume> &plumes, const glm::vec2 centre, const size_t limit) {
+            std::ranges::sort(plumes, {}, [centre](const SmokePlume &plume) { return glm::distance(glm::vec2(plume.vent.x, plume.vent.z), centre); });
+            if (plumes.size() > limit) plumes.resize(limit);
+        }
     } // namespace
 
     std::vector<SmokePlume> smokePlumesNear(const uint32_t seed, const glm::vec2 centre, const float radius, const size_t limit) {
@@ -81,8 +89,49 @@ namespace merutilm::biome {
                               .glow = {lava, 1000.0f * calc::dice_share(dice, 16u, 1023u), 0.0f, 0.0f}});
             if (away < STEAM_DISTANCE + foot && atTheCoast(seed, middle, foot)) addSteam(seed, middle, foot, plumes);
         }
-        std::ranges::sort(plumes, {}, [centre](const SmokePlume &plume) { return glm::distance(glm::vec2(plume.vent.x, plume.vent.z), centre); });
-        if (plumes.size() > limit) plumes.resize(limit);
+        keepNearest(plumes, centre, limit);
+        return plumes;
+    }
+
+    std::vector<SmokePlume> springPlumesNear(const uint32_t seed, const glm::vec2 centre, const float radius, const size_t limit) {
+        const glm::ivec2 first = glm::ivec2(glm::floor((centre - radius) / calc::WATER_TILE));
+        const glm::ivec2 count = glm::ivec2(glm::floor((centre + radius) / calc::WATER_TILE)) - first + 1;
+        std::vector<SmokePlume> plumes;
+        for (int k = 0; k < count.x * count.y; ++k) {
+            const glm::ivec2 tile = first + glm::ivec2(k % count.x, k / count.x);
+            const glm::vec2 corner = glm::vec2(tile) * calc::WATER_TILE;
+            for (const calc::Lake &lake: calc::water_tile(tile, seed).lakes) {
+
+                // a lake at the edge is in the list of the next tile, too
+                const glm::vec2 inside = lake.centre - corner;
+                const bool own = std::min(inside.x, inside.y) >= 0.0f && std::max(inside.x, inside.y) < calc::WATER_TILE;
+                if (!own || glm::distance(lake.centre, centre) > radius) continue;
+                const climate::Zone zone = climate::zone_at(lake.centre, seed);
+                const bool hot = zone.first.biome == Biome::VOLCANIC && calc::inland_water(lake.centre, seed).kind == calc::InlandWater::LAKE;
+                const uint32_t dice = calc::hash_lattice({static_cast<int>(lake.centre.x), 39, static_cast<int>(lake.centre.y)}, seed + 180u);
+                const uint32_t places = hot ? 1u + (dice >> 31) : 0u;
+                for (uint32_t i = 0; i < places; ++i) {
+                    const uint32_t spot = calc::hash_lattice({static_cast<int>(dice & 0xFFFFFu), 40, static_cast<int>(i)}, seed + 180u);
+                    const float angle = 6.2831853f * calc::dice_share(spot, 0u, 255u), strength = calc::dice_share(spot, 8u, 255u);
+                    const glm::vec2 xz = lake.centre + 0.35f * lake.radius * calc::dice_share(spot, 16u, 255u) * glm::vec2(std::cos(angle), std::sin(angle));
+                    plumes.push_back({.vent = {xz.x, lake.level, xz.y, std::min(0.22f * lake.radius, 30.0f + 40.0f * strength)},
+                                      .nature = {2.2f + 1.6f * strength, 0.45f + 0.5f * strength, 22.0f + 22.0f * strength, 0.0f},
+                                      .glow = {0.0f, 1000.0f * calc::dice_share(spot, 24u, 255u), 0.0f, 0.0f}});
+                }
+            }
+        }
+        keepNearest(plumes, centre, limit);
+        return plumes;
+    }
+
+    std::vector<SmokePlume> allPlumesNear(const uint32_t seed, const glm::vec2 centre, const float radius, const size_t limit) {
+
+        // m, farther away the thin steam does not show
+        constexpr float SPRING_DISTANCE = 6000.0f;
+        std::vector<SmokePlume> plumes = springPlumesNear(seed, centre, std::min(radius, SPRING_DISTANCE), limit / 2);
+        const std::vector<SmokePlume> smoke = smokePlumesNear(seed, centre, radius, limit - plumes.size());
+        plumes.insert(plumes.end(), smoke.begin(), smoke.end());
+        keepNearest(plumes, centre, limit);
         return plumes;
     }
 } // namespace merutilm::biome

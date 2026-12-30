@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "VegetationLibrary.hpp"
@@ -519,7 +520,11 @@ namespace merutilm::biome {
                             Constants::VEGETATION_RAY_MASK);
                 }
             }
-            if (!sphereVisible(planes, rel + glm::vec3(0, height * (species.hanging ? -0.5f : 0.5f), 0), radius)) return;
+
+            // sideways ones reach as far as they are high, in the direction they are turned to
+            const float reach = 0.5f * height;
+            const glm::vec3 middle = species.sideways ? reach * glm::vec3(std::cos(in.yaw), 0, -std::sin(in.yaw)) : glm::vec3(0, species.hanging ? -reach : reach, 0);
+            if (!sphereVisible(planes, rel + middle, radius)) return;
             const InstanceKind kind = species.cave ? species.kind : species.rock ? InstanceKind::ROCK : InstanceKind::PLANT;
 
             // below 0.5: the shader still reads the kind of a plant

@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -17,6 +18,9 @@ namespace merutilm::biome {
         uint32_t seed;
         glm::ivec2 target; // first texel in the picture
         float detail;      // m per texel of the finished map: exaggeration of the slopes, rivers
+
+        // m below the ground: the kinds of caves there are drawn over the land; 0: none
+        float caves;
     };
 
     /** A tile on the window (pixels) and in the picture (texture coordinates). */
@@ -61,6 +65,9 @@ namespace merutilm::biome {
         double texel = 0;
         uint32_t seed = 0;
 
+        // of WorldMapPush
+        float caves = 0;
+
         // tiles on the window
         glm::ivec2 first = {0, 0};
         glm::ivec2 last = {-1, -1};
@@ -68,8 +75,8 @@ namespace merutilm::biome {
     public:
         MapLayer(glm::ivec2 origin, glm::ivec2 side);
 
-        /** Forgets the tiles if they belong to another scale or world. */
-        void prepare(double newTexel, uint32_t newSeed);
+        /** Forgets the tiles if they belong to another scale or world, or show caves at another depth. */
+        void prepare(double newTexel, uint32_t newSeed, float newCaves);
 
         /** The tiles on the window; at most as many as the layer holds. */
         void cover(const MapArea &area);

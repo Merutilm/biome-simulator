@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "MapLayer.hpp"
@@ -11,10 +12,11 @@ namespace merutilm::biome {
     MapLayer::MapLayer(const glm::ivec2 origin, const glm::ivec2 side) :
         origin(origin), side(side), slots(static_cast<size_t>(side.x) * static_cast<size_t>(side.y)) {}
 
-    void MapLayer::prepare(const double newTexel, const uint32_t newSeed) {
-        if (texel == newTexel && seed == newSeed) return;
+    void MapLayer::prepare(const double newTexel, const uint32_t newSeed, const float newCaves) {
+        if (texel == newTexel && seed == newSeed && caves == newCaves) return;
         texel = newTexel;
         seed = newSeed;
+        caves = newCaves;
         std::ranges::fill(slots, Slot{});
     }
 
@@ -73,7 +75,8 @@ namespace merutilm::biome {
                            .texel = static_cast<float>(texel),
                            .seed = seed,
                            .target = origin + place * TILE,
-                           .detail = static_cast<float>(detail)});
+                           .detail = static_cast<float>(detail),
+                           .caves = caves});
         }
     }
 

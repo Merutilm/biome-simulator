@@ -5,6 +5,7 @@
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The map of the world (WORLD_MAP_DESIGN.md): relief shading of the terrain height, tinted by the biome. Alpha: how much of
 // the clouds the mountains keep away, for drawing them once more over the clouds.
@@ -21,6 +22,9 @@ layout (push_constant) uniform Push {
     uint seed;
     ivec2 target; // first texel in the picture
     float detail; // m per texel of the finished map
+
+    // m below the ground, kinds of the caves there; 0: not shown
+    float caves;
 };
 
 // from here on the net does not reach the edge of the map (DrainageBuffer::MAP_DETAIL)
@@ -28,6 +32,8 @@ layout (push_constant) uniform Push {
 #define WATER_NET_BINDING 1
 #include "density.glsl"
 #include "climate.glsl"
+#include "cave_biome.glsl"
+#include "surface_colors.glsl"
 #include "wind.glsl"
 #include "weather_fields.glsl"
 
@@ -35,6 +41,53 @@ const float SEA = 0.0;
 const int SIDE = 9; // the group and one more row and column, for the slope
 shared float lava[SIDE * SIDE];
 shared vec2 columns[SIDE * SIDE]; // ground height, water level (far below the ground: dry)
+
+// weight of a river, < 0: of a lake; 0: none, or a lake in a crater, whose banks are ash
+shared float fresh[SIDE * SIDE];
+
+/** CAVE_BIOME_COLORS in CaveBiome.hpp. */
+vec3 caveColor(CaveShares s) {
+    return s.dripstone * vec3(0.72, 0.64, 0.50) + s.granite * vec3(0.70, 0.56, 0.52) + s.crystal * vec3(0.52, 0.66, 1.00) +
+           s.basalt * vec3(0.36, 0.37, 0.42) + s.lava * vec3(1.00, 0.42, 0.14) + s.hall * vec3(0.62, 0.62, 0.58) +
+           s.mushroom * vec3(0.36, 0.86, 0.72) + s.ice * vec3(0.72, 0.90, 1.00);
+}
+
+/** What the caves of a region are mostly like: caveShares with the usual values of its noises, for maps too coarse for them. */
+CaveShares usualCaves(CaveSurroundings above) {
+    CaveShares s = NO_CAVE;
+    s.basalt = max(above.young, 0.15);
+    s.dripstone = 1.0 - s.basalt;
+    float mushroom = 0.8 * smoothstep(3.0, 9.0, above.temperature) * smoothstep(0.40, 0.60, above.humidity) * (1.0 - above.young);
+    uncover(s, mushroom);
+    s.mushroom += mushroom;
+    float ice = 1.0 - smoothstep(-5.0, -1.0, above.temperature);
+    uncover(s, ice);
+    s.ice += ice;
+    uncover(s, 0.8 * above.volcanic);
+    s.lava += 0.8 * above.volcanic;
+    return s;
+}
+
+/** Colour of the caves below xz, over that of the land: strong where the rock is hollow. */
+vec3 caveTint(vec3 land, vec2 xz, float height, float temperatureSea, float humidity, BiomeZone zone) {
+    CaveSurroundings above = caveSurroundings(temperatureSea, humidity, zone, height);
+    float wide = smoothstep(12.0, 30.0, detail);
+    vec3 tint = vec3(0.0);
+    float hollow = 0.0;
+    if (wide < 1.0) {
+        vec3 p = vec3(xz.x, height - caves, xz.y);
+        tint = caveColor(caveShares(p, caves, above, seed));
+
+        // terrainDensity: 60 % of the rock has no caves
+        hollow = smoothstep(-0.1, 0.2, gradientNoise(p / 420.0, seed + 13u));
+    }
+    if (wide > 0.0) {
+        tint = mix(tint, caveColor(usualCaves(above)), wide);
+        hollow = mix(hollow, 0.6, wide);
+    }
+    float grey = dot(land, vec3(0.3, 0.6, 0.1));
+    return mix(mix(land, vec3(grey), 0.6), tint * tint, mix(0.30, 0.80, hollow));
+}
 
 void main() {
     ivec2 first = ivec2(gl_WorkGroupID.xy) * 8;
@@ -45,6 +98,7 @@ void main() {
         float height = baseHeightWater(at, seed, unusedMountain, water);
         float level = water.kind != WATER_NONE && water.kind != WATER_LAVA && water.weight > 0.0 ? water.level : -1e9;
         lava[k] = water.kind == WATER_LAVA ? water.weight * (1.0 - 0.8 * water.flow.x) : 0.0;
+        fresh[k] = water.kind == WATER_LAKE ? -water.weight : water.kind == WATER_RIVER ? water.weight : 0.0;
         columns[k] = vec2(height, height < SEA ? max(level, SEA) : level);
     }
     barrier();
@@ -57,14 +111,23 @@ void main() {
     vec2 slope = (vec2(columns[own + 1].x, columns[own + SIDE].x) - height) / texel;
     float upY = inversesqrt(1.0 + dot(slope, slope));
 
+    float landLevel;
+    float temperatureSea = climateTemperatureSea(xz, seed, landLevel), humidity = climateHumidity(xz, seed);
+    BiomeZone zone = zoneAt(xz, landLevel, seed);
+    InlandWater water = InlandWater(columns[own].y, abs(fresh[own]), fresh[own] != 0.0 ? WATER_RIVER : WATER_NONE, 0.0, vec2(0.0));
+    BiomeSample biome = biomeSample(height, upY, temperatureSea, humidity, zone, water);
     vec3 color;
     float relief = 1.0;
     if (depth > 0.0) {
         color = mix(vec3(0.10, 0.27, 0.33), vec3(0.012, 0.035, 0.10), 1.0 - exp(-depth / 900.0));
         color = mix(color, vec3(0.16, 0.34, 0.36), exp(-depth / 12.0));
+
+        // reefs, hot springs
+        float reef = height < SEA ? (biome.primary == BIOME_CORAL_COAST ? 1.0 - biome.blend : biome.secondary == BIOME_CORAL_COAST ? biome.blend : 0.0) : 0.0;
+        color = mix(color, vec3(0.10, 0.50, 0.46), reef * exp(-depth / 30.0));
+        if (fresh[own] < 0.0) color = mix(color, 2.0 * springColor(xz, depth), smoothstep(0.35, 0.65, volcanicShare(zone)));
         relief = 0.35;
     } else {
-        BiomeSample biome = biomeSample(xz, height, upY, InlandWater(-1e9, 0.0, WATER_NONE, 0.0, vec2(0.0)), seed);
         const GroundNoise EVEN = GroundNoise(0.5, 0.3, 1.0);
         color = mix(biomeGround(biome.primary, EVEN, 1e6), biomeGround(biome.secondary, EVEN, 1e6), biome.blend);
         float cover = mix(TREE_COVER[biome.primary], TREE_COVER[biome.secondary], biome.blend);
@@ -73,6 +136,7 @@ void main() {
         color = mix(color, vec3(0.86, 0.89, 0.94), smoothstep(-6.0, -11.0, biome.temperature) * smoothstep(0.45, 0.7, upY));
         color = mix(color, vec3(0.95, 0.24, 0.03), lava[own]);
         relief = 1.0 - 0.8 * lava[own];
+        if (caves > 0.0) color = caveTint(color, xz, height, temperatureSea, humidity, zone);
     }
 
     // a wide spacing flattens the slopes: exaggerated on small scales
@@ -85,10 +149,6 @@ void main() {
 
     // the land around only lifts the clouds: lower ground never reaches them
     float summit = 0.0;
-    if (height > CLOUDS_BLOCKED_FROM) {
-        float level;
-        climateTemperatureSea(xz, seed, level);
-        summit = cloudsBlocked(height - max(level, 0.0));
-    }
+    if (height > CLOUDS_BLOCKED_FROM) summit = cloudsBlocked(height - max(landLevel, 0.0));
     imageStore(outMap, target + pixel, vec4(pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2)), summit));
 }

@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -119,8 +120,8 @@ namespace merutilm::biome {
 
         [[nodiscard]] const vkh::BufferContext &getWaterNet() const { return waterNet.getBuffer(); }
 
-        /** The map covers the whole window (pixels). Chooses the tiles that the next frame draws. */
-        void setView(const MapView &view, glm::dvec2 window, uint32_t seed);
+        /** The map covers the whole window (pixels). Chooses the tiles that the next frame draws. caves: of WorldMapPush */
+        void setView(const MapView &view, glm::dvec2 window, uint32_t seed, float caves);
 
         /** Records the drawing of the chosen tiles with the barriers around it. */
         void cmdUpdate(VkCommandBuffer cbh, uint32_t frameIndex, CPCWorldMap &pass);

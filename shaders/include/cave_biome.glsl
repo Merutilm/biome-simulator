@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The biomes of the caves: GPU mirror of src/terrain/CaveBiome.hpp (keep in sync).
 // Includers: density.glsl, climate.glsl before.
@@ -31,8 +32,7 @@ const CaveShares NO_CAVE = CaveShares(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
 // height: of the ground above the cave (m)
 CaveSurroundings caveSurroundings(float temperatureSea, float humidity, BiomeZone zone, float height) {
-    float volcanic = (zoneKind(zone.first) == BIOME_VOLCANIC ? 1.0 - zone.blend : 0.0) + (zoneKind(zone.second) == BIOME_VOLCANIC ? zone.blend : 0.0);
-    return CaveSurroundings(temperatureSea - 0.0065 * max(height, 0.0), humidity, volcanic, flagShare(zone, ZONE_YOUNG));
+    return CaveSurroundings(temperatureSea - 0.0065 * max(height, 0.0), humidity, volcanicShare(zone), flagShare(zone, ZONE_YOUNG));
 }
 
 // makes room for a biome with this weight (0 .. 1) over the ones that are there

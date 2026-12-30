@@ -42,12 +42,16 @@ float mountainShadow(vec3 p, vec3 lightDir, float size) {
     return clamp(lit, 0.0, 1.0);
 }
 
-/** Sea, lakes and rivers seen from far away: like water.frag, whose waves have become a wider image of the sun. */
-vec3 waterFar(vec3 p, float depth, bool sea, vec3 v, float lit) {
+/**
+ * Sea, lakes and rivers seen from far away: like water.frag, whose waves have become a wider image of the sun. hot: 0 .. 1, a
+ * lake over hot springs.
+ */
+vec3 waterFar(vec3 p, float depth, bool sea, float hot, vec3 v, float lit) {
     SkyLight sky = SKY_LIGHT;
     float fresnel = 0.02 + 0.98 * pow(1.0 - max(v.y, 0.0), 5.0);
     vec3 deep = mix(sea ? vec3(0.075, 0.085, 0.060) : vec3(0.06, 0.07, 0.05), sea ? vec3(0.02, 0.09, 0.13) : vec3(0.018, 0.055, 0.060),
                     smoothstep(0.0, 7.0, depth)) * skyLevel(sky);
+    if (hot > 0.0) deep = mix(deep, springColor(p.xz, depth) * skyLevel(sky), hot);
     vec3 h = normalize(v + KEY_DIR);
     float glint = pow(max(h.y, 0.0), 90.0) * 6.5 * fresnel * lit * (1.0 - sky.overcast);
     vec3 r = normalize(vec3(-v.x, max(v.y, 0.0) + 1e-3, -v.z)), mirrored = vec3(0.0);
@@ -95,7 +99,9 @@ void main() {
     vec3 p = vec3(xz.x, water ? waterLevel : ground, xz.y);
     bool sea = water && waterLevel <= SEA_LEVEL;
 
-    // the same floes as in water.frag
+    // as in water.frag
+    float hot = !sea && column.water.kind != WATER_CRATER ? smoothstep(0.35, 0.65, volcanicShare(column.zone)) * inland.y : 0.0;
+    airT += SPRING_WARMTH * hot;
     bool frozen = water && airT < (sea ? -7.0 : -2.0) &&
                   (!sea || smoothstep(0.05, 0.25, gradientNoise(vec3(xz * 0.004, 6.1), 86u) + 0.12 * (-7.0 - airT)) > 0.5);
 
@@ -107,7 +113,7 @@ void main() {
     float lit = 0.0;
     if (dot(n, lightDir) > 0.0 && KEY_ON) lit = mountainShadow(p, lightDir, size) * cloudShadow(p, lightDir);
     if (water && !frozen) {
-        outColor = vec4(sceneFog(waterFar(p, waterLevel - ground, sea, v, lit), inRelPos, scene), 1.0);
+        outColor = vec4(sceneFog(waterFar(p, waterLevel - ground, sea, hot, v, lit), inRelPos, scene), 1.0);
         return;
     }
 
@@ -149,7 +155,7 @@ void main() {
     }
     if (molten > 0.0) color += molten * openLavaGlow(p, n, column.cooled, scene.cameraFrac.w, distance);
     if (!water && inland.x > 0.01) {
-        vec3 stream = airT < -2.0 ? vec3(0.82, 0.87, 0.91) * (KEY_COLOR * max(lightDir.y, 0.0) * lit + ambient) : waterFar(p, 2.0, false, v, lit);
+        vec3 stream = airT < -2.0 ? vec3(0.82, 0.87, 0.91) * (KEY_COLOR * max(lightDir.y, 0.0) * lit + ambient) : waterFar(p, 2.0, false, 0.0, v, lit);
         color = mix(color, stream, inland.x);
     }
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);

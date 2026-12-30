@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -46,7 +47,7 @@ namespace merutilm::biome {
     /** What placeCaveObjects places; the ones of ice in the order of the dripstones. */
     enum class CaveSpecies : uint8_t {
         STALACTITE, STALAGMITE, COLUMN, ICICLE, ICE_STALAGMITE, ICE_COLUMN,
-        CRYSTAL, HANGING_CRYSTAL, BASALT_COLUMNS, MUSHROOM, BOULDER, COUNT
+        CRYSTAL, HANGING_CRYSTAL, BASALT_COLUMNS, MUSHROOM, BOULDER, WALL_CRYSTAL, COUNT
     };
 
     /** TIERS: flat pads of foliage at different heights around a trunk that goes on to the top (old pines). */
@@ -111,6 +112,9 @@ namespace merutilm::biome {
 
         // grows down from a ceiling
         bool hanging = false;
+
+        // grows out of a wall, toward +x
+        bool sideways = false;
     };
 
     /** Distance between the axes of the basalt columns (m); 19 of them make a patch (BASALT_COLUMNS). */

@@ -65,6 +65,11 @@ vec2 surfaceUV(vec2 xz, int level) { return fract((xz / float(1 << level) + 0.5)
 /** baseHeight alone. */
 float surfaceHeight(vec2 xz, int level) { return textureLod(surfaceHeights, vec3(surfaceUV(xz, level), float(2 * level)), 0.0).r; }
 
+/** x: share of the ground at xz under rivers, y: 1 in a lake. */
+vec2 riversAndLakes(vec2 xz, int level) {
+    return textureLod(surfaceClimate, vec3(surfaceUV(xz, level), float(2 * SURFACE_LEVELS + level)), 0.0).zw;
+}
+
 /** m, height of the land around xz without mountains and hills: BiomeZone.level alone, filtered. */
 float landLevel(vec2 xz) {
     int level = surfaceLevel(xz);

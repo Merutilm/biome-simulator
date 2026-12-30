@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -82,6 +83,9 @@ namespace merutilm::biome {
             }
         }
 
+        // m, the coast has become the open sea there
+        inline constexpr float DEEP_WATER = 40.0f;
+
         /** The kind of the coast: ice shelves, mangroves, coral sand or black sand; they change over about 1 km. */
         inline BiomeSample coast_sample(const ClimateColumn &column) {
             const Zone &zone = column.zone;
@@ -143,10 +147,12 @@ namespace merutilm::biome {
             BiomeSample edge = {Biome::COAST, Biome::COAST, 0.0f, tEff, hum};
             if (height < 8.0f) edge = coast_sample(column);
 
+            // corals and beaches end where the light does; beyond that all seas are alike
+            overlay(edge, Biome::OCEAN, 1.0f - glm::smoothstep(-DEEP_WATER, -0.5f * DEEP_WATER, height));
+
             // mangroves reach farther inland than sand
             const float tidal = edge.primary == Biome::MANGROVE ? 4.0f * (1.0f - edge.blend) : 0.0f;
             consider(edge.primary, 1.0f - glm::smoothstep(1.5f + tidal, 3.5f + tidal, height));
-            consider(Biome::OCEAN, 1.0f - glm::smoothstep(-3.0f, -1.0f, height));
             consider(Biome::ALPINE, glm::smoothstep(0.62f, 0.5f, upY) * glm::smoothstep(15.0f, 30.0f, height));
             const bool peat = (zone.first.swampy ? zone.first : zone.second).biome == Biome::PEAT_BOG;
             consider(peat ? Biome::PEAT_BOG : Biome::SWAMP, calc::swamp_weight(height, zone.swamp));

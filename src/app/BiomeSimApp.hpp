@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -47,6 +48,7 @@ namespace merutilm::biome {
         bool mapOpen = false;
         MapView mapView = {};
         bool mapClouds = true;
+        bool mapCaves = false;
         ui::MapCursor mapCursor = {};
 
         // camera position at the place clicked on the map, see teleportFromMap

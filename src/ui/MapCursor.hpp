@@ -1,14 +1,18 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
 #include <future>
 #include <optional>
 #include <glm/glm.hpp>
-#include "../terrain/Climate.hpp"
+#include "../terrain/CaveBiome.hpp"
 
 namespace merutilm::biome::ui {
+
+    /** m below the ground, where the map shows the kinds of caves: in the upper part, below the entrances. */
+    inline constexpr float MAP_CAVE_DEPTH = 120.0f;
 
     /** What lies at a place of the map. */
     struct MapPlace {
@@ -18,6 +22,9 @@ namespace merutilm::biome::ui {
         // m
         float height = 0;
         Biome biome = {};
+
+        // the most common kind at MAP_CAVE_DEPTH
+        CaveBiome cave = {};
     };
 
     /** Reads the place under the cursor on another thread: the rivers of a new region take up to a second. */

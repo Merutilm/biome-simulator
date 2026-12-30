@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 // CPU tests of the terrain surface, the continents, the halls and the placement: fast paths against plain searches,
@@ -162,7 +163,7 @@ namespace {
         constexpr uint32_t SEED = 3806370;
         constexpr std::array WANTED = {CaveSpecies::STALACTITE, CaveSpecies::BOULDER, CaveSpecies::CRYSTAL, CaveSpecies::BASALT_COLUMNS,
                                        CaveSpecies::BOULDER, CaveSpecies::STALAGMITE, CaveSpecies::MUSHROOM, CaveSpecies::ICICLE};
-        std::array<int, WANTED.size()> counts = {}, loose = {};
+        std::array<int, WANTED.size()> counts = {}, loose = {}, walls = {};
         std::array<char, WANTED.size()> found = {}, whole = {};
         {
             std::vector<std::jthread> threads;
@@ -187,6 +188,7 @@ namespace {
                         for (const CaveObject &o: placeCaveObjects(SEED, cell + glm::ivec3(k % 3, k / 3 % 3, k / 9) - 1)) {
                             ++objects;
                             counts[b] += o.kind == WANTED[b];
+                            walls[b] += o.kind == CaveSpecies::WALL_CRYSTAL;
                             loose[b] += drawnDensity(glm::vec3(o.position), SEED) < -LOOSE;
                         }
                     }
@@ -230,6 +232,8 @@ namespace {
         check(std::ranges::count(whole, 0) == 0, "the shares make up 1, most of it where it was found");
         check(std::ranges::all_of(counts, [](const int n) { return n >= 5; }), "the caves hold what they are made of");
         check(std::ranges::all_of(loose, [](const int n) { return n == 0; }), "everything in the caves is rooted");
+        std::printf("       %d crystals on the walls around the crystal cave\n", walls[static_cast<size_t>(CaveBiome::CRYSTAL)]);
+        check(walls[static_cast<size_t>(CaveBiome::CRYSTAL)] >= 20, "crystals grow out of the walls");
     }
 
     /** The border between two zones is about 1 km wide, and the ground has no steps where the relief of a zone begins. */
@@ -351,6 +355,45 @@ namespace {
         check(range(200.0f, 1.0f) > 13.0f && range(200.0f, 1.0f) < 19.0f, "waves of about 15 m in a storm");
         check(range(200.0f, 0.0f) < 1.5f, "low waves in fair weather");
         check(range(6.0f, 1.0f) < 6.0f, "shallow water lowers the waves");
+    }
+
+    /** Rivers join instead of crossing each other: only one in some hundred kilometres still does. */
+    void testCrossings() {
+        int crossings = 0;
+        float length = 0.0f;
+        for (const uint32_t seed: {1337u, 3806370u}) {
+            for (int k = 0; k < 9; ++k) {
+                const glm::ivec2 place = glm::ivec2(k % 3, k / 3) - 1;
+                const glm::vec2 corner = glm::vec2(place) * calc::WATER_TILE;
+                const std::vector<calc::ChannelSegment> &segments = calc::water_tile(place, seed).segments;
+                const auto side = [](const glm::vec2 a, const glm::vec2 b, const glm::vec2 p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 0.0f; };
+
+                // m to the nearer end of the channel
+                std::vector<float> toEnd(segments.size(), 1e9f);
+                float along = 0.0f;
+                for (size_t i = 0; i < segments.size(); ++i) {
+                    along = i > 0 && segments[i - 1].channel == segments[i].channel ? along + glm::distance(segments[i - 1].from, segments[i - 1].to) : 0.0f;
+                    toEnd[i] = along;
+                }
+                for (size_t i = segments.size(); i-- > 0;) {
+                    along = i + 1 < segments.size() && segments[i + 1].channel == segments[i].channel ? along + glm::distance(segments[i + 1].from, segments[i + 1].to) : 0.0f;
+                    toEnd[i] = std::min(toEnd[i], along);
+                }
+                for (size_t i = 0; i < segments.size(); ++i) {
+                    const calc::ChannelSegment &a = segments[i];
+                    const glm::vec2 inside = 0.5f * (a.from + a.to) - corner;
+                    if (std::min(inside.x, inside.y) < 0.0f || std::max(inside.x, inside.y) >= calc::WATER_TILE) continue;
+                    length += glm::distance(a.from, a.to);
+                    for (size_t j = 0; j < segments.size(); ++j) {
+                        const calc::ChannelSegment &b = segments[j];
+                        const bool pair = a.channel < b.channel && std::min(toEnd[i], toEnd[j]) > 100.0f;
+                        crossings += pair && side(a.from, a.to, b.from) != side(a.from, a.to, b.to) && side(b.from, b.to, a.from) != side(b.from, b.to, a.to);
+                    }
+                }
+            }
+        }
+        std::printf("       %d crossings in %.0f km of rivers\n", crossings, length / 1000.0f);
+        check(static_cast<float>(crossings) * 250000.0f < length, "rivers do not cross");
     }
 
     /**
@@ -747,6 +790,32 @@ namespace {
         check(smoke >= 4 && steamAt[1] > 0 && steamAt[2] > 0, "craters with lava smoke, lava in the sea steams");
         check(molten, "every plume rises from lava");
         check(same, "a plume does not depend on where the search starts");
+
+        // over hot springs: out of the water of a lake
+        const auto spring = findBiomeSpot(SEED, {0.0f, 0.0f}, Biome::HOT_SPRINGS, 1.7f);
+        const std::vector<SmokePlume> steams = spring ? springPlumesNear(SEED, {spring->eye.x, spring->eye.z}, 2000.0f, 4) : std::vector<SmokePlume>();
+        check(!steams.empty() && std::ranges::all_of(steams, [](const SmokePlume &plume) {
+            const calc::InlandWater water = calc::inland_water({plume.vent.x, plume.vent.z}, SEED);
+            return water.kind == calc::InlandWater::LAKE && std::abs(water.level - plume.vent.y) < 0.1f;
+        }), "steam rises from the lakes over hot springs");
+    }
+
+    /** Beaches and reefs end in shallow water, all of the deep sea is ocean. */
+    void testSeas() {
+        constexpr uint32_t SEED = 1337;
+        int deep = 0, wrong = 0, reefs = 0;
+        for (int i = 0; i < 160 * 160; ++i) {
+            const glm::vec2 xz = {static_cast<float>(i % 160 - 80) * 9011.0f, static_cast<float>(i / 160 - 80) * 9011.0f};
+            float mountain;
+            const float height = calc::base_height_dry(xz, SEED, &mountain);
+            const BiomeSample there = climate::sample(xz, height, 1.0f, SEED);
+            deep += height < -climate::DEEP_WATER;
+            wrong += height < -climate::DEEP_WATER && (there.primary != Biome::OCEAN || there.blend > 0.0f);
+            reefs += height < -1.0f && there.primary == Biome::CORAL_COAST;
+        }
+        std::printf("       %d places in the deep sea, %d of them a coast; %d reefs\n", deep, wrong, reefs);
+        check(deep > 1000 && wrong == 0, "the deep sea is no coast");
+        check(reefs > 5, "there are reefs in shallow water");
     }
 
     /** Every step of the rivers in the net has falling water: none is cut away by the valley of another river. */
@@ -1169,7 +1238,7 @@ namespace {
 
 int main(const int argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testLightning, testFootsteps, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing};
+                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing};
     const int part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%d failed\n", failures);
