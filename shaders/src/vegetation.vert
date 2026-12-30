@@ -94,7 +94,7 @@ void main() {
         if (outKind < 3u && albedo.b > 1.1 * albedo.g) outKind |= LEAF_BLOSSOM;
     }
     uint kind = uint(inst.params.z + 0.5);
-    if (kind != KIND_PLANT && kind != KIND_MUSHROOM) outKind |= 4u;
+    if (kind != KIND_PLANT && kind != KIND_MUSHROOM && kind != KIND_TIMBER) outKind |= 4u;
     if (kind >= KIND_WET_ROCK) outKind |= 16u;
     if (kind == KIND_ICE) outKind |= 64u;
     if (kind == KIND_CRYSTAL) outKind |= 128u;

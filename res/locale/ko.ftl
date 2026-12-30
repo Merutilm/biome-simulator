@@ -173,6 +173,7 @@ place-volcano = 활화산
 place-crater-lake = 분화구 호수
 place-ruin = 유적
 place-cave-entrance = 동굴 입구
+place-mine-entrance = 폐갱도 입구
 place-rock-wall = 암벽
 place-peak = 최고봉
 
@@ -237,6 +238,7 @@ cave-lava = 용암 동굴
 cave-hall = 거대 공동
 cave-mushroom = 거대 버섯 동굴
 cave-ice = 얼음 동굴
+cave-mine = 폐갱도
 
 # the map
 map-travelling = 이동하는 중...

@@ -192,6 +192,15 @@ void main() {
             n = srf.normal;
             cavity = srf.ao;
             roughness = mix(0.9, srf.roughness, texDetail);
+
+            // timber of the mines: the pale lichen of the layer needs light, and what is smooth there would glitter in the lamp
+            if (inCave) {
+                const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+                vec3 wood = inAlbedo * inAlbedo;
+                float pale = smoothstep(1.15, 1.6, dot(albedo, LUMA) / max(dot(wood, LUMA), 1e-4));
+                albedo = mix(albedo, wood * 1.1, pale);
+                roughness = max(roughness, 0.85);
+            }
             if (material == MAT_BIRCH_BARK) {
                 float scar = birchScar(pw, inHeight);
                 float crust = gradientNoise(pw * vec3(28.0, 12.0, 28.0), 214u) * 0.5 + 0.5;
@@ -207,6 +216,11 @@ void main() {
         albedo = flowerColor(flower, inUv, float(inKind >> 12), albedo, near, dome);
         n = normalize(mix(n, perturbNormal(n, inRelPos, inUv, vec3(dome, 1.0)), near));
         roughness = 0.6;
+    } else if (inMaterial == MATERIAL_FLESH && inCave && material == MAT_REDWOOD_BARK) {
+        // the iron of the mines: rust in blisters, bare metal where it is worn
+        float rust = gradientNoise(pw * 9.0, 218u) + 0.5 * gradientNoise(pw * 31.0, 219u);
+        albedo = mix(albedo, vec3(0.115, 0.055, 0.030) * (1.0 + 0.7 * rust), 0.9 * smoothstep(-0.35, 0.25, rust));
+        roughness = mix(0.42, 0.85, smoothstep(-0.35, 0.10, rust));
     } else if (inMaterial == MATERIAL_FLESH) {
         // flesh: fine fibres along the surface (soft, no fissures), gentle mottling
         float fibre = gradientNoise(vec3(pw.x * 14.0, pw.y * 1.2, pw.z * 14.0), 206u) * 0.5 + 0.5;

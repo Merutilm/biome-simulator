@@ -144,6 +144,14 @@ vec3 strataAlbedo(vec3 p, CaveShares cave) {
     a = a * (1.0 - own) + granite * cave.granite + basalt * cave.basalt + hot * cave.lava + blueIce * cave.ice;
     a *= 1.0 - 0.45 * cave.crystal;
 
+    // the seams that were followed: rusty iron, green copper, black coal, pale quartz, one kind in each mine
+    if (cave.mine > 0.0) {
+        uint kind = (mineAt(p.xz, worldSeed(scene)).dice >> 9) & 3u;
+        vec3 ore = kind == 0u ? vec3(0.34, 0.13, 0.055) : kind == 1u ? vec3(0.07, 0.30, 0.22) : kind == 2u ? vec3(0.022, 0.021, 0.024) : vec3(0.72, 0.68, 0.60);
+        float seam = abs(gradientNoise(p / vec3(13.0, 7.0, 13.0), 216u) + 0.22 * gradientNoise(p / 1.9, 217u));
+        a = mix(a * mix(1.0, 0.72, cave.mine), ore * (0.75 + 0.5 * speck), cave.mine * (1.0 - smoothstep(0.03, 0.10, seam)));
+    }
+
     // rust and dark deposits of the water that seeps out
     float seep = gradientNoise(p / vec3(2.6, 5.0, 2.6), 174u) + 0.5 * gradientNoise(p / vec3(0.7, 1.6, 0.7), 175u);
     vec3 stain = mix(vec3(1.0), vec3(1.02, 0.86, 0.70), smoothstep(0.05, 0.55, seep)) * (1.0 - 0.45 * smoothstep(0.10, 0.55, -seep));
@@ -307,11 +315,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         // on the bare rock: moss on what faces up, and black lava or the rubble of the granite
         float lying = smoothstep(0.35, 0.75, n.y);
         float moss = cave.mushroom * smoothstep(-0.35, 0.05, gradientNoise(p / 7.0, 165u) + 0.6 * lying - 0.25);
-        float rubble = cave.granite * lying * smoothstep(-0.05, 0.25, gradientNoise(p / 11.0, 166u));
+        float rubble = max(cave.granite, cave.mine) * lying * smoothstep(-0.05, 0.25, gradientNoise(p / 11.0, 166u));
         bool molten = cave.lava > rubble;
         mossy = moss;
         layers.xyz = ivec3(MAT_MOSS, molten ? MAT_LAVA_ROCK : MAT_GRAVEL,
-                           cave.basalt > 0.5 ? MAT_LAVA_ROCK : (cave.granite > 0.5 ? MAT_ROCK : MAT_LIMESTONE));
+                           cave.basalt > 0.5 ? MAT_LAVA_ROCK : (cave.granite + cave.mine > 0.5 ? MAT_ROCK : MAT_LIMESTONE));
         weights = vec4(moss, molten ? cave.lava : rubble, 0.0, 0.0);
         weights.z = max(1.0 - weights.x - weights.y, 0.0);
         tint0 = mix(vec3(0.10, 0.17, 0.06), vec3(0.17, 0.20, 0.07), gradientNoise(p / 2.3, 167u) * 0.5 + 0.5);
@@ -397,10 +405,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         float broken = cave.granite + cave.basalt;
         if (textured) {
             // washed out limestone, granite broken along its joints, columns of basalt, ice that the air has polished
-            float washed = underground * (1.0 - cave.granite - 0.65 * cave.basalt) * (1.0 - 0.6 * cave.ice) * (1.0 - 0.6 * mossy) * (1.0 - melt.cover);
+            float washed = underground * (1.0 - max(cave.granite, cave.mine) - 0.65 * cave.basalt) * (1.0 - 0.6 * cave.ice) * (1.0 - 0.6 * mossy) * (1.0 - melt.cover);
             if (washed > 0.02) n = normalize(mix(n, caveRoughness(chunkPos, scene.cameraChunk.xyz, n, relDistance, cavity), washed));
-            if (cave.granite > 0.02) {
-                n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, 0.5 * cave.granite * underground, 1.0, relDistance, cavity);
+            float hewn = max(cave.granite, cave.mine);
+            if (hewn > 0.02) {
+                n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, 0.5 * hewn * underground, 1.0, relDistance, cavity);
             }
             n = basaltColumns(chunkPos, scene.cameraChunk.xyz, n, geomN, cave.basalt * underground, relDistance, albedo, cavity);
             float porous = underground * max(cave.basalt, 0.7 * cave.lava) * (1.0 - melt.cover);

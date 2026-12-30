@@ -38,16 +38,20 @@ namespace merutilm::biome {
         [[nodiscard]] uint32_t triangles() const { return static_cast<uint32_t>(indices.size() / 3); }
     };
 
-    enum class TreeArchetype : uint32_t { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE, BAMBOO, PRISMS };
+    enum class TreeArchetype : uint32_t { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE, BAMBOO, PRISMS, MINE_WORK };
+    enum class MineWork : uint8_t { FRAME, BROKEN_FRAME, RAILS, CLIMBING_RAILS, WAGON };
     enum class DripstoneKind : uint8_t { STALACTITE, STALAGMITE, COLUMN };
 
     /** How an instance is shaded: VegetationInstance.params.z (vegetation_common.glsl). From WET_ROCK on it stands in a cave. */
-    enum class InstanceKind : uint8_t { PLANT, ROCK, WET_ROCK, ICE, CRYSTAL, MUSHROOM, DRY_ROCK };
+    enum class InstanceKind : uint8_t { PLANT, ROCK, WET_ROCK, ICE, CRYSTAL, MUSHROOM, DRY_ROCK, TIMBER };
 
     /** What placeCaveObjects places; the ones of ice in the order of the dripstones. */
     enum class CaveSpecies : uint8_t {
         STALACTITE, STALAGMITE, COLUMN, ICICLE, ICE_STALAGMITE, ICE_COLUMN,
-        CRYSTAL, HANGING_CRYSTAL, BASALT_COLUMNS, MUSHROOM, BOULDER, WALL_CRYSTAL, COUNT
+        CRYSTAL, HANGING_CRYSTAL, BASALT_COLUMNS, MUSHROOM, BOULDER, WALL_CRYSTAL,
+
+        // of the mines, all lie along +x: a frame of timber (whole, and with a broken cap), 4 m of rails (the second climbs by MINE_GRADE), a wagon
+        TIMBER_FRAME, BROKEN_FRAME, RAILS, CLIMBING_RAILS, WAGON, COUNT
     };
 
     /** TIERS: flat pads of foliage at different heights around a trunk that goes on to the top (old pines). */
@@ -108,6 +112,7 @@ namespace merutilm::biome {
         bool drums = false;                   // round column of drums with a square capital, else a box
         bool broken = false;                  // no capital, a slanted fracture on top
         DripstoneKind dripstone = DripstoneKind::STALACTITE; // DRIPSTONE archetype only
+        MineWork mineWork = MineWork::FRAME;                 // MINE_WORK archetype only
         InstanceKind kind = InstanceKind::PLANT;
 
         // grows down from a ceiling
@@ -119,6 +124,9 @@ namespace merutilm::biome {
 
     /** Distance between the axes of the basalt columns (m); 19 of them make a patch (BASALT_COLUMNS). */
     static constexpr float BASALT_PITCH = 0.8f;
+
+    /** Length of a piece of rails (m). */
+    static constexpr float RAIL_LENGTH = 4.0f;
 
     /** Index of a species of the caves in defaultSpecies(). */
     uint32_t caveSpecies(CaveSpecies species);

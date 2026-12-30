@@ -124,6 +124,16 @@ namespace merutilm::biome {
             enum class Flight : uint8_t { BOLT, ZIGZAG, CLIMB, LEAVE, FACE } flight;
         };
 
+        /** How high the shoulders of a kind are (m): of the body for scale 1, and the least and most of the grown and of the young ones. */
+        struct Stature {
+            float body;
+            glm::vec2 male;
+            glm::vec2 female;
+
+            // of those that walk with the herd, not of the newborn
+            glm::vec2 young;
+        };
+
         struct Resident {
             Mammal mammal;
             float weight;
@@ -212,10 +222,15 @@ namespace merutilm::biome {
         /** The mammals of a biome, in small herds or in those that are seen from afar. */
         static std::vector<Mammal> livingIn(Biome biome, bool far);
 
+        /** Scale of one animal. luck: 0 .. 1, from the smallest to the largest of its kind */
+        [[nodiscard]] static float scaleOf(Mammal mammal, bool male, bool young, float luck);
+
     private:
         [[nodiscard]] float share();
 
         [[nodiscard]] static const Habits &habitsOf(Mammal mammal);
+
+        [[nodiscard]] static const Stature &statureOf(Mammal mammal);
 
         [[nodiscard]] static std::span<const Resident> residentsOf(Biome biome, bool far);
 

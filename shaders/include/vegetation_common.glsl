@@ -18,6 +18,7 @@ const uint KIND_ICE = 3u;
 const uint KIND_CRYSTAL = 4u;
 const uint KIND_MUSHROOM = 5u;
 const uint KIND_DRY_ROCK = 6u;
+const uint KIND_TIMBER = 7u;
 
 struct VegetationInstance {
     vec4 positionYaw; // xyz relative to the camera's LOD-0 chunk origin, w yaw

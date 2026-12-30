@@ -56,6 +56,7 @@
     X(BIOME_BLACK_BEACH) X(BIOME_REEDS) X(BIOME_OASIS) X(BIOME_HOT_SPRINGS)                                                  \
     /* cave biomes */                                                                                                        \
     X(CAVE_DRIPSTONE) X(CAVE_GRANITE) X(CAVE_CRYSTAL) X(CAVE_BASALT) X(CAVE_LAVA) X(CAVE_HALL) X(CAVE_MUSHROOM) X(CAVE_ICE)  \
+    X(CAVE_MINE) X(PLACE_MINE_ENTRANCE)                                                                                       \
     /* the map */                                                                                                            \
     X(MAP_TRAVELLING) X(MAP_HELP) X(MAP_HELP_DEBUG) X(MAP_CAVES_AT_DEPTH) X(MAP_CAVE_HERE) X(MAP_PLACE_ON_LAND)              \
     X(PASSAGES_HELP) X(PASSAGES_HELP_DEBUG) X(PASSAGES_TITLE) X(PASSAGES_ABOVE) X(PASSAGES_SAME) X(PASSAGES_BELOW)           \

@@ -18,6 +18,7 @@ struct CaveShares {
     float hall;
     float mushroom;
     float ice;
+    float mine;
 };
 
 // what the ground above decides about a cave
@@ -28,7 +29,7 @@ struct CaveSurroundings {
     float young;
 };
 
-const CaveShares NO_CAVE = CaveShares(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+const CaveShares NO_CAVE = CaveShares(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
 // height: of the ground above the cave (m)
 CaveSurroundings caveSurroundings(float temperatureSea, float humidity, BiomeZone zone, float height) {
@@ -38,7 +39,8 @@ CaveSurroundings caveSurroundings(float temperatureSea, float humidity, BiomeZon
 // makes room for a biome with this weight (0 .. 1) over the ones that are there
 void uncover(inout CaveShares s, float weight) {
     float rest = 1.0 - weight;
-    s = CaveShares(s.dripstone * rest, s.granite * rest, s.crystal * rest, s.basalt * rest, s.lava * rest, s.hall * rest, s.mushroom * rest, s.ice * rest);
+    s = CaveShares(s.dripstone * rest, s.granite * rest, s.crystal * rest, s.basalt * rest, s.lava * rest, s.hall * rest, s.mushroom * rest, s.ice * rest,
+                   s.mine * rest);
 }
 
 // depth: of p below the ground (m)
@@ -70,6 +72,11 @@ CaveShares caveShares(vec3 p, float depth, CaveSurroundings above, uint seed) {
     float ice = (1.0 - smoothstep(-5.0, -1.0, above.temperature)) * (1.0 - smoothstep(350.0, 500.0, depth));
     uncover(s, ice);
     s.ice += ice;
+
+    // the old mines, and what they broke into
+    float mine = depth < MINE_DEPTH + 10.0 ? mineAt(p.xz, seed).share * (1.0 - smoothstep(MINE_DEPTH - 30.0, MINE_DEPTH + 10.0, depth)) : 0.0;
+    uncover(s, mine);
+    s.mine += mine;
 
     // below the volcanoes, and more and more toward the mantle
     float fire = gradientNoise(p / 900.0, seed + 173u);

@@ -197,6 +197,7 @@ namespace merutilm::biome::ui {
         place(TextKey::PLACE_CRATER_LAKE, "crater-lake", WATER);
         place(TextKey::PLACE_RUIN, "ruin", STONE);
         place(TextKey::PLACE_CAVE_ENTRANCE, "cave", STONE);
+        place(TextKey::PLACE_MINE_ENTRANCE, "mine-entrance", STONE);
         place(TextKey::PLACE_ROCK_WALL, "wall", STONE);
         place(TextKey::PLACE_PEAK, "peak", STONE);
         gap(ui);

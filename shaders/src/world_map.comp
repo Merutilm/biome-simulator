@@ -51,7 +51,7 @@ shared float fresh[SIDE * SIDE];
 vec3 caveColor(CaveShares s) {
     return s.dripstone * vec3(0.72, 0.64, 0.50) + s.granite * vec3(0.70, 0.56, 0.52) + s.crystal * vec3(0.52, 0.66, 1.00) +
            s.basalt * vec3(0.36, 0.37, 0.42) + s.lava * vec3(1.00, 0.42, 0.14) + s.hall * vec3(0.62, 0.62, 0.58) +
-           s.mushroom * vec3(0.36, 0.86, 0.72) + s.ice * vec3(0.72, 0.90, 1.00);
+           s.mushroom * vec3(0.36, 0.86, 0.72) + s.ice * vec3(0.72, 0.90, 1.00) + s.mine * vec3(0.78, 0.56, 0.30);
 }
 
 /** What the caves of a region are mostly like: caveShares with the usual values of its noises, for maps too coarse for them. */

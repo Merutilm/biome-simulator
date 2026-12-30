@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <glm/glm.hpp>
 #include "BiomeTable.hpp"
 #include "TerrainLayout.hpp"
@@ -1870,6 +1871,141 @@ namespace merutilm::biome::calc {
         return (std::abs(n1) + std::abs(n2) - 0.045f * g) * 70.0f * 0.45f;
     }
 
+    /**
+     * Abandoned mines: level drifts one above the other, cross cuts between them, and inclines that climb through all levels
+     * up to the open. At most one mine in each cell of 1.5 km, each with its own direction, size and layout.
+     */
+    struct Mine {
+        // m along the drifts and across them, from the middle
+        float along = 0;
+        float across = 0;
+        float radius = 0;
+
+        // 0 .. 1, 0: no mine here
+        float share = 0;
+        uint32_t dice = 0;
+    };
+
+    inline constexpr float MINE_CELL = 1536.0f;
+
+    // m between the levels, between the cross cuts, and of a passage: half its width, its height
+    inline constexpr float MINE_LEVEL = 20.0f, MINE_CROSS = 64.0f, MINE_HALF = 1.7f, MINE_RISE = 2.9f;
+
+    // m below the ground, where the mines end
+    inline constexpr float MINE_DEPTH = 240.0f;
+
+    // an incline climbs by one level from cross cut to cross cut; m between the inclines above one another
+    inline constexpr float MINE_GRADE = MINE_LEVEL / MINE_CROSS, MINE_INCLINES = 4.0f * MINE_LEVEL;
+
+    /** The mine of one cell. */
+    struct MineSite {
+        glm::vec2 centre;
+
+        // along the drifts, of length 1
+        glm::vec2 way;
+        float radius;
+        uint32_t dice;
+
+        [[nodiscard]] glm::vec2 at(const float along, const float across) const { return centre + along * way + across * glm::vec2(-way.y, way.x); }
+    };
+
+    inline std::optional<MineSite> mine_in_cell(const glm::ivec2 cell, const uint32_t seed) {
+        const uint32_t h = hash_lattice(glm::ivec3(cell.x, 9, cell.y), seed + 215u);
+        if ((h & 7u) >= 3u) return std::nullopt;
+        const uint32_t t = h * 0x9E3779B9u;
+        return MineSite{.centre = (glm::vec2(cell) + 0.5f) * MINE_CELL + 600.0f * (glm::vec2(t & 1023u, (t >> 10) & 1023u) / 1023.0f - 0.5f),
+                        .way = glm::normalize(glm::vec2((h >> 3) & 31u, (h >> 8) & 31u) - 15.5f),
+                        .radius = 240.0f + 140.0f * static_cast<float>((t >> 20) & 255u) / 255.0f,
+                        .dice = t};
+    }
+
+    inline Mine mine_at(const glm::vec2 xz, const uint32_t seed) {
+        Mine mine;
+        const std::optional<MineSite> site = mine_in_cell(glm::ivec2(glm::floor(xz / MINE_CELL)), seed);
+        if (!site) return mine;
+        const glm::vec2 q = xz - site->centre, way = site->way;
+        mine.radius = site->radius;
+        const float away = glm::length(q);
+        if (away > mine.radius) return mine;
+        mine.along = glm::dot(q, way);
+        mine.across = glm::dot(q, glm::vec2(-way.y, way.x));
+        mine.share = 1.0f - glm::smoothstep(mine.radius - 50.0f, mine.radius, away);
+        mine.dice = site->dice;
+        return mine;
+    }
+
+    // m between the drifts of a mine, and the height of its level 0
+    inline float mine_spacing(const uint32_t dice) { return 44.0f + 8.0f * static_cast<float>((dice >> 5) & 3u); }
+    inline float mine_base(const uint32_t dice) { return 2.0f * static_cast<float>((dice >> 7) % 10u); }
+
+    /** Whether a piece of a drift (from cross cut i to the next one) or of a cross cut (from drift j to the next one) was dug. */
+    inline bool mine_dug(const Mine &mine, const int32_t i, const int32_t j, const int32_t level, const bool cross) {
+        const glm::vec2 middle = (glm::vec2(i, j) + (cross ? glm::vec2(0.0f, 0.5f) : glm::vec2(0.5f, 0.0f))) * glm::vec2(MINE_CROSS, mine_spacing(mine.dice));
+        if (glm::dot(middle, middle) > (mine.radius - 45.0f) * (mine.radius - 45.0f)) return false;
+
+        // where an incline meets the level there is always a way on
+        if (cross && j == 0 && ((level - i) & 3) == 0) return true;
+        return (hash_lattice(glm::ivec3(i, j, 2 * level + (cross ? 1 : 0)), mine.dice) >> 8) % 100u < (cross ? 45u : 80u);
+    }
+
+    /** Drifts are not quite straight: m aside at a place along them. */
+    inline float mine_sway(const float along, const int32_t j, const int32_t level) {
+        const float w = std::abs(2.0f * glm::fract(along / 90.0f + 0.37f * static_cast<float>(j) + 0.21f * static_cast<float>(level)) - 1.0f);
+        return 1.8f * w * w * (3.0f - 2.0f * w) - 0.9f;
+    }
+
+    /** Cross-section of a passage, flat floor and cut corners at the top: open below 0. aside, above: m from the middle of its floor */
+    inline float mine_section(const float aside, const float above) {
+        return 0.5f * std::max(std::max(std::abs(aside) - MINE_HALF, std::abs(aside) + above - (MINE_HALF + MINE_RISE - 0.9f)), std::max(above - MINE_RISE, -above));
+    }
+
+    /** m to the next dug piece along a passage of which this one was not dug; at: m along it, from the start of the piece */
+    inline float mine_end(const bool before, const bool after, const float at, const float piece) {
+        return std::min(before ? at : 1000.0f, after ? piece - at : 1000.0f);
+    }
+
+    /** closed: > 0 keeps the inclines from opening into water or a cliff. */
+    inline float mine_density(const Mine &mine, const float y, const float depth, const float closed) {
+        // m around a passage where its density counts
+        constexpr float REACH = 3.0f;
+        if (mine.share <= 0.0f || depth > MINE_DEPTH + 10.0f) return 1000.0f;
+        const float spacing = mine_spacing(mine.dice), base = mine_base(mine.dice);
+        float d = 1000.0f;
+        const int32_t level = static_cast<int32_t>(std::floor((y - base - 1.5f) / MINE_LEVEL + 0.5f));
+        float above = y - base - MINE_LEVEL * static_cast<float>(level);
+        if (above > -REACH && above < MINE_RISE + REACH) {
+            int32_t j = static_cast<int32_t>(std::floor(mine.across / spacing + 0.5f));
+            float aside = mine.across - static_cast<float>(j) * spacing - mine_sway(mine.along, j, level);
+            if (std::abs(aside) < MINE_HALF + REACH) {
+                const int32_t i = static_cast<int32_t>(std::floor(mine.along / MINE_CROSS));
+                const float end = mine_dug(mine, i, j, level, false) ? 0.0f
+                          : mine_end(mine_dug(mine, i - 1, j, level, false), mine_dug(mine, i + 1, j, level, false),
+                                      mine.along - static_cast<float>(i) * MINE_CROSS, MINE_CROSS);
+                d = std::min(d, std::max(mine_section(aside, above), 0.5f * (end - MINE_HALF)));
+            }
+            const int32_t i = static_cast<int32_t>(std::floor(mine.along / MINE_CROSS + 0.5f));
+            aside = mine.along - static_cast<float>(i) * MINE_CROSS;
+            if (std::abs(aside) < MINE_HALF + REACH) {
+                j = static_cast<int32_t>(std::floor(mine.across / spacing));
+                const float end = mine_dug(mine, i, j, level, true) ? 0.0f
+                          : mine_end(mine_dug(mine, i, j - 1, level, true), mine_dug(mine, i, j + 1, level, true),
+                                      mine.across - static_cast<float>(j) * spacing, spacing);
+                d = std::min(d, std::max(mine_section(aside, above), 0.5f * (end - MINE_HALF)));
+            }
+
+            // below the ground: only the inclines reach the open
+            d += std::max(0.0f, 9.0f - depth) * 0.45f;
+        }
+        const float aside = mine.across - 0.5f * spacing;
+        if (std::abs(aside) < MINE_HALF + REACH) {
+            above = y - base - MINE_GRADE * mine.along;
+            above -= MINE_INCLINES * std::floor((above - 1.5f) / MINE_INCLINES + 0.5f);
+            const float end = 0.5f * (glm::length(glm::vec2(mine.along, mine.across)) - mine.radius + 20.0f);
+            d = std::min(d, std::max(mine_section(aside, above), end) + closed * std::max(0.0f, 9.0f - depth) * 0.45f);
+        }
+        return d + 0.5f * std::max(0.0f, depth - MINE_DEPTH);
+    }
+
     /** Everything the density needs that depends on xz only: computed once per vertical line. */
     struct TerrainColumn {
         glm::vec2 xz = {};
@@ -1883,6 +2019,7 @@ namespace merutilm::biome::calc {
         float mantleCeiling = 0;
         Cliff cliff = {};
         CaveMouth mouth = {};
+        Mine mine = {};
     };
 
     inline TerrainColumn terrain_column(const glm::vec2 xz, const uint32_t seed) {
@@ -1893,6 +2030,7 @@ namespace merutilm::biome::calc {
         column.calm = ground.calm;
         column.mantleCeiling = std::min(mantle_ceiling(xz, seed), column.height - 250.0f);
         column.mouth = cave_mouth(xz, column.cliff, seed);
+        column.mine = mine_at(xz, seed);
         return column;
     }
 
@@ -2035,10 +2173,14 @@ namespace merutilm::biome::calc {
         cave += std::max(0.0f, 9.0f - depth) * 0.45f;
 
         // the wall of a cliff stays closed too: only its entrances open to the outside
-        if (cliff.rise > 0.0f && std::abs(cliff.line.distance) < CLIFF_REACH) {
+        const bool atWall = cliff.rise > 0.0f && std::abs(cliff.line.distance) < CLIFF_REACH;
+        if (atWall) {
             cave += std::max(0.0f, std::min(CLIFF_REACH - cliff.line.distance, y - cliff.low + 9.0f)) * 0.45f;
         }
         cave += std::max(0.0f, Constants::MANTLE_LAVA_LEVEL - y) * 0.5f;
+
+        // under the sea no one digs
+        if (h > 6.0f) cave = std::min(cave, mine_density(column.mine, y, depth, atWall || column.water.weight > 0.0f ? 1.0f : 0.0f));
         return std::min(d, glm::mix(d + 1.0f, cave, caveWeight));
     }
 

@@ -1976,6 +1976,120 @@ float caveWetness(vec3 p, uint seed) {
     return smoothstep(-0.25, 0.35, gradientNoise(p / 60.0, seed + 128u));
 }
 
+/**
+ * Abandoned mines: level drifts one above the other, cross cuts between them, and inclines that climb through all levels
+ * up to the open. At most one mine in each cell of 1.5 km, each with its own direction, size and layout.
+ */
+struct Mine {
+    // m along the drifts and across them, from the middle
+    float along;
+    float across;
+    float radius;
+
+    // 0 .. 1, 0: no mine here
+    float share;
+    uint dice;
+};
+
+const float MINE_CELL = 1536.0;
+
+// m between the levels, between the cross cuts, and of a passage: half its width, its height
+const float MINE_LEVEL = 20.0, MINE_CROSS = 64.0, MINE_HALF = 1.7, MINE_RISE = 2.9;
+
+// m below the ground, where the mines end
+const float MINE_DEPTH = 240.0;
+
+// an incline climbs by one level from cross cut to cross cut; m between the inclines above one another
+const float MINE_GRADE = MINE_LEVEL / MINE_CROSS, MINE_INCLINES = 4.0 * MINE_LEVEL;
+
+Mine mineAt(vec2 xz, uint seed) {
+    Mine mine = Mine(0.0, 0.0, 0.0, 0.0, 0u);
+    vec2 cell = floor(xz / MINE_CELL);
+    uint h = hashLattice(ivec3(int(cell.x), 9, int(cell.y)), seed + 215u);
+    if ((h & 7u) >= 3u) return mine;
+    uint t = h * 0x9E3779B9u;
+    vec2 q = xz - ((cell + 0.5) * MINE_CELL + 600.0 * (vec2(t & 1023u, (t >> 10) & 1023u) / 1023.0 - 0.5));
+    mine.radius = 240.0 + 140.0 * float((t >> 20) & 255u) / 255.0;
+    float away = length(q);
+    if (away > mine.radius) return mine;
+    vec2 way = normalize(vec2((h >> 3) & 31u, (h >> 8) & 31u) - 15.5);
+    mine.along = dot(q, way);
+    mine.across = dot(q, vec2(-way.y, way.x));
+    mine.share = 1.0 - smoothstep(mine.radius - 50.0, mine.radius, away);
+    mine.dice = t;
+    return mine;
+}
+
+// m between the drifts of a mine, and the height of its level 0
+float mineSpacing(uint dice) { return 44.0 + 8.0 * float((dice >> 5) & 3u); }
+float mineBase(uint dice) { return 2.0 * float((dice >> 7) % 10u); }
+
+/** Whether a piece of a drift (from cross cut i to the next one) or of a cross cut (from drift j to the next one) was dug. */
+bool mineDug(Mine mine, int i, int j, int level, bool cross) {
+    vec2 middle = vec2(cross ? float(i) : float(i) + 0.5, cross ? float(j) + 0.5 : float(j)) * vec2(MINE_CROSS, mineSpacing(mine.dice));
+    if (dot(middle, middle) > (mine.radius - 45.0) * (mine.radius - 45.0)) return false;
+
+    // where an incline meets the level there is always a way on
+    if (cross && j == 0 && ((level - i) & 3) == 0) return true;
+    return (hashLattice(ivec3(i, j, 2 * level + (cross ? 1 : 0)), mine.dice) >> 8) % 100u < (cross ? 45u : 80u);
+}
+
+/** Drifts are not quite straight: m aside at a place along them. */
+float mineSway(float along, int j, int level) {
+    float w = abs(2.0 * fract(along / 90.0 + 0.37 * float(j) + 0.21 * float(level)) - 1.0);
+    return 1.8 * w * w * (3.0 - 2.0 * w) - 0.9;
+}
+
+/** Cross-section of a passage, flat floor and cut corners at the top: open below 0. aside, above: m from the middle of its floor */
+float mineSection(float aside, float above) {
+    return 0.5 * max(max(abs(aside) - MINE_HALF, abs(aside) + above - (MINE_HALF + MINE_RISE - 0.9)), max(above - MINE_RISE, -above));
+}
+
+/** m to the next dug piece along a passage of which this one was not dug; at: m along it, from the start of the piece */
+float mineEnd(bool before, bool after, float at, float piece) {
+    return min(before ? at : 1000.0, after ? piece - at : 1000.0);
+}
+
+/** closed: > 0 keeps the inclines from opening into water or a cliff. */
+float mineDensity(Mine mine, float y, float depth, float closed) {
+    // m around a passage where its density counts
+    const float REACH = 3.0;
+    if (mine.share <= 0.0 || depth > MINE_DEPTH + 10.0) return 1000.0;
+    float spacing = mineSpacing(mine.dice), base = mineBase(mine.dice);
+    float d = 1000.0;
+    int level = int(floor((y - base - 1.5) / MINE_LEVEL + 0.5));
+    float above = y - base - MINE_LEVEL * float(level);
+    if (above > -REACH && above < MINE_RISE + REACH) {
+        int j = int(floor(mine.across / spacing + 0.5));
+        float aside = mine.across - float(j) * spacing - mineSway(mine.along, j, level);
+        if (abs(aside) < MINE_HALF + REACH) {
+            int i = int(floor(mine.along / MINE_CROSS));
+            float end = mineDug(mine, i, j, level, false) ? 0.0
+                      : mineEnd(mineDug(mine, i - 1, j, level, false), mineDug(mine, i + 1, j, level, false), mine.along - float(i) * MINE_CROSS, MINE_CROSS);
+            d = min(d, max(mineSection(aside, above), 0.5 * (end - MINE_HALF)));
+        }
+        int i = int(floor(mine.along / MINE_CROSS + 0.5));
+        aside = mine.along - float(i) * MINE_CROSS;
+        if (abs(aside) < MINE_HALF + REACH) {
+            j = int(floor(mine.across / spacing));
+            float end = mineDug(mine, i, j, level, true) ? 0.0
+                      : mineEnd(mineDug(mine, i, j - 1, level, true), mineDug(mine, i, j + 1, level, true), mine.across - float(j) * spacing, spacing);
+            d = min(d, max(mineSection(aside, above), 0.5 * (end - MINE_HALF)));
+        }
+
+        // below the ground: only the inclines reach the open
+        d += max(0.0, 9.0 - depth) * 0.45;
+    }
+    float aside = mine.across - 0.5 * spacing;
+    if (abs(aside) < MINE_HALF + REACH) {
+        above = y - base - MINE_GRADE * mine.along;
+        above -= MINE_INCLINES * floor((above - 1.5) / MINE_INCLINES + 0.5);
+        float end = 0.5 * (length(vec2(mine.along, mine.across)) - mine.radius + 20.0);
+        d = min(d, max(mineSection(aside, above), end) + closed * max(0.0, 9.0 - depth) * 0.45);
+    }
+    return d + 0.5 * max(0.0, depth - MINE_DEPTH);
+}
+
 /** Everything the density needs that depends on xz only: computed once per vertical line. */
 struct TerrainColumn {
     float height; // base height
@@ -1991,6 +2105,7 @@ struct TerrainColumn {
     float mantleCeiling;
     Cliff cliff;
     CaveMouth mouth;
+    Mine mine;
 };
 
 #ifdef WATER_NET_BINDING
@@ -2005,6 +2120,7 @@ TerrainColumn terrainColumn(vec2 xz, uint seed) {
     column.calm = ground.calm;
     column.mantleCeiling = min(mantleCeiling(xz, seed), column.height - 250.0);
     column.mouth = caveMouth(xz, column.cliff, seed);
+    column.mine = mineAt(xz, seed);
     return column;
 }
 #endif // WATER_NET_BINDING
@@ -2057,6 +2173,9 @@ float terrainDensity(TerrainColumn column, vec3 p, uint seed, float voxel) {
     if (atWall) cave += max(0.0, min(CLIFF_REACH - cliff.line.distance, p.y - cliff.low + 9.0)) * 0.45;
     // nothing hollow under the lava sea (the chunks below the mantle floor are never generated)
     cave += max(0.0, MANTLE_LAVA_LEVEL - p.y) * 0.5;
+
+    // under the sea no one digs
+    if (h > 6.0) cave = min(cave, mineDensity(column.mine, p.y, depth, atWall || column.waterWeight > 0.0 ? 1.0 : 0.0));
     return min(d, mix(d + 1.0, cave, caveWeight));
 }
 

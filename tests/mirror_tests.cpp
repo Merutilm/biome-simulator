@@ -88,7 +88,7 @@ namespace {
         float passage = 0;
         std::array<float, static_cast<size_t>(CaveBiome::COUNT)> caves = {};
     };
-    static_assert(sizeof(ColumnValues) == 32 * sizeof(float));
+    static_assert(sizeof(ColumnValues) == 33 * sizeof(float));
 
     struct ColumnPush {
         uint32_t seed;

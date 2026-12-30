@@ -89,6 +89,12 @@ namespace merutilm::biome::audio {
         float size = 1;
     };
 
+    /** Whether an animal makes this sound with its voice (or its beak), and not with its feet. */
+    constexpr bool isCall(const SoundEvent::Kind kind) {
+        using enum SoundEvent::Kind;
+        return (kind >= SONG && kind <= WOODPECKER) || (kind >= DEER_ROAR && kind <= CAMEL);
+    }
+
     /**
      * All the sounds of the world, computed from noise and sines; nothing is recorded. set and play may be called from another
      * thread than render.

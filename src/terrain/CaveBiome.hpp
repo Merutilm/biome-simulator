@@ -13,21 +13,22 @@
 
 namespace merutilm::biome {
 
-    enum class CaveBiome : uint8_t { DRIPSTONE, GRANITE, CRYSTAL, BASALT, LAVA, HALL, MUSHROOM, ICE, COUNT };
+    enum class CaveBiome : uint8_t { DRIPSTONE, GRANITE, CRYSTAL, BASALT, LAVA, HALL, MUSHROOM, ICE, MINE, COUNT };
 
     inline constexpr std::array<const char *, static_cast<size_t>(CaveBiome::COUNT)> CAVE_BIOME_NAMES = {
-            "cave-dripstone", "cave-granite", "cave-crystal", "cave-basalt", "cave-lava", "cave-hall", "cave-mushroom", "cave-ice"};
+            "cave-dripstone", "cave-granite", "cave-crystal", "cave-basalt", "cave-lava", "cave-hall", "cave-mushroom", "cave-ice", "cave-mine"};
 
     /** What the player reads: Localization::get. */
     inline constexpr std::array<TextKey, static_cast<size_t>(CaveBiome::COUNT)> CAVE_BIOME_TEXTS = [] {
         using enum TextKey;
         return std::array<TextKey, static_cast<size_t>(CaveBiome::COUNT)>{
-            CAVE_DRIPSTONE, CAVE_GRANITE, CAVE_CRYSTAL, CAVE_BASALT, CAVE_LAVA, CAVE_HALL, CAVE_MUSHROOM, CAVE_ICE};
+            CAVE_DRIPSTONE, CAVE_GRANITE, CAVE_CRYSTAL, CAVE_BASALT, CAVE_LAVA, CAVE_HALL, CAVE_MUSHROOM, CAVE_ICE, CAVE_MINE};
     }();
 
     inline constexpr std::array<glm::vec3, static_cast<size_t>(CaveBiome::COUNT)> CAVE_BIOME_COLORS = {{
             {0.72f, 0.64f, 0.50f}, {0.70f, 0.56f, 0.52f}, {0.52f, 0.66f, 1.00f}, {0.36f, 0.37f, 0.42f},
             {1.00f, 0.42f, 0.14f}, {0.62f, 0.62f, 0.58f}, {0.36f, 0.86f, 0.72f}, {0.72f, 0.90f, 1.00f},
+            {0.78f, 0.56f, 0.30f},
     }};
 
     /** Shares of the cave biomes at one point, 1 in all. */
@@ -90,6 +91,9 @@ namespace merutilm::biome {
             s.cover(CaveBiome::CRYSTAL, smoothstep(0.16f, 0.28f, gradient_noise(p / 1100.0f, seed + 172u)) * smoothstep(40.0f, 90.0f, depth) *
                                         (1.0f - smoothstep(7000.0f, 8000.0f, below)));
             s.cover(CaveBiome::ICE, (1.0f - smoothstep(-5.0f, -1.0f, above.temperature)) * (1.0f - smoothstep(350.0f, 500.0f, depth)));
+
+            // the old mines, and what they broke into
+            s.cover(CaveBiome::MINE, calc::mine_at({p.x, p.z}, seed).share * (1.0f - smoothstep(calc::MINE_DEPTH - 30.0f, calc::MINE_DEPTH + 10.0f, depth)));
 
             // below the volcanoes, and more and more toward the mantle
             const float fire = gradient_noise(p / 900.0f, seed + 173u);

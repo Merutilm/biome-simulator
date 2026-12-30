@@ -188,6 +188,8 @@ namespace merutilm::biome {
             [[nodiscard]] float mostOf(CaveBiome biome) const;
             void placeOnWalls(float across, float y, bool alongX, uint32_t h);
             void placeBasalt();
+            void placeMine();
+            void placeMineWork(const calc::MineSite &site, float along, float across, float floor, float turn, bool rails, float grade, uint32_t h);
         };
 
         void CavePlacer::placeDripstones(const float x, const float z, uint32_t h) {
@@ -208,8 +210,9 @@ namespace merutilm::biome {
             // groups: dense where the water comes through, bare rock in between
             const CaveShares cave = shares(ceiling, surface);
             const float limestone = calc::limestone_weight(ceiling) *
-                                    (cave[CaveBiome::DRIPSTONE] + 0.6f * cave[CaveBiome::HALL] + 0.35f * cave[CaveBiome::MUSHROOM] + 0.15f * cave[CaveBiome::CRYSTAL]);
+                                    (cave[CaveBiome::DRIPSTONE] + 0.6f * cave[CaveBiome::HALL] + 0.35f * cave[CaveBiome::MUSHROOM] + 0.5f * cave[CaveBiome::MINE] + 0.15f * cave[CaveBiome::CRYSTAL]);
             const float ice = cave[CaveBiome::ICE];
+            if (cave[CaveBiome::MINE] > 0.0f && calc::mine_density(calc::mine_at({x, z}, seed), gap.ceiling, 0.5f * calc::MINE_DEPTH, 0.0f) < 1.0f) return;
             const float growth = (calc::cave_wetness(ceiling, seed) * limestone + ice) *
                                  glm::smoothstep(-0.15f, 0.25f, calc::gradient_noise(ceiling / 8.0f, seed + 151u));
 
@@ -444,6 +447,105 @@ namespace merutilm::biome {
                 for (int32_t i = static_cast<int32_t>(std::floor(first.x)); i <= static_cast<int32_t>(std::ceil(last.x)); ++i) patch(i, j);
             }
         }
+        /**
+         * What stands on one step (RAIL_LENGTH m) of a passage. along, across: its middle in the mine, turn: rad, of the passage
+         * against the drifts, grade: its rise per m.
+         */
+        void CavePlacer::placeMineWork(const calc::MineSite &site, const float along, const float across, const float floor, const float turn,
+                                       const bool rails, const float grade, uint32_t h) {
+            const glm::vec2 xz = site.at(along, across), within = xz - glm::vec2(lo.x, lo.z);
+            if (std::min(within.x, within.y) < 0.0f || std::max(within.x, within.y) >= CAVE_CELL || floor < lo.y || floor >= lo.y + CAVE_CELL) return;
+            const auto next = [&h] { return unit(h = calc::hash_lattice({static_cast<int32_t>(h), 1, 2}, 3u)); };
+            const float yaw = -std::atan2(site.way.y, site.way.x) - turn;
+            const glm::vec2 way = {std::cos(yaw), -std::sin(yaw)}, side = {-way.y, way.x};
+
+            // the density itself: the grid of the cell does not know what lies beyond it
+            const auto rock = [&](const float ahead, const float aside, const float up) {
+                const glm::vec2 q = xz + way * ahead + side * aside;
+                return calc::terrain_density({q.x, floor + grade * ahead + up, q.y}, seed) > 0.0f;
+            };
+            const auto floored = [&](const float ahead) { return rock(ahead, 0.0f, -0.4f) && !rock(ahead, 0.0f, 0.6f); };
+            if (!floored(0.0f)) return;
+            const auto add = [&](const CaveSpecies kind, const float sink, const float scale = 1.0f, const float ahead = 0.0f, const float aside = 0.0f, const float turned = 0.0f) {
+                const glm::vec2 q = xz + way * ahead + side * aside;
+                const glm::vec3 p = {q.x, floor + grade * ahead - sink, q.y}, inner = p - lo;
+
+                // the mesh knows only the corners of the voxels: beside a cave its floor may lie deeper
+                if (std::min(inner.x, inner.z) < 0.0f || std::max(inner.x, inner.z) > CAVE_CELL || grid.at(p) < -0.03f) return;
+                out.push_back({.position = p,
+                               .kind = kind,
+                               .length = scale,
+                               .radius = scale,
+                               .yaw = yaw + turned,
+                               .tint = 0.85f + 0.3f * next(),
+                               .variant = static_cast<uint8_t>(h & 3u)});
+            };
+
+            // frames only where there is a roof to hold up and walls to stand at, not in the caves that the mine broke into
+            const bool walled = rock(0.0f, 2.6f, 1.0f) && rock(0.0f, -2.6f, 1.0f), roofed = walled && rock(0.0f, 0.0f, 3.6f);
+
+            // and where an incline comes to the open: its portal
+            const bool portal = walled && !roofed && grade > 0.0f;
+            if ((roofed && next() < 0.86f) || portal) add(next() < 0.13f ? CaveSpecies::BROKEN_FRAME : CaveSpecies::TIMBER_FRAME, 0.02f);
+            const bool laid = rails && floored(-1.9f) && floored(1.9f) && next() < 0.93f;
+            if (laid) add(grade > 0.0f ? CaveSpecies::CLIMBING_RAILS : CaveSpecies::RAILS, 0.02f);
+            if (laid && grade == 0.0f && next() < 0.05f) {
+                add(CaveSpecies::WAGON, 0.02f, 1.0f, 1.2f);
+            } else if (roofed && next() < 0.10f) {
+                // stones that fell from the roof
+                add(CaveSpecies::BOULDER, 0.08f, 0.10f + 0.12f * next(), next() * 2.0f, (next() < 0.5f ? -1.0f : 1.0f) * (0.75f + 0.4f * next()), 6.0f * next());
+            }
+        }
+
+        /** Timber, rails and wagons in the passages of the mine that reaches into this cell. */
+        void CavePlacer::placeMine() {
+            const glm::vec2 middle = glm::vec2(lo.x, lo.z) + 0.5f * CAVE_CELL;
+            const std::optional<calc::MineSite> site = calc::mine_in_cell(glm::ivec2(glm::floor(middle / calc::MINE_CELL)), seed);
+
+            // m from the middle of the cell to its corners
+            constexpr float REACH = 0.7072f * CAVE_CELL;
+            const float away = site ? glm::distance(site->centre, middle) : 0.0f;
+            if (!site || away > site->radius + REACH) return;
+            const calc::Mine mine = {.radius = site->radius, .dice = site->dice};
+            const float spacing = calc::mine_spacing(site->dice), base = calc::mine_base(site->dice);
+            const glm::vec2 q = middle - site->centre, at = {glm::dot(q, site->way), glm::dot(q, glm::vec2(-site->way.y, site->way.x))};
+            const auto first = [](const float least, const float step) { return static_cast<int32_t>(std::ceil(least / step)); };
+            const auto last = [](const float most, const float step) { return static_cast<int32_t>(std::floor(most / step)); };
+            constexpr float STEP = RAIL_LENGTH;
+            const auto inside = [&](const float along, const float across) { return along * along + across * across < (site->radius - 20.0f) * (site->radius - 20.0f); };
+
+            // rad: of a drift, which winds a little
+            const auto turnAt = [&](const float along, const int32_t j, const int32_t level) {
+                return std::atan((calc::mine_sway(along + 1.0f, j, level) - calc::mine_sway(along - 1.0f, j, level)) * 0.5f);
+            };
+            for (int32_t level = first(lo.y - base, calc::MINE_LEVEL); base + calc::MINE_LEVEL * static_cast<float>(level) < lo.y + CAVE_CELL; ++level) {
+                const float floor = base + calc::MINE_LEVEL * static_cast<float>(level);
+                for (int32_t s = first(at.x - REACH, STEP); s <= last(at.x + REACH, STEP); ++s) {
+                    const float along = (static_cast<float>(s) + 0.5f) * STEP;
+                    for (int32_t j = first(at.y - REACH - 1.0f, spacing); j <= last(at.y + REACH + 1.0f, spacing); ++j) {
+                        if (!calc::mine_dug(mine, last(along, calc::MINE_CROSS), j, level, false)) continue;
+                        placeMineWork(*site, along, static_cast<float>(j) * spacing + calc::mine_sway(along, j, level), floor, turnAt(along, j, level), true, 0.0f,
+                                      calc::hash_lattice({s, j, level}, site->dice + 1u));
+                    }
+                }
+                for (int32_t s = first(at.y - REACH, STEP); s <= last(at.y + REACH, STEP); ++s) {
+                    const float across = (static_cast<float>(s) + 0.5f) * STEP;
+                    for (int32_t i = first(at.x - REACH, calc::MINE_CROSS); i <= last(at.x + REACH, calc::MINE_CROSS); ++i) {
+                        if (!calc::mine_dug(mine, i, last(across, spacing), level, true)) continue;
+                        placeMineWork(*site, static_cast<float>(i) * calc::MINE_CROSS, across, floor, 1.5707963f, false, 0.0f, calc::hash_lattice({s, i, level}, site->dice + 2u));
+                    }
+                }
+            }
+            for (int32_t s = first(at.x - REACH, STEP); s <= last(at.x + REACH, STEP); ++s) {
+                const float along = (static_cast<float>(s) + 0.5f) * STEP, across = 0.5f * spacing;
+                if (!inside(along, across) || std::abs(across - at.y) > REACH) continue;
+                const float rise = base + calc::MINE_GRADE * along;
+                for (int32_t k = first(lo.y - rise, calc::MINE_INCLINES); rise + calc::MINE_INCLINES * static_cast<float>(k) < lo.y + CAVE_CELL; ++k) {
+                    placeMineWork(*site, along, across, rise + calc::MINE_INCLINES * static_cast<float>(k), 0.0f, true, calc::MINE_GRADE,
+                                  calc::hash_lattice({s, k, 0}, site->dice + 3u));
+                }
+            }
+        }
     } // namespace
 
     std::vector<CaveObject> placeCaveObjects(const uint32_t seed, const glm::ivec3 cell) {
@@ -477,6 +579,7 @@ namespace merutilm::biome {
             }
         }
         placer.placeBasalt();
+        placer.placeMine();
         return std::move(placer.out);
     }
 } // namespace merutilm::biome

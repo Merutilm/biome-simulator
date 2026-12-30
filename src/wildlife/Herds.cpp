@@ -60,6 +60,34 @@ namespace merutilm::biome {
         return HABITS[static_cast<size_t>(mammal)];
     }
 
+    const Herds::Stature &Herds::statureOf(const Mammal mammal) {
+        static constexpr std::array<Stature, MAMMALS> STATURES = {{
+                // deer, reindeer, antelope, hare
+                {1.27f, {1.15f, 1.35f}, {1.00f, 1.15f}, {0.70f, 0.90f}},
+                {1.11f, {1.10f, 1.30f}, {0.95f, 1.10f}, {0.65f, 0.85f}},
+                {0.91f, {0.88f, 0.96f}, {0.80f, 0.88f}, {0.55f, 0.70f}},
+                {0.27f, {0.25f, 0.30f}, {0.25f, 0.30f}, {0.20f, 0.24f}},
+
+                // boar, wolf, bear, ibex
+                {0.91f, {0.85f, 1.05f}, {0.70f, 0.85f}, {0.38f, 0.55f}},
+                {0.78f, {0.78f, 0.88f}, {0.70f, 0.80f}, {0.50f, 0.65f}},
+                {1.14f, {1.15f, 1.40f}, {0.95f, 1.10f}, {0.55f, 0.75f}},
+                {0.92f, {0.85f, 1.00f}, {0.68f, 0.80f}, {0.45f, 0.60f}},
+
+                // elephant, giraffe (its head is half as high again), camel
+                {3.07f, {3.10f, 3.55f}, {2.55f, 2.90f}, {1.95f, 2.35f}},
+                {3.13f, {3.35f, 3.70f}, {2.85f, 3.15f}, {2.00f, 2.50f}},
+                {1.93f, {1.85f, 2.05f}, {1.75f, 1.90f}, {1.25f, 1.50f}},
+        }};
+        return STATURES[static_cast<size_t>(mammal)];
+    }
+
+    float Herds::scaleOf(const Mammal mammal, const bool male, const bool young, const float luck) {
+        const Stature &stature = statureOf(mammal);
+        const glm::vec2 height = young ? stature.young : male ? stature.male : stature.female;
+        return glm::mix(height.x, height.y, luck) / stature.body;
+    }
+
     std::span<const Herds::Resident> Herds::residentsOf(const Biome biome, const bool far) {
         using enum Mammal;
         static constexpr std::array WOODS = {Resident{DEER, 3}, Resident{BOAR, 4}, Resident{HARE, 2}, Resident{BEAR, 2}, Resident{WOLF, 2}};
@@ -183,7 +211,7 @@ namespace merutilm::biome {
                                         .yaw = 6.2831853f * part(own, 14),
                                         .head = part(own, 15) < habits.eats ? 1.0f : 0.0f,
                                         .pause = 6.0f * part(own, 16),
-                                        .scale = young ? 0.55f + 0.25f * part(own, 17) : (male ? 0.95f : 0.82f) + 0.20f * part(own, 17),
+                                        .scale = scaleOf(herd.mammal, male, young, part(own, 17)),
                                         .dice = own,
                                         .male = male,
                                         .young = young});

@@ -76,6 +76,8 @@ namespace merutilm::biome {
             double due;
             audio::SoundEvent event;
         };
+        // the voices of the animals stay silent until there are recordings of them: the computed ones did not sound real
+        static constexpr bool CALLS = false;
         audio::SoundScape scape = {};
         audio::AudioOutput output{[this](const std::span<float> samples) { scape.render(samples); }};
         std::minstd_rand random{31u};
@@ -142,6 +144,9 @@ namespace merutilm::biome {
 
         /** Whether something that happens every so many seconds on average happens in this frame. */
         [[nodiscard]] bool happens(const float dt, const float seconds) { return share() * seconds < dt; }
+
+        /** Every sound that happens once goes through here. */
+        void play(const audio::SoundEvent &event);
 
         /** Plays a sound from a random side, some m away. */
         void somewhere(const Listener &listener, audio::SoundEvent::Kind kind, float nearest, float farthest);

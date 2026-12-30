@@ -123,7 +123,7 @@ namespace merutilm::biome {
 
         // heard all the time: no louder than the land around
         constexpr float LOUDNESS = 0.5f;
-        scape.play({.kind = Kind::STEP,
+        play({.kind = Kind::STEP,
                     .pan = leftFoot ? -0.15f : 0.15f,
                     .strength = LOUDNESS * (0.25f + 0.75f * step.strength),
                     .dice = static_cast<uint32_t>(random()),
@@ -207,14 +207,18 @@ namespace merutilm::biome {
         const float heard = lightning.belowClouds(listener.at.y);
         for (Rumble &rumble: rumbles) {
             rumble.event.strength *= rumble.due <= time ? heard : 1.0f;
-            if (rumble.due <= time && heard > 0.0f) scape.play(rumble.event);
+            if (rumble.due <= time && heard > 0.0f) play(rumble.event);
         }
         std::erase_if(rumbles, [&](const Rumble &rumble) { return rumble.due <= time; });
     }
 
+    void SoundDirector::play(const audio::SoundEvent &event) {
+        if (CALLS || !audio::isCall(event.kind)) scape.play(event);
+    }
+
     void SoundDirector::somewhere(const Listener &listener, const Kind kind, const float nearest, const float farthest) {
         const float distance = nearest + (farthest - nearest) * share(), angle = glm::two_pi<float>() * share();
-        scape.play({.kind = kind,
+        play({.kind = kind,
                     .distance = distance,
                     .at = glm::dvec2(listener.at.x, listener.at.z) + glm::dvec2(distance * glm::vec2(std::cos(angle), std::sin(angle))),
                     .aside = 1,
@@ -225,7 +229,7 @@ namespace merutilm::biome {
     void SoundDirector::hearThings(const float dt, const Listener &listener, const float wind) {
         if (listener.underwater != wasUnderwater) {
             wasUnderwater = listener.underwater;
-            scape.play({.kind = Kind::SPLASH, .strength = 0.3f + 0.7f * glm::smoothstep(1.0f, 12.0f, listener.speed), .dice = static_cast<uint32_t>(random())});
+            play({.kind = Kind::SPLASH, .strength = 0.3f + 0.7f * glm::smoothstep(1.0f, 12.0f, listener.speed), .dice = static_cast<uint32_t>(random())});
         }
         const bool land = listener.height < 40.0f && !listener.underwater;
         if (listener.depth > 10.0f) {
@@ -298,7 +302,7 @@ namespace merutilm::biome {
             const bool hard = plan.toes == 2 && loudest->mammal != Mammal::CAMEL;
             const float size = sizeOf(*loudest);
             const Ground ground = loudest->mammal == Mammal::IBEX ? Ground::ROCK : survey.ground;
-            scape.play({.kind = hard ? Kind::HOOF : Kind::PAD,
+            play({.kind = hard ? Kind::HOOF : Kind::PAD,
                         .distance = awayOf(*loudest),
                         .at = loudest->at,
                         .aside = 1,
@@ -309,7 +313,7 @@ namespace merutilm::biome {
 
             // the sinews in the feet of a reindeer snap at each step
             if (loudest->mammal == Mammal::REINDEER && awayOf(*loudest) < 25.0f) {
-                scape.play({.kind = Kind::CLICK, .distance = awayOf(*loudest), .at = loudest->at, .aside = 1, .strength = 0.5f, .dice = static_cast<uint32_t>(random())});
+                play({.kind = Kind::CLICK, .distance = awayOf(*loudest), .at = loudest->at, .aside = 1, .strength = 0.5f, .dice = static_cast<uint32_t>(random())});
             }
         }
         for (const Herds::Cry &cry: herds.getCries()) {
@@ -317,7 +321,7 @@ namespace merutilm::biome {
             const float away = glm::length(way);
             const auto kind = voiceOf(cry.mammal, cry.alarm);
             if (kind && away < 700.0f) {
-                scape.play({.kind = *kind, .distance = away, .at = {cry.at.x, cry.at.z}, .aside = 1, .strength = 0.8f, .dice = static_cast<uint32_t>(random()), .size = cry.scale});
+                play({.kind = *kind, .distance = away, .at = {cry.at.x, cry.at.z}, .aside = 1, .strength = 0.8f, .dice = static_cast<uint32_t>(random()), .size = cry.scale});
             }
         }
     }
@@ -353,7 +357,7 @@ namespace merutilm::biome {
                 const Animal &caller = *callers[static_cast<size_t>(share() * 0.999f * static_cast<float>(callers.size()))];
                 const glm::vec3 way = caller.at - listener.at;
                 const Kind kind = caller.call == BirdCall::HONK ? Kind::HONK : caller.call == BirdCall::GULL ? Kind::GULL : caller.call == BirdCall::EAGLE ? Kind::EAGLE : Kind::SONG;
-                scape.play({.kind = kind, .distance = glm::length(way), .at = {caller.at.x, caller.at.z}, .aside = 1, .strength = 0.7f, .dice = static_cast<uint32_t>(random())});
+                play({.kind = kind, .distance = glm::length(way), .at = {caller.at.x, caller.at.z}, .aside = 1, .strength = 0.7f, .dice = static_cast<uint32_t>(random())});
                 birdPause = 9.0f + 9.0f * share();
             }
         }

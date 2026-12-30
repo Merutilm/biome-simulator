@@ -168,11 +168,97 @@ namespace merutilm::biome {
         return lowest;
     }
 
+    /** f(cell of the mines) for the cells around a point, nearest rings first, until it returns a place. */
+    template<typename F>
+    std::optional<SpawnPoint> searchMines(const glm::vec2 near, const F &f) {
+        constexpr int32_t RINGS = 60;
+        const glm::ivec2 own = glm::ivec2(glm::floor(near / calc::MINE_CELL));
+        for (int32_t ring = 0; ring <= RINGS; ++ring) {
+            for (int32_t z = -ring; z <= ring; ++z) {
+                const int32_t step = std::abs(z) == ring ? 1 : std::max(2 * ring, 1);
+                for (int32_t x = -ring; x <= ring; x += step) {
+                    if (auto spot = f(own + glm::ivec2(x, z))) return spot;
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+    /** Where an incline of the nearest mine reaches the open, seen from outside. */
+    inline std::optional<SpawnPoint> findMineEntrance(const uint32_t seed, const glm::vec2 near, const float eyeHeight) {
+        return searchMines(near, [&](const glm::ivec2 cell) -> std::optional<SpawnPoint> {
+            const std::optional<calc::MineSite> site = calc::mine_in_cell(cell, seed);
+            if (!site) return std::nullopt;
+            const float across = 0.5f * calc::mine_spacing(site->dice), end = site->radius - 60.0f;
+            constexpr float STEP = 2.0f;
+
+            // m between the ground and the floor of the incline that is the nearest one below it
+            const auto under = [&](const float along) {
+                const glm::vec2 xz = site->at(along, across);
+                const float above = calc::surface_height(xz.x, xz.y, seed) - calc::mine_base(site->dice) - calc::MINE_GRADE * along;
+                return above - calc::MINE_INCLINES * std::floor(above / calc::MINE_INCLINES);
+            };
+            float last = under(-end);
+            for (float along = STEP - end; along < end; along += STEP) {
+                const float now = under(along);
+
+                // the ground comes down to the incline: its mouth looks up the way it climbs
+                const bool mouth = now < 2.0f && last >= now && last < 8.0f;
+                last = now;
+                if (!mouth) continue;
+                const glm::vec2 xz = site->at(along, across), outside = site->at(along + 11.0f, across + 2.5f);
+                const calc::TerrainColumn column = calc::terrain_column(xz, seed);
+                const bool closed = column.height < 8.0f || column.water.weight > 0.0f || column.cliff.rise > 0.0f;
+                const float floor = calc::surface_height(xz.x, xz.y, seed), ground = calc::surface_height(outside.x, outside.y, seed);
+                const glm::vec2 within = site->at(along - 12.0f, across);
+                const float inside = calc::MINE_GRADE * -12.0f + floor + 1.4f;
+
+                // in a slope: on flat land it is a hole that one sees only from its edge
+                const bool slope = calc::surface_height(within.x, within.y, seed) - floor > 3.5f && ground < floor + 0.5f;
+                if (closed || !slope || ground < floor - 8.0f || calc::terrain_density({within.x, inside, within.y}, seed) > 0.0f) continue;
+                return SpawnPoint{.eye = {outside.x, ground + eyeHeight, outside.y}, .lookAt = {xz.x, floor + 0.8f, xz.y}};
+            }
+            return std::nullopt;
+        });
+    }
+
+    /** In a drift of the nearest mine, some 40 m below the ground or deeper. */
+    inline std::optional<SpawnPoint> findMineDrift(const uint32_t seed, const glm::vec2 near, const float eyeHeight) {
+        return searchMines(near, [&](const glm::ivec2 cell) -> std::optional<SpawnPoint> {
+            const std::optional<calc::MineSite> site = calc::mine_in_cell(cell, seed);
+            if (!site) return std::nullopt;
+            const float ground = calc::surface_height(site->centre.x, site->centre.y, seed);
+            if (ground < 50.0f) return std::nullopt;
+            const calc::Mine middle = calc::mine_at(site->centre, seed);
+            const float base = calc::mine_base(site->dice), spacing = calc::mine_spacing(site->dice);
+            const auto top = static_cast<int32_t>(std::floor((ground - 50.0f - base) / calc::MINE_LEVEL));
+            for (int32_t k = 0; k < 5 * 5 * 6; ++k) {
+                const int32_t i = k % 5 - 2, j = k / 5 % 5 - 2, level = top - k / 25;
+                if (!calc::mine_dug(middle, i, j, level, false)) continue;
+                const auto at = [&](const float share) {
+                    const float along = (static_cast<float>(i) + share) * calc::MINE_CROSS;
+                    const glm::vec2 xz = site->at(along, static_cast<float>(j) * spacing + calc::mine_sway(along, j, level));
+                    return glm::vec3(xz.x, base + calc::MINE_LEVEL * static_cast<float>(level) + eyeHeight, xz.y);
+                };
+                const glm::vec3 eye = at(0.3f), ahead = at(0.9f);
+
+                // a cave may have taken the floor away, or a flank of the mountain come too near
+                const bool open = calc::terrain_density(eye, seed) < -0.3f && calc::terrain_density(eye - glm::vec3(0, eyeHeight + 0.6f, 0), seed) > 0.1f;
+                if (open && lowestGround(seed, {eye.x, eye.z}, 40.0f) - eye.y > 30.0f && calc::mine_at({eye.x, eye.z}, seed).share > 0.8f &&
+                    calc::surface_height(eye.x, eye.z, seed) - eye.y < calc::MINE_DEPTH - 40.0f) {
+                    return SpawnPoint{.eye = glm::dvec3(eye), .lookAt = glm::dvec3(ahead - glm::vec3(0, 1.0f, 0))};
+                }
+            }
+            return std::nullopt;
+        });
+    }
+
     /**
      * Nearest open cave of a biome at most 700 m below the ground (points 500 m apart out to 15 km, then 3 km apart out to
      * 450 km), the eye eyeHeight above its floor, looking along its longest open stretch.
      */
     inline std::optional<SpawnPoint> findCaveBiomeSpot(const uint32_t seed, const glm::vec2 near, const CaveBiome target, const float eyeHeight) {
+        if (target == CaveBiome::MINE) return findMineDrift(seed, near, eyeHeight);
         const auto below = [&](const glm::vec2 xz) -> std::optional<SpawnPoint> {
             const climate::ClimateColumn climate = climate::climate_column(xz, seed);
             float mountain;

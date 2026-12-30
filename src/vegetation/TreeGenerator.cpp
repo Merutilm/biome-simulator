@@ -1319,6 +1319,162 @@ namespace merutilm::biome {
             mb.mesh.height = 1.0f;
         }
 
+        // ---------------- mines ----------------
+
+        const glm::vec3 IRON = {0.105f, 0.098f, 0.095f};
+
+        /** A beam from one point to another. half: m, of its thickness toward side and across both */
+        void addBeam(MeshBuilder &mb, const glm::vec3 from, const glm::vec3 to, const glm::vec3 side, const glm::vec2 half, const glm::vec3 color,
+                     const VegetationMaterial material) {
+            const glm::vec3 axis = to - from, a = glm::normalize(side - axis * (glm::dot(side, axis) / glm::dot(axis, axis)));
+            const glm::vec3 b = glm::normalize(glm::cross(axis, a));
+            const auto corner = [&](const uint32_t k) {
+                return (k & 1u ? to : from) + a * (k & 2u ? half.x : -half.x) + b * (k & 4u ? half.y : -half.y);
+            };
+            constexpr std::array<std::array<uint32_t, 4>, 6> SIDES = {{{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 3, 7, 5}}};
+            const size_t first = mb.mesh.vertices.size();
+            for (const auto &s: SIDES) addFace(mb, {corner(s[0]), corner(s[1]), corner(s[2]), corner(s[3])}, 0.5f * (from + to), color);
+            for (size_t i = first; i < mb.mesh.vertices.size(); ++i) {
+                uint32_t &packed = mb.mesh.vertices[i].packed;
+                packed = (packed & ~(3u << 30)) | static_cast<uint32_t>(material) << 30;
+            }
+        }
+
+        /** A trunk without branches from one point to another, its ends sawn off. */
+        void addPost(MeshBuilder &mb, const glm::vec3 from, const glm::vec3 to, const float radius, const uint32_t sides, const glm::vec3 color) {
+            const glm::vec3 axis = glm::normalize(to - from), a = anyPerpendicular(axis), b = glm::cross(axis, a);
+            const auto out = [&](const uint32_t k) {
+                const float turn = 2.0f * PI * static_cast<float>(k) / static_cast<float>(sides);
+                return a * std::cos(turn) + b * std::sin(turn);
+            };
+            const auto base = static_cast<uint32_t>(mb.mesh.vertices.size());
+            for (uint32_t k = 0; k < sides; ++k) {
+                mb.vertex(from + out(k) * radius, out(k), color, VegetationMaterial::BARK);
+                mb.vertex(to + out(k) * radius * 0.92f, out(k), color, VegetationMaterial::BARK);
+            }
+            for (uint32_t k = 0; k < sides; ++k) {
+                const uint32_t p = base + 2 * k, q = base + 2 * ((k + 1) % sides);
+                mb.triangle(p, q, q + 1);
+                mb.triangle(p, q + 1, p + 1);
+            }
+            for (const bool end: {false, true}) {
+                const glm::vec3 n = end ? axis : -axis;
+                const uint32_t middle = mb.vertex(end ? to : from, n, color * 1.5f, VegetationMaterial::BARK);
+                for (uint32_t k = 0; k < sides; ++k) mb.vertex((end ? to + out(k) * radius * 0.92f : from + out(k) * radius), n, color * 1.5f, VegetationMaterial::BARK);
+                for (uint32_t k = 0; k < sides; ++k) {
+                    const uint32_t p = middle + 1 + k, q = middle + 1 + (k + 1) % sides;
+                    if (end) mb.triangle(middle, p, q);
+                    else mb.triangle(middle, q, p);
+                }
+            }
+        }
+
+        /** Two leaning posts, the cap on them and the boards that hold back the roof; the middle ones fell where the cap has broken. */
+        void buildFrame(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const bool broken, const uint32_t lod) {
+            constexpr float FOOT = 1.28f, HEAD = 1.02f, HEIGHT = 2.42f, RADIUS = 0.105f;
+            const uint32_t sides = lod == 0 ? 10 : 5;
+            const auto shade = [&] { return s.barkColor * rng.uniform(0.75f, 1.2f); };
+            for (const float side: {-1.0f, 1.0f}) {
+                const float slip = rng.uniform(-0.07f, 0.07f);
+                addPost(mb, {slip, -0.9f, side * (FOOT + 0.06f)}, {-0.5f * slip, HEIGHT, side * HEAD}, RADIUS * rng.uniform(0.9f, 1.15f), sides, shade());
+            }
+            const float sag = broken ? rng.uniform(0.14f, 0.3f) : 0.0f, top = HEIGHT + 0.09f;
+            const glm::vec3 middle = {rng.uniform(-0.05f, 0.05f), top - sag, rng.uniform(-0.2f, 0.2f)}, color = shade();
+            addPost(mb, {0, top, -HEAD - 0.32f}, broken ? middle : glm::vec3(0, top, HEAD + 0.32f), 0.12f, sides, color);
+            if (broken) addPost(mb, {0, top, HEAD + 0.32f}, middle + glm::vec3(0.03f, -0.05f, 0), 0.115f, sides, color);
+            for (uint32_t k = 0; k < 5; ++k) {
+                if (rng.uniform() < 0.3f || (broken && k > 0 && k < 4)) continue;
+                const float z = -0.88f + 0.44f * static_cast<float>(k) + rng.uniform(-0.06f, 0.06f), skew = rng.uniform(-0.08f, 0.08f);
+                const float y = HEIGHT + 0.24f, reach = rng.uniform(0.5f, 1.0f);
+                addBeam(mb, {-reach, y, z - skew}, {reach, y + rng.uniform(-0.03f, 0.03f), z + skew}, {0, 0, 1}, {0.10f, 0.018f}, shade(), VegetationMaterial::BARK);
+            }
+        }
+
+        /** Rails on sleepers, RAIL_LENGTH m long. grade: rise per m */
+        void buildRails(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float grade, const uint32_t lod) {
+            constexpr float GAUGE = 0.30f, HALF = 0.5f * RAIL_LENGTH;
+            constexpr uint32_t SLEEPERS = 5;
+            const auto at = [&](const float x, const float y, const float z) { return glm::vec3(x, y + grade * x, z); };
+            for (uint32_t k = 0; k < SLEEPERS; ++k) {
+                const float x = RAIL_LENGTH * ((static_cast<float>(k) + 0.5f) / SLEEPERS - 0.5f) + rng.uniform(-0.06f, 0.06f), skew = rng.uniform(-0.05f, 0.05f);
+                const float half = rng.uniform(0.50f, 0.62f);
+                addBeam(mb, at(x - skew, 0.035f, -half), at(x + skew, 0.035f, half), {1, 0, 0}, {0.075f, 0.05f}, s.barkColor * rng.uniform(0.6f, 1.05f), VegetationMaterial::BARK);
+            }
+            for (const float z: {-GAUGE, GAUGE}) {
+                addBeam(mb, at(-HALF, 0.125f, z), at(HALF, 0.125f, z), {0, 0, 1}, {0.022f, 0.045f}, IRON, VegetationMaterial::FLESH);
+                if (lod == 0) addBeam(mb, at(-HALF, 0.088f, z), at(HALF, 0.088f, z), {0, 0, 1}, {0.042f, 0.007f}, IRON, VegetationMaterial::FLESH);
+            }
+        }
+
+        /** An iron tub on four wheels, in some of them still ore. */
+        void buildWagon(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const uint32_t lod) {
+            constexpr float LOW = 0.42f, HIGH = 1.08f, WHEEL = 0.15f, RAIL = 0.17f;
+            const glm::vec2 foot = {0.48f, 0.27f}, rim = {0.72f, 0.45f};
+            constexpr std::array<glm::vec2, 4> CORNERS = {{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}};
+            const auto corner = [&](const uint32_t k, const float inward, const bool top) {
+                const glm::vec2 at = CORNERS[k % 4] * ((top ? rim : foot) - inward);
+                return glm::vec3(at.x, top ? HIGH : LOW + inward, at.y);
+            };
+            const size_t first = mb.mesh.vertices.size();
+            const glm::vec3 centre = {0, 0.5f * (LOW + HIGH), 0};
+            for (uint32_t k = 0; k < 4; ++k) {
+                addFace(mb, {corner(k, 0, false), corner(k + 1, 0, false), corner(k + 1, 0, true), corner(k, 0, true)}, centre, IRON);
+
+                // inside: seen from the middle
+                const glm::vec3 outside = corner(k, -3.0f, true) + corner(k + 1, -3.0f, true);
+                addFace(mb, {corner(k, 0.02f, false), corner(k + 1, 0.02f, false), corner(k + 1, 0.02f, true), corner(k, 0.02f, true)}, outside, IRON * 0.8f);
+            }
+            addFace(mb, {corner(0, 0, false), corner(1, 0, false), corner(2, 0, false), corner(3, 0, false)}, centre, IRON);
+            addFace(mb, {corner(0, 0.02f, false), corner(1, 0.02f, false), corner(2, 0.02f, false), corner(3, 0.02f, false)}, {0, 0, 0}, IRON * 0.8f);
+            for (size_t i = first; i < mb.mesh.vertices.size(); ++i) mb.mesh.vertices[i].packed |= static_cast<uint32_t>(VegetationMaterial::FLESH) << 30;
+            for (uint32_t k = 0; k < 4; ++k) addBeam(mb, corner(k, 0, true), corner(k + 1, 0, true), {0, 1, 0}, {0.03f, 0.022f}, IRON, VegetationMaterial::FLESH);
+            for (const float z: {-0.24f, 0.24f}) addBeam(mb, {-0.62f, LOW - 0.05f, z}, {0.62f, LOW - 0.05f, z}, {0, 0, 1}, {0.05f, 0.05f}, s.barkColor, VegetationMaterial::BARK);
+            const uint32_t sides = lod == 0 ? 14 : 6;
+            for (uint32_t k = 0; k < 4; ++k) {
+                const glm::vec3 hub = {k & 1u ? 0.33f : -0.33f, RAIL + WHEEL, k & 2u ? 0.30f : -0.30f};
+                const auto edge = [&](const uint32_t j, const float z) {
+                    const float turn = 2.0f * PI * static_cast<float>(j) / static_cast<float>(sides);
+                    return hub + glm::vec3(WHEEL * std::cos(turn), WHEEL * std::sin(turn), z);
+                };
+                const size_t start = mb.mesh.vertices.size();
+                for (uint32_t j = 0; j < sides; ++j) {
+                    addFace(mb, {edge(j, -0.025f), edge(j + 1, -0.025f), edge(j + 1, 0.025f), edge(j, 0.025f)}, hub, IRON);
+                    for (const float z: {-0.025f, 0.025f}) addFace(mb, {hub + glm::vec3(0, 0, z), edge(j, z), edge(j + 1, z)}, hub, IRON);
+                }
+                for (size_t i = start; i < mb.mesh.vertices.size(); ++i) mb.mesh.vertices[i].packed |= static_cast<uint32_t>(VegetationMaterial::FLESH) << 30;
+            }
+            if (rng.uniform() < 0.35f) return;
+
+            // the heap: a grid over the tub, highest in the middle
+            constexpr uint32_t N = 7;
+            const auto lumps = static_cast<uint32_t>(rng.uniform(0, 1e6f));
+            const auto heap = [&](const uint32_t i, const uint32_t j) {
+                const glm::vec2 u = 2.0f * glm::vec2(i, j) / static_cast<float>(N - 1) - 1.0f;
+                const uint32_t h = calc::hash_lattice({static_cast<int32_t>(i), static_cast<int32_t>(j), 5}, lumps);
+                const float lump = static_cast<float>(h & 255u) / 255.0f;
+                const glm::vec2 inner = 1.0f - u * u;
+                const float high = HIGH - 0.12f + 0.20f * inner.x * inner.y + 0.09f * lump * std::min(inner.x, inner.y);
+                return glm::vec3(u.x * (rim.x - 0.03f), high, u.y * (rim.y - 0.03f));
+            };
+            for (uint32_t j = 0; j + 1 < N; ++j) {
+                for (uint32_t i = 0; i + 1 < N; ++i) {
+                    const glm::vec3 color = glm::vec3(0.16f, 0.12f, 0.095f) * rng.uniform(0.6f, 1.5f);
+                    addFace(mb, {heap(i, j), heap(i + 1, j), heap(i, j + 1)}, {0, 0, 0}, color);
+                    addFace(mb, {heap(i + 1, j), heap(i + 1, j + 1), heap(i, j + 1)}, {0, 0, 0}, color * 1.15f);
+                }
+            }
+        }
+
+        void buildMineWork(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const uint32_t lod) {
+            switch (s.mineWork) {
+                case MineWork::FRAME: buildFrame(mb, s, rng, false, lod); break;
+                case MineWork::BROKEN_FRAME: buildFrame(mb, s, rng, true, lod); break;
+                case MineWork::RAILS: buildRails(mb, s, rng, 0.0f, lod); break;
+                case MineWork::CLIMBING_RAILS: buildRails(mb, s, rng, calc::MINE_GRADE, lod); break;
+                case MineWork::WAGON: buildWagon(mb, s, rng, lod); break;
+            }
+        }
+
         // ---------------- fallen log / driftwood ----------------
 
         /** A fallen trunk lying along x: tapered, slightly bent cylinder (bark), broken ends, 0-3 branch stubs. The
@@ -1980,6 +2136,21 @@ namespace merutilm::biome {
             prisms.sideways = true;
             prism("벽 수정", InstanceKind::CRYSTAL, {0.7f, 0.7f, 0.7f}, false);
 
+            // the mines
+            TreeSpecies work;
+            work.archetype = TreeArchetype::MINE_WORK;
+            work.height = {1.0f, 1.0f};
+            work.cave = true;
+            work.kind = InstanceKind::TIMBER;
+            work.barkColor = {0.17f, 0.135f, 0.10f};
+            work.material = MaterialLayer::REDWOOD_BARK;
+            for (const auto &[name, kind]: {std::pair{"갱도 버팀목", MineWork::FRAME}, std::pair{"부러진 버팀목", MineWork::BROKEN_FRAME},
+                                            std::pair{"갱도 레일", MineWork::RAILS}, std::pair{"사갱 레일", MineWork::CLIMBING_RAILS}, std::pair{"광차", MineWork::WAGON}}) {
+                work.name = name;
+                work.mineWork = kind;
+                v.push_back(work);
+            }
+
             // the scans closest to them. Shrubs, cacti, corals and mushrooms keep the computed bark
             for (TreeSpecies &t: v) if (t.rock) t.material = MaterialLayer::ROCK;
             struct Skin {
@@ -2182,7 +2353,8 @@ namespace merutilm::biome {
     uint32_t caveSpecies(const CaveSpecies species) {
         static const auto indices = [] {
             constexpr std::array<const char *, static_cast<size_t>(CaveSpecies::COUNT)> NAMES = {
-                    "종유석", "석순", "석주", "고드름", "얼음 석순", "얼음 기둥", "수정", "매달린 수정", "현무암 주상절리", "거대 버섯 (동굴)", "동굴 바위", "벽 수정"};
+                    "종유석", "석순", "석주", "고드름", "얼음 석순", "얼음 기둥", "수정", "매달린 수정", "현무암 주상절리", "거대 버섯 (동굴)", "동굴 바위", "벽 수정",
+                    "갱도 버팀목", "부러진 버팀목", "갱도 레일", "사갱 레일", "광차"};
             std::array<uint32_t, NAMES.size()> found = {};
             const auto &all = defaultSpecies();
             for (size_t i = 0; i < NAMES.size(); ++i) {
@@ -2260,6 +2432,10 @@ namespace merutilm::biome {
             case TreeArchetype::PRISMS:
                 if (species.kind == InstanceKind::CRYSTAL) buildCrystals(mb, species, rng);
                 else buildBasalt(mb, species, rng, step);
+                break;
+            case TreeArchetype::MINE_WORK:
+                buildMineWork(mb, species, rng, step);
+                mb.mesh.flexibility = 0.0f;
                 break;
             case TreeArchetype::BAMBOO:
                 buildBamboo(mb, species, rng, height, lod);

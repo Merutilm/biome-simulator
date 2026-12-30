@@ -209,7 +209,7 @@ namespace {
     void testCaveBiomes() {
         constexpr uint32_t SEED = 3806370;
         constexpr std::array WANTED = {CaveSpecies::STALACTITE, CaveSpecies::BOULDER, CaveSpecies::CRYSTAL, CaveSpecies::BASALT_COLUMNS,
-                                       CaveSpecies::BOULDER, CaveSpecies::STALAGMITE, CaveSpecies::MUSHROOM, CaveSpecies::ICICLE};
+                                       CaveSpecies::BOULDER, CaveSpecies::STALAGMITE, CaveSpecies::MUSHROOM, CaveSpecies::ICICLE, CaveSpecies::TIMBER_FRAME};
         std::array<uint32_t, WANTED.size()> counts = {}, loose = {}, walls = {};
         std::array<char, WANTED.size()> found = {}, whole = {};
         {
@@ -252,10 +252,10 @@ namespace {
             std::vector<std::jthread> threads;
             for (uint32_t t = 0; t < std::clamp(std::thread::hardware_concurrency(), 1u, 8u); ++t) {
                 threads.emplace_back([&] {
-                    for (uint32_t i = next++; i < 96; i = next++) {
-                        const auto target = static_cast<CaveBiome>(i % 8);
-                        const uint32_t seed = std::array{3806370u, 1337u, 81993u}[i / 8 % 3];
-                        const glm::vec2 near = {13480.0f + 5300.0f * static_cast<float>(i / 24), 26200.0f - 7100.0f * static_cast<float>(i / 24)};
+                    for (uint32_t i = next++; i < 108; i = next++) {
+                        const auto target = static_cast<CaveBiome>(i % 9);
+                        const uint32_t seed = std::array{3806370u, 1337u, 81993u}[i / 9 % 3];
+                        const glm::vec2 near = {13480.0f + 5300.0f * static_cast<float>(i / 27), 26200.0f - 7100.0f * static_cast<float>(i / 27)};
                         const auto spot = findCaveBiomeSpot(seed, near, target, 1.7f);
                         if (!spot) {
                             ++missing;
@@ -270,7 +270,7 @@ namespace {
                 });
             }
         }
-        std::printf("       96 searches: %u without a result, %u wrong\n", missing.load(), wrong.load());
+        std::printf("       108 searches: %u without a result, %u wrong\n", missing.load(), wrong.load());
         check(missing == 0 && wrong == 0, "the way into the caves leads below the ground, into the right kind");
         for (size_t b = 0; b < WANTED.size(); ++b) {
             if (counts[b] < 5 || loose[b] > 0) std::printf("       %s: %u wanted, %u loose\n", CAVE_BIOME_NAMES[b], counts[b], loose[b]);
@@ -581,8 +581,10 @@ namespace {
 
                         // it stands on the mean of the ground under its feet, which lie far apart below the large ones
                         const float off = std::abs(static_cast<float>(beast.at.y) - ground);
-                        const bool stands = off < 0.9f + 0.35f * planOf(beast.mammal).pelvis.y && ground > -0.5f;
-                        if (!stands) std::printf("       %s is %.2f m off the ground at %.2f m\n", planOf(beast.mammal).name.data(), off, ground);
+                        // and those far away look at the ground only every 2 m
+                        const double away = glm::distance(beast.at, camera);
+                        const bool stands = off < 0.9f + 0.35f * planOf(beast.mammal).pelvis.y + (away > 250.0 ? 0.8f : 0.0f) && ground > -0.5f;
+                        if (!stands) std::printf("       %s is %.2f m off the ground, %.0f m away\n", planOf(beast.mammal).name.data(), off, away);
                         placed = placed && stands;
                         bounded = bounded && std::isfinite(beast.at.x + beast.yaw + beast.phase + beast.slope + beast.look) && beast.speed < 20.0f && beast.head > -0.01f && beast.head < 1.01f;
                     }
@@ -652,6 +654,32 @@ namespace {
         herds.clear();
         herds.update(FRAME, SEED + 1, {.camera = beside});
         check(herds.getBeasts().empty(), "another world has other animals");
+    }
+
+    /** The young are smaller than the grown, and even a calf of an elephant looks down on a person. */
+    void testStature() {
+        bool ordered = true;
+        for (size_t i = 0; i < MAMMALS; ++i) {
+            const auto mammal = static_cast<Mammal>(i);
+            const float male = Herds::scaleOf(mammal, true, false, 0.5f), female = Herds::scaleOf(mammal, false, false, 0.5f);
+            const bool right = male >= female && Herds::scaleOf(mammal, false, false, 0.0f) > Herds::scaleOf(mammal, false, true, 1.0f) && male < 1.25f;
+            if (!right) std::printf("       %s: %.2f, %.2f\n", planOf(mammal).name.data(), male, female);
+            ordered = ordered && right;
+        }
+        check(ordered, "bulls are the largest and calves the smallest of their kind");
+
+        // m, of the back
+        const auto back = [](const bool male, const bool young, const float luck) {
+            float top = 0;
+            for (const Flesh::Node &node: planOf(Mammal::ELEPHANT).spine) top = std::max(top, node.at.y + node.high);
+            return top * Herds::scaleOf(Mammal::ELEPHANT, male, young, luck);
+        };
+        std::printf("       elephants: calves %.2f - %.2f m, cows %.2f - %.2f m, bulls %.2f - %.2f m\n", back(false, true, 0), back(false, true, 1), back(false, false, 0),
+                    back(false, false, 1), back(true, false, 0), back(true, false, 1));
+        check(back(false, true, 0) > 1.85f && back(false, false, 0) > 2.4f && back(true, false, 0) > 3.0f && back(true, false, 1) < 4.0f, "elephants are as high as real ones");
+        check(audio::isCall(audio::SoundEvent::Kind::TRUMPET) && audio::isCall(audio::SoundEvent::Kind::SONG) && !audio::isCall(audio::SoundEvent::Kind::HOOF) &&
+                      !audio::isCall(audio::SoundEvent::Kind::PAD) && !audio::isCall(audio::SoundEvent::Kind::STEP) && !audio::isCall(audio::SoundEvent::Kind::THUNDER),
+              "calls are told from steps and thunder");
     }
 
     /** Feet reach the ground and stay on it, no knee touches it, and the mouth reaches the grass. */
@@ -1415,7 +1443,7 @@ namespace {
 
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testDirections, testHearing, testTexts};
+                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testHearing, testTexts};
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%u failed\n", failures);
