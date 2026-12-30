@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The surface biomes and the climates they stand for: no terrain in here, so that the terrain can ask for the biome of a zone.
 
@@ -8,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <glm/glm.hpp>
+#include "../localization/TextKey.hpp"
 
 namespace merutilm::biome {
 
@@ -28,13 +30,19 @@ namespace merutilm::biome {
             "moss-forest", "flower-meadow", "heath", "ginkgo", "terrace-steppe", "dunes", "gravel-desert", "salt-flat",
             "cactus-desert", "mediterranean", "baobab", "red-savanna", "dry-forest", "cloud-forest", "peat-bog", "volcanic",
             "karst", "canyon", "ice-shelf", "mangrove", "coral-coast", "black-beach", "reeds", "oasis", "hot-springs"};
-    inline constexpr std::array<const char *, static_cast<size_t>(Biome::COUNT)> BIOME_NAMES_KO = {
-            "바다", "해안", "열대우림", "사바나", "사막", "온대 활엽수림", "초원", "습지", "침엽수림",
-            "툰드라", "고산 암석", "설원", "극한 고도", "단풍숲", "벚꽃숲", "황무지", "대나무숲", "라벤더 들판",
-            "빙하", "극지 사막", "이끼 툰드라", "눈 덮인 침엽수림", "자작나무 숲", "거대 삼나무 숲", "온대 우림", "이끼 숲", "꽃 초원",
-            "히스 황야", "은행나무 숲", "단구 초원", "모래 언덕 사막", "자갈 사막", "소금 평원", "선인장 사막", "지중해 관목지", "바오밥 평원",
-            "붉은 흙 사바나", "건조 열대림", "운무림", "이탄 늪", "화산 지대", "카르스트 돌기둥", "협곡", "빙붕과 유빙", "맹그로브",
-            "산호초 해안", "검은 모래 해변", "갈대 습지", "오아시스", "온천 지대"};
+    /** What the player reads: Localization::get. */
+    inline constexpr std::array<TextKey, static_cast<size_t>(Biome::COUNT)> BIOME_TEXTS = [] {
+        using enum TextKey;
+        return std::array<TextKey, static_cast<size_t>(Biome::COUNT)>{
+            BIOME_OCEAN, BIOME_COAST, BIOME_RAINFOREST, BIOME_SAVANNA, BIOME_DESERT, BIOME_TEMPERATE_FOREST, BIOME_GRASSLAND,
+            BIOME_SWAMP, BIOME_CONIFEROUS, BIOME_TUNDRA, BIOME_ALPINE, BIOME_SNOW, BIOME_EXTREME, BIOME_AUTUMN, BIOME_CHERRY,
+            BIOME_BADLANDS, BIOME_BAMBOO, BIOME_LAVENDER, BIOME_GLACIER, BIOME_POLAR_DESERT, BIOME_MOSS_TUNDRA,
+            BIOME_SNOWY_TAIGA, BIOME_BIRCH, BIOME_REDWOOD, BIOME_TEMPERATE_RAINFOREST, BIOME_MOSS_FOREST,
+            BIOME_FLOWER_MEADOW, BIOME_HEATH, BIOME_GINKGO, BIOME_TERRACE_STEPPE, BIOME_DUNES, BIOME_GRAVEL_DESERT,
+            BIOME_SALT_FLAT, BIOME_CACTUS_DESERT, BIOME_MEDITERRANEAN, BIOME_BAOBAB, BIOME_RED_SAVANNA, BIOME_DRY_FOREST,
+            BIOME_CLOUD_FOREST, BIOME_PEAT_BOG, BIOME_VOLCANIC, BIOME_KARST, BIOME_CANYON, BIOME_ICE_SHELF, BIOME_MANGROVE,
+            BIOME_CORAL_COAST, BIOME_BLACK_BEACH, BIOME_REEDS, BIOME_OASIS, BIOME_HOT_SPRINGS};
+    }();
 
     /** How a biome looks on the map, as a colour of the screen (0 .. 1); the ground itself varies, see climate.glsl. */
     inline constexpr std::array<glm::vec3, static_cast<size_t>(Biome::COUNT)> BIOME_COLORS = {{

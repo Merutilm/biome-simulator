@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "ScannedMaterial.hpp"
@@ -7,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -19,11 +21,11 @@ namespace merutilm::biome {
 
     namespace {
         /** One picture of a scan, squeezed to size x size texels, the lowest row first: v points up as the green of the normals. */
-        std::vector<uint8_t> loadPicture(const std::filesystem::path &path, const uint32_t size, const int channels) {
-            int width = 0, height = 0, stored = 0;
+        std::vector<uint8_t> loadPicture(const std::filesystem::path &path, const uint32_t size, const int32_t channels) {
+            int32_t width = 0, height = 0, stored = 0;
             const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pixels(
                     stbi_load(path.string().c_str(), &width, &height, &stored, channels), &stbi_image_free);
-            const int side = static_cast<int>(size);
+            const int32_t side = static_cast<int32_t>(size);
             if (!pixels) throw std::runtime_error("Material picture not found: " + path.string());
             if (width != side || height < side || height % side != 0) {
                 throw std::runtime_error("Material picture of a wrong size: " + path.string());
@@ -46,7 +48,7 @@ namespace merutilm::biome {
             std::array<size_t, 256> count = {};
             for (const uint8_t h: heights) ++count[h];
             const size_t rest = heights.size() / 100;
-            int low = 0, high = 255;
+            int32_t low = 0, high = 255;
             for (size_t below = count[0]; below <= rest; below += count[++low]) {}
             for (size_t above = count[255]; above <= rest; above += count[--high]) {}
             const float scale = 255.0f / static_cast<float>(std::max(high - low, 1));
@@ -90,7 +92,7 @@ namespace merutilm::biome {
 
     void loadScannedMaterial(const std::filesystem::path &directory, const char *name, const uint32_t size,
                              std::byte *albedo, std::byte *surface) {
-        const auto picture = [&](const char *kind, const int channels) {
+        const auto picture = [&](const char *kind, const int32_t channels) {
             return loadPicture(directory / (std::string(name) + kind + ".jpg"), size, channels);
         };
         const std::vector<uint8_t> color = picture("_albedo", 3), normal = picture("_normal", 3), arm = picture("_arm", 3);

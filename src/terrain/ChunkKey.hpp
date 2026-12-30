@@ -1,16 +1,18 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
 #include <cmath>
+#include <cstdint>
 #include "TerrainLayout.hpp"
 
 namespace merutilm::biome {
 
     struct ChunkKey {
         glm::ivec3 coord; // chunk coordinate in units of its own level's chunk size
-        int level;
+        int32_t level;
         /**
          * Where the next finer level's region (the hole, HOLE_CHUNKS^3 chunks) sits relative to this chunk, when the
          * chunk touches it (face, edge or corner): per axis, chunk coordinate - hole min in -1 .. HOLE_CHUNKS, stored
@@ -35,10 +37,10 @@ namespace merutilm::biome {
         }
     };
 
-    [[nodiscard]] inline int floorDiv(const double v, const double unit) { return static_cast<int>(std::floor(v / unit)); }
+    [[nodiscard]] inline int32_t floorDiv(const double v, const double unit) { return static_cast<int32_t>(std::floor(v / unit)); }
 
     /** One axis of ChunkKey::holeRelation: -1 .. HOLE_CHUNKS. */
-    [[nodiscard]] int holeRelationAxis(uint32_t relation, int axis);
+    [[nodiscard]] int32_t holeRelationAxis(uint32_t relation, int32_t axis);
 
     /** Transition face | taper faces << 8 (ChunkPassParams::b.z) derived from a hole relation. */
     [[nodiscard]] uint32_t transitionCode(uint32_t holeRelation);

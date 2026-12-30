@@ -1,17 +1,19 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
 #include <cstdint>
 #include <span>
+#include "../localization/TextKey.hpp"
 #include "UiTheme.hpp"
 
 namespace merutilm::biome::ui {
 
     /** One line of the loading screen. */
     struct LoadingStage {
-        const char *name;
+        TextKey name;
         uint32_t finished;
 
         // 0: not known yet, nothing is done

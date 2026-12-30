@@ -5,6 +5,7 @@
 //
 
 #pragma once
+#include <cstdint>
 #include <vector>
 #include <glm/glm.hpp>
 #include "DrainageBuffer.hpp"
@@ -42,7 +43,7 @@ namespace merutilm::biome {
      */
     class MapLayer {
     public:
-        static constexpr int TILE = 64; // texels
+        static constexpr int32_t TILE = 64; // texels
 
     private:
         struct Slot {

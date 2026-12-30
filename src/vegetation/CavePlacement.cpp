@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include "../terrain/CaveBiome.hpp"
 #include "../terrain/Density.hpp"
 #include "../terrain/TerrainLayout.hpp"
@@ -15,9 +16,9 @@
 namespace merutilm::biome {
 
     namespace {
-        constexpr int CELLS = Constants::CHUNK_CELLS;  // LOD-0 voxels per placement cell edge
+        constexpr int32_t CELLS = Constants::CHUNK_CELLS;  // LOD-0 voxels per placement cell edge
         constexpr float VOXEL = Constants::BASE_VOXEL;
-        constexpr int BELOW = 16;                      // voxels under the cell searched for floors (32 m)
+        constexpr int32_t BELOW = 16;                      // voxels under the cell searched for floors (32 m)
         static_assert(CAVE_CELL == CELLS * VOXEL);
 
         // rock above a cave (m): nothing grows in open entrances
@@ -30,7 +31,7 @@ namespace merutilm::biome {
          * these corners), not the finer density. Nothing hangs in the air beside it.
          */
         struct DensityGrid {
-            static constexpr int NX = CELLS + 1, NY = CELLS + BELOW + 1;
+            static constexpr int32_t NX = CELLS + 1, NY = CELLS + BELOW + 1;
             glm::vec3 origin;
             std::vector<float> values;
             std::vector<float> heights; // base height per column
@@ -38,15 +39,15 @@ namespace merutilm::biome {
             DensityGrid(const uint32_t seed, const glm::ivec3 cell) :
                 origin(glm::vec3(cell) * CAVE_CELL - glm::vec3(0, BELOW * VOXEL, 0)), values(NX * NX * NY),
                 heights(NX * NX) {
-                for (int z = 0; z < NX; ++z) {
-                    for (int x = 0; x < NX; ++x) {
+                for (int32_t z = 0; z < NX; ++z) {
+                    for (int32_t x = 0; x < NX; ++x) {
                         const glm::vec3 foot = origin + glm::vec3(x, 0, z) * VOXEL;
                         const calc::TerrainColumn column = calc::terrain_column({foot.x, foot.z}, seed);
 
                         // below an overhanging cliff is outside, and so is the first part of an entrance
                         const bool outside = column.cliff.rise > 0.0f && column.cliff.line.distance < calc::CLIFF_REACH;
                         heights[z * NX + x] = outside ? column.cliff.low : column.height;
-                        for (int y = 0; y < NY; ++y) {
+                        for (int32_t y = 0; y < NY; ++y) {
                             values[(z * NX + x) * NY + y] = calc::terrain_density(column, foot.y + y * VOXEL, seed);
                         }
                     }
@@ -57,10 +58,10 @@ namespace merutilm::biome {
                 const glm::vec3 q = glm::clamp((p - origin) / VOXEL, glm::vec3(0), glm::vec3(NX - 1.001f, NY - 1.001f, NX - 1.001f));
                 const glm::ivec3 i = q;
                 const glm::vec3 f = q - glm::vec3(i);
-                const auto v = [&](const int dx, const int dy, const int dz) {
+                const auto v = [&](const int32_t dx, const int32_t dy, const int32_t dz) {
                     return values[((i.z + dz) * NX + i.x + dx) * NY + i.y + dy];
                 };
-                const auto layer = [&](const int dy) {
+                const auto layer = [&](const int32_t dy) {
                     return glm::mix(glm::mix(v(0, dy, 0), v(1, dy, 0), f.x), glm::mix(v(0, dy, 1), v(1, dy, 1), f.x), f.z);
                 };
                 return glm::mix(layer(0), layer(1), f.y);
@@ -101,7 +102,7 @@ namespace merutilm::biome {
 
             /** Height of the surface between a solid point (y = solid) and an open one on the same vertical line. */
             [[nodiscard]] float surface(const float x, const float z, float solid, float open) const {
-                for (int i = 0; i < 8; ++i) {
+                for (int32_t i = 0; i < 8; ++i) {
                     const float mid = 0.5f * (solid + open);
                     (at({x, mid, z}) > 0.0f ? solid : open) = mid;
                 }
@@ -190,7 +191,7 @@ namespace merutilm::biome {
         };
 
         void CavePlacer::placeDripstones(const float x, const float z, uint32_t h) {
-            const auto next = [&h] { return unit(h = calc::hash_lattice({static_cast<int>(h), 1, 2}, 3u)); };
+            const auto next = [&h] { return unit(h = calc::hash_lattice({static_cast<int32_t>(h), 1, 2}, 3u)); };
             const float surface = ground(x, z);
             for (const CaveGap &gap: findCaveGaps(grid, x, z, lo.y, lo.y + CAVE_CELL)) growDripstones(x, z, gap, surface, next);
         }
@@ -224,7 +225,7 @@ namespace merutilm::biome {
                                  const float sink) {
                 const float up = kind == CaveSpecies::STALACTITE ? 1.0f : -1.0f;
                 out.push_back({.position = glm::dvec3(p.x, p.y + up * sink, p.z),
-                               .kind = frozen ? static_cast<CaveSpecies>(static_cast<int>(kind) + static_cast<int>(CaveSpecies::ICICLE)) : kind,
+                               .kind = frozen ? static_cast<CaveSpecies>(static_cast<int32_t>(kind) + static_cast<int32_t>(CaveSpecies::ICICLE)) : kind,
                                .length = length + sink,
                                .radius = radius,
                                .yaw = next() * 6.2831853f,
@@ -255,8 +256,8 @@ namespace merutilm::biome {
                 }
             }
             // thin young ones around it
-            const int companions = static_cast<int>(next() * 6.0f);
-            for (int k = 0; k < companions; ++k) {
+            const int32_t companions = static_cast<int32_t>(next() * 6.0f);
+            for (int32_t k = 0; k < companions; ++k) {
                 const float angle = next() * 6.2831853f, reach = 0.35f + 1.3f * next();
                 const glm::vec2 xz = {x + std::cos(angle) * reach, z + std::sin(angle) * reach};
                 const float top = gap.ceiling + 1.2f, bottom = gap.ceiling - 1.2f;
@@ -287,7 +288,7 @@ namespace merutilm::biome {
 
         /** Crystals, mushrooms and boulders on the floors of the vertical line at (x, z), crystals below the ceilings. */
         void CavePlacer::placeStanding(const float x, const float z, uint32_t h) {
-            const auto next = [&h] { return unit(h = calc::hash_lattice({static_cast<int>(h), 1, 2}, 3u)); };
+            const auto next = [&h] { return unit(h = calc::hash_lattice({static_cast<int32_t>(h), 1, 2}, 3u)); };
             const float surface = ground(x, z);
             const auto add = [&](const glm::vec3 p, const CaveSpecies kind, const float scale, const float root, const float rise,
                                  const float tint = 1.0f) {
@@ -347,7 +348,7 @@ namespace merutilm::biome {
         /** The largest share of a biome at some places of the cell. */
         float CavePlacer::mostOf(const CaveBiome biome) const {
             float most = 0.0f;
-            for (int k = 0; k < 27; ++k) {
+            for (int32_t k = 0; k < 27; ++k) {
                 const glm::vec3 p = lo + glm::vec3(k % 3, k / 3 % 3, k / 9) * (0.5f * CAVE_CELL);
                 most = std::max(most, shares(p, ground(std::min(p.x, lo.x + CAVE_CELL - VOXEL), std::min(p.z, lo.z + CAVE_CELL - VOXEL)))[biome]);
             }
@@ -357,10 +358,10 @@ namespace merutilm::biome {
         /** Crystals that grow out of the walls which a level line meets, along x or along z. across: its other coordinate */
         void CavePlacer::placeOnWalls(const float across, const float y, const bool alongX, uint32_t h) {
             constexpr float STEP = 1.0f;
-            const auto next = [&h] { return unit(h = calc::hash_lattice({static_cast<int>(h), 1, 2}, 3u)); };
+            const auto next = [&h] { return unit(h = calc::hash_lattice({static_cast<int32_t>(h), 1, 2}, 3u)); };
             const auto pointAt = [&](const float s) { return alongX ? glm::vec3(lo.x + s, y, across) : glm::vec3(across, y, lo.z + s); };
             const auto grow = [&](float solid, float open) {
-                for (int i = 0; i < 8; ++i) {
+                for (int32_t i = 0; i < 8; ++i) {
                     const float middle = 0.5f * (solid + open);
                     (grid.at(pointAt(middle)) > 0.0f ? solid : open) = middle;
                 }
@@ -408,12 +409,12 @@ namespace merutilm::biome {
             const glm::dvec2 corner = glm::dvec2(cell.x, cell.z) * static_cast<double>(CAVE_CELL);
             const auto steps = [&](const glm::dvec2 p) { return glm::dvec2(p.x * B.y - p.y * B.x, A.x * p.y - A.y * p.x) / AREA; };
             glm::dvec2 first(1e300), last(-1e300);
-            for (int k = 0; k < 4; ++k) {
+            for (int32_t k = 0; k < 4; ++k) {
                 const glm::dvec2 at = steps(corner + glm::dvec2(k & 1, k >> 1) * static_cast<double>(CAVE_CELL));
                 first = glm::min(first, at);
                 last = glm::max(last, at);
             }
-            const auto patch = [&](const int i, const int j) {
+            const auto patch = [&](const int32_t i, const int32_t j) {
                 const glm::dvec2 at = A * static_cast<double>(i) + B * static_cast<double>(j);
                 const glm::dvec2 within = at - corner;
                 if (std::min(within.x, within.y) < 0.0 || std::max(within.x, within.y) >= CAVE_CELL) return;
@@ -424,7 +425,7 @@ namespace merutilm::biome {
                     if (field < -0.12f) return;
 
                     // its rim must not hang in the air
-                    for (int k = 0; k < 6; ++k) {
+                    for (int32_t k = 0; k < 6; ++k) {
                         const float a = static_cast<float>(k) * 1.0471976f;
                         if (grid.at(p + glm::vec3(1.8f * std::cos(a), -1.3f, 1.8f * std::sin(a))) <= 0.0f) return;
                     }
@@ -439,15 +440,15 @@ namespace merutilm::biome {
                                    .variant = static_cast<uint8_t>(h >> 5 & 3u)});
                 });
             };
-            for (int j = static_cast<int>(std::floor(first.y)); j <= static_cast<int>(std::ceil(last.y)); ++j) {
-                for (int i = static_cast<int>(std::floor(first.x)); i <= static_cast<int>(std::ceil(last.x)); ++i) patch(i, j);
+            for (int32_t j = static_cast<int32_t>(std::floor(first.y)); j <= static_cast<int32_t>(std::ceil(last.y)); ++j) {
+                for (int32_t i = static_cast<int32_t>(std::floor(first.x)); i <= static_cast<int32_t>(std::ceil(last.x)); ++i) patch(i, j);
             }
         }
     } // namespace
 
     std::vector<CaveObject> placeCaveObjects(const uint32_t seed, const glm::ivec3 cell) {
         // candidate columns, 2.5 m apart
-        constexpr int PER_AXIS = 26;
+        constexpr int32_t PER_AXIS = 26;
 
         // below that only hot rock and lava
         constexpr float DEEPEST = -12000.0f;
@@ -457,11 +458,11 @@ namespace merutilm::biome {
         if (lo.y < DEEPEST || lo.y > calc::base_height({middle.x, middle.z}, seed, &mountain) + CAVE_CELL) return {};
         CavePlacer placer(seed, cell);
         const bool crystals = placer.mostOf(CaveBiome::CRYSTAL) > 0.02f;
-        for (int j = 0; j < PER_AXIS; ++j) {
-            for (int i = 0; i < PER_AXIS; ++i) {
+        for (int32_t j = 0; j < PER_AXIS; ++j) {
+            for (int32_t i = 0; i < PER_AXIS; ++i) {
                 const auto candidate = [&](const uint32_t salt, const auto &place) {
                     uint32_t h = calc::hash_lattice({cell.x * PER_AXIS + i, cell.y, cell.z * PER_AXIS + j}, seed + salt);
-                    const auto next = [&h] { return unit(h = calc::hash_lattice({static_cast<int>(h), 1, 2}, 3u)); };
+                    const auto next = [&h] { return unit(h = calc::hash_lattice({static_cast<int32_t>(h), 1, 2}, 3u)); };
                     const float x = lo.x + (static_cast<float>(i) + next()) * CAVE_CELL / PER_AXIS;
                     const float z = lo.z + (static_cast<float>(j) + next()) * CAVE_CELL / PER_AXIS;
                     place(x, z, h);

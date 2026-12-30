@@ -7,6 +7,7 @@
 
 #include "SurfaceComputePipelines.hpp"
 
+#include <cstdint>
 #include <vulkan-helper/engine/img/StorageImage.hpp>
 #include "render/SurfaceCache.hpp"
 #include "render/VolcanicSmoke.hpp"
@@ -77,7 +78,7 @@ namespace merutilm::biome {
         });
     }
 
-    void CPCCloudShadow::setRows(ScenePush scene, const int first, const int count) {
+    void CPCCloudShadow::setRows(ScenePush scene, const int32_t first, const int32_t count) {
         scene.viewProj[0].x = static_cast<float>(first); // the matrix is not used by the pass
         scenePush->getHostObject().set<ScenePush>(PUSH_SCENE, scene);
         setGroupCount({SurfaceCache::SIZE / 8, static_cast<uint32_t>(count) / 8, SurfaceCache::SHADOW_LAYERS});

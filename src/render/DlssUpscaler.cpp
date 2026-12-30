@@ -1,9 +1,12 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "DlssUpscaler.hpp"
+#include "../localization/Localization.hpp"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -42,7 +45,10 @@ namespace merutilm::biome {
         NVSDK_NGX_Handle *feature = nullptr;
         bool initialized = false;
         bool ok = false;
-        std::string status = "초기화 전";
+        TextKey status = TextKey::DLSS_NOT_STARTED;
+
+        // the device lacks it (DLSS_NO_EXTENSION)
+        std::string missingExtension;
         VkExtent2D input = {}, output = {};
         Quality quality = Quality::QUALITY;
 
@@ -68,35 +74,36 @@ namespace merutilm::biome {
             bool found = false;
             for (const char *e: enabledDeviceExtensions) found |= std::strcmp(e, required) == 0;
             if (!found) {
-                d.status = std::string("장치 확장 없음: ") + required;
+                d.status = TextKey::DLSS_NO_EXTENSION;
+                d.missingExtension = required;
                 return false;
             }
         }
         const NVSDK_NGX_Result r = NVSDK_NGX_VULKAN_Init_with_ProjectID(
                 PROJECT_ID, NVSDK_NGX_ENGINE_TYPE_CUSTOM, ENGINE_VERSION, L".", instance, physicalDevice, device);
         if (NVSDK_NGX_FAILED(r)) {
-            d.status = "NGX 초기화 실패 (드라이버 또는 GPU 미지원)";
+            d.status = TextKey::DLSS_START_FAILED;
             return false;
         }
         d.initialized = true;
         d.device = device;
         if (NVSDK_NGX_FAILED(NVSDK_NGX_VULKAN_GetCapabilityParameters(&d.params))) {
-            d.status = "NGX 파라미터 조회 실패";
+            d.status = TextKey::DLSS_PARAMETERS_FAILED;
             return false;
         }
-        int dlssAvailable = 0;
+        int32_t dlssAvailable = 0;
         if (NVSDK_NGX_FAILED(d.params->Get(NVSDK_NGX_Parameter_SuperSampling_Available, &dlssAvailable)) || !dlssAvailable) {
-            d.status = "이 GPU / 드라이버는 DLSS를 지원하지 않음";
+            d.status = TextKey::DLSS_UNSUPPORTED;
             return false;
         }
         d.ok = true;
-        d.status = "사용 가능";
+        d.status = TextKey::DLSS_READY;
         return true;
     }
 
     bool DlssUpscaler::available() const { return impl->ok; }
 
-    const std::string &DlssUpscaler::status() const { return impl->status; }
+    std::string DlssUpscaler::status() const { return Localization::format(impl->status, {{"extension", impl->missingExtension}}); }
 
     bool DlssUpscaler::prepare(const VkCommandBuffer cmd, const VkExtent2D input, const VkExtent2D output,
                                const Quality quality) {
@@ -117,7 +124,7 @@ namespace merutilm::biome {
         create.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_MVLowRes;
         if (NVSDK_NGX_FAILED(NGX_VULKAN_CREATE_DLSS_EXT1(d.device, cmd, 1, 1, &d.feature, d.params, &create))) {
             d.feature = nullptr;
-            d.status = "DLSS 기능 생성 실패";
+            d.status = TextKey::DLSS_FEATURE_FAILED;
             return false;
         }
         d.input = input;
@@ -157,9 +164,7 @@ namespace merutilm::biome {
         d.ok = false;
     }
 #else
-    struct DlssUpscaler::Impl {
-        std::string status = "DLSS SDK 없이 빌드됨 (BIOME_SIM_DLSS=OFF)";
-    };
+    struct DlssUpscaler::Impl {};
 
     std::vector<const char *> DlssUpscaler::requiredDeviceExtensions() { return {}; }
 
@@ -171,7 +176,7 @@ namespace merutilm::biome {
 
     bool DlssUpscaler::available() const { return false; }
 
-    const std::string &DlssUpscaler::status() const { return impl->status; }
+    std::string DlssUpscaler::status() const { return Localization::get(TextKey::DLSS_NOT_BUILT); }
 
     bool DlssUpscaler::prepare(VkCommandBuffer, VkExtent2D, VkExtent2D, Quality) { return false; }
 

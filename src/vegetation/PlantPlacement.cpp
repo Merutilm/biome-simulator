@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "PlantPlacement.hpp"
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include "../terrain/Climate.hpp"
 #include "../terrain/Density.hpp"
@@ -145,12 +147,12 @@ namespace merutilm::biome {
         float maxDensity = 0;
         for (const BiomeVegetation &v: BIOME_VEGETATION) maxDensity = std::max(maxDensity, understory ? v.understory : v.trees);
         const double spacing = 1.0 / std::sqrt(static_cast<double>(maxDensity));
-        const int perAxis = static_cast<int>(std::ceil(PLANT_CELL / spacing));
+        const int32_t perAxis = static_cast<int32_t>(std::ceil(PLANT_CELL / spacing));
         const double step = PLANT_CELL / perAxis;
         const climate::ClimateColumn local = climate::climate_column((glm::vec2(cell) + 0.5f) * static_cast<float>(PLANT_CELL), seed);
         std::vector<Plant> out;
-        for (int j = 0; j < perAxis; ++j) {
-            for (int i = 0; i < perAxis; ++i) {
+        for (int32_t j = 0; j < perAxis; ++j) {
+            for (int32_t i = 0; i < perAxis; ++i) {
                 const uint32_t h = hash32(static_cast<uint32_t>(cell.x * perAxis + i) * 0x9E3779B1u ^
                                           hash32(static_cast<uint32_t>(cell.y * perAxis + j) ^ seed ^ (understory ? 0x5A5A5A5Au : 0u)));
                 const double x = (cell.x * perAxis + i + unit(h)) * step;

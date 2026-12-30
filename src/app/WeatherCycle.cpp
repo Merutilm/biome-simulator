@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "WeatherCycle.hpp"
@@ -56,14 +57,15 @@ namespace merutilm::biome {
         return std::max(glm::smoothstep(0.47f, 0.55f, coverage), glm::smoothstep(0.3f, 0.6f, level));
     }
 
-    const char *WeatherCycle::describe(const glm::vec2 xz, const double time, const uint32_t seed, const Choice choice) {
+    TextKey WeatherCycle::describe(const glm::vec2 xz, const double time, const uint32_t seed, const Choice choice) {
         const float bad = levelAt(xz, time, seed, choice);
 
         // a shower is as good as rain
         return nameOf(std::max(bad, 0.5f * rainAt(xz, calc::climate_humidity(xz, seed), static_cast<float>(time), seed, bad)));
     }
 
-    const char *WeatherCycle::nameOf(const float level) {
-        return level < 0.12f ? "맑음" : level < 0.4f ? "흐림" : level < 0.8f ? "비" : "폭풍";
+    TextKey WeatherCycle::nameOf(const float level) {
+        using enum TextKey;
+        return level < 0.12f ? SKY_CLEAR : level < 0.4f ? SKY_CLOUDY : level < 0.8f ? SKY_RAIN : SKY_STORM;
     }
 } // namespace merutilm::biome

@@ -1,10 +1,12 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "MammalBuffer.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include <vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp>
@@ -145,7 +147,7 @@ namespace merutilm::biome {
                       .tint = {beast.tint, beast.yaw}};
             for (size_t bone = 0; bone < BONES; ++bone) {
                 const glm::mat3 across = glm::transpose(pose[bone].turn);
-                for (int k = 0; k < 3; ++k) rows[i * BONES + bone][k] = {across[k], pose[bone].shift[k]};
+                for (int32_t k = 0; k < 3; ++k) rows[i * BONES + bone][k] = {across[k], pose[bone].shift[k]};
             }
             if (seen[i].body != last) {
                 last = seen[i].body;

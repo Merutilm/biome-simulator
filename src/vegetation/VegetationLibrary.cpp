@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -248,9 +249,9 @@ namespace merutilm::biome {
             };
             for (const Layer layer: {Layer::TREES, Layer::SHRUBS}) {
                 const double radius = layer == Layer::SHRUBS ? SHRUB_RADIUS : TREE_RADIUS;
-                const int r = static_cast<int>(std::ceil(radius / CELL_SIZE)) + 1;
-                for (int dz = -r; dz <= r; ++dz) {
-                    for (int dx = -r; dx <= r; ++dx) {
+                const int32_t r = static_cast<int32_t>(std::ceil(radius / CELL_SIZE)) + 1;
+                for (int32_t dz = -r; dz <= r; ++dz) {
+                    for (int32_t dx = -r; dx <= r; ++dx) {
                         const double ox = (cx + dx + 0.5) * CELL_SIZE - camera.x, oz = (cz + dz + 0.5) * CELL_SIZE - camera.z;
                         const double d = std::sqrt(ox * ox + oz * oz) - CELL_SIZE * 0.71;
                         visit({cx + dx, 0, cz + dz}, layer, d, radius);
@@ -258,10 +259,10 @@ namespace merutilm::biome {
                 }
             }
             if (cameraDepth > -CAVE_MAX_ALTITUDE) {
-                constexpr int R = 3; // CAVE_RADIUS plus the extra cell
-                for (int dy = -R; dy <= R; ++dy) {
-                    for (int dz = -R; dz <= R; ++dz) {
-                        for (int dx = -R; dx <= R; ++dx) {
+                constexpr int32_t R = 3; // CAVE_RADIUS plus the extra cell
+                for (int32_t dy = -R; dy <= R; ++dy) {
+                    for (int32_t dz = -R; dz <= R; ++dz) {
+                        for (int32_t dx = -R; dx <= R; ++dx) {
                             const CellKey key = {cx + dx, cy + dy, cz + dz};
                             const glm::dvec3 centre = (glm::dvec3(key.x, key.y, key.z) + 0.5) * CELL_SIZE;
                             visit(key, Layer::CAVES, glm::length(centre - camera) - CELL_SIZE * 0.71, CAVE_RADIUS);

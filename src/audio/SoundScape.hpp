@@ -1,10 +1,12 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
 #include <array>
+#include <cstdint>
 #include <mutex>
 #include <span>
 #include <vector>
@@ -95,12 +97,12 @@ namespace merutilm::biome::audio {
 
             // songs: s of a note, and notes of silence between two verses
             float pace = 0.115f;
-            int rests = 1;
+            int32_t rests = 1;
 
             // thunder: start and weight of its claps; songs: pitch (Hz) and bend of the notes
             std::array<float, 10> starts = {};
             std::array<float, 10> weights = {};
-            int parts = 0;
+            int32_t parts = 0;
 
             // of animals that call
             Throat throat = {};

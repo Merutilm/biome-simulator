@@ -2,10 +2,12 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
 #include "SharedImageIndices.hpp"
+#include <cstdint>
 #include <vulkan-helper/engine/configurator/BufferlessGraphicsPipelineConfigurator.hpp>
 #include <vulkan-helper/engine/configurator/GeneralPostProcessGraphicsPipelineConfigurator.hpp>
 #include <algorithm>
@@ -35,9 +37,9 @@ namespace merutilm::biome {
     }
 
     /** ScenePush::cameraChunk.w: the seed (bits 0-23) and how far one sees at sea level in dull weather (m, in steps of 250). */
-    inline int packSeedAndSight(const uint32_t seed, const float sight) {
+    inline int32_t packSeedAndSight(const uint32_t seed, const float sight) {
         const auto range = static_cast<uint32_t>(std::clamp(sight / 250.0f + 0.5f, 1.0f, 255.0f));
-        return static_cast<int>(range << 24 | (seed & 0xFFFFFFu));
+        return static_cast<int32_t>(range << 24 | (seed & 0xFFFFFFu));
     }
 
     inline uint32_t seedOf(const ScenePush &scene) { return static_cast<uint32_t>(scene.cameraChunk.w) & 0xFFFFFFu; }
@@ -91,7 +93,7 @@ namespace merutilm::biome {
         void configurePushConstant(vkh::PipelineLayoutManager &pipelineLayoutManager) override;
 
         /** What a pipeline does with the flow image (MF_FLOW), the second target of the scene pass. */
-        enum class FlowTarget {
+        enum class FlowTarget : uint32_t {
             KEEPS,  // draws into the scene and leaves the flow as it is
             WRITES, // the shader has an output for it: what the wind moves
             NONE    // draws into another pass, which has no such target
@@ -108,7 +110,7 @@ namespace merutilm::biome {
     };
 
     /** The two passes of the depth prepass, and the way around it. */
-    enum class ScenePass {
+    enum class ScenePass : uint32_t {
         DEPTH,   // writes the depth only
         SHADING, // shades the pixels whose depth equals the one of the depth pass
         SINGLE   // writes the depth and shades at once: many tiny opaque triangles, dearer to process than to overdraw
@@ -392,11 +394,11 @@ namespace merutilm::biome {
         static constexpr uint32_t SET_INPUTS = 0;
 
         // FAR_BLOCK, FAR_LEVEL_REACH
-        static constexpr int BLOCK = 32;
-        static constexpr int LEVEL_REACH = 176;
+        static constexpr int32_t BLOCK = 32;
+        static constexpr int32_t LEVEL_REACH = 176;
 
         // texels around the camera that a level of the cache always holds
-        static constexpr int LEVEL_LIMIT = 254;
+        static constexpr int32_t LEVEL_LIMIT = 254;
 
         explicit GPCFarTerrain(vkh::Engine &engine, vkh::WindowContext &wc) :
             GPCSceneBase(engine, wc, "far_terrain.vert", "far_terrain.frag") {}

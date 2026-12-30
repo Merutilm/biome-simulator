@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // C++ mirrors of shaders/include/terrain_common.glsl and scene_common.glsl.
 
@@ -14,23 +15,23 @@ namespace merutilm::biome {
     namespace Constants {
         static constexpr uint32_t WORLD_SEED = 1337;   // default; the options menu can change it
         static constexpr float BASE_VOXEL = 2.0f;      // LOD 0 voxel (m); level k uses BASE_VOXEL * 2^k
-        static constexpr int CHUNK_CELLS = 32;         // cells per chunk edge, every level
-        static constexpr int CHUNK_SAMPLES = CHUNK_CELLS + 3; // samples -1 .. 33 (gradient padding)
-        static constexpr int FACE_SAMPLES = CHUNK_CELLS * 2 + 1; // transition face lattice per edge (half voxels)
-        static constexpr int HOLE_CHUNKS = 4;          // the hole of level k is HOLE_CHUNKS^3 level-k chunks
+        static constexpr int32_t CHUNK_CELLS = 32;         // cells per chunk edge, every level
+        static constexpr int32_t CHUNK_SAMPLES = CHUNK_CELLS + 3; // samples -1 .. 33 (gradient padding)
+        static constexpr int32_t FACE_SAMPLES = CHUNK_CELLS * 2 + 1; // transition face lattice per edge (half voxels)
+        static constexpr int32_t HOLE_CHUNKS = 4;          // the hole of level k is HOLE_CHUNKS^3 level-k chunks
         static constexpr uint32_t NO_TRANSITION = 7;   // ChunkPassParams::b.z & 7 when the chunk has no transition face
         static constexpr double CHUNK_SIZE0 = CHUNK_CELLS * BASE_VOXEL; // 64 m, must equal CHUNK_SIZE0 in GLSL
-        static constexpr int RING_HALF = 4;            // a level spans 2 * RING_HALF chunks per axis
-        static constexpr int MAX_LEVELS = 8;
+        static constexpr int32_t RING_HALF = 4;            // a level spans 2 * RING_HALF chunks per axis
+        static constexpr int32_t MAX_LEVELS = 8;
 
         // half the voxels of LOD 0: a ring of its own around a camera in the caves (RingPlanner::inCaves)
-        static constexpr int CAVE_LEVEL = -1;
+        static constexpr int32_t CAVE_LEVEL = -1;
         static constexpr float SEA_LEVEL = 0.0f;       // must equal SEA_LEVEL in scene_common.glsl
         // shared-vertex pools: 16-byte vertices + uint16 indices (local to the chunk's vertexOffset)
         static constexpr uint32_t POOL_VERTICES = 4u << 20;  // 64 MiB; clamped to maxStorageBufferRange
         static constexpr uint32_t POOL_TRIANGLES = 6u << 20; // 36 MiB of indices
         static constexpr uint32_t MAX_CHUNK_VERTICES = 65535; // uint16 indices
-        static constexpr int LATTICE_POINTS = CHUNK_CELLS + 1; // cell corners per axis
+        static constexpr int32_t LATTICE_POINTS = CHUNK_CELLS + 1; // cell corners per axis
         static constexpr uint32_t MAX_CHUNK_SLOTS = 4096;
         static constexpr uint32_t MAX_VEGETATION_INSTANCES = 24576;      // TLAS (shadow casters)
         static constexpr uint32_t MAX_VEGETATION_DRAWS = 65536;          // drawn instances per frame
@@ -116,9 +117,9 @@ namespace merutilm::biome {
         return static_cast<uint32_t>(Constants::LATTICE_POINTS * Constants::LATTICE_POINTS * Constants::LATTICE_POINTS * 3);
     }
 
-    inline double chunkSize(const int level) { return std::ldexp(Constants::CHUNK_SIZE0, level); }
+    inline double chunkSize(const int32_t level) { return std::ldexp(Constants::CHUNK_SIZE0, level); }
 
-    inline float voxelSize(const int level) { return std::ldexp(Constants::BASE_VOXEL, level); }
+    inline float voxelSize(const int32_t level) { return std::ldexp(Constants::BASE_VOXEL, level); }
 
     /** The nearest point within Constants::WORLD_LIMIT. */
     inline glm::dvec3 insideWorld(const glm::dvec3 p) {
@@ -127,7 +128,7 @@ namespace merutilm::biome {
     }
 
     /** Origin (m) of a chunk of a level relative to the LOD-0 chunk reference; exact far from the world origin (terrain.vert). */
-    inline glm::vec3 chunkOrigin(const glm::ivec3 coord, const int level, const glm::ivec3 reference) {
+    inline glm::vec3 chunkOrigin(const glm::ivec3 coord, const int32_t level, const glm::ivec3 reference) {
         if (level < 0) return glm::vec3(coord - reference * (1 << -level)) * static_cast<float>(chunkSize(level));
         return glm::vec3(coord * (1 << level) - reference) * static_cast<float>(Constants::CHUNK_SIZE0);
     }

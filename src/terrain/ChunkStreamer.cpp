@@ -1,12 +1,14 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "ChunkStreamer.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <ranges>
 #include <cstdio>
 #include <vulkan-helper/util/BufferImageContextUtils.hpp>
@@ -64,10 +66,10 @@ namespace merutilm::biome {
         }
     }
 
-    int ChunkStreamer::levelsForViewDistance(const double viewDistance) {
+    int32_t ChunkStreamer::levelsForViewDistance(const double viewDistance) {
         // outermost half extent = RING_HALF * CHUNK_SIZE0 * 2^(levels - 1) >= view distance
         const double firstHalf = Constants::RING_HALF * Constants::CHUNK_SIZE0;
-        const int needed = static_cast<int>(std::ceil(std::log2(std::max(1.0, viewDistance / firstHalf)))) + 1;
+        const int32_t needed = static_cast<int32_t>(std::ceil(std::log2(std::max(1.0, viewDistance / firstHalf)))) + 1;
         return std::clamp(needed, 1, Constants::MAX_LEVELS);
     }
 
@@ -128,7 +130,7 @@ namespace merutilm::biome {
 
         // back to a finer level only well below its limit
         const auto levelFor = [this](const double v) {
-            return std::clamp(static_cast<int>(std::ceil(std::log2(std::max(v, 1.0) / LEVEL_SPEED))), 0, levels - 1);
+            return std::clamp(static_cast<int32_t>(std::ceil(std::log2(std::max(v, 1.0) / LEVEL_SPEED))), 0, levels - 1);
         };
         fastestLevel = std::clamp(fastestLevel, levelFor(speed), levelFor(speed * 1.5));
     }
@@ -311,9 +313,9 @@ namespace merutilm::biome {
         std::vector<glm::dvec3> welded;
         auto weld = [&](const glm::dvec3 &p) -> uint32_t {
             const glm::i64vec3 c = glm::i64vec3(glm::floor(p / CELL));
-            for (int dz = -1; dz <= 1; ++dz)
-                for (int dy = -1; dy <= 1; ++dy)
-                    for (int dx = -1; dx <= 1; ++dx) {
+            for (int32_t dz = -1; dz <= 1; ++dz)
+                for (int32_t dy = -1; dy <= 1; ++dy)
+                    for (int32_t dx = -1; dx <= 1; ++dx) {
                         const auto it = grid.find(c + glm::i64vec3(dx, dy, dz));
                         if (it == grid.end()) continue;
                         for (const uint32_t id: it->second) {
@@ -334,7 +336,7 @@ namespace merutilm::biome {
             for (uint32_t t = 0; t < chunk.range.triangles; ++t) {
                 uint32_t id[3];
                 glm::dvec3 p[3];
-                for (int k = 0; k < 3; ++k) {
+                for (int32_t k = 0; k < 3; ++k) {
                     const uint16_t index = indexData[(static_cast<size_t>(chunk.range.poolOffset) + t) * 3 + k];
                     if (index >= chunk.range.vertices) ++report.badIndices;
                     p[k] = origin + glm::dvec3(vertexData[chunk.range.vertexOffset + std::min<uint32_t>(index, chunk.range.vertices - 1)].local);
@@ -344,7 +346,7 @@ namespace merutilm::biome {
                 if (id[0] == id[1] || id[1] == id[2] || id[0] == id[2]) {
                     ++report.degenerate; // zero-length edge: the triangle collapses onto the edge it shares
                 }
-                for (int k = 0; k < 3; ++k) {
+                for (int32_t k = 0; k < 3; ++k) {
                     const uint32_t a = id[k], b = id[(k + 1) % 3];
                     if (a == b) continue;
                     const uint64_t e = static_cast<uint64_t>(std::min(a, b)) << 32 | std::max(a, b);
@@ -355,7 +357,7 @@ namespace merutilm::biome {
         }
         // LOD boundary = surface of each level's hole box
         auto onLodBoundary = [&](const glm::dvec3 &m) {
-            for (int level = plan.finestLevel + 1; level < levels; ++level) {
+            for (int32_t level = plan.finestLevel + 1; level < levels; ++level) {
                 const double size = chunkSize(level);
                 const glm::dvec3 lo = (glm::floor(camera / size) - 2.0) * size;
                 const glm::dvec3 hi = lo + Constants::HOLE_CHUNKS * size;
@@ -403,7 +405,7 @@ namespace merutilm::biome {
         return count;
     }
 
-    std::vector<ChunkStreamer::ResidentChunk> ChunkStreamer::residentChunks(const int level) const {
+    std::vector<ChunkStreamer::ResidentChunk> ChunkStreamer::residentChunks(const int32_t level) const {
         std::vector<ResidentChunk> out;
         for (const auto &[key, chunk]: resident) {
             if (key.level == level && chunk.meshed() && chunk.range.triangles > 0) {
@@ -419,7 +421,7 @@ namespace merutilm::biome {
 
         // frustum planes (Gribb-Hartmann), Vulkan clip space 0 <= z <= w
         const glm::mat4 &m = viewProjRelative;
-        auto row = [&m](const int i) { return glm::vec4(m[0][i], m[1][i], m[2][i], m[3][i]); };
+        auto row = [&m](const int32_t i) { return glm::vec4(m[0][i], m[1][i], m[2][i], m[3][i]); };
         const glm::vec4 planes[6] = {row(3) + row(0), row(3) - row(0), row(3) + row(1),
                                      row(3) - row(1), row(2),          row(3) - row(2)};
 

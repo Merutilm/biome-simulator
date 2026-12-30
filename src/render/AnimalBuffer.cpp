@@ -1,11 +1,13 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "AnimalBuffer.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include "terrain/TerrainLayout.hpp"
@@ -54,7 +56,7 @@ namespace merutilm::biome {
             const Animal &animal = animals[i];
             const auto kind = static_cast<uint32_t>(animal.kind);
             const glm::dvec3 chunk = glm::floor(animal.at / static_cast<double>(Constants::CHUNK_SIZE0));
-            out[i] = {.chunk = {glm::ivec3(chunk), static_cast<int>(kind)},
+            out[i] = {.chunk = {glm::ivec3(chunk), static_cast<int32_t>(kind)},
                       .place = {glm::vec3(animal.at - chunk * static_cast<double>(Constants::CHUNK_SIZE0)), animal.scale},
                       .velocity = {animal.velocity, animal.phase},
                       .pose = {animal.yaw, animal.pitch, animal.roll, animal.effort},

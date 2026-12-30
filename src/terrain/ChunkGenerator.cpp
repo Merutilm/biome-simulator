@@ -1,11 +1,13 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "ChunkGenerator.hpp"
 #include "TransvoxelTables.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp>
 #include <vulkan-helper/engine/executor/ScopedPipelineBarrierRecorder.hpp>
@@ -253,10 +255,10 @@ namespace merutilm::biome {
         const std::vector<float> gpu = vkh::BufferImageContextUtils::readbackBuffer<float>(
                 engine.getCore(), commandPool, scratchBuffer, 0, sizeof(float) * samples);
         ChunkValidation &v = validation;
-        constexpr int S = Constants::CHUNK_SAMPLES;
-        for (int z = 0; z < S; ++z) {
-            for (int y = 0; y < S; ++y) {
-                for (int x = 0; x < S; ++x) {
+        constexpr int32_t S = Constants::CHUNK_SAMPLES;
+        for (int32_t z = 0; z < S; ++z) {
+            for (int32_t y = 0; y < S; ++y) {
+                for (int32_t x = 0; x < S; ++x) {
                     const float cpu = calc::chunk_sample({x, y, z}, origin, voxel, params.a.x, params.hole);
                     const float g = gpu[static_cast<size_t>(x + S * (y + S * z))];
                     const float diff = std::abs(g - cpu);
@@ -280,14 +282,14 @@ namespace merutilm::biome {
         const std::vector<float> gpu = vkh::BufferImageContextUtils::readbackBuffer<float>(
                 engine.getCore(), commandPool, scratchBuffer, offset, sizeof(float) * faceSampleCount());
         const uint32_t face = params.b.z & 7u;
-        const int axis = static_cast<int>(face >> 1);
-        const int au = (axis + 1) % 3;
-        const int av = (axis + 2) % 3;
+        const int32_t axis = static_cast<int32_t>(face >> 1);
+        const int32_t au = (axis + 1) % 3;
+        const int32_t av = (axis + 2) % 3;
         const float voxel = params.origin.w;
         ChunkValidation &v = faceValidation;
-        constexpr int F = Constants::FACE_SAMPLES;
-        for (int j = 0; j < F; ++j) {
-            for (int i = 0; i < F; ++i) {
+        constexpr int32_t F = Constants::FACE_SAMPLES;
+        for (int32_t j = 0; j < F; ++j) {
+            for (int32_t i = 0; i < F; ++i) {
                 glm::ivec3 h(0);
                 h[axis] = (face & 1u) ? Constants::CHUNK_CELLS * 2 : 0;
                 h[au] = i;

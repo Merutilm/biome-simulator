@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -83,7 +84,7 @@ namespace merutilm::biome {
         [[nodiscard]] glm::vec3 normal(const glm::vec3 &p) const;
 
         /** The nearest point of the skin to a point that is near to it. */
-        [[nodiscard]] glm::vec3 onSkin(glm::vec3 p, int rounds = 2) const;
+        [[nodiscard]] glm::vec3 onSkin(glm::vec3 p, int32_t rounds = 2) const;
 
         [[nodiscard]] Weights weights(const glm::vec3 &p) const;
 

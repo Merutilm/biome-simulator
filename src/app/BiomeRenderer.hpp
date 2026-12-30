@@ -82,8 +82,8 @@ namespace merutilm::biome {
     /** GPU time per stage of the frame (timestamp queries), ms. */
     struct FrameTimings {
         static constexpr uint32_t STAGES = 8;
-        static constexpr const char *NAMES[STAGES] = {"TLAS·풀 컬링", "GI 프로브", "씬 (래스터·셰이딩)",
-                                                      "빛줄기·구름", "TAA", "블룸·노출", "합성 (DOF·톤맵)", "UI"};
+        static constexpr TextKey NAMES[STAGES] = {TextKey::STAGE_CULLING, TextKey::STAGE_GI,    TextKey::STAGE_SCENE,     TextKey::STAGE_SHAFTS,
+                                                  TextKey::STAGE_TAA,     TextKey::STAGE_BLOOM, TextKey::STAGE_COMPOSITE, TextKey::STAGE_UI};
         double stageMs[STAGES] = {};
         double sceneMs = 0;   // scene raster + shading
         double presentMs = 0; // everything after the scene up to the swapchain pass

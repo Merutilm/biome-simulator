@@ -1,9 +1,11 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
 #include <array>
+#include <cstdint>
 #include <glm/glm.hpp>
 #include "MammalPlan.hpp"
 
@@ -82,9 +84,9 @@ namespace merutilm::biome {
             std::array<float, 5> lengths = {};
 
             // of joints; the bones from first up to solved are bent, the ones after them hang on the foot
-            int count = 0;
-            int first = 0;
-            int solved = 0;
+            int32_t count = 0;
+            int32_t first = 0;
+            int32_t solved = 0;
 
             // m, from the first joint to the heel, still a little bent
             float longest = 0;

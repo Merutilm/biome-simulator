@@ -1,11 +1,13 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "MammalMeshes.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <future>
 #include <stdexcept>
@@ -49,18 +51,18 @@ namespace merutilm::biome {
         }
 
         /** The bones of each point of a skin, evened out over its neighbours so that it bends without folds. */
-        std::vector<FleshField::Weights> bonesOf(const FleshField &field, const SkinMesh &skin, const int rounds) {
+        std::vector<FleshField::Weights> bonesOf(const FleshField &field, const SkinMesh &skin, const int32_t rounds) {
             using Shares = std::array<float, BONES>;
             std::vector<Shares> all(skin.points.size(), Shares{});
             for (size_t i = 0; i < all.size(); ++i) {
                 const FleshField::Weights weights = field.weights(skin.points[i]);
                 for (size_t k = 0; k < 4; ++k) all[i][weights.bones[k]] += weights.shares[k];
             }
-            for (int round = 0; round < rounds; ++round) {
+            for (int32_t round = 0; round < rounds; ++round) {
                 std::vector<Shares> sums = all;
                 std::vector<float> counts(all.size(), 1.0f);
                 for (const glm::uvec3 &face: skin.triangles) {
-                    for (int k = 0; k < 3; ++k) {
+                    for (int32_t k = 0; k < 3; ++k) {
                         const uint32_t a = face[k], b = face[(k + 1) % 3];
                         for (size_t bone = 0; bone < BONES; ++bone) sums[a][bone] += all[b][bone];
                         counts[a] += 1.0f;
@@ -91,9 +93,9 @@ namespace merutilm::biome {
             }
 
             /** Two triangles for each square of a net of rows and columns that begins at a vertex. */
-            void weave(const uint32_t first, const int rows, const int columns, const bool turned = false) {
-                for (int i = 0; i + 1 < rows; ++i) {
-                    for (int k = 0; k + 1 < columns; ++k) {
+            void weave(const uint32_t first, const int32_t rows, const int32_t columns, const bool turned = false) {
+                for (int32_t i = 0; i + 1 < rows; ++i) {
+                    for (int32_t k = 0; k + 1 < columns; ++k) {
                         const uint32_t a = first + static_cast<uint32_t>(i * columns + k), b = a + 1, c = a + static_cast<uint32_t>(columns), d = c + 1;
                         if (turned) body.indices.insert(body.indices.end(), {a, b, d, a, d, c});
                         else body.indices.insert(body.indices.end(), {a, d, b, a, c, d});
@@ -102,13 +104,13 @@ namespace merutilm::biome {
             }
 
             void addSpike(const SpikePlan &spike, const float side) {
-                constexpr std::array<int, MammalMeshes::DETAILS> SIDES = {9, 6, 4, 3}, STEPS = {7, 4, 2, 1};
-                const int sides = SIDES[detail] * (spike.flatEnd ? 2 : 1);
-                const auto last = static_cast<int>(spike.line.size()) - 1;
-                const int steps = spike.rings > 0 && detail == 0 ? std::max(spike.rings * 4 / last, STEPS[detail]) : STEPS[detail];
+                constexpr std::array<int32_t, MammalMeshes::DETAILS> SIDES = {9, 6, 4, 3}, STEPS = {7, 4, 2, 1};
+                const int32_t sides = SIDES[detail] * (spike.flatEnd ? 2 : 1);
+                const auto last = static_cast<int32_t>(spike.line.size()) - 1;
+                const int32_t steps = spike.rings > 0 && detail == 0 ? std::max(spike.rings * 4 / last, STEPS[detail]) : STEPS[detail];
                 const auto at = [&](const float along) {
-                    const int i = std::clamp(static_cast<int>(along), 0, last - 1);
-                    const auto node = [&](const int k) { return spike.line[std::clamp(k, 0, last)] * glm::vec3(side, 1.0f, 1.0f); };
+                    const int32_t i = std::clamp(static_cast<int32_t>(along), 0, last - 1);
+                    const auto node = [&](const int32_t k) { return spike.line[std::clamp(k, 0, last)] * glm::vec3(side, 1.0f, 1.0f); };
                     const glm::vec3 a = node(i - 1), b = node(i), c = node(i + 1), d = node(i + 2);
                     const float u = along - static_cast<float>(i);
                     return 0.5f * (2.0f * b + (c - a) * u + (2.0f * a - 5.0f * b + 4.0f * c - d) * u * u + (3.0f * b - a - 3.0f * c + d) * u * u * u);
@@ -117,10 +119,10 @@ namespace merutilm::biome {
                 const uint32_t flags = spike.wearer == SpikePlan::Wearer::MALES ? MALES_ONLY : spike.wearer == SpikePlan::Wearer::FEMALES ? FEMALES_ONLY : 0u;
                 const Bone bone = side > 0.0f ? spike.bone : mirroredBone(spike.bone);
                 // the last rows close it, round or flat
-                const int caps = detail < 2 ? 3 : 1, rows = last * steps + 1 + caps;
+                const int32_t caps = detail < 2 ? 3 : 1, rows = last * steps + 1 + caps;
                 glm::vec3 across = {side, 0.0f, 0.0f};
-                for (int i = 0; i < rows; ++i) {
-                    const int cap = std::max(i - last * steps, 0);
+                for (int32_t i = 0; i < rows; ++i) {
+                    const int32_t cap = std::max(i - last * steps, 0);
                     const float along = static_cast<float>(i - cap) / static_cast<float>(steps), share = along / static_cast<float>(last);
                     const glm::vec3 way = glm::normalize(at(std::min(along + 0.05f, static_cast<float>(last))) - at(std::max(along - 0.05f, 0.0f)));
 
@@ -133,7 +135,7 @@ namespace merutilm::biome {
                     const float beyond = spike.flatEnd ? 0.0f : spike.thin * std::sin(closes);
                     const float thick = glm::mix(spike.thick, spike.thin, share) * swell * point;
                     const glm::vec3 colour = glm::mix(spike.colour, spike.tip, share * share) * (1.0f + 1.5f * (swell - 1.0f));
-                    for (int k = 0; k <= sides; ++k) {
+                    for (int32_t k = 0; k <= sides; ++k) {
                         const float a = TWO_PI * static_cast<float>(k) / static_cast<float>(sides);
                         const glm::vec3 out = across * std::cos(a) * spike.flat + up * std::sin(a);
                         const glm::vec3 around = glm::normalize(across * std::cos(a) + up * std::sin(a) * spike.flat);
@@ -159,18 +161,18 @@ namespace merutilm::biome {
                 const float length = glm::length(way);
                 const glm::vec3 up = way / length;
                 const glm::vec3 open = glm::normalize(ear.open * turned - up * glm::dot(ear.open * turned, up)), across = glm::cross(up, open);
-                constexpr std::array<int, MammalMeshes::DETAILS> ROWS = {15, 9, 5, 3}, COLUMNS = {9, 5, 5, 3};
-                const int rows = ROWS[detail], columns = COLUMNS[detail];
+                constexpr std::array<int32_t, MammalMeshes::DETAILS> ROWS = {15, 9, 5, 3}, COLUMNS = {9, 5, 5, 3};
+                const int32_t rows = ROWS[detail], columns = COLUMNS[detail];
                 const Bone bone = side > 0.0f ? Bone::EAR_LEFT : Bone::EAR_RIGHT;
                 for (const bool inner: {false, true}) {
                     const auto first = static_cast<uint32_t>(body.vertices.size());
-                    for (int i = 0; i < rows; ++i) {
+                    for (int32_t i = 0; i < rows; ++i) {
                         const float u = std::sin(0.25f * TWO_PI * static_cast<float>(i) / static_cast<float>(rows - 1));
 
                         // narrow at the root, widest below the middle, pointed
                         const float wide = ear.wide * (0.24f + 0.76f * std::sin(0.5f * TWO_PI * std::min(0.12f + 0.88f * std::pow(u, 0.85f), 1.0f))) * glm::mix(std::pow(1.0f - u * u * u, 0.6f), std::sqrt(1.0f - std::pow(std::max(u - 0.4f, 0.0f) / 0.6f, 2.0f)), ear.round) + 0.0006f;
                         const float curl = glm::mix(1.9f, 0.45f, glm::smoothstep(0.0f, 0.75f, u));
-                        for (int k = 0; k < columns; ++k) {
+                        for (int32_t k = 0; k < columns; ++k) {
                             const float v = 2.0f * static_cast<float>(k) / static_cast<float>(columns - 1) - 1.0f, a = v * curl;
                             const float round = wide / std::max(std::sin(std::min(curl, 1.5708f)), 0.3f);
                             const glm::vec3 out = across * std::sin(a) - open * std::cos(a);
@@ -186,28 +188,28 @@ namespace merutilm::biome {
             /** The big thin ear of an elephant. */
             void addSheet(const float side) {
                 const std::vector<glm::vec3> &outline = plan.ear.outline;
-                const auto count = static_cast<int>(outline.size());
+                const auto count = static_cast<int32_t>(outline.size());
 
                 // the last two nodes lie at the root
                 const auto curve = [&](const float along, const bool root) {
-                    const auto node = [&](int k) {
+                    const auto node = [&](int32_t k) {
                         if (root) return outline[k <= 0 ? 0 : k == 1 ? count - 1 : count - 2];
                         return outline[std::clamp(k, 0, count - 2)];
                     };
-                    const int last = root ? 2 : count - 2;
+                    const int32_t last = root ? 2 : count - 2;
                     const float t = along * static_cast<float>(last);
-                    const int i = std::clamp(static_cast<int>(t), 0, last - 1);
+                    const int32_t i = std::clamp(static_cast<int32_t>(t), 0, last - 1);
                     const glm::vec3 a = node(i - 1), b = node(i), c = node(i + 1), d = node(i + 2);
                     const float u = t - static_cast<float>(i);
                     return 0.5f * (2.0f * b + (c - a) * u + (2.0f * a - 5.0f * b + 4.0f * c - d) * u * u + (3.0f * b - a - 3.0f * c + d) * u * u * u);
                 };
-                constexpr std::array<int, MammalMeshes::DETAILS> ROWS = {19, 11, 6, 4}, COLUMNS = {12, 7, 4, 3};
-                const int rows = ROWS[detail], columns = COLUMNS[detail];
+                constexpr std::array<int32_t, MammalMeshes::DETAILS> ROWS = {19, 11, 6, 4}, COLUMNS = {12, 7, 4, 3};
+                const int32_t rows = ROWS[detail], columns = COLUMNS[detail];
                 std::vector<glm::vec3> net(static_cast<size_t>(rows * columns));
-                const auto of = [&](const int i, const int k) -> glm::vec3 & { return net[static_cast<size_t>(std::clamp(i, 0, rows - 1) * columns + std::clamp(k, 0, columns - 1))]; };
+                const auto of = [&](const int32_t i, const int32_t k) -> glm::vec3 & { return net[static_cast<size_t>(std::clamp(i, 0, rows - 1) * columns + std::clamp(k, 0, columns - 1))]; };
                 std::vector<float> least(net.size());
-                for (int i = 0; i < rows; ++i) {
-                    for (int k = 0; k < columns; ++k) {
+                for (int32_t i = 0; i < rows; ++i) {
+                    for (int32_t k = 0; k < columns; ++k) {
                         const float u = static_cast<float>(i) / static_cast<float>(rows - 1), v = static_cast<float>(k) / static_cast<float>(columns - 1);
                         const glm::vec3 root = curve(u, true), rim = curve(u, false);
                         glm::vec3 p = glm::mix(root, rim, v);
@@ -218,15 +220,15 @@ namespace merutilm::biome {
 
                         // it lies on the shoulder, never in it
                         const float free = 0.085f * std::min(4.0f * v, 1.0f) - 0.045f;
-                        for (int step = 0; step < 12; ++step) p.x += std::max(free - field.distance(p), 0.0f);
+                        for (int32_t step = 0; step < 12; ++step) p.x += std::max(free - field.distance(p), 0.0f);
                         of(i, k) = p;
                         least[static_cast<size_t>(i * columns + k)] = p.x;
                     }
                 }
-                for (int round = 0; round < 12; ++round) {
+                for (int32_t round = 0; round < 12; ++round) {
                     const std::vector<glm::vec3> before = net;
-                    for (int i = 0; i < rows; ++i) {
-                        for (int k = 1; k + 1 < columns; ++k) {
+                    for (int32_t i = 0; i < rows; ++i) {
+                        for (int32_t k = 1; k + 1 < columns; ++k) {
                             const size_t own = static_cast<size_t>(i * columns + k), row = static_cast<size_t>(columns);
                             const float beside = i > 0 && i + 1 < rows ? 0.25f * (before[own - row].x + before[own + row].x + before[own - 1].x + before[own + 1].x) : 0.5f * (before[own - 1].x + before[own + 1].x);
                             net[own].x = std::max(beside, least[own]);
@@ -236,8 +238,8 @@ namespace merutilm::biome {
                 const glm::vec3 turned = {side, 1.0f, 1.0f};
                 for (const bool inner: {false, true}) {
                     const auto first = static_cast<uint32_t>(body.vertices.size());
-                    for (int i = 0; i < rows; ++i) {
-                        for (int k = 0; k < columns; ++k) {
+                    for (int32_t i = 0; i < rows; ++i) {
+                        for (int32_t k = 0; k < columns; ++k) {
                             glm::vec3 out = glm::cross(of(i + 1, k) - of(i - 1, k), of(i, k + 1) - of(i, k - 1));
                             out = glm::length(out) > 1e-8f ? glm::normalize(out) : glm::vec3(1.0f, 0.0f, 0.0f);
                             if (out.x < 0.0f) out = -out;
@@ -251,12 +253,12 @@ namespace merutilm::biome {
 
             /** The dark line between the lips, from its corner to the front. */
             void addMouth(const float side) {
-                const int steps = detail == 0 ? 14 : 7;
+                const int32_t steps = detail == 0 ? 14 : 7;
                 const float size = plan.head.back().high;
                 const Flesh::Node &tip = plan.head.back();
                 const glm::vec3 whole = tip.at - plan.poll, way = glm::normalize(whole), down = glm::normalize(glm::vec3(0.0f, -way.z, way.y));
                 const auto first = static_cast<uint32_t>(body.vertices.size());
-                for (int i = 0; i <= steps; ++i) {
+                for (int32_t i = 0; i <= steps; ++i) {
                     const float share = static_cast<float>(i) / static_cast<float>(steps), along = glm::mix(plan.mouth, 1.0f, share);
 
                     // around the front
@@ -272,11 +274,11 @@ namespace merutilm::biome {
             /** An eye or a nostril; it moves with the skin around it. iris: around a dark pupil that looks along sight; lid: only the upper part, of the colour of the skin */
             void addBall(const glm::vec3 &middle, const float size, const glm::vec3 &colour, const glm::vec3 &sight = {}, const bool lid = false) {
                 const MammalVertex skin = *std::ranges::min_element(body.vertices.begin(), body.vertices.begin() + skinPoints, {}, [&](const MammalVertex &v) { return glm::distance(v.position, middle); });
-                const int rows = detail == 0 ? 8 : 5, columns = detail == 0 ? 11 : 7;
+                const int32_t rows = detail == 0 ? 8 : 5, columns = detail == 0 ? 11 : 7;
                 const auto first = static_cast<uint32_t>(body.vertices.size());
-                for (int i = 0; i < rows; ++i) {
+                for (int32_t i = 0; i < rows; ++i) {
                     const float a = (lid ? 0.15f : 0.5f) * TWO_PI * static_cast<float>(i) / static_cast<float>(rows - 1);
-                    for (int k = 0; k < columns; ++k) {
+                    for (int32_t k = 0; k < columns; ++k) {
                         const float b = TWO_PI * static_cast<float>(k) / static_cast<float>(columns - 1);
                         const glm::vec3 out = {std::sin(a) * std::cos(b), std::cos(a), std::sin(a) * std::sin(b)};
 
@@ -338,15 +340,15 @@ namespace merutilm::biome {
 
         for (const bool hind: {false, true}) {
             const LegPlan &leg = hind ? plan.hind : plan.fore;
-            const auto count = static_cast<int>(leg.joints.size());
+            const auto count = static_cast<int32_t>(leg.joints.size());
             Flesh strand = {.nodes = {}, .blend = 0.055f * size};
 
             // the shoulder and the thigh melt into the trunk
             Flesh root = {.nodes = {}, .blend = (hind ? 0.11f : 0.17f) * size};
             const Bone first = hind ? Bone::FEMUR : Bone::SCAPULA;
-            for (int i = 0; i + 1 < count; ++i) {
+            for (int32_t i = 0; i + 1 < count; ++i) {
                 const LegPlan::Joint &joint = leg.joints[i];
-                const auto own = static_cast<Bone>(static_cast<int>(first) + i);
+                const auto own = static_cast<Bone>(static_cast<int32_t>(first) + i);
                 if (i <= 1) root.nodes.push_back({joint.at, joint.wide, joint.high, own});
                 if (i > 0) strand.nodes.push_back({joint.at, joint.wide, joint.high, own});
                 if (joint.middle.x > 0.0f) strand.nodes.push_back({0.5f * (joint.at + leg.joints[i + 1].at), joint.middle.x, joint.middle.y, own});
@@ -364,7 +366,7 @@ namespace merutilm::biome {
                 out.push_back({{{ankle.at, ankle.wide, ankle.high, bone}, {{toe.at.x, 0.02f * size, middle}, wide, 0.5f * long_, bone}, {{toe.at.x, -0.05f * size, middle}, wide, 0.5f * long_, bone}}, 0.04f * size});
                 continue;
             }
-            for (int k = 0; k < plan.toes; ++k) {
+            for (int32_t k = 0; k < plan.toes; ++k) {
                 const float side = plan.toes == 1 ? 0.0f : 2.0f * static_cast<float>(k) / static_cast<float>(plan.toes - 1) - 1.0f;
                 const float own = plan.toes == 2 ? 0.50f * wide : 0.34f * wide, x = side * (wide - own);
                 const float high = plan.toeHigh * (plan.toes == 2 ? 0.34f : 0.24f) * long_;
@@ -406,7 +408,7 @@ namespace merutilm::biome {
         for (size_t detail = 0; detail < DETAILS; ++detail) {
             skin = skin.simplified(TRIANGLES[detail]);
             Body &body = bodies[detail];
-            constexpr std::array<int, DETAILS> ROUNDS = {15, 7, 3, 1};
+            constexpr std::array<int32_t, DETAILS> ROUNDS = {15, 7, 3, 1};
             const std::vector<FleshField::Weights> bones = bonesOf(field, skin, ROUNDS[detail]);
             for (size_t i = 0; i < skin.points.size(); ++i) {
                 const glm::vec3 at = field.onSkin(skin.points[i]), normal = field.normal(at);

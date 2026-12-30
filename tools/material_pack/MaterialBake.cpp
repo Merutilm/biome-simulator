@@ -2,6 +2,7 @@
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "MaterialBake.hpp"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 
 #include <glm/glm.hpp>
@@ -33,14 +35,14 @@ namespace merutilm::biome {
 
         float hashFloat(uint32_t x, uint32_t y, uint32_t seed) { return static_cast<float>(hash3(x, y, seed) >> 8) / 16777216.0f; }
 
-        int wrap(const int i, const int period) { return ((i % period) + period) % period; }
+        int32_t wrap(const int32_t i, const int32_t period) { return ((i % period) + period) % period; }
 
         /** Gradient noise, period `period` lattice cells across the unit square; result about [-1, 1]. */
-        float gnoise(const float u, const float v, const int period, const uint32_t seed) {
+        float gnoise(const float u, const float v, const int32_t period, const uint32_t seed) {
             const float x = u * static_cast<float>(period), y = v * static_cast<float>(period);
-            const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
+            const int32_t ix = static_cast<int32_t>(std::floor(x)), iy = static_cast<int32_t>(std::floor(y));
             const float fx = x - static_cast<float>(ix), fy = y - static_cast<float>(iy);
-            const auto grad = [&](const int cx, const int cy, const float dx, const float dy) {
+            const auto grad = [&](const int32_t cx, const int32_t cy, const float dx, const float dy) {
                 const float a = hashFloat(wrap(cx, period), wrap(cy, period), seed) * 2.0f * PI;
                 return std::cos(a) * dx + std::sin(a) * dy;
             };
@@ -51,11 +53,11 @@ namespace merutilm::biome {
         }
 
         /** Anisotropic variant: separate lattice periods along u and v (still tileable). */
-        float gnoise2(const float u, const float v, const int px, const int py, const uint32_t seed) {
+        float gnoise2(const float u, const float v, const int32_t px, const int32_t py, const uint32_t seed) {
             const float x = u * static_cast<float>(px), y = v * static_cast<float>(py);
-            const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
+            const int32_t ix = static_cast<int32_t>(std::floor(x)), iy = static_cast<int32_t>(std::floor(y));
             const float fx = x - static_cast<float>(ix), fy = y - static_cast<float>(iy);
-            const auto grad = [&](const int cx, const int cy, const float dx, const float dy) {
+            const auto grad = [&](const int32_t cx, const int32_t cy, const float dx, const float dy) {
                 const float a = hashFloat(wrap(cx, px), wrap(cy, py), seed) * 2.0f * PI;
                 return std::cos(a) * dx + std::sin(a) * dy;
             };
@@ -65,11 +67,11 @@ namespace merutilm::biome {
             return 1.41f * (n00 + (n10 - n00) * sx + (n01 - n00) * sy + (n00 - n10 - n01 + n11) * sx * sy);
         }
 
-        float fbm(const float u, const float v, const int period, const int octaves, const uint32_t seed,
+        float fbm(const float u, const float v, const int32_t period, const int32_t octaves, const uint32_t seed,
                   const float gain = 0.5f) {
             float sum = 0, amp = 1, norm = 0;
-            int p = period;
-            for (int o = 0; o < octaves; ++o) {
+            int32_t p = period;
+            for (int32_t o = 0; o < octaves; ++o) {
                 sum += amp * gnoise(u, v, p, seed + o * 17u);
                 norm += amp;
                 amp *= gain;
@@ -84,13 +86,13 @@ namespace merutilm::biome {
         };
 
         /** Worley noise (tileable), distances in cell units. */
-        Cell worley(const float u, const float v, const int period, const uint32_t seed) {
+        Cell worley(const float u, const float v, const int32_t period, const uint32_t seed) {
             const float x = u * static_cast<float>(period), y = v * static_cast<float>(period);
-            const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
+            const int32_t ix = static_cast<int32_t>(std::floor(x)), iy = static_cast<int32_t>(std::floor(y));
             Cell c{9, 9, 0};
-            for (int dy = -1; dy <= 1; ++dy) {
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const int cx = wrap(ix + dx, period), cy = wrap(iy + dy, period);
+            for (int32_t dy = -1; dy <= 1; ++dy) {
+                for (int32_t dx = -1; dx <= 1; ++dx) {
+                    const int32_t cx = wrap(ix + dx, period), cy = wrap(iy + dy, period);
                     const float px = static_cast<float>(ix + dx) + hashFloat(cx, cy, seed);
                     const float py = static_cast<float>(iy + dy) + hashFloat(cx, cy, seed + 1);
                     const float d = std::hypot(px - x, py - y);
@@ -126,17 +128,17 @@ namespace merutilm::biome {
         // ---------------- layer canvas ----------------
 
         struct Canvas {
-            int size;
+            int32_t size;
             bool tile;
             std::vector<glm::vec3> albedo;
             std::vector<float> height, rough, ao, alpha;
             std::vector<glm::vec2> normalExtra; // tangent normal offsets from shapes (leaf folds)
 
-            Canvas(const int s, const bool tiling) :
+            Canvas(const int32_t s, const bool tiling) :
                 size(s), tile(tiling), albedo(s * s, glm::vec3(0)), height(s * s, 0), rough(s * s, 0.9f), ao(s * s, 1),
                 alpha(s * s, 1), normalExtra(s * s, glm::vec2(0)) {}
 
-            [[nodiscard]] int index(int x, int y) const {
+            [[nodiscard]] int32_t index(int32_t x, int32_t y) const {
                 if (tile) return wrap(y, size) * size + wrap(x, size);
                 x = std::clamp(x, 0, size - 1);
                 y = std::clamp(y, 0, size - 1);
@@ -145,8 +147,8 @@ namespace merutilm::biome {
 
             template<typename F>
             void forEach(F &&f) {
-                for (int y = 0; y < size; ++y) {
-                    for (int x = 0; x < size; ++x) {
+                for (int32_t y = 0; y < size; ++y) {
+                    for (int32_t x = 0; x < size; ++x) {
                         f(y * size + x, (static_cast<float>(x) + 0.5f) / static_cast<float>(size),
                           (static_cast<float>(y) + 0.5f) / static_cast<float>(size));
                     }
@@ -168,10 +170,10 @@ namespace merutilm::biome {
                     hi = glm::max(hi, c);
                 }
                 const float fs = static_cast<float>(size);
-                const int x0 = static_cast<int>(std::floor(lo.x * fs)) - 1, x1 = static_cast<int>(std::ceil(hi.x * fs)) + 1;
-                const int y0 = static_cast<int>(std::floor(lo.y * fs)) - 1, y1 = static_cast<int>(std::ceil(hi.y * fs)) + 1;
-                for (int y = y0; y <= y1; ++y) {
-                    for (int x = x0; x <= x1; ++x) {
+                const int32_t x0 = static_cast<int32_t>(std::floor(lo.x * fs)) - 1, x1 = static_cast<int32_t>(std::ceil(hi.x * fs)) + 1;
+                const int32_t y0 = static_cast<int32_t>(std::floor(lo.y * fs)) - 1, y1 = static_cast<int32_t>(std::ceil(hi.y * fs)) + 1;
+                for (int32_t y = y0; y <= y1; ++y) {
+                    for (int32_t x = x0; x <= x1; ++x) {
                         if (!tile && (x < 0 || y < 0 || x >= size || y >= size)) continue;
                         const glm::vec2 q = (glm::vec2(static_cast<float>(x), static_cast<float>(y)) + 0.5f) / fs - origin;
                         const float s = glm::dot(q, dir), t = glm::dot(q, across);
@@ -193,7 +195,7 @@ namespace merutilm::biome {
         void drawLeaf(Canvas &c, const glm::vec2 base, const glm::vec2 dir, const float length, const LeafStyle &style,
                       const glm::vec3 color, const float layerHeight, const float curl, const bool writeAlpha) {
             const float halfWidth = length * style.widthRatio;
-            c.stamp(base, dir, length, halfWidth, [&](const int i, const float s, const float t) {
+            c.stamp(base, dir, length, halfWidth, [&](const int32_t i, const float s, const float t) {
                 const float sn = s / length;
                 // ovate outline: widest at ~40 %, pointed tip
                 const float outline = halfWidth * std::pow(std::sin(PI * std::pow(sn, 0.8f)), style.tipPointiness) *
@@ -226,7 +228,7 @@ namespace merutilm::biome {
             const glm::vec2 d = b - a;
             const float len = glm::length(d);
             if (len < 1e-6f) return;
-            c.stamp(a, d / len, len, width, [&](const int i, float, const float t) {
+            c.stamp(a, d / len, len, width, [&](const int32_t i, float, const float t) {
                 const float k = 1.0f - std::abs(t) / width;
                 if (height * k + 0.0001f < c.height[i] && c.alpha[i] > 0.5f) return;
                 c.albedo[i] = color * (0.85f + 0.15f * k);
@@ -240,17 +242,17 @@ namespace merutilm::biome {
 
         // ---------------- layers ----------------
 
-        void stampPebbles(Canvas &c, const int count, const float minR, const float maxR, const uint32_t seed,
+        void stampPebbles(Canvas &c, const int32_t count, const float minR, const float maxR, const uint32_t seed,
                           const glm::vec3 tintA, const glm::vec3 tintB, const float lift) {
             Rng rng{seed};
-            for (int k = 0; k < count; ++k) {
+            for (int32_t k = 0; k < count; ++k) {
                 const glm::vec2 centre(rng.next(), rng.next());
                 const float r = rng.range(minR, maxR);
                 const float elong = rng.range(0.6f, 1.0f);
                 const float a = rng.range(0, 2 * PI);
                 const glm::vec2 dir(std::cos(a), std::sin(a));
                 const glm::vec3 col = mix3(tintA, tintB, rng.next()) * rng.range(0.8f, 1.15f);
-                c.stamp(centre - dir * r, dir, 2 * r, r * elong, [&](const int i, const float s, const float t) {
+                c.stamp(centre - dir * r, dir, 2 * r, r * elong, [&](const int32_t i, const float s, const float t) {
                     const float x = (s - r) / r, y = t / (r * elong);
                     const float d2 = x * x + y * y;
                     if (d2 > 1) return;
@@ -266,7 +268,7 @@ namespace merutilm::biome {
 
         /** Salt crust: plates of about half a metre with pressed-up rims. */
         void bakeSalt(Canvas &c) {
-            c.forEach([&](const int i, const float u, const float v) {
+            c.forEach([&](const int32_t i, const float u, const float v) {
                 const Cell plate = worley(u + 0.05f * fbm(u, v, 5, 3, 91u), v + 0.05f * fbm(u, v, 5, 3, 92u), 5, 93u);
                 const float edge = plate.f2 - plate.f1;
                 const float rim = 1.0f - smooth(0.0f, 0.09f, edge);
@@ -280,7 +282,7 @@ namespace merutilm::biome {
 
         /** Cushions of moss: fine stems, higher in the middle of each cushion. */
         void bakeMoss(Canvas &c) {
-            c.forEach([&](const int i, const float u, const float v) {
+            c.forEach([&](const int32_t i, const float u, const float v) {
                 const Cell cushion = worley(u + 0.04f * fbm(u, v, 6, 3, 111u), v + 0.04f * fbm(u, v, 6, 3, 112u), 7, 113u);
                 const float dome = 1.0f - smooth(0.0f, 0.9f, cushion.f1);
                 const float stems = 0.5f + 0.5f * gnoise(u, v, 110, 114u);
@@ -294,7 +296,7 @@ namespace merutilm::biome {
         }
 
         void bakeBark(Canvas &c) {
-            c.forEach([&](const int i, const float u, const float v) {
+            c.forEach([&](const int32_t i, const float u, const float v) {
                 // u: around the trunk, v: up. Corky ridges between vertical fissures (anisotropic noise, warped)
                 const float warp = gnoise2(u, v, 4, 2, 71u) * 0.06f;
                 const float a = gnoise2(u + warp, v, 10, 2, 72u);
@@ -321,7 +323,7 @@ namespace merutilm::biome {
          * repetition of the tile, birchScar (vegetation.frag) draws them.
          */
         void bakeBirchBark(Canvas &c) {
-            c.forEach([&](const int i, const float u, const float v) {
+            c.forEach([&](const int32_t i, const float u, const float v) {
                 const float waver = v + 0.004f * gnoise2(u, v, 5, 10, 131u);
                 const float bands = 0.6f * gnoise2(u, waver, 3, 40, 132u) + 0.4f * gnoise2(u, waver, 6, 130, 133u);
                 const float grain = gnoise2(u, waver, 24, 260, 134u);
@@ -338,7 +340,7 @@ namespace merutilm::biome {
                 c.rough[i] = 0.62f + 0.12f * bare;
             });
             Rng rng{138u};
-            for (int k = 0; k < 520; ++k) {
+            for (int32_t k = 0; k < 520; ++k) {
                 const glm::vec2 at(rng.next(), rng.next());
 
                 // many short ones, few long ones; v covers twice the length of u
@@ -346,7 +348,7 @@ namespace merutilm::biome {
                 const float length = 0.010f + 0.055f * size * size * size;
                 const float width = rng.range(0.0009f, 0.0019f) * (0.7f + 0.8f * size);
                 const float dark = rng.range(0.55f, 0.95f);
-                c.stamp(at, glm::vec2(1, 0), length, 2.0f * width, [&](const int i, const float s, const float t) {
+                c.stamp(at, glm::vec2(1, 0), length, 2.0f * width, [&](const int32_t i, const float s, const float t) {
                     const float x = 2.0f * s / length - 1.0f;
                     const float reach = width * std::sqrt(std::max(1.0f - x * x, 0.0f)) * (0.85f + 0.45f * gnoise(at.x + s, at.y + t * 0.3f, 90, 139u));
                     const float inside = 1.0f - smooth(0.6f * reach, 1.3f * reach + 1e-5f, std::abs(t));
@@ -358,7 +360,7 @@ namespace merutilm::biome {
         }
 
         void bakeLeafCard(Canvas &c, const uint32_t kind) {
-            for (int i = 0; i < c.size * c.size; ++i) {
+            for (int32_t i = 0; i < c.size * c.size; ++i) {
                 c.alpha[i] = 0;
                 c.height[i] = 0;
                 c.rough[i] = 0.6f;
@@ -366,19 +368,19 @@ namespace merutilm::biome {
             Rng rng{80u + kind};
             const glm::vec3 base(0.16f, 0.28f, 0.08f);
             // twig: from the card's base (v = 0) toward its tip, gently curved
-            const int twigPoints = 12;
+            const int32_t twigPoints = 12;
             std::vector<glm::vec2> twig;
-            for (int k = 0; k <= twigPoints; ++k) {
+            for (int32_t k = 0; k <= twigPoints; ++k) {
                 const float t = static_cast<float>(k) / twigPoints;
                 twig.emplace_back(0.5f + 0.05f * std::sin(t * 3.0f), 0.02f + t * (kind == 2 ? 0.9f : 0.72f));
             }
-            for (int k = 0; k < twigPoints; ++k) {
+            for (int32_t k = 0; k < twigPoints; ++k) {
                 drawLine(c, twig[k], twig[k + 1], kind == 2 ? 0.006f : 0.008f * (1.0f - 0.5f * k / twigPoints),
                          glm::vec3(0.22f, 0.17f, 0.12f), 0.3f, 0.85f);
             }
             const auto twigAt = [&](const float t) {
                 const float f = t * twigPoints;
-                const int k = std::min(static_cast<int>(f), twigPoints - 1);
+                const int32_t k = std::min(static_cast<int32_t>(f), twigPoints - 1);
                 return twig[k] + (twig[k + 1] - twig[k]) * (f - static_cast<float>(k));
             };
             if (kind == 0) {
@@ -390,9 +392,9 @@ namespace merutilm::biome {
                     drawLeaf(c, at, glm::vec2(std::cos(angle), std::sin(angle)), length,
                              LeafStyle{rng.range(0.29f, 0.36f), 0.9f, 6}, col, level, 0.10f, true);
                 };
-                static constexpr int SHOOTS = 10;
+                static constexpr int32_t SHOOTS = 10;
                 leafOn(twigAt(1.0f), PI * 0.5f + rng.range(-0.3f, 0.3f), 0.13f, 1.0f);
-                for (int k = SHOOTS - 1; k >= 0; --k) {
+                for (int32_t k = SHOOTS - 1; k >= 0; --k) {
                     const float t = 0.06f + 0.92f * static_cast<float>(k) / SHOOTS;
                     const float side = k % 2 ? 1.0f : -1.0f;
                     const float ang = PI * 0.5f - side * rng.range(0.65f, 1.15f) * (1.0f - 0.35f * t);
@@ -401,23 +403,23 @@ namespace merutilm::biome {
                     const glm::vec2 along(std::cos(ang), std::sin(ang));
                     const float level = 0.35f + 0.05f * static_cast<float>(k);
                     drawLine(c, a, a + along * length, 0.0035f, glm::vec3(0.23f, 0.18f, 0.12f), 0.3f, 0.85f);
-                    static constexpr int LEAVES = 7;
+                    static constexpr int32_t LEAVES = 7;
                     leafOn(a + along * length, ang + rng.range(-0.3f, 0.3f), rng.range(0.10f, 0.13f), level + 0.04f);
-                    for (int l = LEAVES - 1; l >= 0; --l) {
+                    for (int32_t l = LEAVES - 1; l >= 0; --l) {
                         const float s = 0.12f + 0.86f * static_cast<float>(l) / LEAVES;
                         const float turn = (l % 2 ? 1.0f : -1.0f) * rng.range(0.55f, 1.15f);
                         leafOn(a + along * (length * s), ang + turn, rng.range(0.085f, 0.125f), level + 0.004f * static_cast<float>(l));
                     }
                 }
             } else if (kind == 1) { // small round leaves on short side shoots
-                for (int k = 0; k < 9; ++k) {
+                for (int32_t k = 0; k < 9; ++k) {
                     const float t = 0.1f + 0.85f * static_cast<float>(k) / 9;
                     const float side = k % 2 ? 1.0f : -1.0f;
                     const float ang = PI * 0.5f - side * rng.range(0.6f, 1.1f);
                     const glm::vec2 a = twigAt(t);
                     const glm::vec2 b = a + glm::vec2(std::cos(ang), std::sin(ang)) * rng.range(0.15f, 0.28f);
                     drawLine(c, a, b, 0.003f, glm::vec3(0.24f, 0.19f, 0.13f), 0.35f, 0.85f);
-                    for (int l = 0; l < 5; ++l) {
+                    for (int32_t l = 0; l < 5; ++l) {
                         const float s = 0.2f + 0.8f * static_cast<float>(l) / 5;
                         const float la = ang + rng.range(-0.9f, 0.9f);
                         const glm::vec3 col = base * rng.range(0.85f, 1.3f) * glm::vec3(1.1f, 1.05f, 0.9f);
@@ -426,7 +428,7 @@ namespace merutilm::biome {
                     }
                 }
             } else { // needles: dense spray along the twig
-                for (int k = 0; k < 260; ++k) {
+                for (int32_t k = 0; k < 260; ++k) {
                     const float t = rng.range(0.03f, 0.98f);
                     const float side = rng.next() < 0.5f ? 1.0f : -1.0f;
                     const float ang = PI * 0.5f - side * rng.range(0.6f, 1.2f);
@@ -439,14 +441,14 @@ namespace merutilm::biome {
             // dilate leaf colour into transparent texels so mips do not darken the rims
             glm::vec3 mean(0);
             float count = 0;
-            for (int i = 0; i < c.size * c.size; ++i) {
+            for (int32_t i = 0; i < c.size * c.size; ++i) {
                 if (c.alpha[i] > 0.5f) {
                     mean += c.albedo[i];
                     count += 1;
                 }
             }
             mean /= std::max(count, 1.0f);
-            for (int i = 0; i < c.size * c.size; ++i) {
+            for (int32_t i = 0; i < c.size * c.size; ++i) {
                 if (c.alpha[i] < 0.5f) c.albedo[i] = mean;
             }
         }
@@ -463,16 +465,16 @@ namespace merutilm::biome {
 
         void encode(const Canvas &c, const float normalStrength, std::byte *albedoOut, std::byte *surfaceOut,
                     const bool leaf) {
-            const int s = c.size;
+            const int32_t s = c.size;
             // cavity AO: height below its blurred neighbourhood
             std::vector<float> blur(s * s);
-            const int r = std::max(2, s / 128);
-            for (int y = 0; y < s; ++y) {
-                for (int x = 0; x < s; ++x) {
+            const int32_t r = std::max(2, s / 128);
+            for (int32_t y = 0; y < s; ++y) {
+                for (int32_t x = 0; x < s; ++x) {
                     float sum = 0;
-                    int n = 0;
-                    for (int dy = -r; dy <= r; dy += r) {
-                        for (int dx = -r; dx <= r; dx += r) {
+                    int32_t n = 0;
+                    for (int32_t dy = -r; dy <= r; dy += r) {
+                        for (int32_t dx = -r; dx <= r; dx += r) {
                             sum += c.height[c.index(x + dx, y + dy)];
                             ++n;
                         }
@@ -480,9 +482,9 @@ namespace merutilm::biome {
                     blur[y * s + x] = sum / static_cast<float>(n);
                 }
             }
-            for (int y = 0; y < s; ++y) {
-                for (int x = 0; x < s; ++x) {
-                    const int i = y * s + x;
+            for (int32_t y = 0; y < s; ++y) {
+                for (int32_t x = 0; x < s; ++x) {
+                    const int32_t i = y * s + x;
                     const float dx = c.height[c.index(x + 1, y)] - c.height[c.index(x - 1, y)];
                     const float dy = c.height[c.index(x, y + 1)] - c.height[c.index(x, y - 1)];
                     glm::vec3 n = glm::normalize(glm::vec3(-dx * normalStrength + c.normalExtra[i].x,
@@ -503,7 +505,7 @@ namespace merutilm::biome {
 
     void bakeMaterial(const uint32_t layer, const uint32_t size, std::byte *albedo, std::byte *surface) {
         const bool leaf = layer >= MaterialLayer::LEAF_BROAD && layer <= MaterialLayer::NEEDLES;
-        Canvas c(static_cast<int>(size), !leaf);
+        Canvas c(static_cast<int32_t>(size), !leaf);
         float strength;
         switch (layer) {
             case MaterialLayer::BARK: bakeBark(c); strength = 9.0f; break;

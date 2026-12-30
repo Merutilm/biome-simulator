@@ -8,6 +8,7 @@
 #pragma once
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <vector>
 #include <glm/glm.hpp>
 #include <vulkan-helper/engine/Engine.hpp>
@@ -56,8 +57,8 @@ namespace merutilm::biome {
 
         // texels of the map per texel of the coarse one
         static constexpr double COARSE_STEP = 8;
-        static constexpr int WIDTH = MapLayer::TILE * SIDE.x;
-        static constexpr int HEIGHT = MapLayer::TILE * (2 * SIDE.y + COARSE_SIDE.y);
+        static constexpr int32_t WIDTH = MapLayer::TILE * SIDE.x;
+        static constexpr int32_t HEIGHT = MapLayer::TILE * (2 * SIDE.y + COARSE_SIDE.y);
 
         // tiles of a frame: about 5 ms on an RTX 3050 at most, fewer while the frames take longer than SLOW_FRAME seconds
         static constexpr size_t MIN_TILES = 6, MAX_TILES = 32;

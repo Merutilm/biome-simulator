@@ -1,6 +1,7 @@
 #
 # Modified by Claude Opus 5.6 on 2026-12-28.
 # Modified by Claude Opus 5.6 on 2026-12-29.
+# Modified by Claude Opus 5.6 on 2026-12-30.
 #
 
 cmake_minimum_required(VERSION 3.28)
@@ -97,6 +98,7 @@ enable_testing()
 add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/tests/placement_tests.cpp
         ${CMAKE_SOURCE_DIR}/src/app/WeatherCycle.cpp
+        ${CMAKE_SOURCE_DIR}/src/localization/Localization.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/Drainage.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/SmokePlumes.cpp
         ${CMAKE_SOURCE_DIR}/src/app/Lightning.cpp
@@ -120,6 +122,7 @@ target_include_directories(BiomeSimTests PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include)
 target_compile_options(BiomeSimTests PRIVATE -ffp-contract=off)
+target_compile_definitions(BiomeSimTests PRIVATE BIOME_SIM_LOCALES="${CMAKE_SOURCE_DIR}/res/locale")
 # in parts, for ctest -j
 foreach(PART RANGE 3)
     add_test(NAME placement${PART} COMMAND BiomeSimTests ${PART} 4)

@@ -1,23 +1,25 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "WaterNet.hpp"
 
+#include <cstdint>
 #include <cstring>
 #include "Drainage.hpp"
 #include "Parallel.hpp"
 
 namespace merutilm::biome {
 
-    WaterNet WaterNet::assemble(const glm::ivec2 centre, const uint32_t seed, const int side) {
+    WaterNet WaterNet::assemble(const glm::ivec2 centre, const uint32_t seed, const int32_t side) {
         std::vector<const calc::WaterTile *> tiles(static_cast<size_t>(side * side));
         const glm::ivec2 first = centre - side / 2;
-        inParallel(side * side, halfWorkers(), [&](const int k) { tiles[k] = &calc::water_tile(first + glm::ivec2(k % side, k / side), seed); });
+        inParallel(side * side, halfWorkers(), [&](const int32_t k) { tiles[k] = &calc::water_tile(first + glm::ivec2(k % side, k / side), seed); });
 
         // the places of the first bin, list entry, segment and lake; the tiles lie one behind the other in the lists
-        const int binSide = side * calc::TILE_BINS;
+        const int32_t binSide = side * calc::TILE_BINS;
         size_t listed = 0, segments = 0, lakes = 0;
         for (const calc::WaterTile *tile: tiles) {
             listed += tile->channelList.size() + tile->lakeList.size();
@@ -31,14 +33,14 @@ namespace merutilm::biome {
         net.words[1] = {bins, list, segment, lake};
         auto *entries = reinterpret_cast<uint32_t *>(net.words.data() + list);
         uint32_t entry = 0, firstSegment = 0, firstLake = 0;
-        for (int k = 0; k < side * side; ++k) {
+        for (int32_t k = 0; k < side * side; ++k) {
             const calc::WaterTile &tile = *tiles[k];
             const uint32_t channelStart = entry, lakeStart = entry + static_cast<uint32_t>(tile.channelList.size());
             for (const uint32_t number: tile.channelList) entries[entry++] = firstSegment + number;
             for (const uint32_t number: tile.lakeList) entries[entry++] = firstLake + number;
-            for (int i = 0; i < calc::TILE_BINS * calc::TILE_BINS; ++i) {
+            for (int32_t i = 0; i < calc::TILE_BINS * calc::TILE_BINS; ++i) {
                 const calc::WaterTile::Bin &bin = tile.bins[i];
-                const int x = k % side * calc::TILE_BINS + i % calc::TILE_BINS, z = k / side * calc::TILE_BINS + i / calc::TILE_BINS;
+                const int32_t x = k % side * calc::TILE_BINS + i % calc::TILE_BINS, z = k / side * calc::TILE_BINS + i / calc::TILE_BINS;
                 net.words[bins + static_cast<size_t>(z) * binSide + x] = {channelStart + bin.firstChannel, bin.channels, lakeStart + bin.firstLake, bin.lakes};
             }
             std::memcpy(net.words.data() + segment + 4 * firstSegment, tile.segments.data(), tile.segments.size() * sizeof(calc::ChannelSegment));

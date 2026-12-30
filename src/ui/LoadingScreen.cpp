@@ -1,11 +1,14 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "LoadingScreen.hpp"
+#include "../localization/Localization.hpp"
 #include "UiWidgets.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <glm/glm.hpp>
 
@@ -60,12 +63,12 @@ namespace merutilm::biome::ui {
             return width;
         };
         char text[64];
-        std::snprintf(text, sizeof text, "%d", static_cast<int>(fraction * 100.0f));
+        std::snprintf(text, sizeof text, "%d", static_cast<int32_t>(fraction * 100.0f));
         const float number = write({left, horizon + 32.0f * ui.scale}, false, FontSize::NUMBER, Palette::TEXT, text);
         write({left + number + 8.0f * ui.scale, horizon + 68.0f * ui.scale}, false, FontSize::ITEM, Palette::TEXT_DIM, "%");
 
         const LoadingStage &stage = currentStage(stages);
-        write({right, horizon + 48.0f * ui.scale}, true, FontSize::ITEM, Palette::TEXT, stage.name);
+        write({right, horizon + 48.0f * ui.scale}, true, FontSize::ITEM, Palette::TEXT, Localization::get(stage.name));
         if (stage.total > 0) {
             std::snprintf(text, sizeof text, "%u / %u", stage.finished, stage.total);
             write({right, horizon + 82.0f * ui.scale}, true, FontSize::SMALL, Palette::TEXT_DIM, text);

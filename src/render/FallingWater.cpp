@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include "terrain/Density.hpp"
@@ -81,10 +82,10 @@ namespace merutilm::biome {
 
     std::vector<FallingWater::Place> FallingWater::findSurf(const uint32_t seed, const glm::vec2 camera) {
         std::vector<Place> places;
-        constexpr int RINGS = 10;
+        constexpr int32_t RINGS = 10;
         constexpr float SPACING = 30.0f, WALL = 16.0f;
         const glm::vec2 middle = glm::floor(camera / SPACING);
-        for (int k = 0; k < (2 * RINGS + 1) * (2 * RINGS + 1); ++k) {
+        for (int32_t k = 0; k < (2 * RINGS + 1) * (2 * RINGS + 1); ++k) {
             const glm::vec2 xz = (middle + glm::vec2(k % (2 * RINGS + 1) - RINGS, k / (2 * RINGS + 1) - RINGS)) * SPACING;
             const calc::Cliff cliff = calc::terrain_column(xz, seed).cliff;
             const bool inSea = !cliff.fall && cliff.rise > 15.0f && cliff.low < -2.0f && std::abs(cliff.line.distance) < SPACING;

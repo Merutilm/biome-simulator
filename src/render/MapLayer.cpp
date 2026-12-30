@@ -6,6 +6,7 @@
 #include "MapLayer.hpp"
 
 #include <algorithm>
+#include <cstdint>
 
 namespace merutilm::biome {
 
@@ -28,8 +29,8 @@ namespace merutilm::biome {
     }
 
     bool MapLayer::complete() const {
-        for (int z = first.y; z <= last.y; ++z) {
-            for (int x = first.x; x <= last.x; ++x) {
+        for (int32_t z = first.y; z <= last.y; ++z) {
+            for (int32_t x = first.x; x <= last.x; ++x) {
                 const Slot &slot = slots[slotOf({x, z})];
                 if (!slot.filled || slot.tile != glm::ivec2(x, z)) return false;
             }
@@ -42,11 +43,11 @@ namespace merutilm::biome {
         struct Wanted {
             glm::ivec2 tile;
             bool missing;
-            int distance;
+            int32_t distance;
         };
         std::vector<Wanted> wanted;
-        for (int z = first.y; z <= last.y; ++z) {
-            for (int x = first.x; x <= last.x; ++x) {
+        for (int32_t z = first.y; z <= last.y; ++z) {
+            for (int32_t x = first.x; x <= last.x; ++x) {
                 const glm::ivec2 tile = {x, z};
                 const Slot &slot = slots[slotOf(tile)];
                 const bool missing = !slot.filled || slot.tile != tile;
@@ -70,7 +71,7 @@ namespace merutilm::biome {
                             .filled = true,
                             .settled = detail > DrainageBuffer::MAP_DETAIL || net.holds(glm::vec2(corner), glm::vec2(corner + width), seed),
                             .netVersion = netVersion};
-            const glm::ivec2 place = {static_cast<int>(index) % side.x, static_cast<int>(index) / side.x};
+            const glm::ivec2 place = {static_cast<int32_t>(index) % side.x, static_cast<int32_t>(index) / side.x};
             out.push_back({.corner = glm::vec2(corner),
                            .texel = static_cast<float>(texel),
                            .seed = seed,
@@ -93,7 +94,7 @@ namespace merutilm::biome {
             const glm::dvec2 to = glm::dvec2(slots[i].tile + 1) * pixels - corner;
             const bool visible = slots[i].filled && to.x > 0 && to.y > 0 && from.x < area.window.x && from.y < area.window.y;
             if (visible) {
-                const glm::ivec2 place = {static_cast<int>(i) % side.x, static_cast<int>(i) / side.x};
+                const glm::ivec2 place = {static_cast<int32_t>(i) % side.x, static_cast<int32_t>(i) / side.x};
                 const auto texels = glm::vec2(origin + place * TILE);
                 out.push_back({.from = glm::vec2(from),
                                .to = glm::vec2(to),

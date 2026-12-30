@@ -38,7 +38,7 @@ namespace merutilm::biome {
         [[nodiscard]] uint32_t triangles() const { return static_cast<uint32_t>(indices.size() / 3); }
     };
 
-    enum class TreeArchetype { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE, BAMBOO, PRISMS };
+    enum class TreeArchetype : uint32_t { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE, BAMBOO, PRISMS };
     enum class DripstoneKind : uint8_t { STALACTITE, STALAGMITE, COLUMN };
 
     /** How an instance is shaded: VegetationInstance.params.z (vegetation_common.glsl). From WET_ROCK on it stands in a cave. */
@@ -51,7 +51,7 @@ namespace merutilm::biome {
     };
 
     /** TIERS: flat pads of foliage at different heights around a trunk that goes on to the top (old pines). */
-    enum class CrownShape { ELLIPSOID, UMBRELLA, COLUMN, DOME, TIERS };
+    enum class CrownShape : uint32_t { ELLIPSOID, UMBRELLA, COLUMN, DOME, TIERS };
 
     /** Parameters of one species (the global species pool of design §3.4 is a list of these). */
     struct TreeSpecies {
@@ -63,8 +63,8 @@ namespace merutilm::biome {
         float crownRadius = 0.35f;            // crown radius as a fraction of the height
         CrownShape crownShape = CrownShape::ELLIPSOID;
         // space colonization
-        int attractors = 900;
-        int stems = 1;                        // > 1: shrub, several stems fan out from the root (no trunk)
+        int32_t attractors = 900;
+        int32_t stems = 1;                        // > 1: shrub, several stems fan out from the root (no trunk)
         float segment = 0.45f;                // growth step (m)
         float influence = 6.0f;               // in segments
         float kill = 2.2f;                    // in segments
@@ -79,13 +79,13 @@ namespace merutilm::biome {
         // leaves
         glm::vec3 leafColor = {0.20f, 0.36f, 0.10f};
         float leafSize = 0.16f;               // m (half length)
-        int leavesPerTip = 6;
+        int32_t leavesPerTip = 6;
         float leafRadiusLimit = 0.03f;        // nodes thinner than this carry leaves too
-        int targetTriangles = 30000;          // budget: leaves are thinned to stay under it
+        int32_t targetTriangles = 30000;          // budget: leaves are thinned to stay under it
         bool needleLeaves = false;            // space-colonization tree with needle sprays (pines)
         bool leafless = false;                // dead trees
         // palm archetype (palms, tree ferns, yuccas)
-        int fronds = 0;                       // 0: 18-24
+        int32_t fronds = 0;                       // 0: 18-24
         float frondLength = 0;                // 0: 3.5-5 m
         bool stiffFronds = false;             // yucca: straight sword leaves, no leaflets
         float trunkRadius = 0.24f;            // palm-type trunk base radius (m)

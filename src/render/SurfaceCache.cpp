@@ -7,6 +7,7 @@
 #include "SurfaceCache.hpp"
 
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 
 #include <vulkan-helper/engine/executor/ScopedPipelineBarrierRecorder.hpp>
@@ -82,7 +83,7 @@ namespace merutilm::biome {
         const glm::ivec2 camera = glm::ivec2(scene.cameraChunk.x, scene.cameraChunk.z) * 64 +
                                   glm::ivec2(glm::floor(glm::vec2(scene.cameraFrac.x, scene.cameraFrac.z)));
         std::vector<SurfaceFillPush> rectangles;
-        for (int level = 0; level < LEVELS; ++level) {
+        for (int32_t level = 0; level < LEVELS; ++level) {
             const glm::ivec2 origin = glm::ivec2(camera.x >> level, camera.y >> level) - SIZE / 2;
             const glm::ivec2 moved = origin - origins[level];
             origins[level] = origin;

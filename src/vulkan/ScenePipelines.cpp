@@ -2,12 +2,14 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "ScenePipelines.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include "PostComputePipelines.hpp"
 #include <vulkan-helper/engine/repo/GlobalSamplerRepo.hpp>
 #include <vulkan-helper/engine/img/StorageImage.hpp>
@@ -232,8 +234,8 @@ namespace merutilm::biome {
     namespace {
         /** Whether a box (m, relative to the camera) lies outside one of the sides of the picture. */
         bool outsidePicture(const ScenePush &scene, const glm::vec3 low, const glm::vec3 high) {
-            std::array<int, 5> beyond = {};
-            for (int i = 0; i < 8; ++i) {
+            std::array<int32_t, 5> beyond = {};
+            for (int32_t i = 0; i < 8; ++i) {
                 const glm::vec4 p = scene.viewProj * glm::vec4(i & 1 ? high.x : low.x, i & 4 ? high.y : low.y, i & 2 ? high.z : low.z, 1.0f);
                 beyond[0] += p.x > p.w;
                 beyond[1] += p.x < -p.w;
@@ -246,7 +248,7 @@ namespace merutilm::biome {
     } // namespace
 
     std::vector<GPCFarTrees::Run> GPCFarTrees::visibleRuns(const ScenePush &scene) {
-        constexpr int BLOCKS = SIDE / BLOCK;
+        constexpr int32_t BLOCKS = SIDE / BLOCK;
         constexpr float LOWEST = -300.0f, HIGHEST = 16000.0f;
         const glm::dvec3 camera = glm::dvec3(glm::ivec3(scene.cameraChunk)) * static_cast<double>(Constants::CHUNK_SIZE0) +
                                   glm::dvec3(scene.cameraFrac);
@@ -262,11 +264,11 @@ namespace merutilm::biome {
             const float outer = 2.0f * BAND_INNER * static_cast<float>(1u << band) * 1.05f;
             const glm::vec2 offset = glm::vec2(glm::floor(glm::dvec2(camera.x, camera.z) / static_cast<double>(cell)) * static_cast<double>(cell) -
                                                glm::dvec2(camera.x, camera.z));
-            for (int i = 0; i < BLOCKS * BLOCKS; ++i) {
+            for (int32_t i = 0; i < BLOCKS * BLOCKS; ++i) {
                 // the trees reach beyond their cells, and the shader finds the cell of the camera with less precision
                 const float margin = 2.0f * cell;
-                const glm::vec2 corner = offset + glm::vec2(i % BLOCKS * static_cast<int>(BLOCK) - static_cast<int>(SIDE) / 2,
-                                                            i / BLOCKS * static_cast<int>(BLOCK) - static_cast<int>(SIDE) / 2) * cell;
+                const glm::vec2 corner = offset + glm::vec2(i % BLOCKS * static_cast<int32_t>(BLOCK) - static_cast<int32_t>(SIDE) / 2,
+                                                            i / BLOCKS * static_cast<int32_t>(BLOCK) - static_cast<int32_t>(SIDE) / 2) * cell;
                 const glm::vec2 low = corner - margin, high = corner + static_cast<float>(BLOCK) * cell + margin;
                 const float nearest = glm::length(glm::max(glm::max(low, -high), 0.0f));
                 const float farthest = glm::length(glm::max(-low, high));
@@ -307,33 +309,33 @@ namespace merutilm::biome {
     std::vector<uint32_t> GPCFarTerrain::visibleBlocks(const ScenePush &scene) {
         // m, the farthest ground lies lower by the curvature of the Earth (far_terrain.vert)
         constexpr float LOWEST = -6000.0f, HIGHEST = 16000.0f;
-        const glm::ivec2 camera = glm::ivec2(scene.cameraChunk.x, scene.cameraChunk.z) * static_cast<int>(Constants::CHUNK_SIZE0) +
+        const glm::ivec2 camera = glm::ivec2(scene.cameraChunk.x, scene.cameraChunk.z) * static_cast<int32_t>(Constants::CHUNK_SIZE0) +
                                   glm::ivec2(glm::floor(glm::vec2(scene.cameraFrac.x, scene.cameraFrac.z)));
         const float height = static_cast<float>(scene.cameraChunk.y) * static_cast<float>(Constants::CHUNK_SIZE0) + scene.cameraFrac.y;
 
         // among the chunks, where hardly anything of it is seen, one level is enough (detailLevel)
         const float detail = static_cast<float>(static_cast<uint32_t>(scene.params.x) >> 16) * 64.0f;
-        const int finest = std::max(static_cast<int>(std::ceil(std::log2(detail / 256.0f))), 0);
+        const int32_t finest = std::max(static_cast<int32_t>(std::ceil(std::log2(detail / 256.0f))), 0);
 
         struct Square {
             glm::ivec2 low, high;
 
             // m from the camera to its nearest and its farthest point, along the farther axis
-            [[nodiscard]] int nearest() const {
+            [[nodiscard]] int32_t nearest() const {
                 const glm::ivec2 d = glm::max(glm::max(low, -high), glm::ivec2(0));
                 return std::max(d.x, d.y);
             }
-            [[nodiscard]] int farthest() const {
+            [[nodiscard]] int32_t farthest() const {
                 const glm::ivec2 d = glm::max(-low, high);
                 return std::max(d.x, d.y);
             }
         };
         std::vector<uint32_t> blocks;
-        for (int level = finest; level < SurfaceCache::LEVELS; ++level) {
-            const int size = BLOCK << level, reach = LEVEL_REACH << level;
+        for (int32_t level = finest; level < SurfaceCache::LEVELS; ++level) {
+            const int32_t size = BLOCK << level, reach = LEVEL_REACH << level;
             const bool last = level == SurfaceCache::LEVELS - 1;
             const glm::ivec2 own = {camera.x >> level >> 5, camera.y >> level >> 5};
-            for (int i = 0; i < 32 * 32; ++i) {
+            for (int32_t i = 0; i < 32 * 32; ++i) {
                 const glm::ivec2 offset = {i / 32 - 16, i % 32 - 16};
                 const glm::ivec2 place = own + offset;
                 const Square block = {place * size - camera, (place + 1) * size - camera};

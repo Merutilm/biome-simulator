@@ -7,8 +7,11 @@
 
 #include "BiomeSimApp.hpp"
 
+#include <cinttypes>
+#include <cstdint>
 #include <string>
 #include <vulkan-helper/util/BufferImageContextUtils.hpp>
+#include <vulkan-helper/util/ExecutableUtils.hpp>
 #include <unistd.h>
 
 #include <algorithm>
@@ -22,6 +25,7 @@
 #include <imgui.h>
 #include <vulkan-helper/engine/window/PlatformWindow.hpp>
 #include "../terrain/RegionSearch.hpp"
+#include "../localization/Localization.hpp"
 #include "../ui/LoadingScreen.hpp"
 #include "../vegetation/RuinPlacement.hpp"
 
@@ -148,7 +152,7 @@ namespace merutilm::biome {
                                                    .pNext = nullptr,
                                                    .memory = buf.bufferMemory,
                                                    .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT};
-                int fd = -1;
+                int32_t fd = -1;
                 const VkResult r = getFd != nullptr ? getFd(core.getLogicalDevice().getLogicalDeviceHandle(), &info, &fd)
                                                     : VK_ERROR_EXTENSION_NOT_PRESENT;
                 if (fd >= 0) close(fd);
@@ -181,6 +185,7 @@ namespace merutilm::biome {
 
     void BiomeSimApp::registerRenderers() {
         if (std::getenv("BIOME_SIM_TEST_EXPORT")) testExportableBuffers(*engine, *rootWindowContext);
+        Localization::load(vkh::ExecutableUtils::getExecutableDirectory() / ".." / "res" / "locale" / "ko.ftl");
         applyStartupOverrides();
         renderer = registerRenderer<BiomeRenderer>(*engine, *rootWindowContext, [this] { renderImGui(); });
         {
@@ -362,7 +367,7 @@ namespace merutilm::biome {
     }
 
     void BiomeSimApp::respawn() {
-        const auto seed = static_cast<uint32_t>(settings.world.seed);
+        const uint32_t seed = settings.world.seed;
         streamer->reset(seed);
         createVegetation(); // new seed: new placement, meshes and grass
         spawnRows = 0;
@@ -471,14 +476,14 @@ namespace merutilm::biome {
         vkh::PlatformWindow &window = *rootWindowContext->getWindow();
         auto &events = window.eventSystem;
         events.applicationLifecycle.onUpdate.add([this] { update(); });
-        events.resize.onResize.add([this](const int w, const int h) {
+        events.resize.onResize.add([this](const int32_t w, const int32_t h) {
             if (pipelinesReady) {
                 recreateContexts({static_cast<uint32_t>(w), static_cast<uint32_t>(h)});
             } else {
                 resizePending = true;
             }
         });
-        events.keyboard.onKeyDown.add([this](const int key) {
+        events.keyboard.onKeyDown.add([this](const int32_t key) {
             if (key == GLFW_KEY_ESCAPE) {
                 if (mapOpen) toggleMap();
                 else menuOpen = !menuOpen;
@@ -581,7 +586,7 @@ namespace merutilm::biome {
         }
     }
 
-    glm::vec2 BiomeSimApp::surroundingPoint(const int index) const {
+    glm::vec2 BiomeSimApp::surroundingPoint(const int32_t index) const {
         const float angle = 6.2831853f * static_cast<float>(index % 8) / 8.0f;
         const float distance = index == 16 ? 0.0f : index < 8 ? 900.0f : 2000.0f;
         return glm::vec2(camera.position.x, camera.position.z) + glm::vec2(std::cos(angle), std::sin(angle)) * distance;
@@ -596,7 +601,7 @@ namespace merutilm::biome {
             mistTarget = 0;
             if (amount > 0.0f) {
                 std::array<float, SURROUNDING_POINTS> heights{};
-                for (int k = 0; k < SURROUNDING_POINTS; ++k) {
+                for (int32_t k = 0; k < SURROUNDING_POINTS; ++k) {
                     float mountain;
                     heights[k] = calc::base_height(surroundingPoint(k), seed, &mountain);
                 }
@@ -705,7 +710,7 @@ namespace merutilm::biome {
         glm::dvec3 eye, target;
         double eyeHeight = 9.0;
         if (focus) {
-            int c = 0;
+            int32_t c = 0;
             float distance = 28.0f, eyeH = 3.0f, targetH = 7.0f;
             std::sscanf(focus, "%d,%f,%f,%f", &c, &distance, &eyeH, &targetH);
             const double x = centre.x + (c - (static_cast<double>(columns) - 1) * 0.5) * 24.0;
@@ -902,13 +907,13 @@ namespace merutilm::biome {
         const VegetationLibrary::Stats &plants = vegetation->getStats();
         const bool world = pipelinesReady && !spawnSearch.valid();
         const uint32_t planted = plants.treeCells + plants.shrubCells + plants.caveCells + plants.meshes;
-        return {{{.name = "셰이더 준비", .finished = finished, .total = submitted, .share = 0.3f},
-                 {.name = "시작 지점 찾기", .finished = spawnRows, .total = SPAWN_SEARCH_ROWS, .share = 0.1f},
-                 {.name = "지형 만들기",
+        return {{{.name = TextKey::LOADING_SHADERS, .finished = finished, .total = submitted, .share = 0.3f},
+                 {.name = TextKey::LOADING_SPAWN, .finished = spawnRows, .total = SPAWN_SEARCH_ROWS, .share = 0.1f},
+                 {.name = TextKey::LOADING_TERRAIN,
                   .finished = terrain.resident,
                   .total = world ? terrain.resident + terrain.queued : 0,
                   .share = 0.3f},
-                 {.name = "나무와 풀 심기",
+                 {.name = TextKey::LOADING_PLANTS,
                   .finished = planted,
                   .total = world ? planted + plants.pendingJobs + plants.pendingMeshes : 0,
                   .share = 0.3f}}};
@@ -1051,7 +1056,7 @@ namespace merutilm::biome {
             // inland water grid (swamps, rivers, lakes) only when some is near: 17 samples out to 2.4 km
             // (rivers are narrow: the ring samples test the valley weight, which reaches ~100 m beyond the banks)
             bool inlandNear = false;
-            for (int k = 0; k < SURROUNDING_POINTS && !inlandNear; ++k) {
+            for (int32_t k = 0; k < SURROUNDING_POINTS && !inlandNear; ++k) {
                 const glm::vec2 xz = surroundingPoint(k);
                 float mountain;
                 calc::InlandWater water;
@@ -1096,7 +1101,7 @@ namespace merutilm::biome {
             post.dlssQuality = static_cast<DlssUpscaler::Quality>(settings.graphics.dlssQuality);
             post.clouds = settings.graphics.clouds;
             post.farTrees = settings.graphics.farTrees;
-            post.gi = settings.graphics.indirect == IndirectLighting::PROBE_GI;
+            post.gi = settings.graphics.indirect == SimSettings::Graphics::IndirectLighting::PROBE_GI;
             post.ao = settings.graphics.rtAo;
             post.dof = settings.graphics.depthOfField;
             post.motionBlur = settings.graphics.motionBlur;
@@ -1164,35 +1169,35 @@ namespace merutilm::biome {
             lastFrame = now;
             if (std::chrono::duration<double>(now - lastProgress).count() > 10.0) {
                 lastProgress = now;
-                std::printf("[progress] frame %llu (%.0f ms), streamer idle %d queued %u, vegetation pending %u settled %d, "
+                std::printf("[progress] frame %" PRIu64 " (%.0f ms), streamer idle %d queued %u, vegetation pending %u settled %d, "
                             "grass pending %u slots %u\n",
-                            static_cast<unsigned long long>(frameCount), frameMs, streamer->idle() ? 1 : 0,
+                            static_cast<uint64_t>(frameCount), frameMs, streamer->idle() ? 1 : 0,
                             streamer->getStats().queued, vegetation->getStats().pendingJobs, vegetation->settled() ? 1 : 0,
                             grass->getStats().pending, grass->getStats().slotsUsed);
                 std::fflush(stdout);
             }
         }
         // capture hook: BIOME_SIM_SETTLE_FRAMES = frames rendered after everything settled (TAA / GI convergence)
-        static const int settleFrames = std::getenv("BIOME_SIM_SETTLE_FRAMES") ? std::atoi(std::getenv("BIOME_SIM_SETTLE_FRAMES")) : 0;
+        static const int32_t settleFrames = std::getenv("BIOME_SIM_SETTLE_FRAMES") ? std::atoi(std::getenv("BIOME_SIM_SETTLE_FRAMES")) : 0;
         const bool settledNow = frameCount >= READY_AFTER_FRAMES && streamer->idle() && vegetation->settled() && grass->settled();
         settledCount = settledNow ? settledCount + 1 : 0;
         if (!readyPrinted && settledNow && settledCount > settleFrames) {
             const StreamerStats &st = streamer->getStats();
-            std::printf("[streamer] levels %u, resident %u, meshed %u, triangles %llu, pool %.1f%%, validation %s "
-                        "(%llu samples, max|d| %.2g, flips near 0 %llu, far %llu)\n",
-                        st.levels, st.resident, st.meshed, static_cast<unsigned long long>(st.triangles),
+            std::printf("[streamer] levels %u, resident %u, meshed %u, triangles %" PRIu64 ", pool %.1f%%, validation %s "
+                        "(%" PRIu64 " samples, max|d| %.2g, flips near 0 %" PRIu64 ", far %" PRIu64 ")\n",
+                        st.levels, st.resident, st.meshed, static_cast<uint64_t>(st.triangles),
                         100.0 * st.poolUsed / st.poolCapacity, st.validation.passed() ? "PASS" : "FAIL",
-                        static_cast<unsigned long long>(st.validation.samples), st.validation.maxAbsDiff,
-                        static_cast<unsigned long long>(st.validation.signFlipsNearZero),
-                        static_cast<unsigned long long>(st.validation.signFlipsFar));
+                        static_cast<uint64_t>(st.validation.samples), st.validation.maxAbsDiff,
+                        static_cast<uint64_t>(st.validation.signFlipsNearZero),
+                        static_cast<uint64_t>(st.validation.signFlipsFar));
             for (uint32_t l = 0; l < st.levels; ++l) {
-                std::printf("  level %u: %u chunks, %llu triangles (%.0f per chunk)\n", l, st.meshedPerLevel[l],
-                            static_cast<unsigned long long>(st.trianglesPerLevel[l]),
+                std::printf("  level %u: %u chunks, %" PRIu64 " triangles (%.0f per chunk)\n", l, st.meshedPerLevel[l],
+                            static_cast<uint64_t>(st.trianglesPerLevel[l]),
                             st.meshedPerLevel[l] ? double(st.trianglesPerLevel[l]) / st.meshedPerLevel[l] : 0.0);
             }
-            std::printf("  mesh %.1f MiB (%llu vertices, %.2f per triangle), vertex pool %.1f%%, index pool %.1f%%, "
+            std::printf("  mesh %.1f MiB (%" PRIu64 " vertices, %.2f per triangle), vertex pool %.1f%%, index pool %.1f%%, "
                         "pools allocated %.1f MiB\n",
-                        st.meshMiB(), static_cast<unsigned long long>(st.vertices),
+                        st.meshMiB(), static_cast<uint64_t>(st.vertices),
                         st.triangles ? double(st.vertices) / double(st.triangles) : 0.0,
                         100.0 * st.vertexPoolUsed / std::max(1u, st.vertexPoolCapacity),
                         100.0 * st.poolUsed / std::max(1u, st.poolCapacity),
@@ -1201,38 +1206,38 @@ namespace merutilm::biome {
                         double(st.blasBytes) / (1024.0 * 1024.0),
                         st.triangles ? double(st.blasBytes) / double(st.triangles) : 0.0,
                         double(st.tlasBytes) / (1024.0 * 1024.0));
-            std::printf("  transition chunks %u, face validation %s (%llu samples, max|d| %.2g, flips near 0 %llu, far %llu)\n",
+            std::printf("  transition chunks %u, face validation %s (%" PRIu64 " samples, max|d| %.2g, flips near 0 %" PRIu64 ", far %" PRIu64 ")\n",
                         st.transitionChunks, st.faceValidation.passed() ? "PASS" : (st.faceValidation.samples ? "FAIL" : "n/a"),
-                        static_cast<unsigned long long>(st.faceValidation.samples), st.faceValidation.maxAbsDiff,
-                        static_cast<unsigned long long>(st.faceValidation.signFlipsNearZero),
-                        static_cast<unsigned long long>(st.faceValidation.signFlipsFar));
+                        static_cast<uint64_t>(st.faceValidation.samples), st.faceValidation.maxAbsDiff,
+                        static_cast<uint64_t>(st.faceValidation.signFlipsNearZero),
+                        static_cast<uint64_t>(st.faceValidation.signFlipsFar));
             if (std::getenv("BIOME_SIM_CRACK_CHECK")) {
                 const auto begin = std::chrono::steady_clock::now();
                 const ChunkStreamer::CrackReport r = streamer->checkCracks(camera.position);
-                std::printf("[cracks] triangles %llu, degenerate %llu, open edges on LOD boundaries %llu, elsewhere %llu, "
-                            "bad indices %llu (%.1f s)\n",
-                            static_cast<unsigned long long>(r.triangles), static_cast<unsigned long long>(r.degenerate),
-                            static_cast<unsigned long long>(r.openOnLodBoundary),
-                            static_cast<unsigned long long>(r.openElsewhere),
-                            static_cast<unsigned long long>(r.badIndices),
+                std::printf("[cracks] triangles %" PRIu64 ", degenerate %" PRIu64 ", open edges on LOD boundaries %" PRIu64 ", elsewhere %" PRIu64 ", "
+                            "bad indices %" PRIu64 " (%.1f s)\n",
+                            static_cast<uint64_t>(r.triangles), static_cast<uint64_t>(r.degenerate),
+                            static_cast<uint64_t>(r.openOnLodBoundary),
+                            static_cast<uint64_t>(r.openElsewhere),
+                            static_cast<uint64_t>(r.badIndices),
                             std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count());
             }
             const VegetationLibrary::Stats &vs = vegetation->getStats();
             const GrassSystem::Stats &gs = grass->getStats();
-            std::printf("[vegetation] cells %u + %u + %u, instances %llu, drawn %u in %u draws (%.2f M tris), shadow casters %u, "
+            std::printf("[vegetation] cells %u + %u + %u, instances %" PRIu64 ", drawn %u in %u draws (%.2f M tris), shadow casters %u, "
                         "meshes %u (%.1f MiB, BLAS %.1f MiB)\n",
-                        vs.treeCells, vs.shrubCells, vs.caveCells, static_cast<unsigned long long>(vs.instances), vs.drawn, vs.draws,
+                        vs.treeCells, vs.shrubCells, vs.caveCells, static_cast<uint64_t>(vs.instances), vs.drawn, vs.draws,
                         static_cast<double>(vs.drawnTriangles) / 1e6, vs.shadowCasters, vs.meshes,
                         static_cast<double>(vs.meshBytes) / (1024.0 * 1024.0),
                         static_cast<double>(vs.blasBytes) / (1024.0 * 1024.0));
-            std::printf("[grass] slots %u / %u, tufts %llu\n", gs.slotsUsed, GrassSystem::SLOTS,
-                        static_cast<unsigned long long>(gs.generatedTufts));
+            std::printf("[grass] slots %u / %u, tufts %" PRIu64 "\n", gs.slotsUsed, GrassSystem::SLOTS,
+                        static_cast<uint64_t>(gs.generatedTufts));
             const float *ex = renderer->getExposureState();
             std::printf("[exposure] adapted %.3f, exposure %.3f, measured %.3f\n", ex[0], ex[1], ex[2]);
             {
                 const FrameTimings &t = renderer->getLastTimings();
                 std::printf("[gpu] total %.2f ms:", t.totalMs);
-                for (uint32_t i = 0; i < FrameTimings::STAGES; ++i) std::printf(" %s %.2f", FrameTimings::NAMES[i], t.stageMs[i]);
+                for (uint32_t i = 0; i < FrameTimings::STAGES; ++i) std::printf(" %s %.2f", Localization::get(FrameTimings::NAMES[i]), t.stageMs[i]);
                 std::printf("\n");
             }
             std::printf("BIOME_SIM_READY\n");
@@ -1305,7 +1310,7 @@ namespace merutilm::biome {
                                   .presentMs = t.presentMs,
                                   .uiMs = t.imguiMs,
                                   .stages = [&t] {
-                                      std::vector<std::pair<const char *, double>> v;
+                                      std::vector<std::pair<TextKey, double>> v;
                                       for (uint32_t i = 0; i < FrameTimings::STAGES; ++i) v.emplace_back(FrameTimings::NAMES[i], t.stageMs[i]);
                                       return v;
                                   }(),
@@ -1335,7 +1340,7 @@ namespace merutilm::biome {
                                                               .outputExtent = output,
                                                               .internalExtent = internal,
                                                               .dlssAvailable = dlss.available(),
-                                                              .dlssStatus = dlss.status().c_str()},
+                                                              .dlssStatus = dlss.status()},
                                                              menuOpacity, menuOpen);
             if (actions.resume) menuOpen = false;
             if (actions.quit) quitRequested = true;

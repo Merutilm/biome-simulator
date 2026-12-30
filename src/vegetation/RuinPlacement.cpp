@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "RuinPlacement.hpp"
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 
 namespace merutilm::biome {
@@ -96,17 +98,17 @@ namespace merutilm::biome {
 
         /** Standing stones in a ring, a lintel over every second gap whose stones are both left, an altar in the middle. */
         void buildCircle(SiteBuilder &builder, const float radius) {
-            constexpr int COUNT = 12;
-            const auto position = [radius](const int i) {
+            constexpr int32_t COUNT = 12;
+            const auto position = [radius](const int32_t i) {
                 const float a = 2.0f * PI * static_cast<float>(i) / COUNT;
                 return glm::vec2(std::cos(a), std::sin(a)) * (radius - 1.5f);
             };
-            const auto along = [&position](const int i) { // the broad side faces the middle
+            const auto along = [&position](const int32_t i) { // the broad side faces the middle
                 const glm::vec2 p = position(i);
                 return std::atan2(-p.x, -p.y);
             };
             bool left[COUNT];
-            for (int i = 0; i < COUNT; ++i) {
+            for (int32_t i = 0; i < COUNT; ++i) {
                 left[i] = builder.next() > 0.22f;
                 if (left[i]) {
                     builder.stand(stones().menhir, position(i), along(i));
@@ -114,7 +116,7 @@ namespace merutilm::biome {
                     builder.lie(stones().block, position(i) * 0.85f, builder.next() * 2.0f * PI);
                 }
             }
-            for (int i = 0; i < COUNT; i += 2) {
+            for (int32_t i = 0; i < COUNT; i += 2) {
                 if (left[i] && left[i + 1]) builder.bridge(position(i), position(i + 1));
             }
             builder.lie(stones().block, {0, 0}, 0);
@@ -122,14 +124,14 @@ namespace merutilm::biome {
 
         /** Two rows of columns with beams along them, some broken, and what has fallen off in between. */
         void buildTemple(SiteBuilder &builder) {
-            constexpr int COUNT = 5;
+            constexpr int32_t COUNT = 5;
             constexpr float SPACING = 3.4f, HALF_WIDTH = 3.6f;
             for (const float side: {-1.0f, 1.0f}) {
                 bool whole[COUNT];
-                const auto position = [side](const int i) {
+                const auto position = [side](const int32_t i) {
                     return glm::vec2((static_cast<float>(i) - (COUNT - 1) * 0.5f) * SPACING, side * HALF_WIDTH);
                 };
-                for (int i = 0; i < COUNT; ++i) {
+                for (int32_t i = 0; i < COUNT; ++i) {
                     const float fate = builder.next();
                     whole[i] = fate > 0.35f;
                     if (whole[i]) {
@@ -138,11 +140,11 @@ namespace merutilm::biome {
                         builder.lie(stones().brokenColumn, position(i), builder.next() * 2.0f * PI);
                     }
                 }
-                for (int i = 0; i + 1 < COUNT; ++i) {
+                for (int32_t i = 0; i + 1 < COUNT; ++i) {
                     if (whole[i] && whole[i + 1] && builder.next() < 0.7f) builder.bridge(position(i), position(i + 1));
                 }
             }
-            for (int i = 0; i < 9; ++i) {
+            for (int32_t i = 0; i < 9; ++i) {
                 const float x = (builder.next() - 0.5f) * 17.0f, z = (builder.next() - 0.5f) * 12.0f;
                 builder.lie(stones().block, {x, z}, builder.next() * 2.0f * PI);
             }
@@ -154,10 +156,10 @@ namespace merutilm::biome {
          */
         std::optional<float> relief(const uint32_t seed, const glm::vec2 centre, const float radius, const float limit,
                                     float &highest) {
-            constexpr int SAMPLES = 13;
+            constexpr int32_t SAMPLES = 13;
             float low = 1e9f, high = -1e9f;
             bool fits = true;
-            for (int i = 0; i < SAMPLES && fits; ++i) { // the middle, then two rings of six
+            for (int32_t i = 0; i < SAMPLES && fits; ++i) { // the middle, then two rings of six
                 const float a = 2.0f * PI * static_cast<float>(i) / 6.0f, r = i == 0 ? 0.0f : radius * (i < 7 ? 0.95f : 0.5f);
                 const calc::TerrainColumn column = calc::terrain_column(centre + glm::vec2(std::cos(a), std::sin(a)) * r, seed);
                 const float y = calc::surface_height(column, seed);
@@ -172,13 +174,13 @@ namespace merutilm::biome {
 
         /** The flattest of some spots of the grid cell. */
         std::optional<RuinSite> searchSite(const uint32_t seed, const glm::ivec2 gridCell) {
-            constexpr int SPOTS = 24;
+            constexpr int32_t SPOTS = 24;
             uint32_t h = hash32(static_cast<uint32_t>(gridCell.x) * 0x9E3779B1u ^
                                 hash32(static_cast<uint32_t>(gridCell.y) ^ seed ^ 0x52554E53u));
             if (unit(h) > CHANCE) return std::nullopt;
             std::optional<RuinSite> best;
             float flattest = MAX_RELIEF;
-            for (int i = 0; i < SPOTS; ++i) {
+            for (int32_t i = 0; i < SPOTS; ++i) {
                 h = hash32(h + 0x9E3779B9u);
                 const glm::dvec2 centre = (glm::dvec2(gridCell) + 0.1 + 0.8 * glm::dvec2(unit(h), unit(hash32(h)))) * RUIN_GRID;
                 float highest;
@@ -215,8 +217,8 @@ namespace merutilm::biome {
         std::vector<RuinSite> out;
         const double r = reach + RADIUS;
         const glm::ivec2 from = glm::floor((centre - r) / RUIN_GRID), to = glm::floor((centre + r) / RUIN_GRID);
-        for (int z = from.y; z <= to.y; ++z) {
-            for (int x = from.x; x <= to.x; ++x) {
+        for (int32_t z = from.y; z <= to.y; ++z) {
+            for (int32_t x = from.x; x <= to.x; ++x) {
                 const auto site = ruinSite(seed, {x, z});
                 if (site && glm::distance(site->centre, centre) < reach + site->radius) out.push_back(*site);
             }
@@ -246,9 +248,9 @@ namespace merutilm::biome {
         const glm::ivec2 start = glm::floor(near / RUIN_GRID);
         std::optional<RuinSite> best;
         double distance = 0;
-        for (int ring = 0; ring < 34 && (!best || distance > (ring - 1) * RUIN_GRID); ++ring) {
-            for (int z = -ring; z <= ring; ++z) {
-                for (int x = -ring; x <= ring; x += std::abs(z) == ring ? 1 : std::max(2 * ring, 1)) {
+        for (int32_t ring = 0; ring < 34 && (!best || distance > (ring - 1) * RUIN_GRID); ++ring) {
+            for (int32_t z = -ring; z <= ring; ++z) {
+                for (int32_t x = -ring; x <= ring; x += std::abs(z) == ring ? 1 : std::max(2 * ring, 1)) {
                     const auto site = ruinSite(seed, start + glm::ivec2(x, z));
                     if (site && (!best || glm::distance(site->centre, near) < distance)) {
                         best = site;

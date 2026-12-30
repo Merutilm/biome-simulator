@@ -1,9 +1,11 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
 #include <array>
+#include <cstdint>
 #include <vector>
 #include "Synthesis.hpp"
 
@@ -25,8 +27,8 @@ namespace merutilm::biome::audio {
         // s of a note and of the silence after it, and how many of them
         float note = 0.5f;
         float pause = 0.1f;
-        int least = 1;
-        int most = 1;
+        int32_t least = 1;
+        int32_t most = 1;
 
         // octaves: from the beginning to the end of a note, and up to its middle
         float glide = 0;
@@ -112,7 +114,7 @@ namespace merutilm::biome::audio {
         std::array<float, RESONANCES> weights = {};
         Filter hiss = {};
         Filter air = {};
-        int untilTuned = 0;
+        int32_t untilTuned = 0;
 
     public:
         Throat() = default;

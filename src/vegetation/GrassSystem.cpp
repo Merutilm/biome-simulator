@@ -1,12 +1,14 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "GrassSystem.hpp"
 #include "../terrain/Density.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <vulkan-helper/engine/executor/ScopedPipelineBarrierRecorder.hpp>
 #include <vulkan-helper/util/Constants.hpp>
@@ -153,8 +155,8 @@ namespace merutilm::biome {
             slotByChunk[chunkKey(it->coord)] = free;
             counters[free] = 0; // no in-flight frame reads this slot (released >= MAX_FRAMES_IN_FLIGHT + 1 frames ago)
             slotChunks[free] = glm::ivec4(it->coord, 1);
-            generatePass->setParams({glm::ivec4(it->coord, static_cast<int>(it->slot)),
-                                     glm::ivec4(cameraChunk, static_cast<int>(seed)),
+            generatePass->setParams({glm::ivec4(it->coord, static_cast<int32_t>(it->slot)),
+                                     glm::ivec4(cameraChunk, static_cast<int32_t>(seed)),
                                      glm::uvec4(free, it->triangles, SLOT_CAPACITY, 0)});
             generatePass->setGroupCount({(it->triangles + 63) / 64, 1, 1});
             generatePass->cmdRender(cbh, frameIndex, {});
@@ -181,7 +183,7 @@ namespace merutilm::biome {
             barrier.cmdMemoryBarrier(VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         }
-        GrassCullParams params = {viewProjRelative, glm::ivec4(cameraChunk, static_cast<int>(frameIndex)),
+        GrassCullParams params = {viewProjRelative, glm::ivec4(cameraChunk, static_cast<int32_t>(frameIndex)),
                                   glm::vec4(cameraFrac, RADIUS), glm::uvec4(SLOTS, SLOT_CAPACITY, MAX_VISIBLE, 0)};
         // groups in x: enough for the fullest slot (slots generated this frame: unknown yet, full capacity)
         uint32_t maxCount = generated > 0 ? SLOT_CAPACITY : 0;

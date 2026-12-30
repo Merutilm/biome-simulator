@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cinttypes>
+#include <cstdint>
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
@@ -383,8 +385,8 @@ namespace merutilm::biome {
             fd.lightningForm = lightningForm;
             std::memcpy(framesBuffer.mappedMemory + FRAME_DATA_STRIDE * frameIndex, &fd, sizeof(fd));
             if (std::getenv("BIOME_SIM_DEBUG_TAA")) {
-                std::printf("[taa] frame %llu delta %.4f m valid %d jitter %.6f %.6f\n",
-                            static_cast<unsigned long long>(temporalFrame), glm::length(delta), valid ? 1 : 0, jitter.x, jitter.y);
+                std::printf("[taa] frame %" PRIu64 " delta %.4f m valid %d jitter %.6f %.6f\n",
+                            static_cast<uint64_t>(temporalFrame), glm::length(delta), valid ? 1 : 0, jitter.x, jitter.y);
                 std::fflush(stdout);
             }
             prevViewProj = unjittered;

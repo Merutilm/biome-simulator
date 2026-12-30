@@ -1,11 +1,13 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "MammalRig.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <span>
 
 namespace merutilm::biome {
@@ -54,7 +56,7 @@ namespace merutilm::biome {
         };
         const float lips = plan.head.back().high;
         float low = 0.0f, high = plan.reach.down;
-        for (int i = 0; i < 20; ++i) {
+        for (int32_t i = 0; i < 20; ++i) {
             const float middle = 0.5f * (low + high);
             (mouthAt(middle) > lips ? low : high) = middle;
         }
@@ -65,7 +67,7 @@ namespace merutilm::biome {
         // the chest sinks for the rest of the way
         low = 0.0f;
         high = 0.6f * plan.pelvis.y;
-        for (int i = 0; i < 16; ++i) {
+        for (int32_t i = 0; i < 16; ++i) {
             kneeling = 0.5f * (low + high);
             (pose({.head = 1.0f})[static_cast<size_t>(Bone::HEAD)](plan.muzzle()).y > lips ? low : high) = kneeling;
         }
@@ -191,10 +193,10 @@ namespace merutilm::biome {
     }
 
     MammalRig::Limb MammalRig::limbOf(const LegPlan &legs, const bool hind) {
-        const auto count = static_cast<int>(legs.joints.size());
+        const auto count = static_cast<int32_t>(legs.joints.size());
         Limb limb = {.plan = &legs, .count = count, .first = hind ? 0 : 1, .solved = count - (legs.flat ? 3 : 2)};
-        for (int i = 0; i < count; ++i) limb.rest[i] = flatten(legs.joints[i].at);
-        for (int i = 0; i + 1 < count; ++i) {
+        for (int32_t i = 0; i < count; ++i) limb.rest[i] = flatten(legs.joints[i].at);
+        for (int32_t i = 0; i + 1 < count; ++i) {
             limb.leans[i] = leanOf(limb.rest[i + 1] - limb.rest[i]);
             limb.lengths[i] = glm::distance(limb.rest[i], limb.rest[i + 1]);
         }
@@ -208,7 +210,7 @@ namespace merutilm::biome {
         // for a bend of the joint below the first one: in front the elbow, behind the stifle
         glm::vec2 tip = {};
         float lean = limb.leans[limb.first];
-        for (int i = 0; i < limb.solved - limb.first; ++i) {
+        for (int32_t i = 0; i < limb.solved - limb.first; ++i) {
             if (i > 0) lean += limb.leans[limb.first + i] - limb.leans[limb.first + i - 1];
             if (i == 1) lean += hind ? -bend : bend;
             if (i == 2) lean += hind ? 0.95f * bend : -fold;
@@ -221,7 +223,7 @@ namespace merutilm::biome {
     glm::vec2 MammalRig::heelAt(const Limb &limb, const Foot &foot, const float slope, std::array<float, 5> &turned) {
         const float ground = std::atan(slope);
         glm::vec2 end = foot.at + glm::vec2(0.0f, slope * foot.at.x);
-        for (int i = limb.count - 2; i >= limb.solved; --i) {
+        for (int32_t i = limb.count - 2; i >= limb.solved; --i) {
             // the toes stay flatter than the foot above them
             turned[i] = (limb.plan->flat && i == limb.count - 2 ? 0.35f : 1.0f) * foot.tilt + ground;
             end -= limb.lengths[i] * along(limb.leans[i] + turned[i]);
@@ -252,8 +254,8 @@ namespace merutilm::biome {
         const Limb &limb = limbs[hind ? 1 : 0];
         const LegPlan &legs = *limb.plan;
         const auto &[ignored, rest, leans, lengths, count, first, solved, longest] = limb;
-        const auto jointOf = [&](const int i) { return legs.joints[i].at * glm::vec3(right ? -1.0f : 1.0f, 1.0f, 1.0f); };
-        const auto boneAt = [&](const int i) { return static_cast<size_t>(boneOf(static_cast<Bone>(static_cast<int>(hind ? Bone::FEMUR : Bone::SCAPULA) + i), right)); };
+        const auto jointOf = [&](const int32_t i) { return legs.joints[i].at * glm::vec3(right ? -1.0f : 1.0f, 1.0f, 1.0f); };
+        const auto boneAt = [&](const int32_t i) { return static_cast<size_t>(boneOf(static_cast<Bone>(static_cast<int32_t>(hind ? Bone::FEMUR : Bone::SCAPULA) + i), right)); };
         const Move top = hind ? body : bladeOf(body, foot, right);
         if (!hind) pose[boneAt(0)] = top;
         std::array<float, 5> turned = {};
@@ -265,7 +267,7 @@ namespace merutilm::biome {
         const float lifted = std::max(foot.at.y - rest[count - 1].y, 0.0f);
         end.y = std::max(std::min(end.y, hip.y - 0.50f * (rest[first].y - rest[solved].y)), end.y - lifted);
         const float want = glm::distance(hip, end);
-        const int bones = solved - first;
+        const int32_t bones = solved - first;
         const float fold = legs.fold * foot.fold;
 
         std::array<float, 4> bent = {};
@@ -275,8 +277,8 @@ namespace merutilm::biome {
 
         // it gets shorter all the way: the zero of the chord, and half the weight for an end that stays
         float over = beyond(low), under = beyond(high), bend = over <= 0.0f ? low : high;
-        int stays = 0;
-        for (int i = 0; i < 9 && over > 0.0f && under < 0.0f; ++i) {
+        int32_t stays = 0;
+        for (int32_t i = 0; i < 9 && over > 0.0f && under < 0.0f; ++i) {
             bend = (low * under - high * over) / (under - over);
             const float now = beyond(bend);
             const bool longer = now > 0.0f;
@@ -288,8 +290,8 @@ namespace merutilm::biome {
         const glm::vec2 tip = reached(limb, hind, bend, fold, bent);
         const float aim = leanOf(end - hip) - leanOf(tip);
         glm::vec2 at = hip;
-        for (int i = 0; i < bones; ++i) {
-            const int k = first + i;
+        for (int32_t i = 0; i < bones; ++i) {
+            const int32_t k = first + i;
             const float turn = wrapped(bent[i] + aim - leans[k]);
             const glm::vec3 joint = jointOf(k);
             pose[boneAt(k)] = {pitched(turn), glm::vec3(joint.x, at.y, at.x) - pitched(turn) * joint};
@@ -305,7 +307,7 @@ namespace merutilm::biome {
             strain->least[k + 1] = std::min(strain->least[k + 1], hind ? 0.95f * bend : fold);
             strain->most[k + 1] = std::max(strain->most[k + 1], hind ? 0.95f * bend : fold);
         }
-        for (int i = solved; i + 1 < count; ++i) {
+        for (int32_t i = solved; i + 1 < count; ++i) {
             const glm::vec3 joint = jointOf(i);
             pose[boneAt(i)] = {pitched(turned[i]), glm::vec3(joint.x, at.y, at.x) - pitched(turned[i]) * joint};
             at += lengths[i] * along(leans[i] + turned[i]);
@@ -347,8 +349,8 @@ namespace merutilm::biome {
         const float lifts = eats * glm::smoothstep(0.25f, 0.65f, 0.5f + 0.5f * wave(0.12f * state.time + state.luck));
         const auto hang = [&](const float rolls) {
             Bone last = Bone::HEAD;
-            for (int i = 0; i < 4; ++i) {
-                const auto bone = static_cast<Bone>(static_cast<int>(Bone::TRUNK) + i);
+            for (int32_t i = 0; i < 4; ++i) {
+                const auto bone = static_cast<Bone>(static_cast<int32_t>(Bone::TRUNK) + i);
                 constexpr std::array<float, 4> CURL = {0.48f, -0.25f, -1.17f, -1.72f}, AWAY = {0.0f, -0.25f, -0.9f, -1.1f};
                 const float later = 0.13f * static_cast<float>(i);
                 const float swings = 0.07f * wave(0.16f * state.time + state.luck - later) + 0.06f * moving * wave(state.phase - later);
@@ -368,7 +370,7 @@ namespace merutilm::biome {
         const float free = 0.05f * plan.pelvis.y;
         float least = 0.0f, most = 1.0f;
         if (hang(0.0f) > free) return;
-        for (int i = 0; i < 10; ++i) {
+        for (int32_t i = 0; i < 10; ++i) {
             const float middle = 0.5f * (least + most);
             (hang(middle) > free ? most : least) = middle;
         }

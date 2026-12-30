@@ -1,8 +1,10 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
+#include <cstdint>
 #include <future>
 #include <mutex>
 #include <optional>
@@ -33,7 +35,7 @@ namespace merutilm::biome {
         vkh::WindowContext &wc;
 
         // tiles along a side, odd
-        int side;
+        int32_t side;
         vkh::BufferContext buffer{};
 
         /** A net in a buffer that the device can copy from. */
@@ -59,7 +61,7 @@ namespace merutilm::biome {
 
     public:
         /** byFrames: a net that has arrived is copied by cmdUpload; only the queue of the frames may read the buffer. */
-        DrainageBuffer(vkh::Engine &engine, vkh::WindowContext &wc, int side, bool byFrames = false);
+        DrainageBuffer(vkh::Engine &engine, vkh::WindowContext &wc, int32_t side, bool byFrames = false);
 
         ~DrainageBuffer();
 

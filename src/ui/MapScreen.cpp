@@ -6,10 +6,11 @@
 //
 
 #include "MapScreen.hpp"
+#include "../localization/Localization.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
+#include <format>
 
 namespace merutilm::biome::ui {
 
@@ -39,27 +40,26 @@ namespace merutilm::biome::ui {
             const float margin = MARGIN * ui.scale, y = size.y - margin;
             const auto width = static_cast<float>(length / metresPerPixel);
             draw.AddRectFilled({margin, y - 2 * ui.scale}, {margin + width, y}, ImGui::GetColorU32(ui.theme.accent));
-            char text[32];
-            if (length >= 1000) std::snprintf(text, sizeof text, "%.0f km", length / 1000);
-            else std::snprintf(text, sizeof text, "%.0f m", length);
-            label(draw, ui, {margin, y - 10 * ui.scale}, {0, 1}, FontSize::SMALL, Palette::TEXT, text);
+            const bool far = length >= 1000;
+            const std::string text = Localization::format(far ? TextKey::VALUE_KILOMETRES : TextKey::VALUE_METRES,
+                                                          {{"value", std::format("{:.0f}", far ? length / 1000 : length)}});
+            label(draw, ui, {margin, y - 10 * ui.scale}, {0, 1}, FontSize::SMALL, Palette::TEXT, text.c_str());
         }
 
         /** What the colours of the caves mean, in the upper left corner. */
         void caveLegend(ImDrawList &draw, const UiContext &ui) {
             constexpr float WIDTH = 230.0f, LINE = 30.0f, SPOT = 7.0f;
-            const float s = ui.scale, margin = MARGIN * s, lines = static_cast<float>(CAVE_BIOME_NAMES_KO.size()) + 1.4f;
+            const float s = ui.scale, margin = MARGIN * s, lines = static_cast<float>(CAVE_BIOME_TEXTS.size()) + 1.4f;
             const ImVec4 &shade = ui.theme.shade;
             draw.AddRectFilled({margin, margin}, {margin + WIDTH * s, margin + (lines * LINE + 20.0f) * s},
                                ImGui::GetColorU32(ImVec4(shade.x * 0.5f, shade.y * 0.5f, shade.z * 0.5f, 0.82f)), 10.0f * s);
-            char title[48];
-            std::snprintf(title, sizeof title, "지하 %.0f m의 동굴", MAP_CAVE_DEPTH);
-            label(draw, ui, {margin + 18.0f * s, margin + 25.0f * s}, {0, 0.5f}, FontSize::SMALL, Palette::TEXT, title);
-            for (size_t i = 0; i < CAVE_BIOME_NAMES_KO.size(); ++i) {
+            const std::string title = Localization::format(TextKey::MAP_CAVES_AT_DEPTH, {{"depth", std::format("{:.0f}", MAP_CAVE_DEPTH)}});
+            label(draw, ui, {margin + 18.0f * s, margin + 25.0f * s}, {0, 0.5f}, FontSize::SMALL, Palette::TEXT, title.c_str());
+            for (size_t i = 0; i < CAVE_BIOME_TEXTS.size(); ++i) {
                 const glm::vec3 &c = CAVE_BIOME_COLORS[i];
                 const float y = margin + (25.0f + (static_cast<float>(i) + 1.3f) * LINE) * s;
                 draw.AddCircleFilled({margin + 26.0f * s, y}, SPOT * s, ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 1.0f)));
-                label(draw, ui, {margin + 46.0f * s, y}, {0, 0.5f}, FontSize::SMALL, Palette::TEXT_DIM, CAVE_BIOME_NAMES_KO[i]);
+                label(draw, ui, {margin + 46.0f * s, y}, {0, 0.5f}, FontSize::SMALL, Palette::TEXT_DIM, Localization::get(CAVE_BIOME_TEXTS[i]));
             }
         }
 
@@ -130,7 +130,9 @@ namespace merutilm::biome::ui {
         if (status.caves) caveLegend(draw, ui);
         const float margin = MARGIN * ui.scale;
         label(draw, ui, {size.x * 0.5f, size.y - margin}, {0.5f, 1}, FontSize::SMALL, Palette::TEXT_DIM,
-              status.travelling ? "이동하는 중..." : status.clickTeleports ? "끌기: 이동   휠: 확대·축소   C: 구름   V: 동굴   클릭: 순간이동   M: 닫기" : "끌기: 이동   휠: 확대·축소   C: 구름   V: 동굴   M: 닫기");
+              Localization::get(status.travelling       ? TextKey::MAP_TRAVELLING
+                                : status.clickTeleports ? TextKey::MAP_HELP_DEBUG
+                                                        : TextKey::MAP_HELP));
 
         MapActions actions = {.view = view, .teleport = std::nullopt};
         if (io.WantCaptureMouse || !ImGui::IsMousePosValid()) return actions;
@@ -138,14 +140,18 @@ namespace merutilm::biome::ui {
         const glm::dvec2 place = toWorld(io.MousePos);
         const bool inside = std::max(std::abs(place.x), std::abs(place.y)) <= LIMIT;
         if (const auto &read = cursor.follow(glm::vec2(place), status.seed, view.metresPerPixel <= DrainageBuffer::MAP_DETAIL); inside && read) {
-            char text[128];
-            std::snprintf(text, sizeof text, "%s     %s %.0f m     x %.0f, z %.0f", status.weatherAt(glm::vec2(place)), read->height < 0 ? "수심" : "높이", std::abs(read->height), place.x, place.y);
-            label(draw, ui, {size.x - margin, size.y - margin}, {1, 1}, FontSize::SMALL, Palette::TEXT_DIM, text);
+            std::string text = Localization::format(read->height < 0 ? TextKey::MAP_PLACE_IN_WATER : TextKey::MAP_PLACE_ON_LAND,
+                                                    {{"weather", Localization::get(status.weatherAt(glm::vec2(place)))},
+                                                     {"height", std::format("{:.0f}", std::abs(read->height))},
+                                                     {"x", std::format("{:.0f}", place.x)},
+                                                     {"z", std::format("{:.0f}", place.y)}});
+            label(draw, ui, {size.x - margin, size.y - margin}, {1, 1}, FontSize::SMALL, Palette::TEXT_DIM, text.c_str());
             label(draw, ui, {size.x - margin, size.y - margin - 30.0f * ui.scale}, {1, 1}, FontSize::TITLE, Palette::TEXT,
-                  BIOME_NAMES_KO[static_cast<size_t>(read->biome)]);
+                  Localization::get(BIOME_TEXTS[static_cast<size_t>(read->biome)]));
             if (status.caves && read->height > 0.0f) {
-                std::snprintf(text, sizeof text, "지하 %.0f m: %s", MAP_CAVE_DEPTH, CAVE_BIOME_NAMES_KO[static_cast<size_t>(read->cave)]);
-                label(draw, ui, {size.x - margin, size.y - margin - 72.0f * ui.scale}, {1, 1}, FontSize::SMALL, Palette::TEXT_DIM, text);
+                text = Localization::format(TextKey::MAP_CAVE_HERE, {{"depth", std::format("{:.0f}", MAP_CAVE_DEPTH)},
+                                                                     {"cave", Localization::get(CAVE_BIOME_TEXTS[static_cast<size_t>(read->cave)])}});
+                label(draw, ui, {size.x - margin, size.y - margin - 72.0f * ui.scale}, {1, 1}, FontSize::SMALL, Palette::TEXT_DIM, text.c_str());
             }
         }
 

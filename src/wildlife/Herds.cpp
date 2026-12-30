@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "Herds.hpp"
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include "MammalRig.hpp"
 #include "WildlifeMath.hpp"
 #include "terrain/Climate.hpp"
@@ -136,7 +138,7 @@ namespace merutilm::biome {
         // it likes a rise with a view: there one sees it, too, and not only the grass around it
         glm::dvec2 xz = {};
         float highest = -1e9f;
-        for (int i = 0; i < 6; ++i) {
+        for (int32_t i = 0; i < 6; ++i) {
             const glm::dvec2 at = (glm::dvec2(cell) + glm::dvec2(part(dice, 30 + 2 * i), part(dice, 31 + 2 * i))) * edge;
             const float height = heightAt(at, seed);
             if (height > highest) {
@@ -166,7 +168,7 @@ namespace merutilm::biome {
         herd.quiet = habits.quiet * (0.2f + 0.8f * part(dice, 5));
         herd.pale = herd.mammal == Mammal::HARE ? 1.0f - glm::smoothstep(-6.0f, 1.0f, sample.temperature) : 0.0f;
         for (uint32_t i = 0; i < count; ++i) {
-            const uint32_t own = calc::hash_lattice({static_cast<int>(i), 5, 9}, dice);
+            const uint32_t own = calc::hash_lattice({static_cast<int32_t>(i), 5, 9}, dice);
             const double angle = TWO_PI * part(own, 10), distance = habits.spacing + 0.6 * habits.roam * std::sqrt(part(own, 11)) * (count > 1 ? 1.0 : 0.0);
             const glm::dvec2 at = xz + distance * glm::dvec2(std::sin(angle), std::cos(angle));
 

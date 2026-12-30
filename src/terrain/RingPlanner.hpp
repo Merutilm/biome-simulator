@@ -1,8 +1,10 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
+#include <cstdint>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -13,13 +15,13 @@ namespace merutilm::biome {
     /** The chunks around a camera, and what they were chosen by. */
     struct RingPlan {
         uint32_t seed = 0;
-        int levels = 0;
+        int32_t levels = 0;
 
         // LOD-0 chunk of the camera
         glm::ivec3 cameraChunk = glm::ivec3(INT32_MIN);
 
         // CAVE_LEVEL for a camera in the caves, above 0 for a fast one
-        int finestLevel = 0;
+        int32_t finestLevel = 0;
 
         // the most urgent ones at the back
         std::vector<ChunkKey> chunks = {};
@@ -66,7 +68,7 @@ namespace merutilm::biome {
          * The chunks for a camera; nothing when they are still the same as for the last call, then it computes some columns
          * ahead instead. fastestLevel: the finest level that keeps up with the speed of the camera.
          */
-        [[nodiscard]] std::optional<RingPlan> plan(const glm::dvec3 &camera, uint32_t newSeed, int levels, int fastestLevel);
+        [[nodiscard]] std::optional<RingPlan> plan(const glm::dvec3 &camera, uint32_t newSeed, int32_t levels, int32_t fastestLevel);
 
         /** Whether another call for the same camera would still compute something. */
         [[nodiscard]] bool busy() const { return !columnsAhead.empty(); }
@@ -86,6 +88,6 @@ namespace merutilm::biome {
         /** Computes columns of columnsAhead for about COLUMNS_MS. */
         void prepareColumns();
 
-        [[nodiscard]] ColumnRange columnRange(int level, int cx, int cz);
+        [[nodiscard]] ColumnRange columnRange(int32_t level, int32_t cx, int32_t cz);
     };
 } // namespace merutilm::biome

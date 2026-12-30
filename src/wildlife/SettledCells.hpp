@@ -1,10 +1,12 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <future>
 #include <glm/glm.hpp>
 #include <optional>
@@ -45,10 +47,10 @@ namespace merutilm::biome {
             if (birth.valid()) return;
 
             // the nearest cell that is not known yet
-            const auto rings = static_cast<int>(std::ceil(reach / edge)), side = 2 * rings + 1;
+            const auto rings = static_cast<int32_t>(std::ceil(reach / edge)), side = 2 * rings + 1;
             const glm::ivec2 middle = glm::ivec2(glm::floor(eye / edge));
             std::optional<glm::ivec2> next;
-            for (int i = 0; i < side * side; ++i) {
+            for (int32_t i = 0; i < side * side; ++i) {
                 const glm::ivec2 cell = middle + glm::ivec2(i % side, i / side) - rings;
                 const bool nearer = away(cell) < reach && (!next || away(cell) < away(*next));
                 if (nearer && std::ranges::none_of(groups, [&](const Group &group) { return group.cell == cell; })) next = cell;

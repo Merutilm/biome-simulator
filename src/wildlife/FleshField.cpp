@@ -1,18 +1,20 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "FleshField.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 
 namespace merutilm::biome {
 
     namespace {
         // of a strand between two nodes
-        constexpr int PIECES = 9;
+        constexpr int32_t PIECES = 9;
 
         template<typename T>
         T curved(const T &a, const T &b, const T &c, const T &d, const float u) {
@@ -36,9 +38,9 @@ namespace merutilm::biome {
         }
         for (uint32_t s = 0; s < strands.size(); ++s) {
             const std::vector<Flesh::Node> &nodes = strands[s].nodes;
-            const auto last = static_cast<int>(nodes.size()) - 1;
+            const auto last = static_cast<int32_t>(nodes.size()) - 1;
             const auto at = [&](const float along) {
-                const int i = std::clamp(static_cast<int>(along), 0, std::max(last - 1, 0));
+                const int32_t i = std::clamp(static_cast<int32_t>(along), 0, std::max(last - 1, 0));
                 const Flesh::Node &a = nodes[std::max(i - 1, 0)], &b = nodes[i], &c = nodes[std::min(i + 1, last)], &d = nodes[std::min(i + 2, last)];
                 const float u = along - static_cast<float>(i);
                 return Flesh::Node{.at = curved(a.at, b.at, c.at, d.at, u),
@@ -46,7 +48,7 @@ namespace merutilm::biome {
                                    .high = std::max(curved(a.high, b.high, c.high, d.high, u), 0.3f * std::min(b.high, c.high)),
                                    .bone = b.bone};
             };
-            for (int i = 0; i < last * PIECES; ++i) {
+            for (int32_t i = 0; i < last * PIECES; ++i) {
                 const float from = static_cast<float>(i) / PIECES, to = static_cast<float>(i + 1) / PIECES;
                 const Flesh::Node a = at(from), b = at(to);
                 pieces.push_back({a.at, b.at - a.at, std::max(glm::dot(b.at - a.at, b.at - a.at), 1e-10f), a.wide, b.wide, a.high, b.high, s, from, to});
@@ -71,7 +73,7 @@ namespace merutilm::biome {
         const float reach = 2.6f * 0.867f * cell;
         std::vector<float> away(pieces.size());
         for (size_t i = 0; i < cells.size(); ++i) {
-            const auto k = static_cast<int>(i);
+            const auto k = static_cast<int32_t>(i);
             const glm::vec3 middle = low + (glm::vec3(k % size.x, k / size.x % size.y, k / (size.x * size.y)) + 0.5f) * cell;
             float least = 1e9f, share = 0;
             std::array<float, MOST_STRANDS> nearest;
@@ -142,8 +144,8 @@ namespace merutilm::biome {
         return length > 1e-9f ? slope / length : glm::vec3(0.0f, 1.0f, 0.0f);
     }
 
-    glm::vec3 FleshField::onSkin(glm::vec3 p, const int rounds) const {
-        for (int i = 0; i < rounds; ++i) p -= 0.9f * distance(p) * normal(p);
+    glm::vec3 FleshField::onSkin(glm::vec3 p, const int32_t rounds) const {
+        for (int32_t i = 0; i < rounds; ++i) p -= 0.9f * distance(p) * normal(p);
         return p;
     }
 
@@ -163,7 +165,7 @@ namespace merutilm::biome {
         std::array<float, BONES> sums = {};
         for (size_t s = 0; s < strands.size(); ++s) {
             const std::vector<Flesh::Node> &nodes = strands[s].nodes;
-            const auto node = static_cast<int>(std::lround(nearest[s].along));
+            const auto node = static_cast<int32_t>(std::lround(nearest[s].along));
 
             // thin flesh does not pull at the bones around it
             const float reach = std::min(1.5f * strands[s].blend, 0.8f * nodes[node].high), rest = 1.0f - (nearest[s].distance - least) / reach;
@@ -172,8 +174,8 @@ namespace merutilm::biome {
 
             // around a node one bone takes over from the other
             const float along = nearest[s].along;
-            const int last = static_cast<int>(nodes.size()) - 1;
-            const int before = std::clamp(node - 1, 0, std::max(last - 1, 0)), after = std::min(node, last);
+            const int32_t last = static_cast<int32_t>(nodes.size()) - 1;
+            const int32_t before = std::clamp(node - 1, 0, std::max(last - 1, 0)), after = std::min(node, last);
             const float length = std::max(glm::distance(nodes[before].at, nodes[std::min(before + 1, last)].at), glm::distance(nodes[after].at, nodes[std::min(after + 1, last)].at));
             const float turn = std::clamp(1.3f * nodes[node].high / std::max(length, 1e-3f), 0.12f, 0.5f);
             const float share = glm::smoothstep(-turn, turn, along - static_cast<float>(node));

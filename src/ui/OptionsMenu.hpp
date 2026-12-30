@@ -12,6 +12,7 @@
 #include <vulkan/vulkan.h>
 #include "UiTheme.hpp"
 #include "../app/SimSettings.hpp"
+#include "../localization/TextKey.hpp"
 
 namespace merutilm::biome::ui {
 
@@ -25,7 +26,7 @@ namespace merutilm::biome::ui {
         bool teleportFailed = false;
 
         // of the moment, and the height of the waves on the open sea (m)
-        const char *weather = "";
+        TextKey weather = TextKey::SKY_CLEAR;
         float waveHeight = 0;
 
         // the debug overlay is open: shows what is only for development
@@ -33,7 +34,7 @@ namespace merutilm::biome::ui {
         VkExtent2D outputExtent = {};
         VkExtent2D internalExtent = {};
         bool dlssAvailable = false;
-        const char *dlssStatus = "";
+        std::string dlssStatus = {};
     };
 
     /** What the user asked for this frame; the app applies it. */
@@ -46,14 +47,15 @@ namespace merutilm::biome::ui {
         const char *teleport = nullptr; // place for BiomeSimApp::teleport (static string)
     };
 
+    /** In the order of the tabs. */
+    enum class OptionsTab : uint32_t { TIME, WORLD, GRAPHICS, CONTROLS, TELEPORT };
+
     /**
-     * Esc options menu at the left side, tabs 시간 / 월드 / 그래픽 / 조작, and 이동 in the debug mode. The blurred landscape behind it is drawn by
-     * present.frag (PanelSettings).
+     * Esc options menu at the left side with one page per OptionsTab, TELEPORT only in the debug mode. The blurred landscape
+     * behind it is drawn by present.frag (PanelSettings).
      */
     class OptionsMenu {
-        enum class Tab { TIME, WORLD, GRAPHICS, CONTROLS, TELEPORT };
-        Tab tab = Tab::TIME;
-        int renderScalePercent = 100;
+        OptionsTab tab = OptionsTab::TIME;
 
     public:
         // of the blurred landscape at 1080 lines: right end and the soft edge before it
@@ -66,11 +68,11 @@ namespace merutilm::biome::ui {
         /** "time" | "world" | "teleport" | "graphics" | "controls" (capture hook) */
         void selectTab(const char *name) {
             const std::string n = name;
-            if (n == "world") tab = Tab::WORLD;
-            else if (n == "teleport") tab = Tab::TELEPORT;
-            else if (n == "graphics") tab = Tab::GRAPHICS;
-            else if (n == "controls") tab = Tab::CONTROLS;
-            else tab = Tab::TIME;
+            if (n == "world") tab = OptionsTab::WORLD;
+            else if (n == "teleport") tab = OptionsTab::TELEPORT;
+            else if (n == "graphics") tab = OptionsTab::GRAPHICS;
+            else if (n == "controls") tab = OptionsTab::CONTROLS;
+            else tab = OptionsTab::TIME;
         }
 
     private:
@@ -113,7 +115,9 @@ namespace merutilm::biome::ui {
         double sceneMs = 0;
         double presentMs = 0;
         double uiMs = 0;
-        std::vector<std::pair<const char *, double>> stages; // GPU ms per stage
+
+        // GPU ms per stage
+        std::vector<std::pair<TextKey, double>> stages;
         double gpuTotalMs = 0;
         double cpuFrameMs = 0;
         double vramUsedMiB = 0;

@@ -6,6 +6,7 @@
 
 #pragma once
 #include <array>
+#include <cstdint>
 #include <glm/glm.hpp>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/ImageContext.hpp>
@@ -27,30 +28,30 @@ namespace merutilm::biome {
      */
     class SurfaceCache {
     public:
-        static constexpr int SIZE = 512;  // SURFACE_SIZE
-        static constexpr int LEVELS = 11; // SURFACE_LEVELS: texels of 1, 2, 4 .. 1024 m
-        static constexpr int CLOUD_LEVELS = 2;
+        static constexpr int32_t SIZE = 512;  // SURFACE_SIZE
+        static constexpr int32_t LEVELS = 11; // SURFACE_LEVELS: texels of 1, 2, 4 .. 1024 m
+        static constexpr int32_t CLOUD_LEVELS = 2;
 
         // layers behind the cloud shadow: wetness of the ground and rain, texels of RAIN_TEXEL (surface_cache.glsl)
-        static constexpr int RAIN_LAYERS = 2;
+        static constexpr int32_t RAIN_LAYERS = 2;
 
         // FAR_SHADOW_LAYER: the shadow of the mountains beyond the chunks
-        static constexpr int FAR_SHADOW_LAYERS = 1;
-        static constexpr int SHADOW_LAYERS = CLOUD_LEVELS + RAIN_LAYERS + FAR_SHADOW_LAYERS;
-        static constexpr int CLOUD_ROWS = 32; // rows of the cloud shadow per frame
+        static constexpr int32_t FAR_SHADOW_LAYERS = 1;
+        static constexpr int32_t SHADOW_LAYERS = CLOUD_LEVELS + RAIN_LAYERS + FAR_SHADOW_LAYERS;
+        static constexpr int32_t CLOUD_ROWS = 32; // rows of the cloud shadow per frame
 
     private:
         vkh::Engine &engine;
         vkh::ImageContext heights{};
 
         // LEVELS layers of the climate, as many of the biome zones and of the rivers
-        static constexpr int CLIMATE_LAYERS = 3 * LEVELS;
+        static constexpr int32_t CLIMATE_LAYERS = 3 * LEVELS;
         vkh::ImageContext climate{};
         vkh::ImageContext cloudShadow{};
         std::array<glm::ivec2, LEVELS> origins = {}; // world texel of the corner of each level
         bool filled = false;
         uint32_t seed = 0;
-        int cloudRow = 0;
+        int32_t cloudRow = 0;
         bool cloudFilled = false;
         glm::vec3 cloudSun = {0, 1, 0}; // state of the last cloud update
         glm::vec3 cloudCamera = {0, 0, 0};

@@ -8,6 +8,7 @@
 #pragma once
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <future>
 #include <vulkan-helper/Application.hpp>
 #include "BiomeRenderer.hpp"
@@ -33,8 +34,8 @@ namespace merutilm::biome {
         DlssUpscaler dlss;
         std::unique_ptr<VegetationLibrary> vegetation = nullptr;
         std::unique_ptr<GrassSystem> grass = nullptr;
-        int exposureResetFrames = 3; // eye adaptation jumps to the scene for the first frames
-        int swingFrames = -1;        // capture hook BIOME_SIM_SWING: frames since the swing (-1: none)
+        int32_t exposureResetFrames = 3; // eye adaptation jumps to the scene for the first frames
+        int32_t swingFrames = -1;        // capture hook BIOME_SIM_SWING: frames since the swing (-1: none)
         float swingDt = 0.3f;
         FlyCamera camera = {};
         SimSettings settings = {};
@@ -112,7 +113,7 @@ namespace merutilm::biome {
 
     public:
         static constexpr uint64_t READY_AFTER_FRAMES = 4;
-        static constexpr int SURROUNDING_POINTS = 17;
+        static constexpr int32_t SURROUNDING_POINTS = 17;
 
         // time a batch of terrain chunks is meant to take, in the background while playing (ms)
         static constexpr double LOADING_BATCH_MS = 100.0;
@@ -121,7 +122,7 @@ namespace merutilm::biome {
         // s until a flight with held keys is twice as fast, and the speed it ends at (m/s)
         static constexpr float FLY_DOUBLING = 0.8f;
         static constexpr float FLY_MAX_SPEED = 5000.0f;
-        int settledCount = 0;
+        int32_t settledCount = 0;
 
         explicit BiomeSimApp(vkh::ApplicationCreateInfo info, vkh::WindowInitializerSettings wic) :
             Application(std::move(info), std::move(wic)) {}
@@ -190,7 +191,7 @@ namespace merutilm::biome {
         void updateCameraMedium();
 
         /** Point index (< SURROUNDING_POINTS) of two rings around the camera, 900 m and 2 km wide; the last is the camera. */
-        [[nodiscard]] glm::vec2 surroundingPoint(int index) const;
+        [[nodiscard]] glm::vec2 surroundingPoint(int32_t index) const;
 
         /** Lets the mist of the plateaus follow the valley floors around the camera. */
         void updateMist(float dt);

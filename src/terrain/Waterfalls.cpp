@@ -1,11 +1,13 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "Waterfalls.hpp"
 #include "Density.hpp"
 #include <algorithm>
+#include <cstdint>
 
 namespace merutilm::biome {
 
@@ -16,7 +18,7 @@ namespace merutilm::biome {
         /** The place in the world whose point of the winding channel is at. */
         glm::vec2 unwarp(const glm::vec2 at, const uint32_t seed) {
             glm::vec2 xz = at;
-            for (int i = 0; i < 6; ++i) xz = at - calc::channel_warp(xz, seed);
+            for (int32_t i = 0; i < 6; ++i) xz = at - calc::channel_warp(xz, seed);
             return xz;
         }
 
@@ -33,7 +35,7 @@ namespace merutilm::biome {
 
             // the lip is not straight; m, farther away lies the wall of something else
             constexpr float NEARBY = 30.0f;
-            for (int i = 0; i < 2; ++i) {
+            for (int32_t i = 0; i < 2; ++i) {
                 const calc::Cliff cliff = columnAt(lip).cliff;
                 if (cliff.fall && std::abs(cliff.line.distance) < NEARBY) lip -= place.upstream * cliff.line.distance;
             }
@@ -70,8 +72,8 @@ namespace merutilm::biome {
         constexpr float WARP = 40.0f, LENGTH = 2.0f * calc::NODE_SPACING;
         const glm::ivec2 from = glm::ivec2(glm::floor((centre - radius - LENGTH) / calc::WATER_TILE));
         const glm::ivec2 to = glm::ivec2(glm::floor((centre + radius + LENGTH) / calc::WATER_TILE));
-        for (int z = from.y; z <= to.y; ++z) {
-            for (int x = from.x; x <= to.x; ++x) {
+        for (int32_t z = from.y; z <= to.y; ++z) {
+            for (int32_t x = from.x; x <= to.x; ++x) {
                 for (const calc::ChannelLip &lip: calc::water_tile({x, z}, seed).lips) {
                     const bool here = lip.upper - lip.lower >= LOWEST && glm::distance(lip.xz, centre) < radius + WARP;
                     const auto fall = here ? fallAt(seed, lip) : std::nullopt;

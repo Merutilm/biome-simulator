@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -58,7 +59,7 @@ namespace merutilm::biome {
 
     private:
         /** A tube through the rings, which stand across the line between their neighbours. belly: shade of its lower side */
-        void addTube(const std::vector<Ring> &rings, Part part, int sides, float belly = 0);
+        void addTube(const std::vector<Ring> &rings, Part part, int32_t sides, float belly = 0);
 
         /** A flat triangle fan around the first point, seen from both sides. */
         void addFan(const std::vector<glm::vec3> &outline, Part part, float shade, float tipShade);

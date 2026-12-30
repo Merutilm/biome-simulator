@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "MaterialPack.hpp"
@@ -13,6 +14,7 @@
 #include <atomic>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <mutex>
 #include <thread>
@@ -20,7 +22,7 @@
 namespace merutilm::biome {
 
     namespace {
-        constexpr int LINEAR_STEPS = 4096;
+        constexpr int32_t LINEAR_STEPS = 4096;
 
         /** sRGB byte -> 0 .. LINEAR_STEPS - 1 of light, and back. */
         struct SrgbTables {
@@ -28,12 +30,12 @@ namespace merutilm::biome {
             std::array<uint8_t, LINEAR_STEPS> toSrgb = {};
 
             SrgbTables() {
-                for (int i = 0; i < 256; ++i) {
+                for (int32_t i = 0; i < 256; ++i) {
                     const float s = static_cast<float>(i) / 255.0f;
                     const float l = s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
                     toLinear[i] = static_cast<uint16_t>(l * (LINEAR_STEPS - 1) + 0.5f);
                 }
-                for (int i = 0; i < LINEAR_STEPS; ++i) {
+                for (int32_t i = 0; i < LINEAR_STEPS; ++i) {
                     const float l = static_cast<float>(i) / (LINEAR_STEPS - 1);
                     const float s = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1.0f / 2.4f) - 0.055f;
                     toSrgb[i] = static_cast<uint8_t>(s * 255.0f + 0.5f);
@@ -102,7 +104,7 @@ namespace merutilm::biome {
         };
         {
             std::vector<std::jthread> pool;
-            for (unsigned t = 0; t < std::max(std::thread::hardware_concurrency(), 1u); ++t) pool.emplace_back(work);
+            for (uint32_t t = 0; t < std::max(std::thread::hardware_concurrency(), 1u); ++t) pool.emplace_back(work);
         }
         if (failure) std::rethrow_exception(failure);
         return set;

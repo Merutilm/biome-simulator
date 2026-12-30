@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -59,8 +60,8 @@ namespace merutilm::biome::calc {
     // m between two nodes, m of a bin (a square with lists of what is near), and their number along a tile
     inline constexpr float NODE_SPACING = 1536.0f;
     inline constexpr float WATER_BIN = 512.0f;
-    inline constexpr int TILE_NODES = 16;
-    inline constexpr int TILE_BINS = 48;
+    inline constexpr int32_t TILE_NODES = 16;
+    inline constexpr int32_t TILE_BINS = 48;
     inline constexpr float WATER_TILE = NODE_SPACING * TILE_NODES;
 
     /** Channels and lakes of a square of WATER_TILE and around it. */

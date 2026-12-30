@@ -2,9 +2,11 @@
 // Created by Claude Opus 5.6 on 2026-12-26.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
+#include <cstdint>
 #include <vulkan-helper/engine/configurator/ComputePipelineConfigurator.hpp>
 #include "ScenePipelines.hpp"
 #include "render/WorldMap.hpp"
@@ -15,7 +17,7 @@ namespace merutilm::biome {
     struct SurfaceFillPush {
         glm::ivec2 first; // world texel of its corner
         glm::ivec2 size;
-        int level;
+        int32_t level;
         uint32_t seed;
     };
 
@@ -68,7 +70,7 @@ namespace merutilm::biome {
         void bindImages();
 
         /** count: a multiple of 8. */
-        void setRows(ScenePush scene, int first, int count);
+        void setRows(ScenePush scene, int32_t first, int32_t count);
 
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &manager) override;

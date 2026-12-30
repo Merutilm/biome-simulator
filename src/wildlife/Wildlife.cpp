@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "Wildlife.hpp"
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include "WildlifeMath.hpp"
 #include "terrain/Climate.hpp"
 
@@ -17,7 +19,7 @@ namespace merutilm::biome {
         constexpr double TWO_PI = 6.283185307179586;
 
         /** Smooth wandering between -1 and 1 with a rhythm of its own for each key. */
-        double wander(const double time, const uint32_t dice, const int key) {
+        double wander(const double time, const uint32_t dice, const int32_t key) {
             const double a = part(dice, key), b = part(dice, key + 1), c = part(dice, key + 2);
             return 0.6 * std::sin(time * (0.35 + 0.5 * a) + TWO_PI * b) + 0.4 * std::sin(time * (0.9 + 0.8 * c) + TWO_PI * a);
         }
@@ -62,7 +64,7 @@ namespace merutilm::biome {
 
         // the bed rises somewhere on their round: over its highest place they still have to fit
         float bed = ground;
-        for (int i = 0; i < 8; ++i) {
+        for (int32_t i = 0; i < 8; ++i) {
             const float a = 0.785398f * static_cast<float>(i), around = i % 2 == 0 ? 12.0f : 7.0f;
             bed = std::max(bed, calc::surface_height(x + around * std::sin(a), z + around * std::cos(a), seed));
         }
@@ -110,7 +112,7 @@ namespace merutilm::biome {
         // above every hill along the loop
         const float loop = group.species == Species::GOOSE ? 380.0f : group.species == Species::SONGBIRD ? 62.0f : 110.0f;
         float highest = std::max(ground, 0.0f);
-        for (int i = 0; i < 8; ++i) {
+        for (int32_t i = 0; i < 8; ++i) {
             const auto a = static_cast<float>(TWO_PI * i / 8.0);
             highest = std::max(highest, calc::surface_height(x + loop * std::sin(a), z + loop * std::cos(a), seed));
         }
@@ -133,7 +135,7 @@ namespace merutilm::biome {
     }
 
     glm::dvec3 Wildlife::birdAt(const Group &group, const uint32_t index, const double time) {
-        const uint32_t dice = calc::hash_lattice({static_cast<int>(index), 7, 2}, group.dice);
+        const uint32_t dice = calc::hash_lattice({static_cast<int32_t>(index), 7, 2}, group.dice);
         switch (group.species) {
             case Species::GOOSE: {
                 // a wedge behind the first one, never quite even
@@ -177,7 +179,7 @@ namespace merutilm::biome {
         for (uint32_t i = 0; i < count; ++i) {
             constexpr double STEP = 0.08;
             const BirdCall call = group.species == Species::GOOSE ? BirdCall::HONK : group.species == Species::GULL ? BirdCall::GULL : group.species == Species::EAGLE ? BirdCall::EAGLE : BirdCall::SONG;
-            const uint32_t dice = calc::hash_lattice({static_cast<int>(i), 7, 2}, group.dice);
+            const uint32_t dice = calc::hash_lattice({static_cast<int32_t>(i), 7, 2}, group.dice);
             const glm::dvec3 before = birdAt(group, i, time - STEP), now = birdAt(group, i, time), after = birdAt(group, i, time + STEP);
             const glm::dvec3 velocity = (after - before) / (2.0 * STEP), pull = (after - 2.0 * now + before) / (STEP * STEP);
             const double speed = std::max(glm::length(velocity), 0.1);
@@ -205,7 +207,7 @@ namespace merutilm::biome {
     }
 
     glm::dvec3 Wildlife::fishAt(const Group &group, const uint32_t index, const double time) {
-        const uint32_t dice = calc::hash_lattice({static_cast<int>(index), 7, 2}, group.dice);
+        const uint32_t dice = calc::hash_lattice({static_cast<int32_t>(index), 7, 2}, group.dice);
         const double wide = 4.0 + 7.0 * part(group.dice, 7), lag = 1.2 * part(dice, 5);
         const double turn = (part(group.dice, 8) < 0.5f ? 1.0 : -1.0) * 0.9 / wide * (time - lag) + TWO_PI * part(group.dice, 9);
         const double reach = 0.5 + 0.035 * group.count;
@@ -223,7 +225,7 @@ namespace merutilm::biome {
         const float size = reef ? 0.12f + 0.12f * part(group.dice, 16) : 0.18f + 0.35f * part(group.dice, 16) * part(group.dice, 16);
         for (uint32_t i = 0; i < count; ++i) {
             constexpr double STEP = 0.05;
-            const uint32_t dice = calc::hash_lattice({static_cast<int>(i), 7, 2}, group.dice);
+            const uint32_t dice = calc::hash_lattice({static_cast<int32_t>(i), 7, 2}, group.dice);
             const glm::dvec3 now = fishAt(group, i, time);
             const glm::vec3 velocity = (fishAt(group, i, time + STEP) - now) / STEP;
 

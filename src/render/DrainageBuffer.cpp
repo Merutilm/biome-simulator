@@ -1,11 +1,13 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "DrainageBuffer.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp>
@@ -15,7 +17,7 @@
 
 namespace merutilm::biome {
 
-    DrainageBuffer::DrainageBuffer(vkh::Engine &engine, vkh::WindowContext &wc, const int side, const bool byFrames) :
+    DrainageBuffer::DrainageBuffer(vkh::Engine &engine, vkh::WindowContext &wc, const int32_t side, const bool byFrames) :
         engine(engine), wc(wc), side(side), byFrames(byFrames) {
         buffer = vkh::BufferContext::createContext(engine.getCore(),
                                                    {.size = BYTES_PER_TILE * static_cast<size_t>(side * side),

@@ -1,8 +1,10 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -35,7 +37,7 @@ namespace merutilm::biome {
         };
 
         /** NGX DLSS quality modes, and the internal / output ratio each uses. */
-        enum class Quality { QUALITY, BALANCED, PERFORMANCE };
+        enum class Quality : uint32_t { QUALITY, BALANCED, PERFORMANCE };
         static float renderScaleOf(Quality q) { return q == Quality::QUALITY ? 0.667f : q == Quality::BALANCED ? 0.58f : 0.5f; }
 
         /** Device extensions NGX needs (pass them as optional device extensions). Empty without the SDK. */
@@ -50,7 +52,9 @@ namespace merutilm::biome {
         bool init(VkInstance instance, VkPhysicalDevice physicalDevice, VkDevice device,
                   const std::vector<const char *> &enabledDeviceExtensions);
         [[nodiscard]] bool available() const;
-        [[nodiscard]] const std::string &status() const;
+
+        /** In words, for the menu. */
+        [[nodiscard]] std::string status() const;
 
         /** (Re)creates the feature when the sizes or the mode change; records into cmd. */
         bool prepare(VkCommandBuffer cmd, VkExtent2D input, VkExtent2D output, Quality quality);

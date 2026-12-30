@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <random>
 #include <stdexcept>
@@ -33,7 +34,7 @@ namespace merutilm::biome {
                                    : (1.0f - glm::abs(glm::vec2(n.y, n.x))) *
                                              glm::vec2(n.x >= 0 ? 1.0f : -1.0f, n.y >= 0 ? 1.0f : -1.0f);
             auto snorm8 = [](const float v) {
-                return static_cast<uint32_t>(static_cast<int>(std::lround(std::clamp(v, -1.0f, 1.0f) * 127.0f)) & 0xFF);
+                return static_cast<uint32_t>(static_cast<int32_t>(std::lround(std::clamp(v, -1.0f, 1.0f) * 127.0f)) & 0xFF);
             };
             return snorm8(e.x) | snorm8(e.y) << 8;
         }
@@ -48,7 +49,7 @@ namespace merutilm::biome {
             const glm::vec3 first = glm::floor(glm::sqrt(c) * STEPS);
             glm::vec3 best = first;
             float least = 1e9f;
-            for (int k = 0; k < 8; ++k) {
+            for (int32_t k = 0; k < 8; ++k) {
                 const glm::vec3 levels = glm::min(first + glm::vec3(k & 1, k >> 1 & 1, k >> 2), STEPS);
                 const glm::vec3 there = levels * levels / (STEPS * STEPS);
                 const float other = there.r + there.g + there.b + 1e-4f;
@@ -130,30 +131,30 @@ namespace merutilm::biome {
 
         struct Node {
             glm::vec3 position;
-            int parent;
-            std::vector<int> children;
+            int32_t parent;
+            std::vector<int32_t> children;
             float radius = 0;
         };
 
         struct Skeleton {
             std::vector<Node> nodes;
 
-            int add(const glm::vec3 p, const int parent) {
+            int32_t add(const glm::vec3 p, const int32_t parent) {
                 nodes.push_back({p, parent, {}, 0});
-                const int i = static_cast<int>(nodes.size() - 1);
+                const int32_t i = static_cast<int32_t>(nodes.size() - 1);
                 if (parent >= 0) nodes[parent].children.push_back(i);
                 return i;
             }
 
             /** Pipe model from the tips down. */
             void computeRadii(const float tip, const float exponent) {
-                for (int i = static_cast<int>(nodes.size()) - 1; i >= 0; --i) {
+                for (int32_t i = static_cast<int32_t>(nodes.size()) - 1; i >= 0; --i) {
                     Node &n = nodes[i];
                     if (n.children.empty()) {
                         n.radius = tip;
                     } else {
                         float sum = 0;
-                        for (const int c: n.children) sum += std::pow(nodes[c].radius, exponent);
+                        for (const int32_t c: n.children) sum += std::pow(nodes[c].radius, exponent);
                         n.radius = std::pow(sum, 1.0f / exponent);
                     }
                 }
@@ -204,11 +205,11 @@ namespace merutilm::biome {
 
         /** The pads of a crown of TIERS from the lowest to the one on the top, wound around the trunk with gaps between them. */
         std::vector<Pad> crownPads(const TreeSpecies &s, Rng &rng, const float height) {
-            const int count = 7 + static_cast<int>(rng.uniform(0, 3));
+            const int32_t count = 7 + static_cast<int32_t>(rng.uniform(0, 3));
             const float radius = height * s.crownRadius;
             float angle = rng.uniform(0, 2 * PI);
             std::vector<Pad> pads;
-            for (int i = 0; i < count; ++i) {
+            for (int32_t i = 0; i < count; ++i) {
                 const float u = static_cast<float>(i) / static_cast<float>(count - 1);
                 const float size = radius * glm::mix(0.60f, 0.58f, u) * rng.uniform(0.8f, 1.15f);
                 const float depth = 0.36f * size;
@@ -233,19 +234,19 @@ namespace merutilm::biome {
             const bool tiers = s.crownShape == CrownShape::TIERS;
             const std::vector<Pad> pads = tiers ? crownPads(s, rng, height) : std::vector<Pad>{};
             for (const Pad &pad: pads) {
-                for (int i = 0; i < s.attractors / static_cast<int>(pads.size()); ++i) {
+                for (int32_t i = 0; i < s.attractors / static_cast<int32_t>(pads.size()); ++i) {
                     attractors.push_back(pad.centre + rng.unitVector() * std::cbrt(rng.uniform(0, 1)) *
                                                               glm::vec3(pad.radius, pad.depth, pad.radius));
                 }
             }
-            while (!tiers && static_cast<int>(attractors.size()) < s.attractors) {
+            while (!tiers && static_cast<int32_t>(attractors.size()) < s.attractors) {
                 const glm::vec3 p = {rng.uniform(-extent, extent), rng.uniform(height * s.crownBase, height),
                                      rng.uniform(-extent, extent)};
                 if (insideCrown(s, p, height)) attractors.push_back(p);
             }
 
             // trunk: straight with a little wander until it reaches the attractor cloud
-            int tip = sk.add({0, 0, 0}, -1);
+            int32_t tip = sk.add({0, 0, 0}, -1);
             glm::vec3 lean = glm::vec3(rng.uniform(-0.08f, 0.08f), 1, rng.uniform(-0.08f, 0.08f));
             auto nearAttractor = [&](const glm::vec3 p) {
                 for (const glm::vec3 &a: attractors)
@@ -254,18 +255,18 @@ namespace merutilm::biome {
             };
             if (s.stems > 1) {
                 // shrub: stems fan out from the root, a few segments each, then colonization takes over
-                for (int stem = 0; stem < s.stems; ++stem) {
+                for (int32_t stem = 0; stem < s.stems; ++stem) {
                     const float angle = (static_cast<float>(stem) + rng.uniform(-0.3f, 0.3f)) * 6.2831853f /
                                         static_cast<float>(s.stems);
                     const glm::vec3 dir =
                             glm::normalize(glm::vec3(std::cos(angle) * 0.55f, 1, std::sin(angle) * 0.55f));
-                    int stemTip = 0;
-                    for (int k = 0; k < 3; ++k) {
+                    int32_t stemTip = 0;
+                    for (int32_t k = 0; k < 3; ++k) {
                         stemTip = sk.add(sk.nodes[stemTip].position + glm::normalize(dir + rng.unitVector() * 0.1f) * segment,
                                          stemTip);
                     }
                 }
-                tip = static_cast<int>(sk.nodes.size()) - 1;
+                tip = static_cast<int32_t>(sk.nodes.size()) - 1;
             }
 
             // the boughs of the pads leave a trunk that winds a little and reaches the uppermost one
@@ -287,24 +288,24 @@ namespace merutilm::biome {
                 return (static_cast<int64_t>(c.x) * 73856093) ^ (static_cast<int64_t>(c.y) * 19349663) ^
                        (static_cast<int64_t>(c.z) * 83492791);
             };
-            std::unordered_map<int64_t, std::vector<int>> grid;
-            for (int i = 0; i < static_cast<int>(sk.nodes.size()); ++i) grid[key(sk.nodes[i].position)].push_back(i);
+            std::unordered_map<int64_t, std::vector<int32_t>> grid;
+            for (int32_t i = 0; i < static_cast<int32_t>(sk.nodes.size()); ++i) grid[key(sk.nodes[i].position)].push_back(i);
 
-            for (int iteration = 0; iteration < 400 && !attractors.empty(); ++iteration) {
-                std::unordered_map<int, glm::vec3> pull;
+            for (int32_t iteration = 0; iteration < 400 && !attractors.empty(); ++iteration) {
+                std::unordered_map<int32_t, glm::vec3> pull;
                 std::vector<char> killed(attractors.size(), 0);
                 for (size_t a = 0; a < attractors.size(); ++a) {
                     const glm::vec3 p = attractors[a];
                     const glm::ivec3 c = glm::ivec3(glm::floor(p / cell));
-                    int best = -1;
+                    int32_t best = -1;
                     float bestDist = influence;
-                    for (int dz = -1; dz <= 1; ++dz)
-                        for (int dy = -1; dy <= 1; ++dy)
-                            for (int dx = -1; dx <= 1; ++dx) {
+                    for (int32_t dz = -1; dz <= 1; ++dz)
+                        for (int32_t dy = -1; dy <= 1; ++dy)
+                            for (int32_t dx = -1; dx <= 1; ++dx) {
                                 const glm::vec3 q = (glm::vec3(c + glm::ivec3(dx, dy, dz)) + 0.5f) * cell;
                                 const auto it = grid.find(key(q));
                                 if (it == grid.end()) continue;
-                                for (const int n: it->second) {
+                                for (const int32_t n: it->second) {
                                     const float d = glm::distance(sk.nodes[n].position, p);
                                     if (d < kill) killed[a] = 1;
                                     if (d < bestDist) {
@@ -320,13 +321,13 @@ namespace merutilm::biome {
                     if (!killed[a]) remaining.push_back(attractors[a]);
                 attractors.swap(remaining);
                 if (pull.empty()) break;
-                std::vector<std::pair<int, glm::vec3>> ordered(pull.begin(), pull.end());
+                std::vector<std::pair<int32_t, glm::vec3>> ordered(pull.begin(), pull.end());
                 std::ranges::sort(ordered, [](const auto &x, const auto &y) { return x.first < y.first; });
                 for (const auto &[n, dirSum]: ordered) {
                     glm::vec3 dir = glm::normalize(dirSum) + s.tropism;
                     if (glm::length(dir) < 1e-4f) continue;
                     dir = glm::normalize(dir + rng.unitVector() * 0.08f);
-                    const int child = sk.add(sk.nodes[n].position + dir * segment, n);
+                    const int32_t child = sk.add(sk.nodes[n].position + dir * segment, n);
                     grid[key(sk.nodes[child].position)].push_back(child);
                 }
             }
@@ -337,7 +338,7 @@ namespace merutilm::biome {
 
         Skeleton conifer(const TreeSpecies &s, Rng &rng, const float height) {
             Skeleton sk;
-            int trunk = sk.add({0, 0, 0}, -1);
+            int32_t trunk = sk.add({0, 0, 0}, -1);
             const float crownStart = height * s.crownBase;
             const float crownRadius = height * s.crownRadius;
             const float step = s.segment;
@@ -348,23 +349,23 @@ namespace merutilm::biome {
                 nextWhorl = y + rng.uniform(0.35f, 0.6f);
                 const float rel = (y - crownStart) / (height - crownStart);
                 const float length = crownRadius * (1.0f - rel) * rng.uniform(0.85f, 1.1f) + 0.3f;
-                const int branches = 5 + static_cast<int>(rng.uniform(0, 3));
+                const int32_t branches = 5 + static_cast<int32_t>(rng.uniform(0, 3));
                 const float phase = rng.uniform(0, 2 * PI);
-                for (int b = 0; b < branches; ++b) {
+                for (int32_t b = 0; b < branches; ++b) {
                     const float a = phase + 2 * PI * (static_cast<float>(b) + rng.uniform(-0.2f, 0.2f)) / branches;
                     glm::vec3 dir = glm::normalize(glm::vec3(std::cos(a), rng.uniform(-0.05f, 0.25f), std::sin(a)));
-                    int node = trunk;
-                    const int segments = std::max(2, static_cast<int>(length / step));
-                    for (int k = 0; k < segments; ++k) {
+                    int32_t node = trunk;
+                    const int32_t segments = std::max(2, static_cast<int32_t>(length / step));
+                    for (int32_t k = 0; k < segments; ++k) {
                         dir = glm::normalize(dir + glm::vec3(0, -0.07f, 0)); // droop
                         node = sk.add(sk.nodes[node].position + dir * step, node);
                         // side twigs, alternating
                         if (k % 2 == 1 && k < segments - 1) {
                             const glm::vec3 side = glm::normalize(glm::cross(dir, glm::vec3(0, 1, 0))) *
                                                    (k % 4 == 1 ? 1.0f : -1.0f);
-                            int twig = node;
-                            const int twigSegments = std::max(1, (segments - k) / 3);
-                            for (int t = 0; t < twigSegments; ++t) {
+                            int32_t twig = node;
+                            const int32_t twigSegments = std::max(1, (segments - k) / 3);
+                            for (int32_t t = 0; t < twigSegments; ++t) {
                                 twig = sk.add(sk.nodes[twig].position +
                                                       glm::normalize(side + dir * 0.6f + glm::vec3(0, -0.15f, 0)) * step * 0.8f,
                                               twig);
@@ -426,19 +427,19 @@ namespace merutilm::biome {
             static constexpr std::array FOOT_RINGS = {0.0f, 0.12f, 0.28f, 0.48f, 0.75f, 1.1f, 1.6f, 2.4f};
             const float minStartRadius = MIN_START_RADIUS[lod];
             const size_t stride = STRIDES[lod];
-            std::vector<int> starts = {0};
+            std::vector<int32_t> starts = {0};
             for (size_t si = 0; si < starts.size(); ++si) {
-                std::vector<int> chain;
-                int n = starts[si];
+                std::vector<int32_t> chain;
+                int32_t n = starts[si];
                 if (sk.nodes[n].parent >= 0) chain.push_back(sk.nodes[n].parent); // start inside the parent
                 while (true) {
                     chain.push_back(n);
                     const Node &node = sk.nodes[n];
                     if (node.children.empty()) break;
-                    int thickest = node.children[0];
-                    for (const int c: node.children)
+                    int32_t thickest = node.children[0];
+                    for (const int32_t c: node.children)
                         if (sk.nodes[c].radius > sk.nodes[thickest].radius) thickest = c;
-                    for (const int c: node.children)
+                    for (const int32_t c: node.children)
                         if (c != thickest) starts.push_back(c);
                     n = thickest;
                 }
@@ -449,17 +450,17 @@ namespace merutilm::biome {
                 // only trees stand on roots (stems == 1), the crown of a palm hangs on a plain pole
                 const bool flared = si == 0 && s.stems == 1 && s.archetype != TreeArchetype::PALM && lod < 4;
                 const RootFlare flare = {startRadius, 40.0f * startRadius, lod < 2};
-                const int sides = flared && lod < 2 ? (lod == 0 ? 20 : 10)
-                                : lod == 0 ? std::clamp(3 + static_cast<int>(startRadius * 60.0f), 3, 12)
-                                : lod == 1 ? std::clamp(3 + static_cast<int>(startRadius * 25.0f), 3, 6)
+                const int32_t sides = flared && lod < 2 ? (lod == 0 ? 20 : 10)
+                                : lod == 0 ? std::clamp(3 + static_cast<int32_t>(startRadius * 60.0f), 3, 12)
+                                : lod == 1 ? std::clamp(3 + static_cast<int32_t>(startRadius * 25.0f), 3, 6)
                                            : (lod <= 3 && startRadius > 0.15f ? 5 : 3);
                 glm::vec3 dir = glm::normalize(sk.nodes[chain[1]].position - sk.nodes[chain[0]].position);
                 glm::vec3 side = anyPerpendicular(dir);
-                int previousRing = -1;
+                int32_t previousRing = -1;
                 const auto addRing = [&](const glm::vec3 position, const float radius, const glm::vec3 color) {
                     const glm::vec3 up = glm::cross(dir, side);
-                    const int ring = static_cast<int>(mb.mesh.vertices.size());
-                    for (int j = 0; j < sides; ++j) {
+                    const int32_t ring = static_cast<int32_t>(mb.mesh.vertices.size());
+                    for (int32_t j = 0; j < sides; ++j) {
                         const float a = 2 * PI * static_cast<float>(j) / static_cast<float>(sides);
                         const glm::vec3 n = side * std::cos(a) + up * std::sin(a);
                         const bool foot = flared && position.y < 4.0f * flare.reach();
@@ -468,7 +469,7 @@ namespace merutilm::biome {
                         mb.vertex(position + n * (radius * wide), foot ? flare.normal(position.y, a, radius, n, around, dir) : n,
                                   color, VegetationMaterial::BARK);
                     }
-                    for (int j = 0; previousRing >= 0 && j < sides; ++j) {
+                    for (int32_t j = 0; previousRing >= 0 && j < sides; ++j) {
                         const uint32_t a0 = previousRing + j, a1 = previousRing + (j + 1) % sides;
                         const uint32_t b0 = ring + j, b1 = ring + (j + 1) % sides;
                         mb.triangle(a0, b0, b1);
@@ -542,10 +543,10 @@ namespace merutilm::biome {
             glm::vec3 centre = {0, 0, 0};
             glm::vec3 extent = {1, 1, 1};
 
-            Crown(const Skeleton &sk, const std::vector<int> &carriers) {
+            Crown(const Skeleton &sk, const std::vector<int32_t> &carriers) {
                 if (carriers.empty()) return;
                 glm::vec3 low(1e9f), high(-1e9f);
-                for (const int i: carriers) {
+                for (const int32_t i: carriers) {
                     low = glm::min(low, sk.nodes[i].position);
                     high = glm::max(high, sk.nodes[i].position);
                 }
@@ -568,17 +569,17 @@ namespace merutilm::biome {
             needles = needles || s.needleLeaves;
             const bool cards = lod < OPAQUE_LOD; // alpha-tested cluster cards, then opaque diamonds
             const uint32_t cardVariant = needles ? 2u : (s.leafSize < 0.3f ? 1u : 0u);
-            const int perLeaf = 2;
+            const int32_t perLeaf = 2;
             static constexpr float LOD_SCALES[TREE_LODS] = {1.0f, 1.0f / 7.0f, 1.0f / 14.0f, 1.0f / 45.0f, 1.0f / 130.0f};
             const float lodScale = LOD_SCALES[lod];
-            std::vector<int> carriers;
-            for (int i = 0; i < static_cast<int>(sk.nodes.size()); ++i) {
+            std::vector<int32_t> carriers;
+            for (int32_t i = 0; i < static_cast<int32_t>(sk.nodes.size()); ++i) {
                 const Node &n = sk.nodes[i];
                 if (n.parent >= 0 && (n.children.empty() || n.radius < s.leafRadiusLimit)) carriers.push_back(i);
             }
-            const int woodTriangles = static_cast<int>(mb.mesh.indices.size() / 3);
-            const int leafBudget =
-                    std::max(lod == 0 ? 0 : 24, static_cast<int>(static_cast<float>(s.targetTriangles) * lodScale) - woodTriangles) /
+            const int32_t woodTriangles = static_cast<int32_t>(mb.mesh.indices.size() / 3);
+            const int32_t leafBudget =
+                    std::max(lod == 0 ? 0 : 24, static_cast<int32_t>(static_cast<float>(s.targetTriangles) * lodScale) - woodTriangles) /
                     perLeaf;
             const float wanted = static_cast<float>(carriers.size()) * static_cast<float>(s.leavesPerTip);
             const float keep = std::min(1.0f, static_cast<float>(leafBudget) / std::max(1.0f, wanted));
@@ -589,11 +590,11 @@ namespace merutilm::biome {
                                                                   1.0f, 7.0f);
             const glm::vec3 centre = {0, mb.mesh.height * 0.6f, 0};
             const Crown crown(sk, carriers);
-            for (const int i : carriers) {
+            for (const int32_t i : carriers) {
                 const Node &n = sk.nodes[i];
                 const glm::vec3 branchDir = glm::normalize(n.position - sk.nodes[n.parent].position);
                 const glm::vec3 tint = s.leafColor * crown.light(n.position) * rng.uniform(0.85f, 1.25f) * glm::vec3(rng.uniform(0.95f, 1.08f), 1, 1);
-                for (int l = 0; l < s.leavesPerTip; ++l) {
+                for (int32_t l = 0; l < s.leavesPerTip; ++l) {
                     if (rng.uniform() > keep) continue;
                     if (needles) {
                         // needle spray: a flat fan along the twig, facing up-ish
@@ -633,10 +634,10 @@ namespace merutilm::biome {
         void buildPalm(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
             // trunk: curved, ring bulges
             Skeleton sk;
-            int node = sk.add({0, 0, 0}, -1);
+            int32_t node = sk.add({0, 0, 0}, -1);
             const glm::vec3 lean = glm::normalize(glm::vec3(rng.uniform(-1, 1), 0, rng.uniform(-1, 1))) * rng.uniform(0.15f, 0.35f);
-            const int segments = static_cast<int>(height / 0.35f);
-            for (int i = 1; i <= segments; ++i) {
+            const int32_t segments = static_cast<int32_t>(height / 0.35f);
+            for (int32_t i = 1; i <= segments; ++i) {
                 const float t = static_cast<float>(i) / segments;
                 node = sk.add(glm::vec3(lean.x, 0, lean.z) * height * t * t + glm::vec3(0, height * t, 0), node);
             }
@@ -647,9 +648,9 @@ namespace merutilm::biome {
             buildWood(mb, sk, s, rng, lod);
             const glm::vec3 top = sk.nodes.back().position;
             // fronds
-            const int fronds = s.fronds > 0 ? s.fronds + static_cast<int>(rng.uniform(0, 4))
-                                            : 18 + static_cast<int>(rng.uniform(0, 6));
-            for (int f = 0; f < fronds; ++f) {
+            const int32_t fronds = s.fronds > 0 ? s.fronds + static_cast<int32_t>(rng.uniform(0, 4))
+                                            : 18 + static_cast<int32_t>(rng.uniform(0, 6));
+            for (int32_t f = 0; f < fronds; ++f) {
                 const float a = 2 * PI * (static_cast<float>(f) + rng.uniform(-0.3f, 0.3f)) / fronds;
                 const float rise = rng.uniform(0.1f, 0.9f);
                 const glm::vec3 out = glm::vec3(std::cos(a), 0, std::sin(a));
@@ -665,11 +666,11 @@ namespace merutilm::biome {
                 }
                 glm::vec3 p = top;
                 glm::vec3 dir = glm::normalize(out + glm::vec3(0, rise, 0));
-                const int pieces = lod == 0 ? 34 : (lod == 1 ? 12 : (lod == 2 ? 8 : 5));
+                const int32_t pieces = lod == 0 ? 34 : (lod == 1 ? 12 : (lod == 2 ? 8 : 5));
                 const float leafletWidth = 0.14f * std::sqrt(34.0f / static_cast<float>(pieces));
                 const float arc = 0.11f * 34.0f / static_cast<float>(pieces);
                 const glm::vec3 tint = tint0;
-                for (int k = 0; k < pieces; ++k) {
+                for (int32_t k = 0; k < pieces; ++k) {
                     dir = glm::normalize(dir + glm::vec3(0, -arc, 0)); // the frond arcs over
                     const glm::vec3 next = p + dir * (length / pieces);
                     const float t = static_cast<float>(k) / pieces;
@@ -677,7 +678,7 @@ namespace merutilm::biome {
                     const glm::vec3 across = glm::normalize(glm::cross(dir, glm::vec3(0, 1, 0)));
                     const glm::vec3 nrm = glm::normalize(glm::cross(across, dir));
                     for (const float sign: {1.0f, -1.0f}) {
-                        for (int pair = 0; pair < 2; ++pair) { // two leaflets per side and piece
+                        for (int32_t pair = 0; pair < 2; ++pair) { // two leaflets per side and piece
                             const glm::vec3 lDir = glm::normalize(across * sign + dir * (0.35f + 0.25f * static_cast<float>(pair)) +
                                                                   glm::vec3(0, -0.3f - 0.1f * pair, 0));
                             addLeaf(mb, p + dir * (length / pieces) * 0.5f * static_cast<float>(pair), lDir, nrm,
@@ -696,20 +697,20 @@ namespace merutilm::biome {
          * branches with narrow leaves in the upper two thirds. Every LOD draws the same numbers, lower ones skip rings and leaves.
          */
         void buildBamboo(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
-            constexpr int CULMS = 7;
-            constexpr int NODES = 26;
-            constexpr int LEAVES = 11;
-            static constexpr std::array<int, TREE_LODS> SIDES = {7, 4, 3, 3, 3};
+            constexpr int32_t CULMS = 7;
+            constexpr int32_t NODES = 26;
+            constexpr int32_t LEAVES = 11;
+            static constexpr std::array<int32_t, TREE_LODS> SIDES = {7, 4, 3, 3, 3};
 
             // nodes per ring of the stem, and leaves of which one is kept (wider, for the same cover)
-            static constexpr std::array<int, TREE_LODS> RING_STEP = {1, 5, 8, 13, 26};
-            static constexpr std::array<int, TREE_LODS> LEAF_STEP = {1, 4, 8, 14, 40};
-            const int sides = SIDES[lod];
+            static constexpr std::array<int32_t, TREE_LODS> RING_STEP = {1, 5, 8, 13, 26};
+            static constexpr std::array<int32_t, TREE_LODS> LEAF_STEP = {1, 4, 8, 14, 40};
+            const int32_t sides = SIDES[lod];
 
             // far away single leaves blur into a cover: a bit more of it closes the gaps
             const float leafScale = std::sqrt(static_cast<float>(LEAF_STEP[lod])) * (lod < OPAQUE_LOD ? 1.0f : 1.4f);
-            int leaf = 0;
-            for (int culm = 0; culm < CULMS; ++culm) {
+            int32_t leaf = 0;
+            for (int32_t culm = 0; culm < CULMS; ++culm) {
                 const float angle = 2 * PI * (static_cast<float>(culm) + rng.uniform(-0.35f, 0.35f)) / CULMS;
                 const glm::vec3 out = {std::cos(angle), 0, std::sin(angle)};
                 const glm::vec3 root = out * rng.uniform(0.25f, 1.5f);
@@ -720,16 +721,16 @@ namespace merutilm::biome {
                 const auto place = [&](const float t) {
                     return root + glm::vec3(0, -0.2f + (length + 0.2f) * t - 0.35f * reach * std::pow(t, 5.0f), 0) + out * reach * t * t * t;
                 };
-                int previous = -1;
+                int32_t previous = -1;
                 const auto ring = [&](const float t, const float r, const glm::vec3 color) {
                     const glm::vec3 centre = place(t);
-                    const int first = static_cast<int>(mb.mesh.vertices.size());
-                    for (int j = 0; j < sides; ++j) {
+                    const int32_t first = static_cast<int32_t>(mb.mesh.vertices.size());
+                    for (int32_t j = 0; j < sides; ++j) {
                         const float a = 2 * PI * static_cast<float>(j) / static_cast<float>(sides);
                         const glm::vec3 n = {std::cos(a), 0, std::sin(a)};
                         mb.vertex(centre + n * r, n, color, VegetationMaterial::FLESH);
                     }
-                    for (int j = 0; previous >= 0 && j < sides; ++j) {
+                    for (int32_t j = 0; previous >= 0 && j < sides; ++j) {
                         const uint32_t a0 = previous + j, a1 = previous + (j + 1) % sides;
                         const uint32_t b0 = first + j, b1 = first + (j + 1) % sides;
                         mb.triangle(a0, b0, b1);
@@ -737,7 +738,7 @@ namespace merutilm::biome {
                     }
                     previous = first;
                 };
-                for (int node = 0; node <= NODES; node += RING_STEP[lod]) {
+                for (int32_t node = 0; node <= NODES; node += RING_STEP[lod]) {
                     const float t = static_cast<float>(node) / NODES;
                     const float r = radius * (1.0f - 0.75f * t);
                     ring(t, r, stemColor);
@@ -748,14 +749,14 @@ namespace merutilm::biome {
                         ring(t + 0.0075f, r, stemColor);
                     }
                 }
-                for (int node = 8; node <= NODES; ++node) {
+                for (int32_t node = 8; node <= NODES; ++node) {
                     const float t = static_cast<float>(node) / NODES;
                     const float a = angle + static_cast<float>(node) * 2.4f + rng.uniform(-0.5f, 0.5f);
                     const glm::vec3 side = glm::normalize(glm::vec3(std::cos(a), rng.uniform(0.15f, 0.7f), std::sin(a)));
                     const float branch = length * 0.13f * std::sin(PI * std::min(1.0f, 1.15f * t - 0.12f)) + 0.25f;
                     const glm::vec3 base = place(t);
                     if (lod == 0) addLeaf(mb, base, side, anyPerpendicular(side), branch * 0.42f, stemColor * 0.7f, 0.012f);
-                    for (int k = 0; k < LEAVES; ++k, ++leaf) {
+                    for (int32_t k = 0; k < LEAVES; ++k, ++leaf) {
                         const float along = (static_cast<float>(k) + 1.0f) / LEAVES;
                         const glm::vec3 at = base + side * branch * along - glm::vec3(0, 0.25f * branch * along * along, 0);
                         const glm::vec3 dir = glm::normalize(side * 0.7f + rng.unitVector() * 0.8f + glm::vec3(0, -0.35f, 0));
@@ -780,15 +781,15 @@ namespace merutilm::biome {
          * flipped to agree with orient(p). Returns the first vertex index.
          */
         template<typename Position, typename Colour, typename Material, typename Orient>
-        uint32_t lathe(MeshBuilder &mb, const int radial, const int rings, Position position, Colour colour,
+        uint32_t lathe(MeshBuilder &mb, const int32_t radial, const int32_t rings, Position position, Colour colour,
                        Material material, Orient orient) {
             std::vector<glm::vec3> grid(static_cast<size_t>(radial) * (rings + 1));
-            for (int r = 0; r <= rings; ++r)
-                for (int j = 0; j < radial; ++j)
+            for (int32_t r = 0; r <= rings; ++r)
+                for (int32_t j = 0; j < radial; ++j)
                     grid[r * radial + j] = position(static_cast<float>(j) / radial, static_cast<float>(r) / rings);
             const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
-            for (int r = 0; r <= rings; ++r) {
-                for (int j = 0; j < radial; ++j) {
+            for (int32_t r = 0; r <= rings; ++r) {
+                for (int32_t j = 0; j < radial; ++j) {
                     const glm::vec3 p = grid[r * radial + j];
                     const glm::vec3 du = grid[r * radial + (j + 1) % radial] - grid[r * radial + (j + radial - 1) % radial];
                     const glm::vec3 dv = grid[std::min(r + 1, rings) * radial + j] - grid[std::max(r - 1, 0) * radial + j];
@@ -800,8 +801,8 @@ namespace merutilm::biome {
                     mb.vertex(p, n, colour(u, v, p), material(u, v, p));
                 }
             }
-            for (int r = 0; r < rings; ++r)
-                for (int j = 0; j < radial; ++j) {
+            for (int32_t r = 0; r < rings; ++r)
+                for (int32_t j = 0; j < radial; ++j) {
                     const uint32_t a0 = first + r * radial + j, a1 = first + r * radial + (j + 1) % radial;
                     const uint32_t b0 = a0 + radial, b1 = a1 + radial;
                     mb.triangle(a0, b0, b1);
@@ -905,7 +906,7 @@ namespace merutilm::biome {
                 float radius;
             };
             std::vector<Wart> warts;
-            for (int i = 0; i < 42; ++i) {
+            for (int32_t i = 0; i < 42; ++i) {
                 const float v = std::sqrt(rng.uniform(0.01f, 0.85f));
                 warts.push_back({capBase(rng.uniform(0, 1), v), capRadius * rng.uniform(0.045f, 0.09f)});
             }
@@ -953,14 +954,14 @@ namespace merutilm::biome {
                   [](glm::vec3) { return glm::vec3(0, -1, 0); });
 
             // ---- gills: radial plates hanging from the underside; full, 3/4 and 1/2 length
-            constexpr int GILLS = 192, SEGMENTS = 10;
-            for (int g = 0; g < GILLS; ++g) {
+            constexpr int32_t GILLS = 192, SEGMENTS = 10;
+            for (int32_t g = 0; g < GILLS; ++g) {
                 const float u = (static_cast<float>(g) + 0.5f) / GILLS;
                 const float a = 2 * PI * u;
                 const float start = g % 4 == 0 ? 0.0f : g % 2 == 0 ? 0.25f : 0.5f; // from the stem (w = 1 - s)
                 const glm::vec3 side = glm::normalize(glm::vec3(-std::sin(a), 0, std::cos(a)) * 0.4f + glm::vec3(0, -1, 0));
                 uint32_t prevTop = 0, prevBottom = 0;
-                for (int k = 0; k <= SEGMENTS; ++k) {
+                for (int32_t k = 0; k <= SEGMENTS; ++k) {
                     const float s01 = start + (1.0f - start) * static_cast<float>(k) / SEGMENTS; // 0 stem .. 1 rim
                     const glm::vec3 upper = underPos(u, 1.0f - s01) + glm::vec3(0, 0.01f, 0);
                     const float span = (s01 - start) / (1.0f - start);
@@ -1013,7 +1014,7 @@ namespace merutilm::biome {
         // ---------------- rock ----------------
 
         /** Unit sphere of triangles of about the same size: an icosahedron split several times. */
-        std::pair<std::vector<glm::vec3>, std::vector<glm::uvec3>> icosphere(const int subdivisions) {
+        std::pair<std::vector<glm::vec3>, std::vector<glm::uvec3>> icosphere(const int32_t subdivisions) {
             std::vector<glm::vec3> verts;
             std::vector<glm::uvec3> faces;
             const float t = (1.0f + std::sqrt(5.0f)) * 0.5f;
@@ -1025,7 +1026,7 @@ namespace merutilm::biome {
             faces = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4}, {11, 10, 2},
                      {10, 7, 6}, {7, 1, 8}, {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5},
                      {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
-            for (int sdv = 0; sdv < subdivisions; ++sdv) {
+            for (int32_t sdv = 0; sdv < subdivisions; ++sdv) {
                 std::unordered_map<uint64_t, uint32_t> mid;
                 const auto midpoint = [&](const uint32_t a, const uint32_t b) {
                     const uint64_t key = static_cast<uint64_t>(std::min(a, b)) << 32 | std::max(a, b);
@@ -1103,12 +1104,12 @@ namespace merutilm::biome {
          * The foot is at y = 0; broken columns end in a slanted fracture.
          */
         void buildHewnStone(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
-            const auto [verts, faces] = icosphere(std::max((s.drums ? 3 : 4) - static_cast<int>(lod), 1));
+            const auto [verts, faces] = icosphere(std::max((s.drums ? 3 : 4) - static_cast<int32_t>(lod), 1));
             const uint32_t noiseSeed = static_cast<uint32_t>(rng.uniform(0, 1e6f));
-            const int parts = s.drums ? std::max(static_cast<int>(std::lround(height / 1.15f)), 1) : 1;
+            const int32_t parts = s.drums ? std::max(static_cast<int32_t>(std::lround(height / 1.15f)), 1) : 1;
             const float partHeight = height / static_cast<float>(parts);
             const glm::vec2 slant = {rng.uniform(-0.6f, 0.6f), rng.uniform(-0.6f, 0.6f)};
-            for (int part = 0; part < parts; ++part) {
+            for (int32_t part = 0; part < parts; ++part) {
                 const bool last = part + 1 == parts, capital = last && s.drums && !s.broken;
                 const float taper = 1.0f - 0.12f * static_cast<float>(part) / static_cast<float>(parts);
                 // the drums have shifted a little over time, the capital is a square slab
@@ -1143,8 +1144,8 @@ namespace merutilm::biome {
          * scales the radius and the length. Rings around the axis, swollen and dented by noise.
          */
         void buildDripstone(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const uint32_t lod) {
-            const int sides = lod == 0 ? 16 : (lod == 1 ? 8 : 5);
-            const int rings = lod == 0 ? 20 : (lod == 1 ? 9 : 4);
+            const int32_t sides = lod == 0 ? 16 : (lod == 1 ? 8 : 5);
+            const int32_t rings = lod == 0 ? 20 : (lod == 1 ? 9 : 4);
             const bool column = s.dripstone == DripstoneKind::COLUMN;
             const auto noiseSeed = static_cast<uint32_t>(rng.uniform(0, 1e6f));
             // u: 0 at the tip (column: at the foot), 1 at the root (column: at the ceiling)
@@ -1160,7 +1161,7 @@ namespace merutilm::biome {
                        0.20f * flare * flare;
             };
             std::vector<glm::vec3> positions;
-            for (int i = 0; i <= rings; ++i) {
+            for (int32_t i = 0; i <= rings; ++i) {
                 float u = static_cast<float>(i) / static_cast<float>(rings);
 
                 // finer toward the tip
@@ -1169,7 +1170,7 @@ namespace merutilm::biome {
                 const float swell = 1.0f + 0.22f * calc::gradient_noise(glm::vec3(0.5f, u * 7.0f, 0.5f), noiseSeed);
                 const glm::vec2 bend = 0.25f * glm::vec2(calc::gradient_noise(glm::vec3(1.5f, u * 2.0f, 0.3f), noiseSeed),
                                                          calc::gradient_noise(glm::vec3(4.5f, u * 2.0f, 0.3f), noiseSeed));
-                for (int k = 0; k < sides; ++k) {
+                for (int32_t k = 0; k < sides; ++k) {
                     const float a = static_cast<float>(k) / static_cast<float>(sides) * 6.2831853f;
                     const glm::vec2 d = {std::cos(a), std::sin(a)};
                     const float dents = 1.0f + 0.30f * calc::gradient_noise(glm::vec3(d * 1.4f, u * 3.0f), noiseSeed + 1u);
@@ -1178,8 +1179,8 @@ namespace merutilm::biome {
                 }
             }
             std::vector<glm::uvec3> faces;
-            for (int i = 0; i < rings; ++i) {
-                for (int k = 0; k < sides; ++k) {
+            for (int32_t i = 0; i < rings; ++i) {
+                for (int32_t k = 0; k < sides; ++k) {
                     const auto a = static_cast<uint32_t>(i * sides + k), b = static_cast<uint32_t>(i * sides + (k + 1) % sides);
                     const uint32_t c = a + static_cast<uint32_t>(sides), d = b + static_cast<uint32_t>(sides);
                     // the tip of a stalactite is below its root, the other two run the other way or start at the foot
@@ -1228,7 +1229,7 @@ namespace merutilm::biome {
                       const float tip, const float turn, const glm::vec3 color) {
             const glm::vec3 side = glm::normalize(glm::cross(axis, std::abs(axis.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
             const glm::vec3 other = glm::cross(axis, side);
-            const auto corner = [&](const int k, const float along) {
+            const auto corner = [&](const int32_t k, const float along) {
                 const float a = turn + static_cast<float>(k % 6) * 1.0471976f;
 
                 // unequal sides, as grown
@@ -1238,7 +1239,7 @@ namespace merutilm::biome {
             const auto face = [&](const std::initializer_list<glm::vec3> points) { addFace(mb, points, root + axis * (0.5f * length), color); };
             const float shoulder = length - tip;
             const glm::vec3 point = root + axis * length;
-            for (int k = 0; k < 6; ++k) {
+            for (int32_t k = 0; k < 6; ++k) {
                 face({corner(k, 0.0f), corner(k + 1, 0.0f), corner(k + 1, shoulder), corner(k, shoulder)});
                 if (tip > 0.0f) face({corner(k, shoulder), corner(k + 1, shoulder), point});
             }
@@ -1249,9 +1250,9 @@ namespace merutilm::biome {
 
         /** About 1 m high: crystals that fan out from one root (s.hanging: downward, s.sideways: toward +x). The same at every distance. */
         void buildCrystals(MeshBuilder &mb, const TreeSpecies &s, Rng &rng) {
-            const int count = 6 + static_cast<int>(rng.uniform(0, 7));
+            const int32_t count = 6 + static_cast<int32_t>(rng.uniform(0, 7));
             const float up = s.hanging ? -1.0f : 1.0f;
-            for (int i = 0; i < count; ++i) {
+            for (int32_t i = 0; i < count; ++i) {
                 const float lean = i == 0 ? rng.uniform(0.0f, 0.25f) : rng.uniform(0.25f, 1.15f), around = rng.uniform(0, 2 * PI);
                 const glm::vec3 grown = {std::sin(lean) * std::cos(around), up * std::cos(lean), std::sin(lean) * std::sin(around)};
                 const glm::vec3 axis = s.sideways ? glm::vec3(grown.y, grown.x, grown.z) : grown;
@@ -1271,14 +1272,14 @@ namespace merutilm::biome {
          * lod > 0: without the worn rims.
          */
         void buildBasalt(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const uint32_t lod) {
-            constexpr int RINGS = 2;
+            constexpr int32_t RINGS = 2;
             constexpr float FOOT = -3.0f, CORNER = BASALT_PITCH * 0.57735027f;
-            const auto seed = static_cast<int>(rng.uniform(0, 1e6f));
-            const auto centre = [](const int q, const int r) {
+            const auto seed = static_cast<int32_t>(rng.uniform(0, 1e6f));
+            const auto centre = [](const int32_t q, const int32_t r) {
                 return BASALT_PITCH * glm::vec2(static_cast<float>(q) + 0.5f * static_cast<float>(r), 0.8660254f * static_cast<float>(r));
             };
-            const auto inPatch = [](const int q, const int r) { return std::max({std::abs(q), std::abs(r), std::abs(q + r)}) <= RINGS; };
-            const auto corner = [&](const int q, const int r, const int k) {
+            const auto inPatch = [](const int32_t q, const int32_t r) { return std::max({std::abs(q), std::abs(r), std::abs(q + r)}) <= RINGS; };
+            const auto corner = [&](const int32_t q, const int32_t r, const int32_t k) {
                 const float a = 0.5235988f + static_cast<float>(k) * 1.0471976f;
                 const glm::vec2 at = centre(q, r) + CORNER * glm::vec2(std::cos(a), std::sin(a));
 
@@ -1286,11 +1287,11 @@ namespace merutilm::biome {
                 constexpr std::array<glm::ivec2, 6> SIDES = {{{1, 0}, {0, 1}, {-1, 1}, {-1, 0}, {0, -1}, {1, -1}}};
                 const glm::ivec2 one = SIDES[k], two = SIDES[(k + 1) % 6];
                 if (!inPatch(q + one.x, r + one.y) || !inPatch(q + two.x, r + two.y)) return at;
-                const uint32_t h = calc::hash_lattice({static_cast<int>(std::lround(at.x * 50.0f)), static_cast<int>(std::lround(at.y * 50.0f)), seed}, 176u);
+                const uint32_t h = calc::hash_lattice({static_cast<int32_t>(std::lround(at.x * 50.0f)), static_cast<int32_t>(std::lround(at.y * 50.0f)), seed}, 176u);
                 return at + 0.42f * CORNER * (glm::vec2(h & 0xFFFFu, h >> 16) / 65535.0f - 0.5f);
             };
-            for (int r = -RINGS; r <= RINGS; ++r) {
-                for (int q = -RINGS; q <= RINGS; ++q) {
+            for (int32_t r = -RINGS; r <= RINGS; ++r) {
+                for (int32_t q = -RINGS; q <= RINGS; ++q) {
                     if (!inPatch(q, r)) continue;
                     const float broken = rng.uniform(0, 1);
                     const float height = broken < 0.12f ? 0.02f : broken > 0.90f ? rng.uniform(0.75f, 1.0f) : rng.uniform(0.15f, 0.70f);
@@ -1299,7 +1300,7 @@ namespace merutilm::biome {
                     const glm::vec2 axis = centre(q, r);
                     const float rim = lod == 0 ? 0.045f : 0.0f;
                     std::array<glm::vec3, 6> foot, shoulder, top;
-                    for (int k = 0; k < 6; ++k) {
+                    for (int32_t k = 0; k < 6; ++k) {
                         const glm::vec2 out = 0.985f * (corner(q, r, k) - axis);
                         const float level = height + glm::dot(slant, out);
                         foot[k] = {axis.x + out.x, FOOT, axis.y + out.y};
@@ -1307,8 +1308,8 @@ namespace merutilm::biome {
                         top[k] = {axis.x + out.x * (1.0f - 2.0f * rim), level, axis.y + out.y * (1.0f - 2.0f * rim)};
                     }
                     const glm::vec3 inside = {axis.x, height - 0.5f, axis.y};
-                    for (int k = 0; k < 6; ++k) {
-                        const int next = (k + 1) % 6;
+                    for (int32_t k = 0; k < 6; ++k) {
+                        const int32_t next = (k + 1) % 6;
                         addFace(mb, {foot[k], foot[next], shoulder[next], shoulder[k]}, inside, color);
                         if (lod == 0) addFace(mb, {shoulder[k], shoulder[next], top[next], top[k]}, inside, color * 1.25f);
                     }
@@ -1323,19 +1324,19 @@ namespace merutilm::biome {
         /** A fallen trunk lying along x: tapered, slightly bent cylinder (bark), broken ends, 0-3 branch stubs. The
          *  species height range is the length; the radius follows it. */
         void buildLog(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float length, const uint32_t lod) {
-            const int sides = lod == 0 ? 10 : (lod == 1 ? 7 : 5);
-            const int rings = lod == 0 ? 9 : 4;
+            const int32_t sides = lod == 0 ? 10 : (lod == 1 ? 7 : 5);
+            const int32_t rings = lod == 0 ? 9 : 4;
             const float r0 = length * rng.uniform(0.035f, 0.05f);
             const float bend = rng.uniform(-0.06f, 0.06f) * length;
             const auto centre = [&](const float u) {
                 return glm::vec3((u - 0.5f) * length, 0.0f, bend * 4.0f * u * (1.0f - u));
             };
             const uint32_t base = static_cast<uint32_t>(mb.mesh.vertices.size());
-            for (int i = 0; i <= rings; ++i) {
+            for (int32_t i = 0; i <= rings; ++i) {
                 const float u = static_cast<float>(i) / rings;
                 const float r = r0 * (1.0f - 0.35f * u) * (1.0f + 0.08f * std::sin(u * 17.0f));
                 const glm::vec3 c = centre(u) + glm::vec3(0, r * 0.8f, 0); // sunk a little into the ground
-                for (int k = 0; k < sides; ++k) {
+                for (int32_t k = 0; k < sides; ++k) {
                     const float a = static_cast<float>(k) / sides * 6.2831853f;
                     const glm::vec3 n = {0.0f, std::cos(a), std::sin(a)};
                     const float rough = 1.0f + 0.06f * calc::gradient_noise(glm::vec3(u * 9.0f, a, 1.7f), 11u);
@@ -1344,29 +1345,29 @@ namespace merutilm::biome {
                     mb.vertex(c + n * r * rough, n, col, VegetationMaterial::BARK);
                 }
             }
-            for (int i = 0; i < rings; ++i) {
-                for (int k = 0; k < sides; ++k) {
+            for (int32_t i = 0; i < rings; ++i) {
+                for (int32_t k = 0; k < sides; ++k) {
                     const uint32_t a = base + i * sides + k, b = base + i * sides + (k + 1) % sides;
                     mb.triangle(a, b + sides, b);
                     mb.triangle(a, a + sides, b + sides);
                 }
             }
             // broken ends: jagged caps (pale heartwood)
-            for (int end = 0; end < 2; ++end) {
+            for (int32_t end = 0; end < 2; ++end) {
                 const float u = static_cast<float>(end);
                 const float r = r0 * (1.0f - 0.35f * u);
                 const glm::vec3 c = centre(u) + glm::vec3(0, r * 0.8f, 0) + glm::vec3(end ? 1.0f : -1.0f, 0, 0) * r * 0.3f;
                 const glm::vec3 n = {end ? 1.0f : -1.0f, 0, 0};
                 const uint32_t ci = mb.vertex(c, n, s.barkColor * 1.6f, VegetationMaterial::BARK);
                 const uint32_t ring = base + end * rings * sides;
-                for (int k = 0; k < sides; ++k) {
+                for (int32_t k = 0; k < sides; ++k) {
                     if (end) mb.triangle(ci, ring + k, ring + (k + 1) % sides);
                     else mb.triangle(ci, ring + (k + 1) % sides, ring + k);
                 }
             }
             // branch stubs
-            const int stubs = static_cast<int>(rng.uniform(0, 3.99f));
-            for (int b = 0; b < stubs && lod < 2; ++b) {
+            const int32_t stubs = static_cast<int32_t>(rng.uniform(0, 3.99f));
+            for (int32_t b = 0; b < stubs && lod < 2; ++b) {
                 const float u = rng.uniform(0.25f, 0.85f);
                 const float a = rng.uniform(0.3f, 2.8f);
                 const glm::vec3 dir = glm::normalize(glm::vec3(rng.uniform(-0.4f, 0.4f), std::sin(a), std::cos(a)));
@@ -1376,13 +1377,13 @@ namespace merutilm::biome {
                 const glm::vec3 side = glm::normalize(glm::cross(dir, glm::vec3(1, 0, 0)));
                 const glm::vec3 up = glm::cross(side, dir);
                 const uint32_t sb = static_cast<uint32_t>(mb.mesh.vertices.size());
-                for (int k = 0; k < 4; ++k) {
+                for (int32_t k = 0; k < 4; ++k) {
                     const float t = static_cast<float>(k) / 4 * 6.2831853f;
                     const glm::vec3 n = side * std::cos(t) + up * std::sin(t);
                     mb.vertex(c0 + n * r, n, s.barkColor, VegetationMaterial::BARK);
                     mb.vertex(c1 + n * r * 0.5f, n, s.barkColor, VegetationMaterial::BARK);
                 }
-                for (int k = 0; k < 4; ++k) {
+                for (int32_t k = 0; k < 4; ++k) {
                     const uint32_t a0 = sb + k * 2, a1 = sb + ((k + 1) % 4) * 2;
                     mb.triangle(a0, a1, a1 + 1);
                     mb.triangle(a0, a1 + 1, a0 + 1);
@@ -1394,14 +1395,14 @@ namespace merutilm::biome {
 
         /** Saguaro: ribbed column with 0-4 arms that leave sideways and turn up; ribs 14-20, rounded tops. */
         void buildCactus(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float height, const uint32_t lod) {
-            const int ribs = 14 + static_cast<int>(rng.uniform(0, 6.99f));
-            const int sides = lod == 0 ? ribs * 3 : (lod == 1 ? ribs : 7);
+            const int32_t ribs = 14 + static_cast<int32_t>(rng.uniform(0, 6.99f));
+            const int32_t sides = lod == 0 ? ribs * 3 : (lod == 1 ? ribs : 7);
             const float ribDepth = lod == 2 ? 0.0f : 0.07f;
             const float trunkRadius = height * rng.uniform(0.045f, 0.06f);
             const auto tube = [&](const std::vector<glm::vec3> &points, const float r0, const float r1) {
                 glm::vec3 dir = glm::normalize(points[1] - points[0]);
                 glm::vec3 side = anyPerpendicular(dir);
-                int previous = -1;
+                int32_t previous = -1;
                 const size_t count = points.size();
                 for (size_t k = 0; k < count; ++k) {
                     const glm::vec3 next = k + 1 < count ? points[k + 1] : points[k] + dir;
@@ -1413,8 +1414,8 @@ namespace merutilm::biome {
                     // rounded top: the last 30 % closes like a quarter ellipse
                     const float cap = t > 0.7f ? std::sqrt(std::max(0.0f, 1.0f - std::pow((t - 0.7f) / 0.3f, 2.0f))) : 1.0f;
                     const float radius = glm::mix(r0, r1, t) * std::max(cap, 0.02f);
-                    const int ring = static_cast<int>(mb.mesh.vertices.size());
-                    for (int j = 0; j < sides; ++j) {
+                    const int32_t ring = static_cast<int32_t>(mb.mesh.vertices.size());
+                    for (int32_t j = 0; j < sides; ++j) {
                         const float a = 2 * PI * static_cast<float>(j) / static_cast<float>(sides);
                         const float rib = std::cos(a * static_cast<float>(ribs));
                         const glm::vec3 radial = side * std::cos(a) + up * std::sin(a);
@@ -1425,7 +1426,7 @@ namespace merutilm::biome {
                         mb.vertex(points[k] + radial * radius * (1.0f + ribDepth * rib), n, colour, VegetationMaterial::BARK);
                     }
                     if (previous >= 0) {
-                        for (int j = 0; j < sides; ++j) {
+                        for (int32_t j = 0; j < sides; ++j) {
                             const uint32_t a0 = previous + j, a1 = previous + (j + 1) % sides;
                             const uint32_t b0 = ring + j, b1 = ring + (j + 1) % sides;
                             mb.triangle(a0, b0, b1);
@@ -1435,16 +1436,16 @@ namespace merutilm::biome {
                     previous = ring;
                 }
             };
-            const int rings = lod == 0 ? 28 : (lod == 1 ? 12 : 6);
+            const int32_t rings = lod == 0 ? 28 : (lod == 1 ? 12 : 6);
             const glm::vec3 lean = glm::vec3(rng.uniform(-1, 1), 0, rng.uniform(-1, 1)) * 0.04f * height;
             std::vector<glm::vec3> trunk;
-            for (int i = 0; i <= rings; ++i) {
+            for (int32_t i = 0; i <= rings; ++i) {
                 const float t = static_cast<float>(i) / rings;
                 trunk.push_back(glm::vec3(0, -0.2f + (height + 0.2f) * t, 0) + lean * t * t);
             }
             tube(trunk, trunkRadius * 1.05f, trunkRadius * 0.9f);
-            const int arms = static_cast<int>(rng.uniform(0, 4.99f));
-            for (int a = 0; a < arms; ++a) {
+            const int32_t arms = static_cast<int32_t>(rng.uniform(0, 4.99f));
+            for (int32_t a = 0; a < arms; ++a) {
                 const float angle = rng.uniform(0, 2 * PI);
                 const glm::vec3 out = {std::cos(angle), 0, std::sin(angle)};
                 const float y0 = height * rng.uniform(0.3f, 0.62f);
@@ -1454,8 +1455,8 @@ namespace merutilm::biome {
                 const glm::vec3 p1 = p0 + out * reach;               // bezier control: elbow
                 const glm::vec3 p2 = p0 + out * reach + glm::vec3(0, rise, 0);
                 std::vector<glm::vec3> arm;
-                const int armRings = std::max(5, rings * 2 / 3);
-                for (int i = 0; i <= armRings; ++i) {
+                const int32_t armRings = std::max(5, rings * 2 / 3);
+                for (int32_t i = 0; i <= armRings; ++i) {
                     const float t = static_cast<float>(i) / armRings;
                     arm.push_back((1 - t) * (1 - t) * p0 + 2 * (1 - t) * t * p1 + t * t * p2);
                 }
@@ -1572,7 +1573,7 @@ namespace merutilm::biome {
 
             // ---- pool expansion (biomes need >= 5 species each, design §3.4) ----
             const auto broadleaf = [](const char *name, glm::vec2 height, float crownBase, float crownRadius,
-                                      CrownShape shape, glm::vec3 bark, glm::vec3 leaf, float leafSize, int target) {
+                                      CrownShape shape, glm::vec3 bark, glm::vec3 leaf, float leafSize, int32_t target) {
                 TreeSpecies t;
                 t.name = name;
                 t.height = height;
@@ -2109,14 +2110,14 @@ namespace merutilm::biome {
                                             {{0.38f, 0.17f, 0.31f}, 0.42f, 0.06f, 0.095f},
                                             {{0.88f, 0.87f, 0.83f}, 0.09f, 0.17f, 0.105f}};
         const bool spiked = variant >= 12;
-        const int BLADES = flowering || spiked ? 3 : 5;
+        const int32_t BLADES = flowering || spiked ? 3 : 5;
 
         // the flowers come after all stems: grass.vert tells them by the number of the vertex
         struct Stem {
             glm::vec3 mid, top, out, side;
         };
         std::vector<Stem> stems;
-        for (int b = 0; b < BLADES; ++b) {
+        for (int32_t b = 0; b < BLADES; ++b) {
             const float yaw = (static_cast<float>(b) + rng.uniform(-0.35f, 0.35f)) * 6.2831853f / BLADES;
             const glm::vec3 out = {std::cos(yaw), 0, std::sin(yaw)};
             const glm::vec3 side = glm::normalize(glm::cross(out, glm::vec3(0, 1, 0)) + out * rng.uniform(-0.4f, 0.4f));

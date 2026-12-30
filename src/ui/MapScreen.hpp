@@ -8,6 +8,7 @@
 #pragma once
 #include <functional>
 #include <optional>
+#include "../localization/TextKey.hpp"
 #include "../render/WorldMap.hpp"
 #include "MapCursor.hpp"
 #include "UiTheme.hpp"
@@ -29,7 +30,7 @@ namespace merutilm::biome::ui {
         bool caves = false;
 
         // name of the weather at a place, world (x, z)
-        std::function<const char *(glm::vec2)> weatherAt = {};
+        std::function<TextKey(glm::vec2)> weatherAt = {};
         glm::dvec2 position = {0, 0}; // of the camera, world (x, z)
         float yaw = 0;
         uint32_t seed = 0;

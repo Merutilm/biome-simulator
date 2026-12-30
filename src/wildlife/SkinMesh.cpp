@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "SkinMesh.hpp"
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <queue>
 #include <unordered_map>
 
@@ -14,10 +16,10 @@ namespace merutilm::biome {
 
     namespace {
         // cells of a block along each axis
-        constexpr int BLOCK = 8;
+        constexpr int32_t BLOCK = 8;
 
         uint64_t keyOf(const glm::ivec3 &at) {
-            const auto part = [](const int v) { return static_cast<uint64_t>(v + (1 << 20)); };
+            const auto part = [](const int32_t v) { return static_cast<uint64_t>(v + (1 << 20)); };
             return part(at.x) << 42 | part(at.y) << 21 | part(at.z);
         }
 
@@ -52,29 +54,29 @@ namespace merutilm::biome {
         /** An edge of the grid through the skin, from this corner along an axis. */
         struct Crossing {
             glm::ivec3 at;
-            int axis;
+            int32_t axis;
             bool out;
         };
         std::vector<Crossing> crossings;
-        constexpr int SIDE = BLOCK + 1;
+        constexpr int32_t SIDE = BLOCK + 1;
         std::array<float, SIDE * SIDE * SIDE> values;
         const auto index = [](const glm::ivec3 &p) { return (p.z * SIDE + p.y) * SIDE + p.x; };
-        for (int b = 0; b < (to.x - from.x + 1) * (to.y - from.y + 1) * (to.z - from.z + 1); ++b) {
+        for (int32_t b = 0; b < (to.x - from.x + 1) * (to.y - from.y + 1) * (to.z - from.z + 1); ++b) {
             const glm::ivec3 size = to - from + 1;
             const glm::ivec3 corner = (from + glm::ivec3(b % size.x, b / size.x % size.y, b / (size.x * size.y))) * BLOCK;
             const float half = 0.5f * static_cast<float>(BLOCK) * cell;
             if (std::abs(field.distance(glm::vec3(corner) * cell + half)) > 1.7321f * half * 1.6f) continue;
-            for (int i = 0; i < SIDE * SIDE * SIDE; ++i) {
+            for (int32_t i = 0; i < SIDE * SIDE * SIDE; ++i) {
                 values[i] = field.distance(glm::vec3(corner + glm::ivec3(i % SIDE, i / SIDE % SIDE, i / (SIDE * SIDE))) * cell);
             }
-            for (int i = 0; i < BLOCK * BLOCK * BLOCK; ++i) {
+            for (int32_t i = 0; i < BLOCK * BLOCK * BLOCK; ++i) {
                 const glm::ivec3 at = {i % BLOCK, i / BLOCK % BLOCK, i / (BLOCK * BLOCK)};
                 glm::vec3 sum = {};
-                int count = 0;
+                int32_t count = 0;
 
                 // the twelve edges of the cell
-                for (int axis = 0; axis < 3; ++axis) {
-                    for (int k = 0; k < 4; ++k) {
+                for (int32_t axis = 0; axis < 3; ++axis) {
+                    for (int32_t k = 0; k < 4; ++k) {
                         glm::ivec3 a = at;
                         a[(axis + 1) % 3] += k & 1;
                         a[(axis + 2) % 3] += k >> 1;
@@ -123,11 +125,11 @@ namespace merutilm::biome {
         for (uint32_t i = 0; i < faces.size(); ++i) {
             const glm::dvec3 area = areaOf(faces[i]);
             const double size = glm::length(area);
-            for (int k = 0; k < 3; ++k) around[faces[i][k]].push_back(i);
+            for (int32_t k = 0; k < 3; ++k) around[faces[i][k]].push_back(i);
             if (size < 1e-14) continue;
             const glm::dvec3 n = area / size;
             const Quadric plane = Quadric::ofPlane(n, -glm::dot(n, glm::dvec3(out.points[faces[i].x])), size);
-            for (int k = 0; k < 3; ++k) quadrics[faces[i][k]] += plane;
+            for (int32_t k = 0; k < 3; ++k) quadrics[faces[i][k]] += plane;
         }
 
         struct Edge {
@@ -158,7 +160,7 @@ namespace merutilm::biome {
             open.push(best);
         };
         for (const glm::uvec3 &f: faces) {
-            for (int k = 0; k < 3; ++k) {
+            for (int32_t k = 0; k < 3; ++k) {
                 if (f[k] < f[(k + 1) % 3]) offer(f[k], f[(k + 1) % 3]);
             }
         }
@@ -170,7 +172,7 @@ namespace merutilm::biome {
                 if (f.x == other || f.y == other || f.z == other) return false;
                 std::array<glm::dvec3, 3> p = {out.points[f.x], out.points[f.y], out.points[f.z]};
                 const glm::dvec3 before = glm::cross(p[1] - p[0], p[2] - p[0]);
-                for (int k = 0; k < 3; ++k) {
+                for (int32_t k = 0; k < 3; ++k) {
                     if (f[k] == moved) p[k] = to;
                 }
                 const glm::dvec3 after = glm::cross(p[1] - p[0], p[2] - p[0]);
@@ -181,7 +183,7 @@ namespace merutilm::biome {
             std::vector<uint32_t> list;
             for (const uint32_t i: around[at]) {
                 if (dead[i]) continue;
-                for (int k = 0; k < 3; ++k) {
+                for (int32_t k = 0; k < 3; ++k) {
                     if (faces[i][k] != at) list.push_back(faces[i][k]);
                 }
             }
@@ -211,7 +213,7 @@ namespace merutilm::biome {
                         dead[i] = true;
                         --left;
                     } else {
-                        for (int k = 0; k < 3; ++k) {
+                        for (int32_t k = 0; k < 3; ++k) {
                             if (f[k] == edge.b) f[k] = edge.a;
                         }
                         around[edge.a].push_back(i);
@@ -228,7 +230,7 @@ namespace merutilm::biome {
         for (size_t i = 0; i < faces.size(); ++i) {
             if (dead[i]) continue;
             glm::uvec3 f = faces[i];
-            for (int k = 0; k < 3; ++k) {
+            for (int32_t k = 0; k < 3; ++k) {
                 uint32_t &place = places[f[k]];
                 if (place == ~0u) {
                     place = static_cast<uint32_t>(clean.points.size());

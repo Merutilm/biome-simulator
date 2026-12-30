@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The biomes of the caves: the rock (depth, geology), the climate above and noises of about 1 km decide.
 // CPU mirror of shaders/include/cave_biome.glsl (keep in sync). They do not change the shape of the caves.
@@ -7,6 +8,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include "../localization/TextKey.hpp"
 #include "Climate.hpp"
 
 namespace merutilm::biome {
@@ -16,8 +18,12 @@ namespace merutilm::biome {
     inline constexpr std::array<const char *, static_cast<size_t>(CaveBiome::COUNT)> CAVE_BIOME_NAMES = {
             "cave-dripstone", "cave-granite", "cave-crystal", "cave-basalt", "cave-lava", "cave-hall", "cave-mushroom", "cave-ice"};
 
-    inline constexpr std::array<const char *, static_cast<size_t>(CaveBiome::COUNT)> CAVE_BIOME_NAMES_KO = {
-            "종유석 동굴", "화강암 동굴", "수정 동굴", "현무암 동굴", "용암 동굴", "거대 공동", "거대 버섯 동굴", "얼음 동굴"};
+    /** What the player reads: Localization::get. */
+    inline constexpr std::array<TextKey, static_cast<size_t>(CaveBiome::COUNT)> CAVE_BIOME_TEXTS = [] {
+        using enum TextKey;
+        return std::array<TextKey, static_cast<size_t>(CaveBiome::COUNT)>{
+            CAVE_DRIPSTONE, CAVE_GRANITE, CAVE_CRYSTAL, CAVE_BASALT, CAVE_LAVA, CAVE_HALL, CAVE_MUSHROOM, CAVE_ICE};
+    }();
 
     inline constexpr std::array<glm::vec3, static_cast<size_t>(CaveBiome::COUNT)> CAVE_BIOME_COLORS = {{
             {0.72f, 0.64f, 0.50f}, {0.70f, 0.56f, 0.52f}, {0.52f, 0.66f, 1.00f}, {0.36f, 0.37f, 0.42f},

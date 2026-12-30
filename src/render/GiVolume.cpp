@@ -1,11 +1,13 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "GiVolume.hpp"
 
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 
 #include <vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp>
@@ -48,8 +50,8 @@ namespace merutilm::biome {
         const bool sunSettled = glm::dot(settledSun, sun) > std::cos(glm::radians(3.0f));
         Header header{};
         const glm::ivec3 dims(DX, DY, DZ);
-        for (int c = 0; c < CASCADES; ++c) {
-            const int s = SPACING[c];
+        for (int32_t c = 0; c < CASCADES; ++c) {
+            const int32_t s = SPACING[c];
             const glm::ivec3 cam = cameraChunk * (64 / s) +
                                    glm::ivec3(glm::floor(cameraFrac / static_cast<float>(s)));
             header.origin[c] = glm::ivec4(cam - dims / 2, s);

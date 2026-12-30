@@ -2,11 +2,13 @@
 // Created by Claude Opus 5.6 on 2026-12-27.
 // Modified by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
 #include <cstdint>
 #include <glm/glm.hpp>
+#include "../localization/TextKey.hpp"
 #include "SimSettings.hpp"
 
 namespace merutilm::biome {
@@ -54,11 +56,11 @@ namespace merutilm::biome {
         static float rainAt(glm::vec2 xz, float humidity, float time, uint32_t seed, float level);
 
         /** What the player sees, for the menu. */
-        [[nodiscard]] const char *name() const { return nameOf(level); }
+        [[nodiscard]] TextKey name() const { return nameOf(level); }
 
-        static const char *nameOf(float level);
+        static TextKey nameOf(float level);
 
         /** nameOf for any place, with the showers. */
-        static const char *describe(glm::vec2 xz, double time, uint32_t seed, Choice choice);
+        static TextKey describe(glm::vec2 xz, double time, uint32_t seed, Choice choice);
     };
 } // namespace merutilm::biome

@@ -1,10 +1,12 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
 #include <chrono>
+#include <cstdint>
 #include <future>
 #include <optional>
 #include <unordered_map>
@@ -105,7 +107,7 @@ namespace merutilm::biome {
         bool stale = false;
 
         uint32_t seed = Constants::WORLD_SEED;
-        int levels = 5;
+        int32_t levels = 5;
 
         // of the last update; the planner has not seen its position yet while moved
         glm::dvec3 lastCamera = {};
@@ -116,7 +118,7 @@ namespace merutilm::biome {
         double speed = 0;
 
         // the finest level for this speed
-        int fastestLevel = 0;
+        int32_t fastestLevel = 0;
         StreamerStats stats = {};
         std::vector<VisibleDraw> visibleDraws = {}; // writeDraws scratch, kept for its capacity
 
@@ -148,7 +150,7 @@ namespace merutilm::biome {
         /** Drops every chunk (waits for the background work and the device) and switches the seed. */
         void reset(uint32_t newSeed);
 
-        void setLevels(const int newLevels) { levels = newLevels; }
+        void setLevels(const int32_t newLevels) { levels = newLevels; }
 
         /**
          * Takes over finished plans and batches and starts the next ones; a batch is meant to take about batchBudgetMs.
@@ -194,12 +196,12 @@ namespace merutilm::biome {
         };
 
         /** Meshed chunks of one level (grass generation walks level 0, which has a hole around a camera in the caves). */
-        [[nodiscard]] std::vector<ResidentChunk> residentChunks(int level) const;
+        [[nodiscard]] std::vector<ResidentChunk> residentChunks(int32_t level) const;
 
         [[nodiscard]] uint32_t getSeed() const { return seed; }
 
         /** Levels needed so the outermost ring reaches the view distance. */
-        static int levelsForViewDistance(double viewDistance);
+        static int32_t levelsForViewDistance(double viewDistance);
 
     private:
         /** Whether the chunks of plan are those around the camera of the last update. */

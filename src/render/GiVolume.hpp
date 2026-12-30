@@ -1,9 +1,11 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-26.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
+#include <cstdint>
 #include <glm/glm.hpp>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/BufferContext.hpp>
@@ -20,9 +22,9 @@ namespace merutilm::biome {
      */
     class GiVolume {
     public:
-        static constexpr int DX = 32, DY = 16, DZ = 32;
-        static constexpr int CASCADES = 2;
-        static constexpr int SPACING[CASCADES] = {4, 32};
+        static constexpr int32_t DX = 32, DY = 16, DZ = 32;
+        static constexpr int32_t CASCADES = 2;
+        static constexpr int32_t SPACING[CASCADES] = {4, 32};
         static constexpr uint32_t PROBES = DX * DY * DZ * CASCADES;
         static constexpr uint32_t HEADER_BYTES = 48;
         static constexpr uint32_t PROBE_BYTES = 64;
