@@ -380,6 +380,27 @@ namespace merutilm::biome {
         mapLevel = static_cast<float>(camera.position.y);
     }
 
+    void BiomeSimApp::moveMapLevel(const int32_t steps) {
+        // m, about as high as a passage; and above the ground, where nothing is left to see
+        constexpr float FLOOR = 5.0f, OVER = 10.0f;
+        float mountain;
+        const float ground = calc::base_height_dry(glm::vec2(passagesView.centre), streamer->getSeed(), &mountain);
+        const float wanted = mapLevel + FLOOR * static_cast<float>(steps);
+        mapLevel = steps > 0 ? std::min(wanted, std::max(ground + OVER, mapLevel)) : std::max(wanted, Constants::MANTLE_LAVA_LEVEL);
+    }
+
+    void BiomeSimApp::updateMapLevel(const float dt) {
+        const vkh::PlatformWindow &window = *rootWindowContext->getWindow();
+        const int32_t up = window.isKeyPressed(GLFW_KEY_UP) ? 1 : 0, down = window.isKeyPressed(GLFW_KEY_DOWN) ? 1 : 0;
+        mapLevelPause -= dt;
+        if (!mapOpen || !mapPassages || up == down || mapLevelPause > 0.0f || !renderer->getWorldMap().isComplete()) return;
+
+        // s
+        constexpr float STEP = 0.06f;
+        mapLevelPause = STEP;
+        moveMapLevel(up - down);
+    }
+
     void BiomeSimApp::switchMap() {
         mapPassages = !mapPassages;
         (mapPassages ? passagesView : mapView).centre = (mapPassages ? mapView : passagesView).centre;
@@ -520,17 +541,21 @@ namespace merutilm::biome {
             if (key == GLFW_KEY_C && mapOpen) mapClouds = !mapClouds;
             if (key == GLFW_KEY_V && mapOpen) mapCaves = !mapCaves;
             if (key == GLFW_KEY_B && mapOpen) switchMap();
-
-            // m, about as high as a passage
-            constexpr float FLOOR = 5.0f;
-            if (key == GLFW_KEY_UP && mapOpen) mapLevel += FLOOR;
-            if (key == GLFW_KEY_DOWN && mapOpen) mapLevel -= FLOOR;
+            if ((key == GLFW_KEY_UP || key == GLFW_KEY_DOWN) && mapOpen && mapPassages) {
+                // s until holding it down counts
+                constexpr float HOLD = 0.35f;
+                mapLevelPause = HOLD;
+                moveMapLevel(key == GLFW_KEY_UP ? 1 : -1);
+            }
             if (menuOpen || mapOpen) return;
             const double now = rootWindowContext->getWindow()->getTime();
             // events are timed per frame: allow for one more at low frame rates
             const double doubleTapSeconds = DOUBLE_TAP_SECONDS + smoothedFrameMs * 1e-3;
             if (key == GLFW_KEY_F) toggleFlying();
             if (key == GLFW_KEY_L) settings.graphics.headlamp = !settings.graphics.headlamp;
+
+            // up and down in turn while flying is no double tap: it would end the flight
+            if (key == GLFW_KEY_LEFT_CONTROL) lastSpaceTime = -1;
             if (key == GLFW_KEY_SPACE) {
                 const bool doubleTap = now - lastSpaceTime < doubleTapSeconds;
                 if (doubleTap) toggleFlying();
@@ -1110,6 +1135,7 @@ namespace merutilm::biome {
         if (const auto &strike = lightning.getStrike()) {
             renderer->setLightning(glm::vec3(strike->foot - camera.position), lightning.brightness(sceneTime), strike->dice, strike->bolt, strike->clouds);
         }
+        updateMapLevel(dt);
         renderer->setMapOpen(mapOpen);
         if (mapOpen) {
             const VkExtent2D extent = rootWindowContext->getSwapchain().getSwapchainExtent();

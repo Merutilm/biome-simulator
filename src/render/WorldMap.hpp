@@ -127,6 +127,9 @@ namespace merutilm::biome {
         /** The map covers the whole window (pixels). Chooses the tiles that the next frame draws. */
         void setView(const MapView &view, glm::dvec2 window, uint32_t seed, const MapContent &content);
 
+        /** Everything on the window has been drawn as the last setView wanted it. */
+        [[nodiscard]] bool isComplete() const { return planned.empty() && current.complete(); }
+
         /** Shows the caves: the pass of cmdUpdate has to be that of cave_map.comp. */
         [[nodiscard]] bool showsPassages() const { return current.getContent().passages; }
 

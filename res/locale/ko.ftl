@@ -248,8 +248,8 @@ map-place-on-land = { $weather }     높이 { $height } m     x { $x }, z { $z }
 map-place-in-water = { $weather }     수심 { $height } m     x { $x }, z { $z }
 
 # the map of the caves
-passages-help = 끌기: 이동   휠: 확대·축소   ↑ ↓: 높이   B: 지상 지도   M: 닫기
-passages-help-debug = 끌기: 이동   휠: 확대·축소   ↑ ↓: 높이   클릭: 순간이동   B: 지상 지도   M: 닫기
+passages-help = 끌기: 이동   휠: 확대·축소   ↑ ↓ (길게): 높이   B: 지상 지도   M: 닫기
+passages-help-debug = 끌기: 이동   휠: 확대·축소   ↑ ↓ (길게): 높이   클릭: 순간이동   B: 지상 지도   M: 닫기
 passages-title = 동굴 지도   높이 { $height } m
 passages-above = { $height } m 위
 passages-same = 같은 높이

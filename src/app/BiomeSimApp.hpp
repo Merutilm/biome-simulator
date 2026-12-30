@@ -55,6 +55,9 @@ namespace merutilm::biome {
         // the map of the caves instead of that of the land, drawn for an eye at this world y
         bool mapPassages = false;
         float mapLevel = 0;
+
+        // s until a key that is held down moves the level again
+        float mapLevelPause = 0;
         MapView passagesView = {.metresPerPixel = 0.4};
 
         // camera position at the place clicked on the map, see teleportFromMap
@@ -256,6 +259,12 @@ namespace merutilm::biome {
 
         /** Opens the map around the camera, or closes it. Under the rock it is that of the caves. */
         void toggleMap();
+
+        /** Moves the level of the map of the caves by a number of steps, but not above the ground or below the world. */
+        void moveMapLevel(int32_t steps);
+
+        /** The level keeps moving while its key is held down, as fast as the map is drawn. */
+        void updateMapLevel(float dt);
 
         /** Changes between the map of the land and that of the caves, at the same place. */
         void switchMap();

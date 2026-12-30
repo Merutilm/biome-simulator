@@ -110,16 +110,31 @@ namespace merutilm::biome::audio {
             float loudness = 0;
         };
 
-        /** Air that water closes in: it rings, higher and higher while it rises. */
+        /** A tiny bubble that rings for some ms, higher and higher. */
         struct Bubble {
             // s
-            float start = 0;
-            float fades = 0.01f;
+            float age = 1;
 
-            // Hz, and Hz per s
+            // Hz, and 1/s
             float pitch = 0;
-            float rise = 0;
+            float damping = 1000;
             float strength = 0;
+        };
+
+        /** Mud and water between the sole and the ground, squeezed out and sucked back when the foot leaves. */
+        struct Squish {
+            // s
+            float start = 0;
+            float seconds = 0.1f;
+
+            // Hz, at the beginning and at the end
+            float from = 500;
+            float to = 1200;
+
+            // uneven: it sticks and gives way
+            float lump = 0;
+            float lumpTarget = 0;
+            uint32_t samples = 0;
         };
 
         /** An event while it sounds. */
@@ -151,8 +166,11 @@ namespace merutilm::biome::audio {
 
             // steps: of this very step. It touches the ground in parts, see starts (s) and weights
             Sole sole = {};
-            std::array<Bubble, 7> bubbles = {};
+            Squish squish = {};
+            std::array<Bubble, 20> bubbles = {};
+            uint32_t nextBubble = 0;
             Filter slap = {};
+            Filter suck = {};
 
             // of animals that call
             Throat throat = {};
@@ -252,10 +270,10 @@ namespace merutilm::biome::audio {
 
         static float step(Voice &voice);
 
-        /** Adds the water to a step: when its bubbles rise and how the wet sole claps. */
+        /** Adds the water to a step: how the wet sole claps and how the ground sucks at it. */
         static void beginWater(Voice &voice);
 
-        /** The water of a step: a flat clap on every contact, bubbles after it. */
+        /** The water of a step: a flat clap on every contact, a squelch as the foot leaves, and many tiny bubbles. */
         static float water(Voice &voice);
 
         /** A phrase of a songbird. */

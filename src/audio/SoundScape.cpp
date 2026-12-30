@@ -339,7 +339,7 @@ namespace merutilm::biome::audio {
             case Ground::SAND: return {850.0f, 0.7f, 0.21f, 200.0f, 0.15f, 0.12f, 0.8f};
             case Ground::GRASS: return {1350.0f, 0.6f, 0.19f, 260.0f, 0.14f, 0.12f, 0.7f};
             case Ground::LEAVES: return {1450.0f, 0.8f, 0.23f, 300.0f, 0.38f, 0.10f, 0.75f};
-            case Ground::WATER: return {800.0f, 1.0f, 0.38f, 160.0f, 0.60f, 0.10f, 1.2f};
+            case Ground::WATER: return {900.0f, 0.7f, 0.24f, 500.0f, 0.20f, 0.10f, 0.7f};
             case Ground::ROCK: break;
         }
         return {1050.0f, 0.9f, 0.13f, 320.0f, 0.14f, 0.24f, 0.9f};
@@ -398,22 +398,15 @@ namespace merutilm::biome::audio {
     }
 
     void SoundScape::beginWater(Voice &voice) {
+        Noise &noise = voice.noise;
         const bool puddle = voice.event.ground == Ground::WATER;
-        voice.slap.tune(voice.noise.between(420.0f, 760.0f) * (puddle ? 1.25f : 1.0f), 0.8f);
-
-        // splashed up they come late and bright, pressed out of a shoe at once and dull
-        const float late = puddle ? 0.24f : 0.12f, bright = puddle ? 1.0f : 0.62f;
-        for (Bubble &bubble: voice.bubbles) {
-            const float contact = voice.starts[voice.noise.share() < 0.5f ? 1 : 0];
-            bubble.pitch = bright * 480.0f * std::exp2(voice.noise.between(0.0f, 1.7f));
-            bubble.start = contact + 0.012f + late * voice.noise.share() * voice.noise.share();
-
-            // the small ones are over sooner
-            bubble.fades = 11.0f / bubble.pitch * voice.noise.between(0.7f, 1.4f);
-            bubble.rise = bubble.pitch * voice.noise.between(2.0f, 7.0f);
-            bubble.strength = voice.noise.between(0.25f, 1.0f) * std::sqrt(480.0f / bubble.pitch);
-            voice.duration = std::max(voice.duration, 1.25f * (bubble.start + 5.0f * bubble.fades));
-        }
+        voice.slap.tune(1300.0f * std::exp2(noise.between(-0.35f, 0.35f)) * (puddle ? 1.0f : 0.8f), 0.6f);
+        Squish &squish = voice.squish;
+        squish.seconds = 0.16f * std::exp2(noise.between(-0.4f, 0.4f));
+        squish.start = voice.starts[1] * noise.between(0.9f, 1.2f) + 0.015f;
+        squish.from = 480.0f * std::exp2(noise.between(-0.35f, 0.35f));
+        squish.to = 1100.0f * std::exp2(noise.between(-0.35f, 0.35f));
+        voice.duration = std::max(voice.duration, 1.25f * (squish.start + squish.seconds) + 0.02f);
     }
 
     SoundScape::Voice SoundScape::begin(const SoundEvent &event) {
@@ -605,20 +598,56 @@ namespace merutilm::biome::audio {
     }
 
     float SoundScape::water(Voice &voice) {
+        Noise &noise = voice.noise;
+
+        // flat on the wet ground: over at once, and without a pitch
         float clap = 0;
         for (uint32_t i = 0; i < voice.parts; ++i) {
             const float since = voice.age - voice.starts[i];
-            if (since > 0.0f) clap += voice.weights[i] * smooth(0.0f, 0.004f, since) * std::exp(-since / 0.032f);
+            if (since > 0.0f) clap += voice.weights[i] * smooth(0.0f, 0.0015f, since) * std::exp(-since / 0.015f);
         }
-        voice.slap.feed(clap * voice.noise.sample());
+        voice.slap.feed(clap * noise.sample());
+
+        Squish &squish = voice.squish;
+        const float part = (voice.age - squish.start) / squish.seconds;
+        float sucked = 0;
+        if (part > 0.0f && part < 1.3f) {
+            if (squish.samples++ % 16u == 0u) voice.suck.tune(squish.from * std::pow(squish.to / squish.from, std::min(part, 1.0f)), 1.3f);
+            if (noise.happens(70.0f)) squish.lumpTarget = noise.share() * noise.share() * 2.2f;
+            squish.lump += (squish.lumpTarget - squish.lump) * 0.006f;
+            const float swell = hump(std::sqrt(std::min(part, 1.0f)));
+
+            // tiny films of water that tear, too short to ring
+            const float tear = noise.happens(1500.0f) ? 2.6f * noise.sample() : 0.0f;
+            voice.suck.feed(swell * squish.lump * (0.55f * noise.sample() + tear));
+            sucked = voice.suck.band + 0.5f * voice.suck.low;
+        }
+
+        // where the water is stirred it is full of bubbles of all sizes, small ones above all
+        float stirred = 0;
+        for (uint32_t i = 0; i < voice.parts; ++i) {
+            const float since = voice.age - voice.starts[i];
+            if (since > 0.0f) stirred += voice.weights[i] * std::exp(-since / 0.045f);
+        }
+        if (part > 0.0f && part < 1.0f) stirred += 0.8f * squish.lump * hump(std::sqrt(part));
+        if (noise.happens(900.0f * stirred)) {
+            Bubble &bubble = voice.bubbles[voice.nextBubble++ % voice.bubbles.size()];
+
+            // mm; van den Doel, Physically based models for liquid sounds. Large ones only once the foot has settled: at
+            // the first touch they sound like a stone that drops into a pond
+            const float largest = 1.1f + 2.3f * smooth(voice.starts[1], voice.starts[1] + 0.08f, voice.age);
+            const float radius = 0.7f * std::pow(largest / 0.7f, std::pow(noise.share(), 1.6f));
+            bubble = {.age = 0, .pitch = 3000.0f / radius, .damping = 130.0f / radius + 228.0f * std::pow(radius, -1.5f),
+                      .strength = noise.between(0.15f, 1.0f) * noise.share() * std::sqrt(radius) * (noise.share() < 0.5f ? -1.0f : 1.0f)};
+        }
         float rings = 0;
-        for (const Bubble &bubble: voice.bubbles) {
-            const float since = voice.age - bubble.start;
-            if (since <= 0.0f || since > 7.0f * bubble.fades) continue;
-            rings += bubble.strength * smooth(0.0f, 0.002f, since) * std::exp(-since / bubble.fades) *
-                     std::sin(TWO_PI * (bubble.pitch + 0.5f * bubble.rise * since) * since);
+        for (Bubble &bubble: voice.bubbles) {
+            if (bubble.age * bubble.damping > 7.0f) continue;
+            rings += bubble.strength * smooth(0.0f, 0.0004f, bubble.age) * std::exp(-bubble.damping * bubble.age) *
+                     std::sin(TWO_PI * bubble.pitch * (1.0f + 0.05f * bubble.damping * bubble.age) * bubble.age);
+            bubble.age += DT;
         }
-        return 1.5f * voice.slap.band + 0.20f * rings;
+        return 0.40f * rings + 0.8f * (voice.slap.band + 0.4f * voice.slap.low) + 2.2f * sucked;
     }
 
     float SoundScape::song(Voice &voice) {
