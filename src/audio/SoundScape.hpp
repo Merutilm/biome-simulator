@@ -80,6 +80,22 @@ namespace merutilm::biome::audio {
      * thread than render.
      */
     class SoundScape {
+        /** How a ground sounds under a foot. */
+        struct Sole {
+            // Hz and quality of the noise
+            float frequency = 0;
+            float quality = 1;
+            float seconds = 0;
+
+            // breaking crystals, twigs or bubbles per s, and their share of the sound
+            float grains = 0;
+            float grainShare = 0;
+
+            // the dull blow
+            float thump = 0;
+            float loudness = 0;
+        };
+
         /** An event while it sounds. */
         struct Voice {
             SoundEvent event;
@@ -103,6 +119,9 @@ namespace merutilm::biome::audio {
             std::array<float, 10> starts = {};
             std::array<float, 10> weights = {};
             uint32_t parts = 0;
+
+            // steps: of this very step. It touches the ground in parts, see starts (s) and weights
+            Sole sole = {};
 
             // of animals that call
             Throat throat = {};
@@ -176,6 +195,14 @@ namespace merutilm::biome::audio {
 
         /** Number of what sounds alike, below EVENT_TYPES. */
         static uint32_t typeOf(const SoundEvent &event);
+
+        static Sole soleOn(Ground ground);
+
+        /** How the ground sounds under the foot of an event. */
+        static Sole soleOf(const SoundEvent &event);
+
+        /** Makes a step of its own, different from all others: pitch, length, grains, and when its parts meet the ground. */
+        static void beginStep(Voice &voice);
 
         [[nodiscard]] Voice begin(const SoundEvent &event);
 
