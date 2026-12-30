@@ -55,6 +55,9 @@ namespace merutilm::biome {
          */
         static float rainAt(glm::vec2 xz, float humidity, float time, uint32_t seed, float level);
 
+        /** How wet the rain of the last quarter of an hour left open ground, 0 .. 1: rainWetness in clouds.glsl. */
+        [[nodiscard]] float groundWetnessAt(glm::vec2 xz, double time, uint32_t seed, Choice choice) const;
+
         /** What the player sees, for the menu. */
         [[nodiscard]] TextKey name() const { return nameOf(level); }
 

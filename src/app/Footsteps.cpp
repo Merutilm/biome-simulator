@@ -50,8 +50,10 @@ namespace merutilm::biome {
     Ground Footsteps::groundAt(const glm::vec3 &p, const uint32_t seed, const bool underground) {
         if (underground) return Ground::ROCK;
         const glm::vec2 xz = {p.x, p.z};
-        if (p.y < calc::surface_height(p.x, p.z, seed) + 0.5f && p.y < 0.1f) return Ground::WATER;
         const BiomeSample sample = climate::sample(xz, p.y, 1.0f, seed);
+
+        // the sea is ice below -7 degC (water.frag)
+        if (p.y < calc::surface_height(p.x, p.z, seed) + 0.5f && p.y < 0.1f) return sample.temperature > -7.0f ? Ground::WATER : Ground::SNOW;
 
         // it has melted beside lava
         if (sample.temperature < -8.0f && calc::terrain_column(xz, seed).water.heat > 0.3f) return Ground::ROCK;

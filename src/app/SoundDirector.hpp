@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -92,6 +93,9 @@ namespace merutilm::biome {
         bool wasUnderwater = false;
         bool leftFoot = false;
 
+        // of the shoes: 1 in the water, then they dry
+        float soaked = 0;
+
     public:
         SoundDirector() = default;
 
@@ -110,7 +114,8 @@ namespace merutilm::biome {
         /** Nothing is to be heard, as while loading. */
         void silence() { scape.set({}); }
 
-        void step(const Footsteps::Step &step, Ground ground);
+        /** water: 0 .. 1, calc::water_underfoot */
+        void step(const Footsteps::Step &step, Ground ground, float water);
 
         /** Some ms: in the background. */
         static Survey look(uint32_t seed, glm::vec2 xz);

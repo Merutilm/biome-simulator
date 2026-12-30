@@ -71,6 +71,9 @@ namespace merutilm::biome::audio {
         uint32_t dice = 1;
         Ground ground = Ground::GRASS;
 
+        // steps: 0 .. 1, water in and around the shoes
+        float wet = 0;
+
         // of the animal, 1: as large as its kind; feet: 1 as those of a deer
         float size = 1;
     };
@@ -94,6 +97,18 @@ namespace merutilm::biome::audio {
             // the dull blow
             float thump = 0;
             float loudness = 0;
+        };
+
+        /** Air that water closes in: it rings, higher and higher while it rises. */
+        struct Bubble {
+            // s
+            float start = 0;
+            float fades = 0.01f;
+
+            // Hz, and Hz per s
+            float pitch = 0;
+            float rise = 0;
+            float strength = 0;
         };
 
         /** An event while it sounds. */
@@ -122,6 +137,8 @@ namespace merutilm::biome::audio {
 
             // steps: of this very step. It touches the ground in parts, see starts (s) and weights
             Sole sole = {};
+            std::array<Bubble, 7> bubbles = {};
+            Filter slap = {};
 
             // of animals that call
             Throat throat = {};
@@ -217,6 +234,12 @@ namespace merutilm::biome::audio {
         static float thunder(Voice &voice);
 
         static float step(Voice &voice);
+
+        /** Adds the water to a step: when its bubbles rise and how the wet sole claps. */
+        static void beginWater(Voice &voice);
+
+        /** The water of a step: a flat clap on every contact, bubbles after it. */
+        static float water(Voice &voice);
 
         /** A phrase of a songbird. */
         static float song(Voice &voice);

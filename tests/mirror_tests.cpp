@@ -26,6 +26,7 @@
 #include <thread>
 #include "HeadlessCompute.hpp"
 #include "terrain/CaveBiome.hpp"
+#include "terrain/Puddles.hpp"
 #include "terrain/RegionSearch.hpp"
 #include "terrain/TerrainLayout.hpp"
 #include "terrain/WaterNet.hpp"
@@ -82,7 +83,8 @@ namespace {
         float flowX = 0;
         float flowZ = 0;
         float waterHeat = 0;
-        uint32_t unused[2] = {};
+        float puddle = 0;
+        uint32_t unused = 0;
         std::array<float, static_cast<size_t>(CaveBiome::COUNT)> caves = {};
     };
     static_assert(sizeof(ColumnValues) == 32 * sizeof(float));
@@ -227,6 +229,7 @@ namespace {
                 .flowX = column.water.flow.x,
                 .flowZ = column.water.flow.y,
                 .waterHeat = column.water.heat,
+                .puddle = calc::rain_puddle({xz.x, 0.0f, xz.y}, 1.0f, 1.0f),
                 .caves = climate::cave_shares({xz.x, column.height - CAVE_DEPTH, xz.y}, CAVE_DEPTH, above, seed).shares};
     }
 
@@ -285,6 +288,9 @@ namespace {
         add("water weight", &ColumnValues::waterWeight, 0.01f);
         add("water reach", &ColumnValues::waterReach, 0.01f);
         add("heat of the lava", &ColumnValues::waterHeat, 0.01f);
+
+        // far from the origin one rounding of a coordinate moves the steep edge of a puddle
+        add("puddle", &ColumnValues::puddle, 0.3f);
         if (std::min(cpu.waterWeight, gpu.waterWeight) > 0.01f) {
             add("water level (m)", &ColumnValues::waterLevel, 0.1f);
             add("flow (m/s)", &ColumnValues::flowX, 0.05f);

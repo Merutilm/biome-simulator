@@ -24,6 +24,7 @@
 #include <cstring>
 #include <imgui.h>
 #include <vulkan-helper/engine/window/PlatformWindow.hpp>
+#include "../terrain/Puddles.hpp"
 #include "../terrain/RegionSearch.hpp"
 #include "../localization/Localization.hpp"
 #include "../ui/LoadingScreen.hpp"
@@ -624,7 +625,12 @@ namespace merutilm::biome {
         const std::optional<Footsteps::Step> step = footsteps.update(sole, camera.yaw, walking, gait.interval, dt);
         if (!step || (cameraFlags & CAMERA_IN_WATER)) return;
         const bool underground = cameraDepth > 3.0;
-        if (step->heard) sounds.step(*step, Footsteps::groundAt(glm::vec3(step->at), streamer->getSeed(), underground));
+        if (step->heard) {
+            const glm::vec3 at = step->at;
+            const uint32_t seed = streamer->getSeed();
+            const float rained = underground ? 0.0f : weather.groundWetnessAt({at.x, at.z}, sceneTime, seed, settings.world.weather);
+            sounds.step(*step, Footsteps::groundAt(at, seed, underground), calc::water_underfoot(at, static_cast<float>(cameraDepth), rained, seed));
+        }
         renderer->getFootprints().add(step->at.x, step->at.z, step->yaw, step->left ? Footprints::Kind::LEFT : Footprints::Kind::RIGHT,
                                       0.6f + 0.4f * step->strength, static_cast<float>(sceneTime));
     }

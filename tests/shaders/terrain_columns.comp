@@ -12,6 +12,7 @@
 #include "density.glsl"
 #include "climate.glsl"
 #include "cave_biome.glsl"
+#include "rain.glsl"
 
 layout (local_size_x = 16) in;
 
@@ -39,7 +40,10 @@ struct ColumnValues {
     float flowX;
     float flowZ;
     float waterHeat;
-    uint unused[2];
+
+    // of rain.glsl on level, wet ground
+    float puddle;
+    uint unused;
     float caves[8];
 };
 
@@ -85,7 +89,8 @@ void main() {
     c.primary = biome.primary;
     c.secondary = biome.secondary;
     c.blend = biome.blend;
-    c.unused = uint[2](0u, 0u);
+    c.puddle = puddle(vec3(xz.x, 0.0, xz.y), 1.0, 1.0);
+    c.unused = 0u;
     CaveSurroundings above = caveSurroundings(c.temperatureSea, c.humidity, zone, c.height);
     CaveShares s = caveShares(vec3(xz.x, c.height - caveDepth, xz.y), caveDepth, above, seed);
     c.caves = float[8](s.dripstone, s.granite, s.crystal, s.basalt, s.lava, s.hall, s.mushroom, s.ice);

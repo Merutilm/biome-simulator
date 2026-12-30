@@ -57,6 +57,20 @@ namespace merutilm::biome {
         return std::max(glm::smoothstep(0.47f, 0.55f, coverage), glm::smoothstep(0.3f, 0.6f, level));
     }
 
+    float WeatherCycle::groundWetnessAt(const glm::vec2 xz, const double time, const uint32_t seed, const Choice choice) const {
+        constexpr uint32_t SAMPLES = 7;
+        constexpr float DRYING = 900.0f;
+        const float humidity = calc::climate_humidity(xz, seed);
+        float result = choice == Choice::STORM ? wetness : 0.0f;
+        for (uint32_t i = 0; i < SAMPLES; ++i) {
+            const float age = static_cast<float>(i) / SAMPLES;
+            const double then = time - static_cast<double>(age * DRYING);
+            const float rain = rainAt(xz, humidity, static_cast<float>(then), seed, levelAt(xz, then, seed, choice));
+            result = std::max(result, rain * (1.0f - age * age));
+        }
+        return result;
+    }
+
     TextKey WeatherCycle::describe(const glm::vec2 xz, const double time, const uint32_t seed, const Choice choice) {
         const float bad = levelAt(xz, time, seed, choice);
 

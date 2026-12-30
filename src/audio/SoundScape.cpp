@@ -373,6 +373,26 @@ namespace merutilm::biome::audio {
         voice.filter.tune(sole.frequency * std::exp2(0.3f * voice.character.pitch), sole.quality);
         const float blow = (voice.event.kind == Kind::HOOF ? 210.0f : 110.0f) * std::pow(voice.event.size, -0.4f);
         voice.second.tune(blow * std::exp2(voice.noise.between(-0.5f, 0.5f)), 0.8f);
+        if (voice.event.wet > 0.0f) beginWater(voice);
+    }
+
+    void SoundScape::beginWater(Voice &voice) {
+        const bool puddle = voice.event.ground == Ground::WATER;
+        voice.slap.tune(voice.noise.between(420.0f, 760.0f) * (puddle ? 1.25f : 1.0f), 0.8f);
+
+        // splashed up they come late and bright, pressed out of a shoe at once and dull
+        const float late = puddle ? 0.24f : 0.12f, bright = puddle ? 1.0f : 0.62f;
+        for (Bubble &bubble: voice.bubbles) {
+            const float contact = voice.starts[voice.noise.share() < 0.5f ? 1 : 0];
+            bubble.pitch = bright * 480.0f * std::exp2(voice.noise.between(0.0f, 1.7f));
+            bubble.start = contact + 0.012f + late * voice.noise.share() * voice.noise.share();
+
+            // the small ones are over sooner
+            bubble.fades = 11.0f / bubble.pitch * voice.noise.between(0.7f, 1.4f);
+            bubble.rise = bubble.pitch * voice.noise.between(2.0f, 7.0f);
+            bubble.strength = voice.noise.between(0.25f, 1.0f) * std::sqrt(480.0f / bubble.pitch);
+            voice.duration = std::max(voice.duration, 1.25f * (bubble.start + 5.0f * bubble.fades));
+        }
     }
 
     SoundScape::Voice SoundScape::begin(const SoundEvent &event) {
@@ -555,7 +575,29 @@ namespace merutilm::biome::audio {
         voice.filter.feed(pressed * ((1.0f - sole.grainShare) * voice.noise.sample() + sole.grainShare * grain));
         voice.second.feed(blow * (0.7f + 0.6f * voice.noise.sample()));
         const float fades = smooth(voice.duration, voice.duration * 0.8f, voice.age);
-        return 0.7f * sole.loudness / (1.0f + voice.event.distance / 9.0f) * fades * (voice.filter.band + 7.0f * sole.thump * voice.second.band);
+        float x = sole.loudness * (voice.filter.band + 7.0f * sole.thump * voice.second.band);
+
+        // outside of the water only a little, and less and less while the shoes dry
+        const float wet = voice.event.wet;
+        if (wet > 0.0f) x += (voice.event.ground == Ground::WATER ? 1.0f : 0.55f * wet * std::sqrt(wet)) * water(voice);
+        return 0.7f / (1.0f + voice.event.distance / 9.0f) * fades * x;
+    }
+
+    float SoundScape::water(Voice &voice) {
+        float clap = 0;
+        for (uint32_t i = 0; i < voice.parts; ++i) {
+            const float since = voice.age - voice.starts[i];
+            if (since > 0.0f) clap += voice.weights[i] * smooth(0.0f, 0.004f, since) * std::exp(-since / 0.032f);
+        }
+        voice.slap.feed(clap * voice.noise.sample());
+        float rings = 0;
+        for (const Bubble &bubble: voice.bubbles) {
+            const float since = voice.age - bubble.start;
+            if (since <= 0.0f || since > 7.0f * bubble.fades) continue;
+            rings += bubble.strength * smooth(0.0f, 0.002f, since) * std::exp(-since / bubble.fades) *
+                     std::sin(TWO_PI * (bubble.pitch + 0.5f * bubble.rise * since) * since);
+        }
+        return 1.5f * voice.slap.band + 0.20f * rings;
     }
 
     float SoundScape::song(Voice &voice) {

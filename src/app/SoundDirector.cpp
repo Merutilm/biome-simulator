@@ -120,13 +120,16 @@ namespace merutilm::biome {
         return result;
     }
 
-    void SoundDirector::step(const Footsteps::Step &step, const Ground ground) {
+    void SoundDirector::step(const Footsteps::Step &step, const Ground ground, const float water) {
         leftFoot = !leftFoot;
+        const bool inWater = water > 0.35f || ground == Ground::WATER;
+        if (inWater) soaked = 1.0f;
         scape.play({.kind = Kind::STEP,
                     .pan = leftFoot ? -0.15f : 0.15f,
                     .strength = 0.25f + 0.75f * step.strength,
                     .dice = static_cast<uint32_t>(random()),
-                    .ground = ground});
+                    .ground = inWater ? Ground::WATER : ground,
+                    .wet = soaked});
     }
 
     void SoundDirector::update(const float dt, const double time, const uint32_t seed, const Listener &listener, const Weather &weather,
@@ -134,6 +137,10 @@ namespace merutilm::biome {
         const glm::vec2 xz = {listener.at.x, listener.at.z};
         if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) survey = pending.get();
         surveyPause -= dt;
+
+        // s until wet shoes sound like dry ones again
+        constexpr float DRYING = 10.0f;
+        soaked = listener.underwater ? 1.0f : std::max(soaked - dt / DRYING, 0.0f);
         if (!pending.valid() && surveyPause <= 0.0f) {
             surveyPause = 0.5f;
             pending = std::async(std::launch::async, look, seed, xz);

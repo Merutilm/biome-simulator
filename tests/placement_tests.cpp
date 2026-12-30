@@ -18,6 +18,7 @@
 #include <thread>
 #include "terrain/Density.hpp"
 #include "app/Footsteps.hpp"
+#include "terrain/Puddles.hpp"
 #include "app/Lightning.hpp"
 #include "app/SoundDirector.hpp"
 #include "app/WalkMotion.hpp"
@@ -730,6 +731,43 @@ namespace {
         check(still && flying && landed && teleported, "no steps while standing, in the air and by a teleport, one on landing");
     }
 
+    /** Feet splash where the shaders draw shallow water: in the hollows after rain, in rivers, but on no dry ground. */
+    void testPuddles() {
+        constexpr uint32_t SEED = 1337;
+        uint32_t land = 0, wet = 0, dry = 0;
+        for (uint32_t i = 0; i < 4000; ++i) {
+            const glm::vec2 xz = {900.0f * static_cast<float>(i % 40), 700.0f * static_cast<float>(i / 40)};
+            const float height = calc::surface_height(xz.x, xz.y, SEED);
+            const calc::InlandWater water = calc::terrain_column(xz, SEED).water;
+            const BiomeSample sample = climate::sample(xz, height, 1.0f, SEED);
+            const bool swamp = sample.primary == Biome::SWAMP || sample.primary == Biome::PEAT_BOG || sample.primary == Biome::MANGROVE;
+            if (height < 1.0f || water.kind != calc::InlandWater::NONE || swamp || sample.temperature < 2.0f) continue;
+            ++land;
+            const glm::vec3 at = {xz.x, height, xz.y};
+            wet += calc::water_underfoot(at, 0.0f, 1.0f, SEED) > 0.35f ? 1 : 0;
+            dry += calc::water_underfoot(at, 0.0f, 0.0f, SEED) > 0.0f ? 0 : 1;
+        }
+        std::printf("       after rain %.1f %% of %u places on land stand in puddles\n", 100.0 * wet / land, land);
+        check(wet > 0 && wet < land / 3, "puddles stand here and there after rain");
+        check(dry == land, "without rain there are none");
+
+        // where a stream is deeper than the soles
+        uint32_t deep = 0, splashes = 0;
+        for (int32_t k = 0; k < 9; ++k) {
+            for (const calc::ChannelSegment &segment: calc::water_tile(glm::ivec2(k % 3, k / 3) - 1, SEED).segments) {
+                glm::vec2 at = 0.5f * (segment.from + segment.to);
+                for (uint32_t i = 0; i < 6; ++i) at = 0.5f * (segment.from + segment.to) - calc::channel_warp(at, SEED);
+                const calc::InlandWater water = calc::terrain_column(at, SEED).water;
+                const float height = calc::surface_height(at.x, at.y, SEED);
+                if (deep >= 300 || water.weight <= 0.0f || height > water.level - 0.1f || height < water.level - 1.5f || height < 1.0f) continue;
+                if (climate::sample(at, height, 1.0f, SEED).temperature < -4.0f) continue;
+                ++deep;
+                splashes += calc::water_underfoot({at.x, height, at.y}, 0.0f, 0.0f, SEED) > 0.35f ? 1 : 0;
+            }
+        }
+        check(deep > 20 && splashes == deep, "feet splash in shallow rivers");
+    }
+
     /** Walking starts and stops softly, equally at every frame rate, and the head comes to rest again. */
     void testWalkMotion() {
         const auto speedAfter = [](const Gait &gait, const double seconds, const float frame) {
@@ -1314,7 +1352,7 @@ namespace {
 
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing, testTexts};
+                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing, testTexts};
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%u failed\n", failures);
