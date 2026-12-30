@@ -7,6 +7,7 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <glm/glm.hpp>
 #include <mutex>
 #include <span>
 #include <vector>
@@ -21,12 +22,15 @@ namespace merutilm::biome::audio {
         // 0 .. 1
         float strength = 0;
 
-        // -1 left .. 1 right
-        float pan = 0;
+        // horizontal direction in the world, shorter than 1: it comes from the other sides, too
+        glm::vec2 way = {0, 0};
     };
 
     /** What sounds all the time around the listener; all 0 .. 1. */
     struct SoundState {
+        // of the listener: world (x, z), and the horizontal direction to the right, of length 1
+        glm::dvec2 at = {0, 0};
+        glm::vec2 right = {1, 0};
         float volume = 0;
         float wind = 0;
 
@@ -64,7 +68,14 @@ namespace merutilm::biome::audio {
 
         // m; thunder: also decides how dull it is
         float distance = 0;
+
+        // -1 left .. 1 right of the head, wherever it turns: the own feet
         float pan = 0;
+
+        // world (x, z), and how much of the sound comes from there and not from everywhere, 0 .. 1. The listener may turn
+        // and move while it lasts
+        glm::dvec2 at = {0, 0};
+        float aside = 0;
         float strength = 1;
 
         // no two sound alike
@@ -118,6 +129,9 @@ namespace merutilm::biome::audio {
             Noise noise;
             Filter filter = {};
             Filter second = {};
+
+            // of the left and the right ear, at the end of the last block
+            std::array<float, 2> sides = {1, 1};
 
             // s
             float age = 0;
@@ -206,6 +220,9 @@ namespace merutilm::biome::audio {
         void renderBlock(std::span<float> interleaved);
 
         void tune(float dt);
+
+        /** How much of an event each ear gets, the way the listener stands now. */
+        [[nodiscard]] std::array<float, 2> sidesOf(const SoundEvent &event) const;
 
         /** wave: how loud the surf is at this moment; left: which ear */
         float ambience(Ear &ear, bool left, float wave);

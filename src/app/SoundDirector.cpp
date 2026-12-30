@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <glm/gtc/constants.hpp>
 #include "WeatherCycle.hpp"
 #include "terrain/Climate.hpp"
 #include "terrain/Drainage.hpp"
@@ -41,11 +42,6 @@ namespace merutilm::biome {
                          Biome::SNOW, Biome::EXTREME, Biome::POLAR_DESERT, Biome::GLACIER, Biome::ICE_SHELF);
         }
     } // namespace
-
-    float SoundDirector::panOf(const glm::vec2 direction, const float yaw) {
-        const float length = glm::length(direction);
-        return length > 1e-4f ? glm::dot(direction / length, glm::vec2(-std::cos(yaw), std::sin(yaw))) : 0.0f;
-    }
 
     SoundDirector::Survey SoundDirector::look(const uint32_t seed, const glm::vec2 xz) {
         Survey result;
@@ -124,9 +120,12 @@ namespace merutilm::biome {
         leftFoot = !leftFoot;
         const bool inWater = water > 0.35f || ground == Ground::WATER;
         if (inWater) soaked = 1.0f;
+
+        // heard all the time: no louder than the land around
+        constexpr float LOUDNESS = 0.5f;
         scape.play({.kind = Kind::STEP,
                     .pan = leftFoot ? -0.15f : 0.15f,
-                    .strength = 0.25f + 0.75f * step.strength,
+                    .strength = LOUDNESS * (0.25f + 0.75f * step.strength),
                     .dice = static_cast<uint32_t>(random()),
                     .ground = inWater ? Ground::WATER : ground,
                     .wet = soaked});
@@ -157,10 +156,12 @@ namespace merutilm::biome {
             const float strength = glm::length(way) * below * (1.0f - cave);
 
             // right beside it the sound comes from everywhere
-            return audio::Source{.strength = strength, .pan = panOf(way, listener.yaw) * (1.0f - 0.7f * glm::smoothstep(0.5f, 1.0f, strength))};
+            return audio::Source{.strength = strength, .way = way / std::max(glm::length(way), 1e-4f) * (1.0f - 0.7f * glm::smoothstep(0.5f, 1.0f, strength))};
         };
         const float warm = glm::smoothstep(9.0f, 17.0f, survey.temperature), night = glm::smoothstep(0.02f, -0.12f, listener.sun);
         audio::SoundState state;
+        state.at = {listener.at.x, listener.at.z};
+        state.right = {-std::cos(listener.yaw), std::sin(listener.yaw)};
         state.volume = listener.volume;
         state.wind = std::clamp(0.13f + 0.8f * storm + 0.35f * high + 0.5f * moving, 0.0f, 1.0f);
         state.leaves = survey.leaves * below;
@@ -196,7 +197,8 @@ namespace merutilm::biome {
             rumbles.push_back({.due = time + distance / SOUND,
                                .event = {.kind = Kind::THUNDER,
                                          .distance = static_cast<float>(distance) * (strike->bolt ? 1.0f : 1.6f) + 3000.0f * deep,
-                                         .pan = panOf({way.x, way.z}, listener.yaw) * 0.6f,
+                                         .at = {strike->foot.x, strike->foot.z},
+                                         .aside = 0.6f,
                                          .strength = 1.0f - 0.8f * deep,
                                          .dice = strike->dice}});
         }
@@ -210,10 +212,12 @@ namespace merutilm::biome {
         std::erase_if(rumbles, [&](const Rumble &rumble) { return rumble.due <= time; });
     }
 
-    void SoundDirector::somewhere(const Kind kind, const float nearest, const float farthest) {
+    void SoundDirector::somewhere(const Listener &listener, const Kind kind, const float nearest, const float farthest) {
+        const float distance = nearest + (farthest - nearest) * share(), angle = glm::two_pi<float>() * share();
         scape.play({.kind = kind,
-                    .distance = nearest + (farthest - nearest) * share(),
-                    .pan = 2.0f * share() - 1.0f,
+                    .distance = distance,
+                    .at = glm::dvec2(listener.at.x, listener.at.z) + glm::dvec2(distance * glm::vec2(std::cos(angle), std::sin(angle))),
+                    .aside = 1,
                     .strength = 0.7f + 0.3f * share(),
                     .dice = static_cast<uint32_t>(random())});
     }
@@ -225,16 +229,16 @@ namespace merutilm::biome {
         }
         const bool land = listener.height < 40.0f && !listener.underwater;
         if (listener.depth > 10.0f) {
-            if (happens(dt, 28.0f)) somewhere(Kind::PEBBLES, 5.0f, 60.0f);
+            if (happens(dt, 28.0f)) somewhere(listener, Kind::PEBBLES, 5.0f, 60.0f);
         } else if (land) {
-            if (survey.leaves > 0.4f && wind > 0.3f && happens(dt, 7.0f / wind)) somewhere(Kind::CREAK, 5.0f, 50.0f);
-            if (isIcy(survey.biome) && happens(dt, 22.0f)) somewhere(Kind::ICE, 60.0f, 900.0f);
+            if (survey.leaves > 0.4f && wind > 0.3f && happens(dt, 7.0f / wind)) somewhere(listener, Kind::CREAK, 5.0f, 50.0f);
+            if (isIcy(survey.biome) && happens(dt, 22.0f)) somewhere(listener, Kind::ICE, 60.0f, 900.0f);
         }
     }
 
     void SoundDirector::hearAnimals(const float dt, const Listener &listener, const Weather &weather, const Wildlife &wildlife) {
         if (listener.depth > 8.0f) {
-            if (happens(dt, 24.0f)) somewhere(Kind::BAT, 4.0f, 30.0f);
+            if (happens(dt, 24.0f)) somewhere(listener, Kind::BAT, 4.0f, 30.0f);
             return;
         }
         hearHerds(dt, listener, wildlife.getHerds());
@@ -246,13 +250,13 @@ namespace merutilm::biome {
         } else if (calm > 0.5f) {
             const bool forest = isBroadleaf(survey.biome) || isConiferous(survey.biome);
             const bool cold = isConiferous(survey.biome) || isOne(survey.biome, Biome::TUNDRA, Biome::MOSS_TUNDRA, Biome::HEATH);
-            if (forest && happens(dt, 35.0f)) somewhere(Kind::OWL, 20.0f, 150.0f);
-            if (cold && happens(dt, 90.0f)) somewhere(Kind::WOLF, 300.0f, 1500.0f);
+            if (forest && happens(dt, 35.0f)) somewhere(listener, Kind::OWL, 20.0f, 150.0f);
+            if (cold && happens(dt, 90.0f)) somewhere(listener, Kind::WOLF, 300.0f, 1500.0f);
         }
 
         // frogs like the dark and the rain, but not the cold
         const bool wet = isWet(survey.biome) || (glm::length(survey.river) > 0.3f && survey.meadow > 0.5f);
-        if (wet && survey.temperature > 9.0f && (night || weather.level > 0.3f) && happens(dt, 1.4f)) somewhere(Kind::FROG, 5.0f, 70.0f);
+        if (wet && survey.temperature > 9.0f && (night || weather.level > 0.3f) && happens(dt, 1.4f)) somewhere(listener, Kind::FROG, 5.0f, 70.0f);
     }
 
     std::optional<Kind> SoundDirector::voiceOf(const Mammal mammal, const bool alarm) {
@@ -292,11 +296,12 @@ namespace merutilm::biome {
             hoofPause = 0.035f;
             const MammalPlan &plan = planOf(loudest->mammal);
             const bool hard = plan.toes == 2 && loudest->mammal != Mammal::CAMEL;
-            const float size = sizeOf(*loudest), pan = panOf(glm::vec2(loudest->at - eye), listener.yaw);
+            const float size = sizeOf(*loudest);
             const Ground ground = loudest->mammal == Mammal::IBEX ? Ground::ROCK : survey.ground;
             scape.play({.kind = hard ? Kind::HOOF : Kind::PAD,
                         .distance = awayOf(*loudest),
-                        .pan = pan,
+                        .at = loudest->at,
+                        .aside = 1,
                         .strength = std::min(size * (0.45f + 0.75f * loudest->force), 1.6f),
                         .dice = static_cast<uint32_t>(random()),
                         .ground = ground,
@@ -304,7 +309,7 @@ namespace merutilm::biome {
 
             // the sinews in the feet of a reindeer snap at each step
             if (loudest->mammal == Mammal::REINDEER && awayOf(*loudest) < 25.0f) {
-                scape.play({.kind = Kind::CLICK, .distance = awayOf(*loudest), .pan = pan, .strength = 0.5f, .dice = static_cast<uint32_t>(random())});
+                scape.play({.kind = Kind::CLICK, .distance = awayOf(*loudest), .at = loudest->at, .aside = 1, .strength = 0.5f, .dice = static_cast<uint32_t>(random())});
             }
         }
         for (const Herds::Cry &cry: herds.getCries()) {
@@ -312,7 +317,7 @@ namespace merutilm::biome {
             const float away = glm::length(way);
             const auto kind = voiceOf(cry.mammal, cry.alarm);
             if (kind && away < 700.0f) {
-                scape.play({.kind = *kind, .distance = away, .pan = panOf({way.x, way.z}, listener.yaw), .strength = 0.8f, .dice = static_cast<uint32_t>(random()), .size = cry.scale});
+                scape.play({.kind = *kind, .distance = away, .at = {cry.at.x, cry.at.z}, .aside = 1, .strength = 0.8f, .dice = static_cast<uint32_t>(random()), .size = cry.scale});
             }
         }
     }
@@ -321,7 +326,7 @@ namespace merutilm::biome {
         birdPause -= dt;
         if (birdPause > 0.0f || calm < 0.3f) return;
         const auto sing = [&](const Kind kind, const float farthest) {
-            somewhere(kind, 10.0f, farthest);
+            somewhere(listener, kind, 10.0f, farthest);
             birdPause = 9.0f + 9.0f * share();
         };
 
@@ -348,7 +353,7 @@ namespace merutilm::biome {
                 const Animal &caller = *callers[static_cast<size_t>(share() * 0.999f * static_cast<float>(callers.size()))];
                 const glm::vec3 way = caller.at - listener.at;
                 const Kind kind = caller.call == BirdCall::HONK ? Kind::HONK : caller.call == BirdCall::GULL ? Kind::GULL : caller.call == BirdCall::EAGLE ? Kind::EAGLE : Kind::SONG;
-                scape.play({.kind = kind, .distance = glm::length(way), .pan = panOf({way.x, way.z}, listener.yaw), .strength = 0.7f, .dice = static_cast<uint32_t>(random())});
+                scape.play({.kind = kind, .distance = glm::length(way), .at = {caller.at.x, caller.at.z}, .aside = 1, .strength = 0.7f, .dice = static_cast<uint32_t>(random())});
                 birdPause = 9.0f + 9.0f * share();
             }
         }

@@ -1219,6 +1219,43 @@ namespace {
         return result;
     }
 
+    /** A sound stays where it is in the world while the listener turns and walks, but the own feet stay below the head. */
+    void testDirections() {
+        using Kind = audio::SoundEvent::Kind;
+        audio::SoundScape scape;
+
+        // of 0.6 s: how much louder the right ear is than the left one, -1 .. 1
+        const auto lean = [&scape](const float turned, const glm::dvec2 at) {
+            scape.set({.at = at, .right = {std::cos(turned), std::sin(turned)}, .volume = 1});
+            std::vector<float> samples(2 * 4800);
+            scape.render(samples);
+            std::array<double, 2> energy = {};
+            for (uint32_t k = 0; k < 6; ++k) {
+                scape.render(samples);
+                for (size_t i = 0; i < samples.size(); ++i) energy[i % 2] += static_cast<double>(samples[i]) * samples[i];
+            }
+            return static_cast<float>((energy[1] - energy[0]) / (energy[0] + energy[1]));
+        };
+        constexpr float HALF = 3.14159265f;
+        scape.play({.kind = Kind::WOLF, .distance = 100, .at = {100, 0}, .aside = 1, .dice = 5});
+        const float right = lean(0, {0, 0}), ahead = lean(0.5f * HALF, {0, 0}), left = lean(HALF, {0, 0}), passed = lean(0, {200, 0});
+        std::printf("       a wolf at the right %.2f, ahead %.2f, at the left after turning %.2f, after walking past it %.2f\n", right, ahead, left, passed);
+        check(right > 0.5f && std::abs(ahead) < 0.25f && left < -0.5f && passed < -0.5f, "sounds keep their place while the head turns");
+
+        audio::SoundScape feet;
+        const auto stepLean = [&feet](const glm::vec2 ear) {
+            feet.set({.right = ear, .volume = 1});
+            std::vector<float> samples(2 * 24000);
+            feet.render(samples);
+            feet.play({.kind = Kind::STEP, .pan = 0.6f, .dice = 5});
+            feet.render(samples);
+            std::array<double, 2> energy = {};
+            for (size_t i = 0; i < samples.size(); ++i) energy[i % 2] += static_cast<double>(samples[i]) * samples[i];
+            return energy[1] > 1.5 * energy[0];
+        };
+        check(stepLean({1, 0}) && stepLean({-1, 0}), "the own steps turn with the head");
+    }
+
     /** Every sound is audible, none leaves the range, and with the volume at 0 nothing is left. */
     void testSounds() {
         using Kind = audio::SoundEvent::Kind;
@@ -1237,13 +1274,13 @@ namespace {
         };
         const float breeze = hear("breeze", {.volume = 1, .wind = 0.2f}, 4), gale = hear("gale", {.volume = 1, .wind = 1}, 4);
         hear("rain", {.volume = 1, .rain = 1}, 4);
-        hear("surf", {.volume = 1, .surf = {1, 0.5f}}, 12);
-        hear("river", {.volume = 1, .river = {1, 0}}, 4);
-        hear("fall", {.volume = 1, .fall = {1, 0}}, 4);
+        hear("surf", {.volume = 1, .surf = {1, {0.5f, 0}}}, 12);
+        hear("river", {.volume = 1, .river = {1}}, 4);
+        hear("fall", {.volume = 1, .fall = {1}}, 4);
         hear("cave", {.volume = 1, .cave = 1}, 12);
         hear("sand", {.volume = 1, .wind = 0.7f, .grit = 1}, 4);
         hear("cicadas", {.volume = 1, .cicadas = 1}, 9);
-        hear("lava", {.volume = 1, .lava = {1, 0}}, 4);
+        hear("lava", {.volume = 1, .lava = {1}}, 4);
         hear("water", {.volume = 1, .underwater = 1}, 4);
         hear("crickets", {.volume = 1, .crickets = 1}, 4);
         check(audible && finite, "every surrounding sound is audible and within the range");
@@ -1352,7 +1389,7 @@ namespace {
 
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testHearing, testTexts};
+                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testWalkMotion, testWildlife, testFlight, testMammals, testSounds, testDirections, testHearing, testTexts};
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%u failed\n", failures);

@@ -123,9 +123,6 @@ namespace merutilm::biome {
     private:
         [[nodiscard]] float share() { return std::uniform_real_distribution(0.0f, 1.0f)(random); }
 
-        /** -1 .. 1: how far to the right a horizontal direction lies. */
-        static float panOf(glm::vec2 direction, float yaw);
-
         void hearThunder(double time, const Listener &listener, const Lightning &lightning);
 
         /** Animals: those that are drawn, and others that stay hidden. */
@@ -147,6 +144,6 @@ namespace merutilm::biome {
         [[nodiscard]] bool happens(const float dt, const float seconds) { return share() * seconds < dt; }
 
         /** Plays a sound from a random side, some m away. */
-        void somewhere(audio::SoundEvent::Kind kind, float nearest, float farthest);
+        void somewhere(const Listener &listener, audio::SoundEvent::Kind kind, float nearest, float farthest);
     };
 } // namespace merutilm::biome

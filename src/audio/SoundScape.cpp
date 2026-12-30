@@ -94,13 +94,20 @@ namespace merutilm::biome::audio {
             // the oldest one makes room
             if (voices.size() >= MAX_VOICES) voices.erase(voices.begin());
             voices.push_back(begin(event));
+            voices.back().sides = sidesOf(event);
         }
         const float dt = static_cast<float>(interleaved.size() / 2) * DT;
         const auto glide = [&](float &value, const float to, const float seconds) { value = Glide{value}.toward(to, dt, seconds); };
         const auto glideSource = [&](Source &source, const Source &to) {
             glide(source.strength, to.strength, 0.6f);
-            glide(source.pan, to.pan, 0.25f);
+            glide(source.way.x, to.way.x, 0.25f);
+            glide(source.way.y, to.way.y, 0.25f);
         };
+
+        // the head turns between two frames of the picture, too
+        now.at = target.at;
+        glide(now.right.x, target.right.x, 0.02f);
+        glide(now.right.y, target.right.y, 0.02f);
         const float volume = now.volume;
         glide(now.volume, target.volume, 0.25f);
         glide(now.wind, target.wind, 0.8f);
@@ -118,8 +125,13 @@ namespace merutilm::biome::audio {
         glide(now.cicadas, target.cicadas, 1.5f);
         tune(dt);
 
+        std::vector<std::array<float, 2>> sides;
+        sides.reserve(voices.size());
+        for (const Voice &voice: voices) sides.push_back(sidesOf(voice.event));
         const size_t frames = interleaved.size() / 2;
         for (size_t i = 0; i < frames; ++i) {
+            const float share = static_cast<float>(i) / static_cast<float>(frames);
+
             // the waves run up the beach, each one of its own height
             const double period = 8.5 + 3.5 * now.sea;
             const double beats = time / period, beat = beats - std::floor(beats);
@@ -128,7 +140,8 @@ namespace merutilm::biome::audio {
             const float roll = height * (wave < 0.3f ? smooth(0.0f, 0.3f, wave) * wave / 0.3f : std::exp(-(wave - 0.3f) * 4.5f));
             std::array<float, 2> mix = {}, sent = {};
             for (size_t e = 0; e < 2; ++e) mix[e] = ambience(ears[e], e == 0, roll);
-            for (Voice &voice: voices) {
+            for (size_t v = 0; v < voices.size(); ++v) {
+                Voice &voice = voices[v];
                 const float x = sound(voice);
 
                 // what comes from far away has been reflected on its way
@@ -136,12 +149,12 @@ namespace merutilm::biome::audio {
                                  voice.event.kind == Kind::DEER_ROAR || voice.event.kind == Kind::TRUMPET;
                 const float echoes = far ? 0.30f : 0.05f;
                 for (size_t e = 0; e < 2; ++e) {
-                    const float heard = x * side(voice.event.pan, e == 0);
+                    const float heard = x * (voice.sides[e] + (sides[v][e] - voice.sides[e]) * share);
                     mix[e] += heard;
                     sent[e] += heard * echoes;
                 }
             }
-            const float loud = volume + (now.volume - volume) * static_cast<float>(i) / static_cast<float>(frames);
+            const float loud = volume + (now.volume - volume) * share;
             for (size_t e = 0; e < 2; ++e) {
                 Ear &ear = ears[e];
 
@@ -156,7 +169,15 @@ namespace merutilm::biome::audio {
             }
             time += DT;
         }
+        for (size_t v = 0; v < voices.size(); ++v) voices[v].sides = sides[v];
         std::erase_if(voices, [](const Voice &voice) { return voice.age >= voice.duration; });
+    }
+
+    std::array<float, 2> SoundScape::sidesOf(const SoundEvent &event) const {
+        // beside the head no step may throw it from one ear to the other: within 1 m it comes from everywhere
+        const auto way = glm::vec2(event.at - now.at);
+        const float pan = event.pan + event.aside * glm::dot(way / std::max(glm::length(way), 1.0f), now.right);
+        return {side(pan, true), side(pan, false)};
     }
 
     Character SoundScape::characterOf(const uint32_t type, const uint32_t variant) {
@@ -244,7 +265,7 @@ namespace merutilm::biome::audio {
         if (now.surf.strength > 0.001f) {
             ear.surf.feed(white);
             const float distant = ear.surf.low, foam = -ear.surf.high * now.surf.strength;
-            sum += side(now.surf.pan, left) * now.surf.strength * (0.55f + 0.6f * now.sea) * ((0.18f + 0.82f * wave) * distant + 0.16f * wave * foam);
+            sum += side(glm::dot(now.surf.way, now.right), left) * now.surf.strength * (0.55f + 0.6f * now.sea) * ((0.18f + 0.82f * wave) * distant + 0.16f * wave * foam);
         }
         if (now.river.strength > 0.001f) {
             ear.river.feed(white);
@@ -253,11 +274,11 @@ namespace merutilm::biome::audio {
                 bubble.feed(ear.noise.happens(28.0f * (1.0f + 0.6f * layers[RIVER].rhythm)) ? 30.0f * ear.noise.share() : 0.0f);
                 brook += 0.50f * bubble.band;
             }
-            sum += side(now.river.pan, left) * now.river.strength * brook;
+            sum += side(glm::dot(now.river.way, now.right), left) * now.river.strength * brook;
         }
         if (now.fall.strength > 0.001f) {
             ear.fall.feed(0.8f * ear.soft.low + 0.2f * white);
-            sum += side(now.fall.pan, left) * now.fall.strength * (1.1f * ear.fall.low - 0.35f * now.fall.strength * ear.fall.high);
+            sum += side(glm::dot(now.fall.way, now.right), left) * now.fall.strength * (1.1f * ear.fall.low - 0.35f * now.fall.strength * ear.fall.high);
         }
         if (now.cave > 0.001f) {
             ear.drip.feed(ear.noise.happens(0.35f) ? 90.0f * ear.noise.share() : 0.0f);
@@ -285,7 +306,7 @@ namespace merutilm::biome::audio {
         if (now.lava.strength > 0.001f) {
             ear.lava.feed(white);
             ear.plop.feed(ear.noise.happens(5.0f) ? 90.0f * ear.noise.share() : 0.0f);
-            sum += side(now.lava.pan, left) * now.lava.strength * (1.3f * ear.lava.low * (0.6f + 0.8f * flutter) + 0.8f * ear.plop.band);
+            sum += side(glm::dot(now.lava.way, now.right), left) * now.lava.strength * (1.3f * ear.lava.low * (0.6f + 0.8f * flutter) + 0.8f * ear.plop.band);
         }
         if (now.underwater > 0.001f) {
             // rising bubbles
