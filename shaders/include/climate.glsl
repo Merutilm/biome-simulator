@@ -1,7 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Climate and biomes: GPU mirror of src/terrain/Climate.hpp (keep in sync), plus per-biome ground and grass data.
 // Requires density.glsl (fbm), which includes the table of the biomes (biome_table.glsl).

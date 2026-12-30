@@ -2,7 +2,6 @@
 #extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Depth pass of the grass: cuts the leaflets out of the fern fronds and the petals out of the flowers. The shading pass (vegetation.frag) gets the shapes
 // through its EQUAL depth test.

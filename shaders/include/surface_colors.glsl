@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Colour of the bare rock and cover of the snow, shared by the chunks (terrain_shading.glsl) and the far terrain
 // (far_terrain.frag). Includers include density.glsl and climate.glsl before.

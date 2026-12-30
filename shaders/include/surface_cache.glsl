@@ -1,8 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-29.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The 2D fields of the world (base height, water, climate) and the shadow of the clouds from textures that follow the
 // camera (SurfaceCache, surface_cache.comp, cloud_shadow.comp), instead of evaluating their noise per pixel.

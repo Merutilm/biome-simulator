@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Flowers of the grass tufts (generateGrassTuft): their outline (grass_depth.frag) and their colours (vegetation.frag);
 // blossoms on the leaf cards of trees (blossomAt).

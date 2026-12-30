@@ -3,7 +3,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Grass: instanced indirect draw of the tufts the cull pass kept (gl_InstanceIndex -> visible list -> tuft).
 // 45 vertices per tuft (15 triangles), unit height, scaled per tuft. Far tufts (thinned by the cull pass) are widened

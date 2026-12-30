@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The biomes of the caves: the rock (depth, geology), the climate above and noises of about 1 km decide.
 // CPU mirror of shaders/include/cave_biome.glsl (keep in sync). They do not change the shape of the caves.

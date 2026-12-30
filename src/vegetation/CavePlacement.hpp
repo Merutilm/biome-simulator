@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once

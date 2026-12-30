@@ -5,7 +5,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
 // Modified by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Far tree impostor: a procedural silhouette by the form of the species (round crown, cone with tiers, flat cap, column, pads
 // of an old pine; several crowns for a clump) with leafy noise edges, a pseudo-volumetric normal (sphere / cone around the

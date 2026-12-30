@@ -3,7 +3,6 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // A bolt of lightning (src/app/Lightning.hpp): the channel from the clouds to the ground and branches that leave it on the
 // way down, strips of quads that face the camera. The place and the brightness come with the data of the frame.

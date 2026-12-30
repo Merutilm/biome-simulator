@@ -4,9 +4,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-27.
-// Modified by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Sea surface: GRID_QUADS^2 quads centred on the camera, uniform 0.5 m cells near the camera growing quartically to
 // the view distance. The centre snaps to the 0.5 m lattice so near vertices stay fixed in the world (no swimming).

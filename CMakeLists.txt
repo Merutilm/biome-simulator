@@ -1,7 +1,5 @@
 #
 # Modified by Claude Opus 5.6 on 2026-12-28.
-# Modified by Claude Opus 5.6 on 2026-12-29.
-# Modified by Claude Opus 5.6 on 2026-12-30.
 #
 
 cmake_minimum_required(VERSION 3.28)

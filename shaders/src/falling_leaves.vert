@@ -4,7 +4,6 @@
 #extension GL_EXT_ray_query : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Petals of the cherry groves and leaves of the autumn forests on their way down: world-anchored points wrapped into a
 // box around the camera like the motes of particles.vert, but opaque. Each one tumbles, swings and drifts with the gusts.

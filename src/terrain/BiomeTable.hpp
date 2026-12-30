@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The surface biomes and the climates they stand for: no terrain in here, so that the terrain can ask for the biome of a zone.
 

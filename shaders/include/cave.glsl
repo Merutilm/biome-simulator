@@ -1,7 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Cave surfaces, shared by the terrain, the dripstones and the probe GI. Includers: scene_common.glsl, density.glsl, climate.glsl.
 

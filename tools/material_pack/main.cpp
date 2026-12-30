@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Part of the build: packs the scans of materials/ and the computed layers into the file that MaterialTextures loads.
 

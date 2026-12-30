@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The biomes of the caves: GPU mirror of src/terrain/CaveBiome.hpp (keep in sync).
 // Includers: density.glsl, climate.glsl before.

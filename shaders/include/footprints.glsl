@@ -2,7 +2,6 @@
 #define FOOTPRINTS_GLSL
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Prints of feet, hooves and paws in soft ground, src/render/Footprints.hpp. Define FOOTPRINT_BINDING before including.
 

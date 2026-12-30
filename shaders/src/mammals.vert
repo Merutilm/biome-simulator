@@ -3,7 +3,6 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Mammals: bodies of src/wildlife/MammalMeshes.cpp, moved by the bones of src/wildlife/MammalRig.cpp.
 

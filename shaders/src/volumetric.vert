@@ -3,8 +3,6 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-27.
-// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Fullscreen triangle of the light shaft pass: fullscreen_ray.vert plus the strength of the forest air and the blizzard around the camera
 // (the same for every pixel, so it is computed here and not per fragment).

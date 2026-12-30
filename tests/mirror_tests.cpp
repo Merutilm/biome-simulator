@@ -1,7 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-29.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The world is computed twice: in C++ (src/terrain) and in the shaders (shaders/include). This compares both at the places
 // where they are most involved, on the GPU without a window.

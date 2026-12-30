@@ -3,7 +3,6 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
-// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Falling sheet: strands that keep their shape while they fall, clear at the lip, white and torn at the foot.
 // Puffs: soft spots of mist and clouds of white drops, already lit and in the fog.

@@ -7,7 +7,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Grass generation for one LOD-0 chunk (once, when the chunk enters the grass radius): one thread per terrain
 // triangle. Tufts per triangle ~ area x biome density (patchy), dropped on steep, wet or covered ground (an upward ray

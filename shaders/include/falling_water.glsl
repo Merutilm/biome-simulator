@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-27.
-// Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Waterfalls and surf around the camera, src/render/FallingWater.hpp. Define FALLING_BINDING before including.
 

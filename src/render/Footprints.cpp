@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 
 #include "Footprints.hpp"

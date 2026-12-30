@@ -1,8 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-29.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Terrain density d(p): positive = solid. Mirrors src/terrain/Density.hpp line by line (CPU reference).
 // Any change here must be applied there too, or the CPU/GPU validation fails.

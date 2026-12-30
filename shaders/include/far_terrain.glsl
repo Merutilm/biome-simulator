@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The land beyond the chunks (GPCFarTerrain): a grid over the heights of the surface cache, whose cells grow with the
 // distance like the texels of its levels. Includers include surface_cache.glsl with SURFACE_BINDING before.

@@ -3,7 +3,6 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The land beyond the chunks (far_terrain.glsl). A block of 32 x 32 cells is 32 strips, one per instance. Toward the end of
 // its level the odd vertices move onto the even ones: the grid is that of the next level there, without a crack.

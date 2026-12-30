@@ -1,6 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Part of the build: computes the bodies of the mammals and packs them into the file that MammalBuffer loads.
 

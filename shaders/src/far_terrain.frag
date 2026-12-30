@@ -3,7 +3,6 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The land beyond the chunks: the ground, rock, snow and forest colours of terrain_shading.glsl without their textures, lit by
 // the sun (shadows of the mountains from the heights themselves) and the sky.

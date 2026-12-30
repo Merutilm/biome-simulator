@@ -5,8 +5,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-27.
-// Modified by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-29.
 //
 // Floating dust / pollen motes around the camera: PARTICLES world-anchored points wrapped into a BOX-sized cube that
 // follows the camera, drifting slowly. Each mote is lit only where the sun reaches it (one TLAS ray per mote), with

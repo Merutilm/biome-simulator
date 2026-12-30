@@ -1,7 +1,5 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-27.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The viewer's headlamp (RENDER_HEADLAMP): a spot light just beside the eye (at the eye itself neither shadows nor
 // relief would show), ray-traced shadows. Direct light only: the probes average over many frames, the light of a

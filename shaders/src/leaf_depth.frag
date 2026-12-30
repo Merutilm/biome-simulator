@@ -3,8 +3,6 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
-// Modified by Claude Opus 5.6 on 2026-12-28.
-// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Depth pass of the vegetation: cuts the leaf shapes out of the cards. The only place with this test, the shading pass
 // (vegetation.frag) gets the shapes through its EQUAL depth test.
