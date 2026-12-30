@@ -47,9 +47,9 @@ namespace merutilm::biome {
                 {0.40f, 1, 3, 1.0f, 10, 16, 8, 12.0f, 1.0f, 0.60f, 0.22f, 1e9f, ZIGZAG},
 
                 // boar, wolf, bear, ibex
-                {0.26f, 2, 8, 1.3f, 12, 24, 13, 8.5f, 0.8f, 0.60f, 0.08f, 22, BOLT},
-                {0.08f, 2, 6, 1.8f, 22, 50, 24, 9.0f, 0.9f, 0.08f, 0.32f, 70, LEAVE},
-                {0.12f, 1, 2, 2.6f, 16, 40, 15, 9.0f, 0.9f, 0.45f, 0.20f, 70, FACE},
+                {0.36f, 2, 8, 1.3f, 12, 24, 13, 8.5f, 0.8f, 0.60f, 0.08f, 22, BOLT},
+                {0.15f, 2, 6, 1.8f, 22, 50, 24, 9.0f, 0.9f, 0.08f, 0.32f, 70, LEAVE},
+                {0.18f, 1, 2, 2.6f, 16, 40, 15, 9.0f, 0.9f, 0.45f, 0.20f, 70, FACE},
                 {0.40f, 4, 11, 1.4f, 18, 34, 16, 9.0f, 2.2f, 0.45f, 0.25f, 80, CLIMB},
 
                 // elephant, giraffe, camel
@@ -62,19 +62,20 @@ namespace merutilm::biome {
 
     std::span<const Herds::Resident> Herds::residentsOf(const Biome biome, const bool far) {
         using enum Mammal;
-        static constexpr std::array WOODS = {Resident{DEER, 5}, Resident{BOAR, 3}, Resident{HARE, 2}};
-        static constexpr std::array MEADOWS = {Resident{DEER, 5}, Resident{HARE, 4}};
-        static constexpr std::array JUNGLE = {Resident{BOAR, 5}, Resident{DEER, 4}};
-        static constexpr std::array GIANTS = {Resident{DEER, 5}, Resident{BEAR, 3}, Resident{BOAR, 3}};
-        static constexpr std::array NORTH = {Resident{DEER, 4}, Resident{REINDEER, 4}, Resident{BEAR, 2}, Resident{WOLF, 3}};
-        static constexpr std::array TAIGA = {Resident{REINDEER, 5}, Resident{WOLF, 3}, Resident{BEAR, 1}, Resident{HARE, 3}};
-        static constexpr std::array TUNDRA = {Resident{REINDEER, 6}, Resident{WOLF, 2}, Resident{HARE, 3}};
-        static constexpr std::array SNOWS = {Resident{HARE, 5}, Resident{REINDEER, 3}, Resident{WOLF, 2}};
-        static constexpr std::array PLAINS = {Resident{ANTELOPE, 1}};
+        static constexpr std::array WOODS = {Resident{DEER, 3}, Resident{BOAR, 4}, Resident{HARE, 2}, Resident{BEAR, 2}, Resident{WOLF, 2}};
+        static constexpr std::array MEADOWS = {Resident{DEER, 3}, Resident{HARE, 3}, Resident{BOAR, 2}, Resident{WOLF, 2}};
+        static constexpr std::array JUNGLE = {Resident{BOAR, 5}, Resident{DEER, 3}, Resident{BEAR, 2}};
+        static constexpr std::array GIANTS = {Resident{DEER, 3}, Resident{BEAR, 4}, Resident{BOAR, 3}, Resident{WOLF, 2}};
+        static constexpr std::array NORTH = {Resident{DEER, 3}, Resident{REINDEER, 3}, Resident{BEAR, 3}, Resident{WOLF, 3}, Resident{BOAR, 2}};
+        static constexpr std::array TAIGA = {Resident{REINDEER, 4}, Resident{WOLF, 3}, Resident{BEAR, 2}, Resident{HARE, 3}};
+        static constexpr std::array TUNDRA = {Resident{REINDEER, 5}, Resident{WOLF, 3}, Resident{HARE, 3}};
+        static constexpr std::array SNOWS = {Resident{HARE, 4}, Resident{REINDEER, 3}, Resident{WOLF, 3}};
+        static constexpr std::array PLAINS = {Resident{ANTELOPE, 5}, Resident{BOAR, 3}, Resident{HARE, 2}};
         static constexpr std::array MAQUIS = {Resident{HARE, 3}, Resident{BOAR, 3}, Resident{IBEX, 4}};
-        static constexpr std::array ROCKS = {Resident{IBEX, 1}};
+        static constexpr std::array ROCKS = {Resident{IBEX, 5}, Resident{WOLF, 2}, Resident{HARE, 2}, Resident{BEAR, 1}};
         static constexpr std::array GREAT = {Resident{ELEPHANT, 5}, Resident{GIRAFFE, 5}};
         static constexpr std::array SANDS = {Resident{CAMEL, 1}};
+        static constexpr std::array DRY = {Resident{ANTELOPE, 3}, Resident{HARE, 2}};
         static constexpr std::array WANDERERS = {Resident{REINDEER, 1}};
         switch (biome) {
             case Biome::TEMPERATE_FOREST:
@@ -115,7 +116,7 @@ namespace merutilm::biome {
             case Biome::DUNES:
             case Biome::GRAVEL_DESERT:
             case Biome::CACTUS_DESERT:
-            case Biome::OASIS: return far ? std::span<const Resident>(SANDS) : std::span<const Resident>();
+            case Biome::OASIS: return far ? std::span<const Resident>(SANDS) : DRY;
             default: return {};
         }
     }
@@ -155,7 +156,10 @@ namespace merutilm::biome {
         if (residents.empty()) return herd;
         float sum = 0;
         for (const Resident &resident: residents) sum += resident.weight;
-        float drawn = part(dice, 4) * sum;
+
+        // cells next to each other draw values far apart: other animals live behind the next hill
+        const double turn = 0.7548776662 * cell.x + 0.5698402910 * cell.y + part(seed, far ? 6 : 7);
+        float drawn = static_cast<float>(turn - std::floor(turn)) * sum;
         size_t chosen = 0;
         while (chosen + 1 < residents.size() && drawn >= residents[chosen].weight) drawn -= residents[chosen++].weight;
         herd.mammal = residents[chosen].mammal;
@@ -179,9 +183,10 @@ namespace merutilm::biome {
                                         .yaw = 6.2831853f * part(own, 14),
                                         .head = part(own, 15) < habits.eats ? 1.0f : 0.0f,
                                         .pause = 6.0f * part(own, 16),
-                                        .scale = young ? 0.55f + 0.25f * part(own, 17) : (male ? 0.97f : 0.86f) + 0.12f * part(own, 17),
+                                        .scale = young ? 0.55f + 0.25f * part(own, 17) : (male ? 0.95f : 0.82f) + 0.20f * part(own, 17),
                                         .dice = own,
-                                        .male = male});
+                                        .male = male,
+                                        .young = young});
             }
         }
         for (Member &member: herd.members) {
@@ -391,10 +396,42 @@ namespace merutilm::biome {
         }
     }
 
+    Herds::Coat Herds::coatOf(const Mammal mammal, const uint32_t dice) {
+        // the coat of the plan, and two rarer ones
+        using Breeds = std::array<Coat, 3>;
+        static constexpr std::array<Breeds, MAMMALS> BREEDS = {{
+                // deer: red, axis with spots, grey; reindeer: brown, nearly white, dark
+                {{{{1.0f, 1.0f, 1.0f}}, {{1.55f, 1.55f, 1.25f}, true}, {{0.62f, 0.90f, 1.45f}}}},
+                {{{{1.0f, 1.0f, 1.0f}}, {{2.6f, 3.2f, 3.9f}}, {{0.50f, 0.50f, 0.52f}}}},
+
+                // antelope: fawn, dark, pale; hare: brown, grey, sandy
+                {{{{1.0f, 1.0f, 1.0f}}, {{0.45f, 0.48f, 0.60f}}, {{1.45f, 2.1f, 2.6f}}}},
+                {{{{1.0f, 1.0f, 1.0f}}, {{0.62f, 0.85f, 1.40f}}, {{1.55f, 1.55f, 1.35f}}}},
+
+                // boar: black, rusty, grey; wolf: grey, black, white
+                {{{{1.35f, 1.35f, 1.4f}}, {{3.4f, 2.2f, 1.4f}}, {{2.2f, 2.5f, 2.9f}}}},
+                {{{{1.0f, 1.0f, 1.0f}}, {{0.40f, 0.42f, 0.47f}}, {{3.6f, 4.0f, 4.6f}}}},
+
+                // bear: brown, black, blond; ibex: brown, sandy, dark
+                {{{{1.0f, 1.0f, 1.0f}}, {{0.45f, 0.72f, 1.25f}}, {{3.3f, 3.6f, 3.4f}}}},
+                {{{{1.0f, 1.0f, 1.0f}}, {{2.0f, 1.9f, 1.7f}}, {{0.50f, 0.50f, 0.52f}}}},
+
+                // elephant: grey, red with dust, dark; giraffe; camel: tawny, dark brown, nearly white
+                {{{{1.0f, 1.0f, 1.0f}}, {{1.75f, 1.15f, 0.80f}}, {{0.62f, 0.62f, 0.64f}}}},
+                {{{{1.0f, 1.0f, 1.0f}}, {{0.75f, 0.70f, 0.65f}}, {{1.25f, 1.30f, 1.35f}}}},
+                {{{{1.0f, 1.0f, 1.0f}}, {{0.32f, 0.30f, 0.30f}}, {{1.8f, 2.3f, 3.1f}}}},
+        }};
+        const float drawn = part(dice, 23);
+        return BREEDS[static_cast<size_t>(mammal)][drawn < 0.44f ? 0 : (drawn < 0.74f ? 1 : 2)];
+    }
+
     void Herds::show(const Herd &herd) {
+        // the bears and the wolves of one family may differ, a herd is of one breed
+        const bool mixed = herd.mammal == Mammal::WOLF || herd.mammal == Mammal::BEAR;
         for (const Member &member: herd.members) {
             if (beasts.size() < MAX_BEASTS) {
-                const float bright = 0.88f + 0.24f * part(member.dice, 20), warm = 0.05f * (part(member.dice, 21) - 0.5f);
+                const Coat coat = coatOf(herd.mammal, mixed ? member.dice : herd.dice);
+                const float bright = 0.76f + 0.48f * part(member.dice, 20), warm = 0.16f * (part(member.dice, 21) - 0.5f);
                 beasts.push_back({.mammal = herd.mammal,
                                   .male = member.male,
                                   .at = {member.at.x, member.height, member.at.y},
@@ -407,8 +444,9 @@ namespace merutilm::biome {
                                   .slope = member.slope,
                                   .luck = 40.0f * part(member.dice, 22),
                                   .scale = member.scale,
-                                  .tint = bright * glm::vec3(1.0f + warm, 1.0f, 1.0f - warm),
-                                  .pale = herd.pale});
+                                  .tint = bright * coat.tint * glm::vec3(1.0f + warm, 1.0f, 1.0f - warm),
+                                  .pale = herd.pale,
+                                  .spotted = coat.spotted || (member.young && herd.mammal == Mammal::DEER)});
             }
         }
     }

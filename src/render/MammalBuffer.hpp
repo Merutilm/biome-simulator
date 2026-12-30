@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -39,7 +40,7 @@ namespace merutilm::biome {
     private:
         /** Mirrors MammalInstance in mammals.vert. */
         struct Instance {
-            // chunk of 64 m, w: 1 male
+            // chunk of 64 m, w: 1 male + 2 spotted
             glm::ivec4 chunk;
 
             // m from its corner, w: scale

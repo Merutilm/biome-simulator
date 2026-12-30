@@ -141,7 +141,7 @@ namespace merutilm::biome {
                                                    .time = static_cast<float>(std::fmod(time, 10000.0)),
                                                    .luck = beast.luck});
             const glm::dvec3 chunk = glm::floor(beast.at / static_cast<double>(Constants::CHUNK_SIZE0));
-            out[i] = {.chunk = {glm::ivec3(chunk), beast.male ? 1 : 0},
+            out[i] = {.chunk = {glm::ivec3(chunk), (beast.male ? 1 : 0) + (beast.spotted ? 2 : 0)},
                       .place = {glm::vec3(beast.at - chunk * static_cast<double>(Constants::CHUNK_SIZE0)), beast.scale},
                       .velocity = {beast.velocity, beast.pale},
                       .tint = {beast.tint, beast.yaw}};

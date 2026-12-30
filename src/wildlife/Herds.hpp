@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #pragma once
@@ -53,6 +54,9 @@ namespace merutilm::biome {
         // its own share of the colours, and 0 .. 1 how white it is in winter
         glm::vec3 tint = glm::vec3(1.0f);
         float pale = 0;
+
+        // white spots on its back and flanks, as of a fawn
+        bool spotted = false;
     };
 
     /** The mammals around the camera: herds that graze, look at whoever comes and run away, each kind in its own way. */
@@ -125,6 +129,12 @@ namespace merutilm::biome {
             float weight;
         };
 
+        /** The colours of a breed: factors of those of its MammalPlan::coat. */
+        struct Coat {
+            glm::vec3 tint;
+            bool spotted = false;
+        };
+
         struct Member {
             glm::dvec2 at;
 
@@ -152,6 +162,7 @@ namespace merutilm::biome {
             float scale = 1;
             uint32_t dice = 0;
             bool male = false;
+            bool young = false;
         };
 
         struct Herd {
@@ -207,6 +218,9 @@ namespace merutilm::biome {
         [[nodiscard]] static const Habits &habitsOf(Mammal mammal);
 
         [[nodiscard]] static std::span<const Resident> residentsOf(Biome biome, bool far);
+
+        /** The breed that dice give to an animal or to a whole herd. */
+        [[nodiscard]] static Coat coatOf(Mammal mammal, uint32_t dice);
 
         /** The herd of a cell; without members when nothing lives there. */
         [[nodiscard]] static Herd born(glm::ivec2 cell, bool far, uint32_t seed);

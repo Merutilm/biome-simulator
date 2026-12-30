@@ -3,6 +3,7 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // Mammals: bodies of src/wildlife/MammalMeshes.cpp, moved by the bones of src/wildlife/MammalRig.cpp.
 
@@ -13,7 +14,7 @@ layout (push_constant) uniform Push { ScenePush scene; };
 
 /** MammalBuffer::Instance */
 struct MammalInstance {
-    ivec4 chunk;    // chunk of 64 m, w: 1 male
+    ivec4 chunk;    // chunk of 64 m, w: 1 male + 2 spotted
     vec4 place;     // m from its corner, w: scale
     vec4 velocity;  // m/s, w: how white in winter
     vec4 tint;      // w: yaw
@@ -52,10 +53,13 @@ const uint BONES = 32u;
 const uint MALES_ONLY = 1u << 16;
 const uint FEMALES_ONLY = 1u << 17;
 
+// mammals.frag
+const uint SPOTS = 5u;
+
 void main() {
     MammalInstance it = instances[gl_InstanceIndex];
     Vertex v = vertices[gl_VertexIndex];
-    bool male = it.chunk.w != 0;
+    bool male = (it.chunk.w & 1) != 0;
     if ((v.looks & (male ? FEMALES_ONLY : MALES_ONLY)) != 0u) {
         // antlers it does not have
         outRelPos = outNormal = vec3(0.0);
@@ -93,11 +97,14 @@ void main() {
     if (colour.a > 0.0) {
         // the winter coat leaves the dark tips of the ears
         float dark = 1.0 - smoothstep(0.02, 0.06, dot(colour.rgb, vec3(0.3, 0.6, 0.1)));
-        colour.rgb = mix(colour.rgb * it.tint.rgb, vec3(0.72, 0.71, 0.70), it.velocity.w * (1.0 - dark));
+        colour.rgb = mix(min(colour.rgb * it.tint.rgb, vec3(0.75)), vec3(0.72, 0.71, 0.70), it.velocity.w * (1.0 - dark));
     }
     outColor = colour;
     outBody = vec4(v.position, float(v.looks & 255u) / 255.0);
-    outKind = uvec2((v.looks >> 8) & 255u, floatBitsToUint(it.tint.r));
+
+    // only plain fur has spots
+    uint pattern = (v.looks >> 8) & 255u;
+    outKind = uvec2(pattern == 0u && (it.chunk.w & 2) != 0 ? SPOTS : pattern, floatBitsToUint(it.tint.r));
     outFlow = windFlow(scene.viewProj, rel - it.velocity.xyz * FLOW_STEP, rel);
     gl_Position = scene.viewProj * vec4(rel, 1.0);
 }

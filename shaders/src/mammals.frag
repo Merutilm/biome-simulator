@@ -34,6 +34,9 @@ const uint WRINKLES = 2u;
 const uint BRISTLES = 3u;
 const uint WOOL = 4u;
 
+// of a fawn or an axis deer, mammals.vert
+const uint SPOTS = 5u;
+
 /** 0 on a patch .. 1 on the light lines between the patches of a giraffe. body: m at rest */
 float giraffeLines(vec3 body, uint seed) {
     // smaller ones toward the head and on the legs
@@ -56,6 +59,24 @@ float giraffeLines(vec3 body, uint seed) {
     return 1.0 - smoothstep(0.6 * wide, 1.5 * wide, second - nearest);
 }
 
+/** 0 .. 1 inside a white spot on the back or the flanks of a deer. body: m at rest */
+float whiteSpots(vec3 body, uint seed) {
+    const float APART = 0.085;
+
+    // each side has its own ones
+    vec2 p = vec2(body.z, body.y) / APART;
+    ivec2 cell = ivec2(floor(p));
+    float spot = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 9; ++i) {
+        ivec2 k = cell + ivec2(i % 3, i / 3) - 1;
+        uint dice = hashLattice(ivec3(k, body.x > 0.0 ? 1 : 0), seed);
+        vec2 at = vec2(k) + 0.25 + 0.5 * vec2(dice & 1023u, (dice >> 10) & 1023u) / 1023.0;
+        float size = 0.13 + 0.10 * float(dice >> 24) / 255.0;
+        spot = max(spot, 1.0 - smoothstep(0.65 * size, 1.15 * size, length(p - at)));
+    }
+    return spot * smoothstep(0.78, 0.90, body.y) * (1.0 - smoothstep(0.42, 0.60, body.z));
+}
+
 void main() {
     outFlow = inFlow;
     float distance = length(inRelPos);
@@ -74,6 +95,12 @@ void main() {
         float line = distance < 260.0 ? giraffeLines(body, seed) : 0.3;
         vec3 patches = mix(DARK * (0.8 + 0.4 * smoothstep(1.4, 3.0, body.y)), LIGHT, line);
         albedo = mix(albedo, patches, marked * fur);
+    }
+
+    if (pattern == SPOTS && fur > 0.5) {
+        // from afar they melt into a paler coat
+        float spots = mix(whiteSpots(body, seed), 0.12, smoothstep(45.0, 90.0, distance));
+        albedo = mix(albedo, vec3(0.62, 0.56, 0.46), 0.85 * spots * fur);
     }
 
     // the grading of the picture makes warm fur glow like an orange
@@ -105,7 +132,11 @@ void main() {
         visibility *= distantShadow(p, sunDir) * mix(0.55, 1.0, sky);
     }
     vec3 sun = KEY_COLOR * visibility;
-    vec3 color = albedo * (sun * ndl + ambientIrradiance(inRelPos, n, n, 0.0) * sky);
+
+    // fur catches the light of the sky from all around and passes it from hair to hair: its shaded side is not black
+    vec3 open = normalize(n + vec3(0.0, 0.6 * fur, 0.0));
+    vec3 ambient = ambientIrradiance(inRelPos, open, open, 0.0) * sky * (1.0 + 0.7 * fur);
+    vec3 color = albedo * (sun * ndl + ambient);
     color += sun * ndl * ggxSpecular(n, v, sunDir, roughness, vec3(0.03)) * mix(1.0, 0.45, fur);
 
     // the rim of the fur glows against the light
