@@ -20,15 +20,17 @@ float farPatches(vec2 xz, float pixel) {
     return mix(gradientNoise(vec3(xz / wide, 3.7), 187u), gradientNoise(vec3(xz / (2.0 * wide), 3.7), 187u), fract(octave));
 }
 
-/** Ground, rock, snow and forest. slope: 1 - the height of the normal, distance: m to the camera */
-vec3 farAlbedo(vec3 p, float slope, BiomeSample bs, float patches, float pixel, float distance) {
+/** Ground, rock, snow and forest. slope: 1 - the height of the normal, distance: m to the camera, heat: SurfaceSample.heat */
+vec3 farAlbedo(vec3 p, float slope, BiomeSample bs, float patches, float pixel, float distance, float heat) {
+    float melted = meltedShare(p, heat, pixel);
+    bs = meltedGround(bs, melted);
     GroundNoise even = GroundNoise(0.5, smoothstep(-0.3, 0.6, patches), 1.0);
     vec3 albedo = mix(biomeGround(bs.primary, even, 1e6), biomeGround(bs.secondary, even, 1e6), bs.blend) * (1.0 + 0.22 * patches);
 
     float rock = smoothstep(0.35, 0.55, slope);
     rock = max(rock, (bs.primary == BIOME_ALPINE ? 0.35 : 0.0) * smoothstep(0.1, 0.3, slope));
     if (rock > 0.0) albedo = mix(albedo, rockColor(p, slope, bs, pixel) * (1.0 + 0.3 * patches), rock);
-    vec2 snow = snowOnGround(p, slope, bs, pixel);
+    vec2 snow = snowOnGround(p, slope, bs, pixel, melted);
     const vec3 SNOW = vec3(0.86, 0.89, 0.94);
     albedo = mix(albedo, mix(SNOW, vec3(0.42, 0.62, 0.74), 0.75 * snow.y), snow.x * (1.0 - 0.5 * rock));
 
@@ -94,7 +96,7 @@ bool mirroredLand(vec3 p, vec3 r, float seen, inout vec3 color) {
     if (lit > 0.0) lit *= cloudShadow(at, lightDir);
 
     // no crowns stand in the mirror: the forest itself
-    color = farAlbedo(at, 1.0 - n.y, bs, farPatches(xz, pixel), pixel, 1e6) * (KEY_COLOR * lit + skyAmbient(SKY_LIGHT, at.y) * (0.61 + 0.39 * n.y));
+    color = farAlbedo(at, 1.0 - n.y, bs, farPatches(xz, pixel), pixel, 1e6, column.heat) * (KEY_COLOR * lit + skyAmbient(SKY_LIGHT, at.y) * (0.61 + 0.39 * n.y));
     color = sceneFog(color, r * (seen + way), scene);
     return true;
 }

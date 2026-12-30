@@ -81,7 +81,8 @@ namespace {
         uint32_t waterKind = 0;
         float flowX = 0;
         float flowZ = 0;
-        uint32_t unused[3] = {};
+        float waterHeat = 0;
+        uint32_t unused[2] = {};
         std::array<float, static_cast<size_t>(CaveBiome::COUNT)> caves = {};
     };
     static_assert(sizeof(ColumnValues) == 32 * sizeof(float));
@@ -225,6 +226,7 @@ namespace {
                 .waterKind = column.water.kind,
                 .flowX = column.water.flow.x,
                 .flowZ = column.water.flow.y,
+                .waterHeat = column.water.heat,
                 .caves = climate::cave_shares({xz.x, column.height - CAVE_DEPTH, xz.y}, CAVE_DEPTH, above, seed).shares};
     }
 
@@ -282,6 +284,7 @@ namespace {
         add("mantle ceiling (m)", &ColumnValues::mantleCeiling, 0.1f);
         add("water weight", &ColumnValues::waterWeight, 0.01f);
         add("water reach", &ColumnValues::waterReach, 0.01f);
+        add("heat of the lava", &ColumnValues::waterHeat, 0.01f);
         if (std::min(cpu.waterWeight, gpu.waterWeight) > 0.01f) {
             add("water level (m)", &ColumnValues::waterLevel, 0.1f);
             add("flow (m/s)", &ColumnValues::flowX, 0.05f);

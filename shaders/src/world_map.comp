@@ -114,7 +114,7 @@ void main() {
     float landLevel;
     float temperatureSea = climateTemperatureSea(xz, seed, landLevel), humidity = climateHumidity(xz, seed);
     BiomeZone zone = zoneAt(xz, landLevel, seed);
-    InlandWater water = InlandWater(columns[own].y, abs(fresh[own]), fresh[own] != 0.0 ? WATER_RIVER : WATER_NONE, 0.0, vec2(0.0));
+    InlandWater water = InlandWater(columns[own].y, abs(fresh[own]), fresh[own] != 0.0 ? WATER_RIVER : WATER_NONE, 0.0, vec2(0.0), 0.0);
     BiomeSample biome = biomeSample(height, upY, temperatureSea, humidity, zone, water);
     vec3 color;
     float relief = 1.0;

@@ -35,9 +35,18 @@ const uint CRATER_TEXEL = 512u;
 const float RAIN_TEXEL = 64.0;
 const float RAIN_REACH = 200.0;
 
+// of the values for lava, those of the warm ground beside it
+const float HEAT_TEXELS = 0.25;
+
+/** 0 .. 1 of SurfaceSample.lava and .heat in one value: beside the lava only the heat counts, on it the heat is 1. */
+float lavaTexel(float lava, float heat) { return lava > 0.0 ? mix(HEAT_TEXELS, 1.0, lava) : HEAT_TEXELS * heat; }
+
+/** x: lava, y: heat of a value of lavaTexel */
+vec2 lavaOfTexel(float value) { return clamp(vec2((value - HEAT_TEXELS) / (1.0 - HEAT_TEXELS), value / HEAT_TEXELS), 0.0, 1.0); }
+
 #ifdef SURFACE_BINDING
 layout (set = 0, binding = SURFACE_BINDING) uniform sampler2DArray surfaceHeights; // layer 2 l: height, 2 l + 1: water level
-layout (set = 0, binding = SURFACE_BINDING + 1) uniform sampler2DArray surfaceClimate; // layer l: temperature, humidity, mountain, water weight (< 0: that of lava); SURFACE_LEVELS + l: BiomeZone; 2 SURFACE_LEVELS + l: flow of the rivers, share of the texel under them, 1 in a lake
+layout (set = 0, binding = SURFACE_BINDING + 1) uniform sampler2DArray surfaceClimate; // layer l: temperature, humidity, mountain, water weight (< 0: lavaTexel); SURFACE_LEVELS + l: BiomeZone; 2 SURFACE_LEVELS + l: flow of the rivers, share of the texel under them, 1 in a lake
 layout (set = 0, binding = SURFACE_BINDING + 2) uniform sampler2DArray cloudShadowMap; // transmittance, in the plane of cloudShadowPlane
 
 struct SurfaceSample {
@@ -51,6 +60,9 @@ struct SurfaceSample {
 
     // 0 .. 1, how far that lava has cooled into black rock
     float cooled;
+
+    // InlandWater.heat
+    float heat;
 };
 
 /** The finest level that reaches xz. */
@@ -91,7 +103,9 @@ SurfaceSample surfaceAt(vec2 xz, int level) {
     s.humidity = climate.y;
     s.mountain = climate.z;
     s.water.weight = max(climate.w, 0.0);
-    s.lava = max(-climate.w, 0.0);
+    vec2 molten = lavaOfTexel(-climate.w);
+    s.lava = molten.x;
+    s.heat = molten.y;
     s.cooled = lavaCooling(uv, level, s.lava, s.height);
     s.water.kind = climate.w > 0.0 ? WATER_RIVER : WATER_NONE;
     s.water.reach = 0.0;

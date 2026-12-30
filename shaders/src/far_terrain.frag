@@ -84,7 +84,9 @@ void main() {
     SurfaceSample column = surfaceAt(xz + (dice - 0.5) * size, inLevel);
     float cover = textureLod(surfaceClimate, vec3(surfaceUV(xz, inLevel), float(inLevel)), 0.0).w;
     column.water.weight = max(cover, 0.0);
-    column.lava = max(-cover, 0.0);
+    vec2 lavaHeat = lavaOfTexel(-cover);
+    column.lava = lavaHeat.x;
+    column.heat = lavaHeat.y;
     column.cooled = lavaCooling(surfaceUV(xz, inLevel), inLevel, column.lava, surfaceHeight(xz, inLevel));
 
     vec3 v = -inRelPos / distance;
@@ -124,7 +126,7 @@ void main() {
     } else {
         BiomeSample bs = biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone, column.water);
         patches = farPatches(xz, pixel);
-        albedo = farAlbedo(p, slope, bs, patches, pixel, distance);
+        albedo = farAlbedo(p, slope, bs, patches, pixel, distance, column.heat);
 
         // swamps shine as in terrain_shading.glsl, far away their mean
         float bog = swampy(bs);

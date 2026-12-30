@@ -564,6 +564,9 @@ namespace merutilm::biome::calc {
 
         // m/s, 0 in still water; LAVA: x: 0 .. 1, how far it has cooled into black rock
         glm::vec2 flow = {};
+
+        // 0 .. 1, on and beside lava: no snow stays there
+        float heat = 0.0f;
     };
 
     // cliffs: metres around their line where the wall can stand
@@ -1026,6 +1029,9 @@ namespace merutilm::biome::calc {
     inline constexpr float CRATER_POND = 0.62f;
     inline constexpr float CRATER_REACH = 1.8f;
 
+    // m from the lava at which the ground is as cold as elsewhere
+    inline constexpr float LAVA_WARMTH = 75.0f;
+
     // the streams have cut through the rim: their bed falls this much per m from the lava in the crater until the flank is lower
     inline constexpr float CHANNEL_FALL = 0.05f;
 
@@ -1043,6 +1049,9 @@ namespace merutilm::biome::calc {
         // 0 .. 1, the notch of that lava in the rim: crater_channel
         float channel = 0.0f;
 
+        // 0 .. 1, on and beside that lava
+        float heat = 0.0f;
+
         // CRATER_DRY too where no crater is near
         uint32_t kind = CRATER_DRY;
 
@@ -1059,9 +1068,9 @@ namespace merutilm::biome::calc {
     /**
      * 0 .. 1: the lava of an active volcano, one to four winding streams from the lava in the crater down the flank. side: direction
      * from the middle, away: m, r: share of the way to the foot, mouth: that of the rim, dice: of the volcano. bank: m, the walls
-     * of cooled lava beside them; beside: 0 .. 1, no ravines there; cooled, channel: of Volcano.
+     * of cooled lava beside them; beside: 0 .. 1, no ravines there; cooled, channel, heat: of Volcano.
      */
-    inline float lava_streams(const glm::vec2 side, const float away, const float r, const float mouth, const uint32_t dice, float &bank, float &beside, float &cooled, float &channel) {
+    inline float lava_streams(const glm::vec2 side, const float away, const float r, const float mouth, const uint32_t dice, float &bank, float &beside, float &cooled, float &channel, float &heat) {
         const int32_t count = 1 + static_cast<int32_t>((dice >> 8) & 3u);
         float lava = 0.0f;
         for (int32_t j = 0; j < count; ++j) {
@@ -1085,6 +1094,10 @@ namespace merutilm::biome::calc {
                 bank = std::max(bank, 0.13f * width * glm::smoothstep(0.9f, 1.5f, x) * (1.0f - glm::smoothstep(1.5f, 3.2f, x)));
                 beside = std::max(beside, run * (1.0f - glm::smoothstep(2.5f, 6.0f, x)));
                 channel = std::max(channel, 1.0f - glm::smoothstep(1.3f, 4.0f, x));
+
+                // the black end is still warm
+                const float glow = 1.0f - 0.6f * glm::smoothstep(0.3f, 0.92f, glm::clamp((r - mouth) / (end - mouth), 0.0f, 1.0f));
+                heat = std::max(heat, glow * std::min(2.0f * run, 1.0f) * (1.0f - glm::smoothstep(3.0f, LAVA_WARMTH, (x - 1.0f) * width)));
             }
         }
         return lava;
@@ -1139,8 +1152,8 @@ namespace merutilm::biome::calc {
                     const float ravine = std::abs(gradient_noise(glm::vec3(side * (3.0f + 4.5f * dice_share(h, 4u, 15u)), 41.5f + 3.0f * r), h));
 
                     // the ravines end at the streams of lava
-                    float bank = 0.0f, beside = 0.0f, cooled = 0.0f, channel = 0.0f;
-                    const float lava = kind == CRATER_LAVA ? lava_streams(side, away, r, mouth, t, bank, beside, cooled, channel) : 0.0f;
+                    float bank = 0.0f, beside = 0.0f, cooled = 0.0f, channel = 0.0f, heat = 0.0f;
+                    const float lava = kind == CRATER_LAVA ? lava_streams(side, away, r, mouth, t, bank, beside, cooled, channel, heat) : 0.0f;
                     const float flank = (1.0f - beside) * (0.10f + 0.32f * dice_share(h, 0u, 15u)) * (ravine - 0.2f) * glm::smoothstep(mouth, mouth + 0.3f, r) * cone;
 
                     // lower where the crowd thins out: a volcano on that line is not cut in half
@@ -1153,6 +1166,7 @@ namespace merutilm::biome::calc {
                         volcano.lava = lava * glm::smoothstep(0.4f, 0.6f, grown);
                         volcano.cooled = cooled;
                         volcano.channel = channel;
+                        volcano.heat = heat * glm::smoothstep(0.4f, 0.6f, grown);
                         volcano.share = r / mouth;
                         volcano.centre = centre;
                         volcano.rim = grown * height * (1.0f - mouth) * (1.0f - bend * mouth);
@@ -1507,9 +1521,10 @@ namespace merutilm::biome::calc {
         Cliff wall = {};
         Crater crater = {};
 
-        // Volcano::lava, ::cooled
+        // Volcano::lava, ::cooled, ::heat
         float lava = 0.0f;
         float cooled = 0.0f;
+        float heat = 0.0f;
     };
 
     /** With the rock walls, the volcanoes and the slope into the sea (shelf_share), without the other cliffs and the relief of the zones. */
@@ -1523,12 +1538,13 @@ namespace merutilm::biome::calc {
                 const float share = land.ground.fade * glm::smoothstep(4.0f, 25.0f, height);
                 const Volcano volcano = volcano_at(xz, seed);
                 height += share * volcano.relief;
-                if (volcano.kind != CRATER_DRY && (volcano.share < CRATER_REACH || volcano.channel > 0.0f)) {
+                if (volcano.kind != CRATER_DRY && (volcano.share < CRATER_REACH || std::max(volcano.channel, volcano.heat) > 0.0f)) {
                     const float level = crater_level(volcano, seed);
                     if (level > 0.0f) {
                         land.crater = {.share = volcano.share, .radius = volcano.radius, .level = level, .lava = volcano.kind == CRATER_LAVA};
                         land.lava = volcano.lava * glm::smoothstep(0.4f, 0.6f, land.ground.fade);
                         land.cooled = volcano.cooled;
+                        land.heat = volcano.heat * glm::smoothstep(0.4f, 0.6f, land.ground.fade);
                         channel = volcano.channel;
                     }
                     else height -= share * volcano.depth * (1.0f - glm::smoothstep(0.35f, 1.0f, volcano.share));
@@ -1559,12 +1575,14 @@ namespace merutilm::biome::calc {
             fall = {};
             if (land.crater.lava) {
                 lava = std::max(lava, 1.0f - glm::smoothstep(CRATER_POND, CRATER_POND + 0.05f, s));
+                water.heat = 1.0f - glm::smoothstep(0.8f, 1.6f, s);
             } else if (s < 0.85f) {
                 water.kind = InlandWater::CRATER;
                 water.level = land.crater.level;
                 water.weight = 1.0f - glm::smoothstep(0.72f, 0.85f, s);
             }
         }
+        water.heat = std::max(water.heat, land.heat);
         if (lava > 0.0f) {
             water.kind = InlandWater::LAVA;
             water.level = height;

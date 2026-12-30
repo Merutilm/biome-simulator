@@ -3,6 +3,7 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // What the shaders compute for single places, for the comparison with the C++ mirror (tests/mirror_tests.cpp).
 
@@ -37,7 +38,8 @@ struct ColumnValues {
     uint waterKind;
     float flowX;
     float flowZ;
-    uint unused[3];
+    float waterHeat;
+    uint unused[2];
     float caves[8];
 };
 
@@ -72,6 +74,7 @@ void main() {
     c.waterKind = water.kind;
     c.flowX = water.flow.x;
     c.flowZ = water.flow.y;
+    c.waterHeat = water.heat;
     c.cliffLow = cliff.low;
     c.cliffRise = cliff.rise;
     c.cliffDistance = cliff.line.distance;
@@ -82,7 +85,7 @@ void main() {
     c.primary = biome.primary;
     c.secondary = biome.secondary;
     c.blend = biome.blend;
-    c.unused = uint[3](0u, 0u, 0u);
+    c.unused = uint[2](0u, 0u);
     CaveSurroundings above = caveSurroundings(c.temperatureSea, c.humidity, zone, c.height);
     CaveShares s = caveShares(vec3(xz.x, c.height - caveDepth, xz.y), caveDepth, above, seed);
     c.caves = float[8](s.dripstone, s.granite, s.crystal, s.basalt, s.lava, s.hall, s.mushroom, s.ice);

@@ -243,8 +243,10 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     BiomeSample bs = BiomeSample(BIOME_OCEAN, BIOME_OCEAN, 0.0, 0.0, 0.0);
     vec3 tint0 = vec3(0.0);
     vec3 tint1 = vec3(0.0);
+    float melted = 0.0;
     if (!deep) {
-        bs = biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone, column.water);
+        melted = meltedShare(p, column.heat, relDistance * PIXEL);
+        bs = meltedGround(biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone, column.water), melted);
         GroundNoise noise = groundNoise(p, relDistance);
         tint0 = biomeGround(bs.primary, noise, relDistance);
         tint1 = biomeGround(bs.secondary, noise, relDistance);
@@ -283,7 +285,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     }
     // snow, and the share of blue ice in it
     float extreme = extremeAltitude(p.y);
-    vec2 snow = strataW < 1.0 ? snowOnGround(p, slope, bs, relDistance * PIXEL) : vec2(0.0);
+    vec2 snow = strataW < 1.0 ? snowOnGround(p, slope, bs, relDistance * PIXEL, melted) : vec2(0.0);
     float snowCover = snow.x * (1.0 - strataW) * (1.0 - melt.cover);
     float ice = snow.y;
     // leaf litter patches under broadleaf / mixed tree cover (near the camera, where trees stand)

@@ -63,7 +63,7 @@ void main() {
     imageStore(outHeights, ivec3(slot, 2 * level + 1), vec4(water.level));
     float landLevel;
     float temperatureSea = climateTemperatureSea(xz, seed, landLevel);
-    imageStore(outClimate, ivec3(slot, level), vec4(temperatureSea, climateHumidity(xz, seed), mountain, water.weight - lava));
+    imageStore(outClimate, ivec3(slot, level), vec4(temperatureSea, climateHumidity(xz, seed), mountain, water.weight > 0.0 ? water.weight : -lavaTexel(lava, water.heat)));
     bool lake = water.weight > 0.0 && water.kind != WATER_RIVER;
     imageStore(outClimate, ivec3(slot, 2 * SURFACE_LEVELS + level), vec4(water.flow, lake ? 0.0 : riverShare(xz, float(1 << level)), lake ? 1.0 : 0.0));
     BiomeZone zone = zoneAt(xz, landLevel, seed);

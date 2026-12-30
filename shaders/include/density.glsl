@@ -561,6 +561,9 @@ struct InlandWater {
 
     // m/s, 0 in still water; WATER_LAVA: x: 0 .. 1, how far it has cooled into black rock
     vec2 flow;
+
+    // 0 .. 1, on and beside lava: no snow stays there
+    float heat;
 };
 
 // cliffs: metres around their line where the wall can stand
@@ -875,7 +878,7 @@ void addChannel(ChannelPoint at, float land, float shift, inout ChannelSum sum, 
 
 /** The streams, rivers and lakes of the net carved into the land. fall: rise > 0 at a waterfall. */
 float carveWater(vec2 xz, float land, uint seed, out InlandWater water, out Cliff fall) {
-    water = InlandWater(-1e9, 0.0, WATER_NONE, 0.0, vec2(0.0));
+    water = InlandWater(-1e9, 0.0, WATER_NONE, 0.0, vec2(0.0), 0.0);
     fall = NO_CLIFF;
     uvec4 nearby = waterNearby(xz);
     float h = land;
@@ -1044,6 +1047,9 @@ const uint CRATER_LAVA = 2u;
 const float CRATER_POND = 0.62;
 const float CRATER_REACH = 1.8;
 
+// m from the lava at which the ground is as cold as elsewhere
+const float LAVA_WARMTH = 75.0;
+
 // the streams have cut through the rim: their bed falls this much per m from the lava in the crater until the flank is lower
 const float CHANNEL_FALL = 0.05;
 
@@ -1061,6 +1067,9 @@ struct Volcano {
     // 0 .. 1, the notch of that lava in the rim: craterChannel
     float channel;
 
+    // 0 .. 1, on and beside that lava
+    float heat;
+
     // CRATER_DRY too where no crater is near
     uint kind;
 
@@ -1074,14 +1083,14 @@ struct Volcano {
     float radius;
 };
 
-const Volcano NO_VOLCANO = Volcano(0.0, 0.0, 0.0, 0.0, CRATER_DRY, 1e9, vec2(0.0), 0.0, 0.0, 1.0);
+const Volcano NO_VOLCANO = Volcano(0.0, 0.0, 0.0, 0.0, 0.0, CRATER_DRY, 1e9, vec2(0.0), 0.0, 0.0, 1.0);
 
 /**
  * 0 .. 1: the lava of an active volcano, one to four winding streams from the lava in the crater down the flank. side: direction
  * from the middle, away: m, r: share of the way to the foot, mouth: that of the rim, dice: of the volcano. bank: m, the walls
- * of cooled lava beside them; beside: 0 .. 1, no ravines there; cooled, channel: of Volcano.
+ * of cooled lava beside them; beside: 0 .. 1, no ravines there; cooled, channel, heat: of Volcano.
  */
-float lavaStreams(vec2 side, float away, float r, float mouth, uint dice, inout float bank, inout float beside, inout float cooled, inout float channel) {
+float lavaStreams(vec2 side, float away, float r, float mouth, uint dice, inout float bank, inout float beside, inout float cooled, inout float channel, inout float heat) {
     const int count = 1 + int((dice >> 8) & 3u);
     float lava = 0.0;
     [[dont_unroll]] for (int j = 0; j < count; ++j) {
@@ -1105,6 +1114,10 @@ float lavaStreams(vec2 side, float away, float r, float mouth, uint dice, inout 
             bank = max(bank, 0.13 * width * smoothstep(0.9, 1.5, x) * (1.0 - smoothstep(1.5, 3.2, x)));
             beside = max(beside, run * (1.0 - smoothstep(2.5, 6.0, x)));
             channel = max(channel, 1.0 - smoothstep(1.3, 4.0, x));
+
+            // the black end is still warm
+            float glow = 1.0 - 0.6 * smoothstep(0.3, 0.92, clamp((r - mouth) / (end - mouth), 0.0, 1.0));
+            heat = max(heat, glow * min(2.0 * run, 1.0) * (1.0 - smoothstep(3.0, LAVA_WARMTH, (x - 1.0) * width)));
         }
     }
     return lava;
@@ -1159,8 +1172,8 @@ Volcano greatVolcano(vec2 xz, uint seed) {
                 float ravine = abs(gradientNoise(vec3(side * (3.0 + 4.5 * diceShare(h, 4u, 15u)), 41.5 + 3.0 * r), h));
 
                 // the ravines end at the streams of lava
-                float bank = 0.0, beside = 0.0, cooled = 0.0, channel = 0.0;
-                float lava = kind == CRATER_LAVA ? lavaStreams(side, away, r, mouth, t, bank, beside, cooled, channel) : 0.0;
+                float bank = 0.0, beside = 0.0, cooled = 0.0, channel = 0.0, heat = 0.0;
+                float lava = kind == CRATER_LAVA ? lavaStreams(side, away, r, mouth, t, bank, beside, cooled, channel, heat) : 0.0;
                 float flank = (1.0 - beside) * (0.10 + 0.32 * diceShare(h, 0u, 15u)) * (ravine - 0.2) * smoothstep(mouth, mouth + 0.3, r) * cone;
 
                 // lower where the crowd thins out: a volcano on that line is not cut in half
@@ -1173,6 +1186,7 @@ Volcano greatVolcano(vec2 xz, uint seed) {
                     volcano.lava = lava * smoothstep(0.4, 0.6, grown);
                     volcano.cooled = cooled;
                     volcano.channel = channel;
+                    volcano.heat = heat * smoothstep(0.4, 0.6, grown);
                     volcano.share = r / mouth;
                     volcano.centre = centre;
                     volcano.rim = grown * height * (1.0 - mouth) * (1.0 - bend * mouth);
@@ -1525,9 +1539,10 @@ struct DryLand {
     Cliff wall;
     Crater crater;
 
-    // Volcano.lava, .cooled
+    // Volcano.lava, .cooled, .heat
     float lava;
     float cooled;
+    float heat;
 };
 
 /** With the rock walls, the volcanoes and the slope into the sea (shelfShare), without the other cliffs and the relief of the zones. */
@@ -1539,18 +1554,20 @@ DryLand dryLand(vec2 xz, Continent at, uint seed) {
     land.crater = NO_CRATER;
     land.lava = 0.0;
     land.cooled = 0.0;
+    land.heat = 0.0;
     if (height > -31.0) {
         land.ground = zoneGround(xz, seed);
         if (land.ground.biome == BIOME_VOLCANIC && land.ground.fade > 0.0) {
             float share = land.ground.fade * smoothstep(4.0, 25.0, height);
             Volcano volcano = volcanoAt(xz, seed);
             height += share * volcano.relief;
-            if (volcano.kind != CRATER_DRY && (volcano.share < CRATER_REACH || volcano.channel > 0.0)) {
+            if (volcano.kind != CRATER_DRY && (volcano.share < CRATER_REACH || max(volcano.channel, volcano.heat) > 0.0)) {
                 float level = craterLevel(volcano, seed);
                 if (level > 0.0) {
                     land.crater = Crater(volcano.share, volcano.radius, level, volcano.kind == CRATER_LAVA);
                     land.lava = volcano.lava * smoothstep(0.4, 0.6, land.ground.fade);
                     land.cooled = volcano.cooled;
+                    land.heat = volcano.heat * smoothstep(0.4, 0.6, land.ground.fade);
                     channel = volcano.channel;
                 } else height -= share * volcano.depth * (1.0 - smoothstep(0.35, 1.0, volcano.share));
             }
@@ -1575,17 +1592,19 @@ void fillCrater(DryLand land, inout float height, inout InlandWater water, inout
     float cooled = max(land.cooled, smoothstep(0.2, 0.8, water.reach));
     if (s < CRATER_REACH) {
         height = mix(land.height, height, smoothstep(1.4, CRATER_REACH, s));
-        water = InlandWater(-1e9, 0.0, WATER_NONE, 0.0, vec2(0.0));
+        water = InlandWater(-1e9, 0.0, WATER_NONE, 0.0, vec2(0.0), 0.0);
         water.reach = 1.0 - smoothstep(1.4, CRATER_REACH, s);
         fall = NO_CLIFF;
         if (land.crater.lava) {
             lava = max(lava, 1.0 - smoothstep(CRATER_POND, CRATER_POND + 0.05, s));
+            water.heat = 1.0 - smoothstep(0.8, 1.6, s);
         } else if (s < 0.85) {
             water.kind = WATER_CRATER;
             water.level = land.crater.level;
             water.weight = 1.0 - smoothstep(0.72, 0.85, s);
         }
     }
+    water.heat = max(water.heat, land.heat);
     if (lava > 0.0) {
         water.kind = WATER_LAVA;
         water.level = height;

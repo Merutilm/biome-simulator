@@ -1,6 +1,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 // Modified by Claude Opus 5.6 on 2026-12-29.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 
 #include "Footsteps.hpp"
@@ -51,6 +52,9 @@ namespace merutilm::biome {
         const glm::vec2 xz = {p.x, p.z};
         if (p.y < calc::surface_height(p.x, p.z, seed) + 0.5f && p.y < 0.1f) return Ground::WATER;
         const BiomeSample sample = climate::sample(xz, p.y, 1.0f, seed);
+
+        // it has melted beside lava
+        if (sample.temperature < -8.0f && calc::terrain_column(xz, seed).water.heat > 0.3f) return Ground::ROCK;
         if (sample.temperature < -8.0f || sample.primary == Biome::SNOWY_TAIGA) return Ground::SNOW;
         switch (sample.primary) {
             case Biome::OCEAN:

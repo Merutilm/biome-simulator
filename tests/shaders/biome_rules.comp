@@ -3,6 +3,7 @@
 #extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
+// Modified by Claude Opus 5.6 on 2026-12-30.
 //
 // The biome of invented places, for the comparison with the C++ mirror (tests/mirror_tests.cpp).
 
@@ -44,7 +45,7 @@ void main() {
     if (i >= count) return;
     RuleInput r = inputs[i];
     BiomeZone zone = BiomeZone(r.first, r.second, r.zoneBlend, r.zoneLevel);
-    InlandWater water = InlandWater(r.waterLevel, r.waterWeight, r.waterWeight > 0.0 ? WATER_LAKE : WATER_NONE, r.waterWeight, vec2(0.0));
+    InlandWater water = InlandWater(r.waterLevel, r.waterWeight, r.waterWeight > 0.0 ? WATER_LAKE : WATER_NONE, r.waterWeight, vec2(0.0), 0.0);
     BiomeSample s = biomeSample(r.height, r.upY, r.temperatureSea, r.humidity, zone, water);
     outputs[i] = RuleOutput(s.primary, s.secondary, s.blend, zoneBiomeOf(r.temperatureSea, r.zoneLevel, r.humidity, r.geology));
 }

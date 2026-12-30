@@ -74,8 +74,40 @@ vec3 rockColor(vec3 p, float slope, BiomeSample bs, float pixel) {
     return rockTint;
 }
 
-/** Snow at p (world), in cold places on anything but cliffs. x: its share of the ground, y: share of blue ice in it. */
-vec2 snowOnGround(vec3 p, float slope, BiomeSample bs, float pixel) {
+/** 0 .. 1, how far lava has melted the snow and the ice at p (world); farther away patches of them are left. heat: SurfaceSample.heat */
+float meltedShare(vec3 p, float heat, float pixel) {
+    if (heat <= 0.0) return 0.0;
+    float torn = seenNoise(vec3(p.xz / 11.0, 9.3), 163u, pixel / 11.0) + 0.5 * seenNoise(vec3(p.xz / 3.0, 9.6), 164u, pixel / 3.0);
+    return smoothstep(0.10, 0.45, heat + 0.35 * torn);
+}
+
+bool whiteGround(uint biome) { return biome == BIOME_SNOW || biome == BIOME_EXTREME || icyBiome(biome); }
+
+/** Where the ground itself is snow or ice, black rock comes out beside lava: the two largest shares of the three. melted: meltedShare */
+BiomeSample meltedGround(BiomeSample bs, float melted) {
+    float first = (1.0 - bs.blend) * (whiteGround(bs.primary) ? 1.0 - melted : 1.0);
+    float second = bs.blend * (whiteGround(bs.secondary) ? 1.0 - melted : 1.0);
+    float rock = 1.0 - first - second;
+    if (rock <= min(first, second)) return bs;
+    if (second > first) {
+        bs.primary = bs.secondary;
+        first = second;
+    }
+    bs.secondary = BIOME_VOLCANIC;
+    bs.blend = rock / (first + rock);
+    if (bs.blend > 0.5) {
+        bs.secondary = bs.primary;
+        bs.primary = BIOME_VOLCANIC;
+        bs.blend = 1.0 - bs.blend;
+    }
+    return bs;
+}
+
+/**
+ * Snow at p (world), in cold places on anything but cliffs. x: its share of the ground, y: share of blue ice in it.
+ * melted: meltedShare
+ */
+vec2 snowOnGround(vec3 p, float slope, BiomeSample bs, float pixel, float melted) {
     float extreme = extremeAltitude(p.y);
     float snowCover = smoothstep(-6.0, -11.0, bs.temperature);
     float ice = 0.0;
@@ -84,6 +116,8 @@ vec2 snowOnGround(vec3 p, float slope, BiomeSample bs, float pixel) {
     float warmth = smoothstep(0.35, 0.65, seenNoise(vec3(p.xz / 26.0, 9.8), 162u, pixel / 26.0) * 0.5 + 0.5 + 0.25 * slope);
     snowCover = max(snowCover, 0.92 * groundShare(bs, BIOME_SNOWY_TAIGA));
     snowCover *= 1.0 - groundShare(bs, BIOME_VOLCANIC) * mix(0.75, 1.0, warmth);
+
+    snowCover *= 1.0 - melted;
 
     // too dry for more than patches in the polar deserts
     if (snowCover > 0.0) {
@@ -104,7 +138,7 @@ vec2 snowOnGround(vec3 p, float slope, BiomeSample bs, float pixel) {
             ice = max(ice, glacier * max(0.9 * crevasse, 0.8 * blown));
         }
     }
-    return vec2(snowCover, ice);
+    return vec2(snowCover, ice * (1.0 - melted));
 }
 
 /** 0 .. 1, ground that is always wet. */
