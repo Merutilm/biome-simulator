@@ -83,13 +83,15 @@ const vec3 MOSS_COLOR = vec3(0.075, 0.115, 0.035);
 
 /**
  * How much of the bark lies under moss (0 .. 1): in the shade of the north side, on the foot and on top of what leans.
- * amount: of this tree, height: above the root (m).
+ * amount: of this tree, height: above the root (m), torn: noise for the edge, -1 .. 1.
  */
-float barkMoss(vec3 p, vec3 n, float height, float amount) {
+float barkMoss(vec3 p, vec3 n, float height, float amount, float torn) {
     float north = -n.z / max(length(n.xz), 0.2);
     float place = 0.38 + 0.30 * north + 0.28 * exp(-max(height, 0.0) / 1.6) + 0.35 * max(n.y, 0.0) - 0.12 * smoothstep(2.0, 9.0, height) +
-                  0.45 * gradientNoise(p * vec3(2.2, 1.1, 2.2), 220u);
-    return 0.92 * amount * smoothstep(0.35, 0.80, place);
+                  0.45 * gradientNoise(p * vec3(2.2, 1.1, 2.2), 220u) + 0.25 * torn;
+
+    // narrow: in a wide one the bumps of the layer would stand as pillows
+    return 0.92 * amount * smoothstep(0.48, 0.66, place);
 }
 
 /** m, the water around a stone or a weed: the sea or a river or a lake beside it. */
@@ -285,7 +287,8 @@ void main() {
         albedo = mix(albedo, vec3(0.10, 0.16, 0.05), moss * 0.7);
     } else if (inMaterial == MATERIAL_BARK) {
         float moss = grass ? 0.0 : float((inKind >> MOSS_SHIFT) & 15u) / 15.0;
-        if (moss > 0.0 && distance < 160.0) moss = barkMoss(pw, geomN, inHeight, moss);
+        float torn = moss > 0.0 && distance < MOSS_LAYER_REACH ? chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(640, 384, 640), 239u) : 0.0;
+        if (moss > 0.0 && distance < 160.0) moss = barkMoss(pw, geomN, inHeight, moss, torn);
         float mossLayer = 1.0 - smoothstep(0.8 * MOSS_LAYER_REACH, MOSS_LAYER_REACH, distance);
         if ((abs(n.y) < 0.75 || material != MAT_BARK || moss > 0.0) && texDetail > 0.0) {
             // furrows that hide each other near the eye
@@ -301,8 +304,11 @@ void main() {
             Surface srf = triplanarMaterials(texturePos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz,
                                              ivec4(material, MAT_MOSS, 0, 0), vec4(1.0 - layered, layered, 0, 0), tints, texDetail, false);
             albedo = srf.albedo * mix(1.0, srf.ao, 0.5);
-            n = srf.normal;
-            cavity = srf.ao;
+
+            // the lumps of the layer stand in rows like pillows on a trunk: only a little of them
+            if (layered > 0.0) albedo = mix(albedo, MOSS_COLOR * (1.0 + 0.5 * torn), 0.6 * layered);
+            n = normalize(mix(srf.normal, geomN, 0.65 * layered));
+            cavity = mix(srf.ao, 1.0, 0.6 * layered);
             roughness = mix(0.9, srf.roughness, texDetail);
 
             // timber of the mines: the pale lichen of the layer needs light, and what is smooth there would glitter in the lamp
