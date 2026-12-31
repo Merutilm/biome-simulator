@@ -69,8 +69,13 @@ struct PoolWave {
     float churn;
 };
 
+// poolStrength where the waves have died away. Whoever asks for them stops there: with a step in their height the slope from the
+// neighbouring pixels would draw a line of dots over the river
+const float POOL_CALM = 0.02;
+
 /** It boils under the fall and runs off in steep waves. strength: poolStrength */
 PoolWave poolWave(vec2 xz, FallingPlace fall, float strength, float t) {
+    strength = max(strength - POOL_CALM, 0.0) / (1.0 - POOL_CALM);
     vec2 into = fall.direction.xy;
     float drop = fall.lip.y - fall.direction.z;
     float below = -dot(xz - fall.lip.xz, into) - fallingReach(drop);
