@@ -143,6 +143,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/vegetation/BurrowPlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/TraceMeshes.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/Webs.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/NestPlacement.cpp
 
         ${CMAKE_SOURCE_DIR}/src/app/SnowFalls.cpp
 

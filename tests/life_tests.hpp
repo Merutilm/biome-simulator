@@ -8,6 +8,7 @@
 #include <cinttypes>
 #include "terrain/Trails.hpp"
 #include "vegetation/BurrowPlacement.hpp"
+#include "vegetation/NestPlacement.hpp"
 #include "vegetation/TraceMeshes.hpp"
 #include "vegetation/Webs.hpp"
 #include "wildlife/Insects.hpp"
@@ -290,6 +291,27 @@ namespace {
         check(small, "nests are small meshes without a shadow of their own");
         check(outward && hollow, "a nest is a cup");
         check(different, "no two nests are alike");
+
+        // in how many trees, and does each lie on wood
+        uint32_t trees = 0, nests = 0, large = 0;
+        bool held = true;
+        for (const char *name: {"참나무", "단풍나무", "소나무", "고사목", "야자수"}) {
+            const auto kind = static_cast<uint32_t>(std::ranges::find(species, std::string(name), &TreeSpecies::name) - species.begin());
+            const VegetationMesh tree = generateTree(species[kind], SEED, kind, 1, 0);
+            float height = 0;
+            for (const VegetationVertex &v: tree.vertices) height = std::max(height, v.position.y);
+            for (uint32_t i = 0; i < 3000; ++i) {
+                const auto nest = nestIn(species[kind], tree.form, height, calc::hash_lattice({static_cast<int32_t>(i), 5, 6}, 9u));
+                ++trees;
+                if (!nest) continue;
+                ++nests;
+                large += nest->size > 1.5f ? 1 : 0;
+                held = held && nest->at.y > 0.2f * height && nest->at.y < 0.95f * height &&
+                       std::ranges::any_of(tree.form.forks, [&](const TrunkForm::Point &fork) { return glm::distance(fork.at, nest->at) < 0.18f * nest->size + fork.radius; });
+            }
+        }
+        std::printf("       %u nests in %u trees, %u of them large\n", nests, trees, large);
+        check(held && nests > trees / 40 && nests < trees / 10 && large > 0, "some trees carry a nest in a fork");
     }
 
     /** Webs hang where something holds them, few of them. */

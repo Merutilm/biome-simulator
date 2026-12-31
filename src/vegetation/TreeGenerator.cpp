@@ -2212,7 +2212,7 @@ namespace merutilm::biome {
             nest.archetype = TreeArchetype::NEST;
             nest.rock = false;
             nest.kind = InstanceKind::PLANT;
-            nest.barkColor = {0.135f, 0.105f, 0.075f};
+            nest.barkColor = {0.190f, 0.150f, 0.110f};
             nest.material = MaterialLayer::BARK;
             v.push_back(nest);
 

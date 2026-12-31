@@ -22,6 +22,7 @@
 #include "CavePlacement.hpp"
 #include "PlantPlacement.hpp"
 #include "BurrowPlacement.hpp"
+#include "NestPlacement.hpp"
 #include "RuinPlacement.hpp"
 #include "WaterStonePlacement.hpp"
 
@@ -536,6 +537,13 @@ namespace merutilm::biome {
 
     // ---------------- per frame ----------------
 
+    namespace {
+        uint32_t nestSpecies() {
+            static const auto SPECIES = static_cast<uint32_t>(std::ranges::find(defaultSpecies(), TreeArchetype::NEST, &TreeSpecies::archetype) - defaultSpecies().begin());
+            return SPECIES;
+        }
+    } // namespace
+
     std::vector<Web> VegetationLibrary::websNear(const glm::dvec3 &camera, const double reach) const {
         // m, from the middle of a stone or a shrub to its web
         constexpr double LONG = 3.0;
@@ -829,7 +837,21 @@ namespace merutilm::biome {
                 }
             }
 
-            // [life] nests
+            const Mesh &finest = meshes[meshIndex(in.species, in.variant, 0)];
+            if (in.layer == Layer::TREES && distance < NEST_REACH + height && finest.generated) {
+                const std::optional<Nest> nest = nestIn(species, finest.form, finest.height, calc::hash_lattice(glm::ivec3(glm::floor(in.position * 16.0)), 940u + 108u));
+                if (nest) {
+                    const float c = std::cos(in.yaw), s = std::sin(in.yaw);
+                    const glm::vec3 at = in.scale * nest->at;
+                    const float away = glm::length(rel + glm::vec3(c * at.x + s * at.z, at.y, -s * at.x + c * at.z));
+
+                    // the entry of the tree lies before its parts
+                    const auto tree = std::ranges::find(visible.rbegin(), visible.rend(), NO_TREE, &Visible::parent);
+                    if (tree->id == NO_TREE) tree->id = static_cast<uint32_t>(visible.rend() - tree - 1);
+                    const float size = nest->size * (1.0f - glm::smoothstep(NEST_WHOLE, NEST_REACH, away));
+                    if (size > 0.0f) addChild(Visible(*tree), nestSpecies(), nest->variant, 0, nest->at, nest->turn, size / in.scale, 0.0f, 1.0f);
+                }
+            }
 
         };
 
