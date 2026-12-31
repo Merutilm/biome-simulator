@@ -25,7 +25,7 @@ namespace merutilm::biome {
     /** Per-instance data read by vegetation.vert (gl_InstanceIndex = frame slice + instance). */
     struct VegetationInstanceGpu {
         glm::vec4 positionYaw; // xyz: position relative to the camera's LOD-0 chunk origin, w: yaw (rad)
-        glm::vec4 params;      // x: scale, y: albedo tint + 4 MaterialLayer, z: InstanceKind, plants + flexibility / 5, w: vertical / horizontal scale
+        glm::vec4 params;      // x: scale, y: albedo tint + 4 (MaterialLayer; mounds: + 64 (that of the ground + 1)), z: InstanceKind, plants + flexibility / 5, w: vertical / horizontal scale
 
         // xy: slope of the ground, z: its height above the instance (m), w: biome 6 | biome 6 | blend 6 | moss 6 as a number; -1: no soil
         glm::vec4 foot = {0, 0, 0, -1};

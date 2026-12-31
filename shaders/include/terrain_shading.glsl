@@ -360,6 +360,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     }
     // fallen leaves take on something of the ground they lie on
     vec4 lying = snowCover > 0.0 ? vec4(0.88, 0.90, 0.94, 1.0) : vec4(mix(bare > 0.0 ? vec3(0.150, 0.118, 0.084) : vec3(0.085, 0.060, 0.030), tint0, bare > 0.0 ? 0.25 : 0.45), 1.0);
+    if (fall > 0.0 && lies > 0.0 && snowCover <= 0.0) lying.rgb = mix(lying.rgb, RIME_ALBEDO, rimeOnLeaves(bs, cover, fall, rimeClouds(stormLevel(scene))));
     vec4 tints[4] = vec4[4](vec4(tint0, 1.0), vec4(tint1, 1.0), vec4(rockTint, 1.0), lying);
     float texDetail = textured && melt.cover <= 0.99 ? 1.0 - smoothstep(160.0, 260.0, relDistance) : 0.0;
     vec3 chunkPos = relPos + scene.cameraFrac.xyz;

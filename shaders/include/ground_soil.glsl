@@ -8,16 +8,14 @@
 
 // as in materials.glsl, which the vertex shader does not include
 const uint SOIL_SNOW = 4u;
-const uint SOIL_LITTER = 5u;
 
-/** Colour of the ground at p (world). soil: VegetationInstance.foot.w, material: MAT_* that covers it */
+/** Colour of the ground at p (world). soil: VegetationInstance.foot.w, material: MAT_* of the ground */
 vec3 soilColor(uint soil, uint material, vec3 p, float relDistance) {
     GroundNoise noise = groundNoise(p, relDistance);
     vec3 color = mix(biomeGround(soil & 63u, noise, relDistance), biomeGround((soil >> 6) & 63u, noise, relDistance), float((soil >> 12) & 63u) / 63.0);
 
-    // both as in shadeTerrainEx
+    // as in shadeTerrainEx
     if (material == SOIL_SNOW) return vec3(0.88, 0.90, 0.94);
-    if (material == SOIL_LITTER) return mix(vec3(0.085, 0.060, 0.030), color, 0.45);
     return color;
 }
 

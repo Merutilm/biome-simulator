@@ -53,7 +53,7 @@ namespace {
                         cheap &= mesh.triangles() <= (lod == 0 ? 440u : 160u);
 
                         // the outermost ring, before what lies on it
-                        const uint32_t sides = lod == 0 ? 20 : 13, rim = 1 + (lod == 0 ? 5 : 3) * sides;
+                        const uint32_t sides = lod > 0 ? 13 : kind == static_cast<uint32_t>(MoundKind::DRIFT) ? 30 : 20, rim = 1 + (lod == 0 ? 5 : 3) * sides;
                         float highest = -1;
                         for (uint32_t k = 0; k < sides; ++k) buried &= mesh.vertices[rim + k].position.y < -0.25f;
                         for (uint32_t k = 0; k < rim; ++k) highest = std::max(highest, mesh.vertices[k].position.y);

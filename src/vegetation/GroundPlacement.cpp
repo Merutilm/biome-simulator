@@ -81,8 +81,11 @@ namespace merutilm::biome {
             float height;
         };
 
-        /** What gathers at the foot of things on the ground of a biome. snow: climate::snow_load, lot: 0 .. 1 */
-        Heap heapOn(const BiomeSample &there, const float snow, const float lot) {
+        /** Whether the ground near xz (m) shows leaves between its own patches where trees stand (litter in terrain_shading.glsl). */
+        bool leavesLie(const glm::dvec2 xz) { return calc::gradient_noise({static_cast<float>(xz.x / 7.0), static_cast<float>(xz.y / 7.0), 9.1f}, 107u) > 0.12f; }
+
+        /** What gathers at the foot of things on the ground of a biome. snow: climate::snow_load, lot: 0 .. 1, leaves: leavesLie */
+        Heap heapOn(const BiomeSample &there, const float snow, const float lot, const bool leaves) {
             if (snow > 0.5f) return {MoundKind::DRIFT, MaterialLayer::SNOW, 0.20f};
             const uint32_t layer = groundLayer(there.primary);
             const float trees = BIOME_VEGETATION[static_cast<size_t>(there.primary)].trees;
@@ -91,11 +94,11 @@ namespace merutilm::biome {
                 case MaterialLayer::RED_SAND:
                 case MaterialLayer::SALT:
                 case MaterialLayer::SNOW: return {MoundKind::DRIFT, layer, 0.13f};
-                case MaterialLayer::LITTER:
-                case MaterialLayer::FOREST_FLOOR: return {MoundKind::LITTER, MaterialLayer::LITTER, 0.12f};
+                case MaterialLayer::LITTER: return {MoundKind::LITTER, layer, 0.12f};
+                case MaterialLayer::FOREST_FLOOR: return {MoundKind::LITTER, leaves ? MaterialLayer::LITTER : layer, 0.12f};
                 case MaterialLayer::GRASS_GROUND:
                     // under trees the leaves gather there
-                    if (trees > 0.004f && lot < 0.6f) return {MoundKind::LITTER, MaterialLayer::LITTER, 0.10f};
+                    if (trees > 0.004f && leaves) return {MoundKind::LITTER, MaterialLayer::LITTER, 0.10f};
                     return {MoundKind::GRASS, layer, 0.09f};
                 case MaterialLayer::MOSS: return {MoundKind::MOSS, layer, 0.12f};
                 case MaterialLayer::SOIL:
@@ -141,9 +144,11 @@ namespace merutilm::biome {
                 const calc::TerrainColumn column = calc::terrain_column(glm::vec2(xz), seed);
                 if (wet(column, calc::surface_height(column, seed))) return;
                 const BiomeSample there = climateAt(column, 1.0f / std::sqrt(1.0f + glm::dot(p.slope, p.slope)));
-                const Heap heap = heapOn(there, climate::snow_load(there, column.height, column.water.heat), lots.next());
+                const float snow = climate::snow_load(there, column.height, column.water.heat), lot = lots.next();
+                const auto heapAt = [&](const glm::dvec2 at) { return heapOn(there, snow, lot, leavesLie(at)); };
+                const Heap heap = heapAt(xz);
                 const GroundThing mound = {.position = p.position, .part = GroundPart::MOUND, .yaw = lots.next() * 6.2831853f, .mound = heap.kind,
-                                           .material = heap.material, .soil = p.soil, .variant = static_cast<uint8_t>(lots.next() * 3.999f), .seen = MOUND_SEEN};
+                                           .material = heap.material, .soil = p.soil, .variant = static_cast<uint8_t>(lots.next() * 3.999f), .snow = snow, .seen = MOUND_SEEN};
 
                 // snow and sand gather against everything
                 const bool drift = heap.kind == MoundKind::DRIFT, hidden = !drift && deepGrass(there.blend > 0.5f ? there.secondary : there.primary);
@@ -153,7 +158,7 @@ namespace merutilm::biome {
                     around.scale = p.scale;
                     around.height = heap.height * lots.between(0.6f, 1.35f);
                     around.hostVariant = p.variant;
-                    add(around, xz, {1, 0}, 1.3f, 1.3f, 0.07f);
+                    add(around, xz, {1, 0}, 1.3f, 1.3f, drift ? 0.04f : 0.05f);
                 }
                 if (tree && lots.next() < 0.78f) {
                     GroundThing roots = mound;
@@ -174,7 +179,7 @@ namespace merutilm::biome {
                     for (uint32_t k = 0; k < 7; ++k) {
                         const float u = (static_cast<float>(k) + lots.next()) / 7.0f, side = lots.next() < 0.5f ? -1.0f : 1.0f;
                         const glm::vec2 at = {(u - 0.5f) * length, bend * 4.0f * u * (1.0f - u) + side * radius * lots.between(0.8f, 1.15f)};
-                        if (lots.next() < 0.75f) atFoot(mound, p, at * p.scale, lots.between(0.22f, 0.5f), heap.height * lots.between(0.5f, 1.1f), lots);
+                        if (lots.next() < 0.75f) atFoot(mound, heapAt, p, at * p.scale, lots.between(0.22f, 0.5f), heap.height * lots.between(0.5f, 1.1f), lots);
                     }
                 }
 
@@ -185,20 +190,25 @@ namespace merutilm::biome {
                         const bool broad = k % 4 < 2;
                         const float side = k < 4 ? -1.0f : 1.0f, along = lots.between(k % 2 == 0 ? -0.95f : 0.1f, k % 2 == 0 ? -0.1f : 0.95f);
                         const glm::vec2 at = broad ? glm::vec2(along * half.x, side * half.y) : glm::vec2(side * half.x, along * half.y);
-                        if (lots.next() < 0.7f) atFoot(mound, p, at, lots.between(0.2f, 0.45f), heap.height * lots.between(0.7f, 1.5f), lots);
+                        if (lots.next() < 0.7f) atFoot(mound, heapAt, p, at, lots.between(0.2f, 0.45f), heap.height * lots.between(0.7f, 1.5f), lots);
                     }
                 }
             }
 
-            /** A heap (m) at a place in the frame of a plant. */
-            void atFoot(const GroundThing &like, const Plant &p, const glm::vec2 at, const float radius, const float height, Lots &lots) {
+            /** A heap (m) at a place in the frame of a plant. heapAt: what gathers at a place in the world */
+            template<typename HeapAt>
+            void atFoot(const GroundThing &like, const HeapAt &heapAt, const Plant &p, const glm::vec2 at, const float radius, const float height, Lots &lots) {
                 const float c = std::cos(p.yaw), s = std::sin(p.yaw);
                 GroundThing heap = like;
                 heap.yaw = lots.next() * 6.2831853f;
                 heap.scale = radius;
                 heap.height = height;
                 heap.variant = static_cast<uint8_t>(lots.next() * 3.999f);
-                add(heap, glm::dvec2(p.position.x, p.position.z) + glm::dvec2(c * at.x + s * at.y, -s * at.x + c * at.y), {1, 0}, 0.9f, 0.9f, 0.06f);
+                const glm::dvec2 xz = glm::dvec2(p.position.x, p.position.z) + glm::dvec2(c * at.x + s * at.y, -s * at.x + c * at.y);
+                const Heap there = heapAt(xz);
+                heap.mound = there.kind;
+                heap.material = there.material;
+                add(heap, xz, {1, 0}, 0.9f, 0.9f, 0.045f);
             }
 
             /** Lays a thing on the ground, unless that is too uneven (error: m). axis, reach, across: DrawnGround::patch */

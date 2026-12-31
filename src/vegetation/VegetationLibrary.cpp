@@ -874,7 +874,8 @@ namespace merutilm::biome {
             const float distance = glm::length(rel);
             if (distance > thing.seen + GROUND_SINKS_OVER || (clearRadius > 0 && glm::length(glm::vec2(rel.x, rel.z)) < clearRadius)) return;
             uint32_t species = thing.host, variant = thing.variant, first = 0;
-            float scale = thing.scale, stretch = 1.0f;
+            float scale = thing.scale, stretch = 1.0f, tint = 0.92f + 0.16f * std::abs(std::sin(40.0f * thing.yaw));
+            uint32_t covering = thing.material, snow = 0;
 
             // m, how far it goes down until nothing of it is left
             float depth = 0.07f;
@@ -885,6 +886,11 @@ namespace merutilm::biome {
                 species = moundSpecies(thing.mound, scale);
                 stretch = height / scale;
                 depth = 1.7f * height;
+
+                // its rim is the ground it lies on, in its colour: MaterialLayer + 1 of that behind the own one
+                tint = 1.0f;
+                covering += 64u * (groundLayer(static_cast<Biome>(thing.soil >> ((thing.soil >> 12 & 63u) > 31u ? 6 : 0) & 63u)) + 1u);
+                if (thing.material == MaterialLayer::SNOW) snow = static_cast<uint32_t>(63.0f * std::clamp(thing.snow, 0.0f, 1.0f) + 0.5f) << 1;
             } else if (thing.part == GroundPart::ROOTS) {
                 variant = thing.hostVariant;
                 first = ROOT_SLOT;
@@ -901,14 +907,14 @@ namespace merutilm::biome {
             const Mesh &m = meshes[index];
             if (m.indexCount == 0 || !sphereVisible(planes, rel, m.radius * scale + 0.5f)) return;
             const InstanceKind kind = thing.part == GroundPart::ROOTS ? InstanceKind::ROOT : InstanceKind::GROUND;
-            const float tint = 0.92f + 0.16f * std::abs(std::sin(40.0f * thing.yaw));
             const glm::vec3 relChunk = glm::vec3(thing.position - chunkOrigin);
             visible.push_back({distance, index,
                                {.positionYaw = glm::vec4(relChunk, thing.yaw),
-                                .params = glm::vec4(scale, 4.0f * static_cast<float>(thing.material) + tint, static_cast<float>(kind), stretch),
+                                .params = glm::vec4(scale, 4.0f * static_cast<float>(covering) + tint, static_cast<float>(kind), stretch),
                                 .foot = glm::vec4(thing.ground.slope, thing.seen + 64.0f * std::round(100.0f * depth), static_cast<float>(thing.soil)),
                                 .lean = glm::vec2(thing.ground.bend),
-                                .twist = thing.ground.bend.z}});
+                                .twist = thing.ground.bend.z,
+                                .snow = snow}});
         };
 
         if (!explicitInstances.empty()) {

@@ -28,7 +28,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight; // canopy occlusion term (m above the root)
 layout (location = 5) out vec2 outUv;      // leaf cards: card uv (u across, v base -> tip)
-layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, 9-14 MAT_* of the bark or the rock, 15-17 LeafShape, 18-21 moss, 22 LEAF_SINGLE, 23-28 load of snow, 29 frozen, 30 mound
+layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, 9-14 MAT_* of the bark or the rock, 15-17 LeafShape, 18-21 moss, 22 LEAF_SINGLE, 23-28 load of snow, 29 frozen, 30 mound; mounds: 15-20 MAT_* of the ground + 1, 23-28 how much of it is covered
 layout (location = 7) out vec3 outRestPos; // where the TLAS has this point: as the tree leans as a whole, without the bending of the branches
 
 layout (location = 8) out vec2 outFlow; // MF_FLOW
@@ -105,7 +105,7 @@ void main() {
         if (kind == KIND_ROOT) foot = 7.0 * (rest.y - base.y) + 0.10;
 
         // what slides down is held up above the trunk or the rock and missing below it
-        if (kind == KIND_GROUND) rest.y += (rest.y - base.y) * clamp(1.2 * dot(from, inst.foot.xy) / max(length(from), 0.01), -0.7, 0.8);
+        if (kind == KIND_GROUND) rest.y += max(rest.y - base.y, 0.0) * clamp(1.2 * dot(from, inst.foot.xy) / max(length(from), 0.01), -0.7, 0.8);
         rest.y += dot(inst.foot.xy, from) + inst.lean.x * from.x * from.x + inst.lean.y * from.y * from.y + inst.twist * from.x * from.y;
         groundSlope += 2.0 * inst.lean * from + inst.twist * from.yx;
         float gone = smoothstep(0.0, 8.0, length(base) - mod(inst.foot.z, 64.0));
@@ -244,10 +244,20 @@ void main() {
     // the soil at the foot; a mound is of the ground around it, the brightness of its vertices is 0.5 where it is plain
     if (kind == KIND_GROUND) outKind |= 1u << 30;
     if (kind == KIND_GROUND && lying) {
-        uint soil = uint(inst.foot.w), material = uint(inst.params.y / 4.0);
+        uint soil = uint(inst.foot.w), below = uint(inst.params.y / 4.0) >> 6;
+
+        // what covers a mound is mixed in by the shading: it has the colour of the ground beneath, and that MAT_* + 1
+        if (outMaterial == 0u && below != 0u) {
+            outKind |= below << 15;
+            outUv.x = 100.0 + 2.0 * albedo.g * albedo.g;
+
+            // how much of the ground is covered around it: by snow (that is in the instance), by leaves where trees stand
+            float trees = mix(TREE_COVER[soil & 63u], TREE_COVER[(soil >> 6) & 63u], float((soil >> 12) & 63u) / 63.0);
+            if (inst.snow == 0u) outKind |= uint(63.0 * trees + 0.5) << 23;
+        }
 
         // leaves: the shading takes LEAF_REFLECTANCE off again; blades have the corner 1
-        vec3 there = outMaterial == 1u ? leafLitterColor(soil, ((v.packed >> 26) & 3u) == 1u, fract(albedo.g * 31.0 * 0.618)) / LEAF_REFLECTANCE : soilColor(soil, material, rest + cameraWorld(scene), length(base));
+        vec3 there = outMaterial == 1u ? leafLitterColor(soil, ((v.packed >> 26) & 3u) == 1u, fract(albedo.g * 31.0 * 0.618)) / LEAF_REFLECTANCE : soilColor(soil, below == 0u ? 0u : below - 1u, rest + cameraWorld(scene), length(base));
         albedo = sqrt(there * 2.0) * albedo.g;
     } else if (outMaterial == 0u) {
         // what is no leaf has no texture coordinates: m above the ground instead, and its colour (packSoil)

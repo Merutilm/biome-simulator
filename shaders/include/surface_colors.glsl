@@ -150,10 +150,17 @@ float swampy(BiomeSample bs) {
 /** 0 .. 1, the film of water that stands in patches on level ground of the swamps. p: world, up: height of the normal */
 float swampFilm(vec3 p, float up) { return smoothstep(0.95, 0.99, up) * smoothstep(0.0, 0.3, gradientNoise(p / 6.0, 188u)); }
 
+const vec3 RIME_ALBEDO = vec3(0.62, 0.67, 0.74);
+
 /** Colour of ground with plants on it under dew or white rime. cover: TREE_COVER there, fall: rimeFall, less where rain has wetted it, cloudy: rimeClouds */
 vec3 rimed(vec3 tint, BiomeSample bs, float cover, float fall, float cloudy) {
     vec2 rime = rimeAt(bs.temperature, bs.humidity * (1.0 - 0.5 * cover), fall, cloudy);
-    return mix(mix(tint, vec3(0.36, 0.40, 0.39), 0.20 * rime.x), vec3(0.62, 0.67, 0.74), 0.45 * rime.y);
+    return mix(mix(tint, vec3(0.36, 0.40, 0.39), 0.20 * rime.x), RIME_ALBEDO, 0.45 * rime.y);
+}
+
+/** 0 .. 1, how much of the fallen leaves between the plants is RIME_ALBEDO: less than of the ground beside them. As rimed */
+float rimeOnLeaves(BiomeSample bs, float cover, float fall, float cloudy) {
+    return 0.32 * rimeAt(bs.temperature, bs.humidity * (1.0 - 0.5 * cover), fall, cloudy).y;
 }
 
 #endif

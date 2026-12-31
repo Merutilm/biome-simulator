@@ -100,15 +100,25 @@ float waterAround(vec2 xz) {
 }
 
 #ifndef GRASS_PASS
-/** The ground laid against a plant has the dew and the rime of the ground around it (shadeTerrainEx). share: how much of its colour follows. */
-vec3 rimedSoil(vec3 color, vec3 pw, float share) {
+/**
+ * The ground laid against a plant has the dew and the rime of the ground around it (shadeTerrainEx). share: how much of its colour follows,
+ * white: rimeOnLeaves there.
+ */
+vec3 rimedSoil(vec3 color, vec3 pw, float share, out float white) {
+    white = 0.0;
     float fall = rimeFall(normalize(scene.sunDir.xyz)) * (1.0 - stormWetness(scene));
     if (fall <= 0.0) return color;
     SurfaceSample s = surfaceAt(pw.xz);
     BiomeSample bs = biomeSample(pw.y, 1.0, s.temperature, s.humidity, s.zone, s.water);
     if (sandy(bs.primary)) return color;
     float cover = mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend);
+    white = rimeOnLeaves(bs, cover, fall, rimeClouds(stormLevel(scene)));
     return mix(color, rimed(color, bs, cover, fall, rimeClouds(stormLevel(scene))), share);
+}
+
+vec3 rimedSoil(vec3 color, vec3 pw, float share) {
+    float white;
+    return rimedSoil(color, pw, share, white);
 }
 #endif
 
@@ -188,28 +198,62 @@ void main() {
         bool basalt = dry && inAlbedo.g < 0.36;
         if (basalt) albedo = inAlbedo.g * inAlbedo.g * vec3(1.0, 0.98, 1.0);
 
+        // a heap at a foot (not a burrow or a dried puddle) is the ground around it, with more leaves or snow on it toward the middle
+        int below = mound ? int(inKind >> 15 & 63u) - 1 : -1;
+        bool heap = below >= 0;
+        ivec4 layers = ivec4(material, 0, 0, 0);
+        vec4 weights = vec4(1.0, 0.0, 0.0, 0.0);
+        vec3 covering = vec3(0.0);
+        float snowy = 0.0;
 #ifndef GRASS_PASS
-        if (mound && material != MAT_SNOW) albedo = rimedSoil(albedo, pw, material == MAT_LITTER ? 0.45 : 1.0);
+        if (mound) {
+            float white = 0.0;
+            if (below != MAT_SNOW) albedo = rimedSoil(albedo, pw, 1.0, white);
+            if (heap) {
+                // as much of it lies around the heap as shadeTerrainEx shows there
+                float covered = float(inKind >> 23 & 63u) / 63.0, shade = inUv.x - 100.0;
+                if (material == MAT_SNOW) {
+                    covering = SNOW_ALBEDO * shade;
+                } else {
+                    covered *= below == MAT_LITTER ? 0.0 : 0.8 * smoothstep(0.0, 0.35, gradientNoise(vec3(pw.xz / 7.0, 9.1), 107u));
+                    covering = mix(mix(vec3(0.085, 0.060, 0.030) * shade, albedo, 0.45), RIME_ALBEDO, white);
+                }
+
+                // its rim is torn and has no edge
+                float torn = chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(448), 238u);
+                if (material != below) covered = mix(covered, 1.0, smoothstep(0.15, 0.70, inHeight + 0.5 * torn));
+                layers = ivec4(below, material == MAT_SNOW ? MAT_SNOW : MAT_LITTER, 0, 0);
+                weights = vec4(1.0 - covered, covered, 0.0, 0.0);
+                snowy = below == MAT_SNOW ? 1.0 : material == MAT_SNOW ? covered : 0.0;
+            }
+        }
 #endif
 
         // boulders: triplanar rock layer tinted by the vertex colour
-        vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(0.0), vec4(0.0), vec4(0.0));
+        vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(covering, 1.0), vec4(0.0), vec4(0.0));
         vec3 texturePos = chunkPos;
 
-        // a mound has its shape already
-        float nearby = mound ? 1.0 - smoothstep(2.5, 4.0, distance) : 1.0 - smoothstep(6.0, 10.0, distance);
+        // a heap has the relief of the ground around it
+        float nearby = heap ? 1.0 - smoothstep(0.6 * RELIEF_DISTANCE, RELIEF_DISTANCE, distance) : mound ? 1.0 - smoothstep(2.5, 4.0, distance) : 1.0 - smoothstep(6.0, 10.0, distance);
         if (nearby > 0.0) {
-            Relief relief = reliefOf(material, chunkPos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz, 0.7 * nearby, false);
+            float strength = heap ? smoothstep(0.45, 0.7, max(weights.x, weights.y)) : 0.7;
+            Relief relief = reliefOf(weights.y > weights.x ? layers.y : layers.x, chunkPos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz, strength * nearby, heap);
             float height;
             if (relief.depth > 0.001) texturePos = reliefPoint(relief, chunkPos, n, -inRelPos / max(distance, 1e-3), height);
         }
         Surface srf = triplanarMaterials(texturePos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz,
-                                         ivec4(material, 0, 0, 0), vec4(1, 0, 0, 0), tints, texDetail, false);
+                                         layers, weights, tints, texDetail, heap);
         albedo = srf.albedo;
         n = srf.normal;
         roughness = srf.roughness;
         cavity = srf.ao;
-        if (!inCave || dry) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, basalt || mound ? 0.18 : 0.45, 1.0, distance, cavity);
+        float uneven = 1.0;
+        if (!inCave || dry) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, heap ? 0.22 * (1.0 - snowy) : basalt || mound ? 0.18 : 0.45, heap ? 0.0 : 1.0, distance, uneven);
+#ifndef GRASS_PASS
+        if (snowy > 0.0) n = snowRelief(chunkPos, scene.cameraChunk.xyz, n, 0.11 * snowy, distance, uneven);
+        if (heap) albedo *= mix(1.0, uneven, 0.5);
+#endif
+        cavity *= uneven;
         if (basalt) {
             n = vesicles(chunkPos, scene.cameraChunk.xyz, n, 1.0, distance, albedo, cavity);
             roughness = 0.70;
@@ -436,7 +480,7 @@ void main() {
     if (visibility > 0.0) visibility *= distantShadow(p, sunDir);
 
     // the bumps of the bark still catch light where the trunk turns away from the sun: it fades out toward its own shadow
-    if (!leaf && flower == FLOWER_NONE) visibility *= smoothstep(0.0, 0.25, dot(geomN, sunDir));
+    if (!leaf && flower == FLOWER_NONE) visibility *= mound ? smoothstep(-0.05, 0.1, dot(geomN, sunDir)) : smoothstep(0.0, 0.25, dot(geomN, sunDir));
 
     // the rays first: whatever is known before them has to be kept over them
     vec3 v = -inRelPos / max(distance, 1e-3);
@@ -452,8 +496,8 @@ void main() {
     if (submerged) visibility *= caustics(p, waterLevel, sunDir, scene.cameraFrac.w, distance);
     vec3 sun = KEY_COLOR * visibility * absorbed;
     // translucency: thin leaves / blades pass warm-green light through
-    vec3 direct = sun * (max(ndl, 0.0) + back * (grass ? 0.3 : 0.45) * (flower != FLOWER_NONE ? vec3(1.2) : mix(vec3(0.9, 1.1, 0.6), vec3(1.1, 0.8, 0.9), blossom)) * (grass ? 1.0 : leafTex.a));
-    vec3 spec = sun * ggxSpecular(n, v, sunDir, roughness, vec3(leaf ? 0.05 : 0.04)) * (grass ? 0.35 : 1.0);
+    vec3 direct = sun * ((mound ? roughDiffuse(n, v, sunDir) : max(ndl, 0.0)) + back * (grass ? 0.3 : 0.45) * (flower != FLOWER_NONE ? vec3(1.2) : mix(vec3(0.9, 1.1, 0.6), vec3(1.1, 0.8, 0.9), blossom)) * (grass ? 1.0 : leafTex.a));
+    vec3 spec = sun * ggxSpecular(n, v, sunDir, roughness, vec3(leaf ? 0.05 : 0.04), mound ? grazingReflectance(roughness) : 1.0) * (grass ? 0.35 : 1.0);
 
     // ambient: probe GI (or sky), canopy self-occlusion inside crowns, contact AO on wood / rock
     vec3 sky = ambientIrradiance(inRelPos, n, geomN, underground) * canopy * cavity;

@@ -247,7 +247,7 @@ namespace merutilm::biome {
                 // cushions with creases between them
                 if (kind == MoundKind::MOSS) lumps = 0.55f * std::sqrt(std::abs(calc::gradient_noise(p * (4.0f / width), seed + 1))) - 0.15f;
                 if (kind == MoundKind::DRIFT) lumps = 0.0f;
-                return crest * fall + lumps * glm::smoothstep(0.0f, 0.3f, fall) - 0.6f * t * t * t * t * t;
+                return crest * fall + lumps * glm::smoothstep(0.0f, 0.3f, fall) - (kind == MoundKind::DRIFT ? 0.35f : 0.6f) * t * t * t * t * t;
             }
         };
 
@@ -380,11 +380,13 @@ namespace merutilm::biome {
 
             // where the rings lie: up to 1 in the shares of the foot, then from there to the rim
             static constexpr std::array FINE = {0.70f, 0.95f, 1.16f, 1.38f, 1.64f, 2.0f};
+            static constexpr std::array DRIFT = {0.80f, 1.12f, 1.35f, 1.57f, 1.78f, 2.0f};
             static constexpr std::array COARSE = {0.80f, 1.12f, 1.50f, 2.0f};
             const auto kind = static_cast<MoundKind>(species.moundKind);
             const Heap heap = {kind, WIDTHS[species.moundSize] * (kind == MoundKind::DRIFT ? 1.5f : 1.0f), static_cast<uint32_t>(rng.uniform(0, 1e6f))};
-            const std::span<const float> rings = lod == 0 ? std::span<const float>(FINE) : std::span<const float>(COARSE);
-            const uint32_t sides = lod == 0 ? 20 : 13;
+            const bool drift = kind == MoundKind::DRIFT;
+            const std::span<const float> rings = lod > 0 ? std::span<const float>(COARSE) : drift ? std::span<const float>(DRIFT) : std::span<const float>(FINE);
+            const uint32_t sides = lod > 0 ? 13 : drift ? 30 : 20;
             const auto point = [&heap](const float ring, const float angle) {
                 const float radius = ring <= 1.0f ? ring : glm::mix(1.0f, heap.rim(angle), ring - 1.0f);
                 return glm::vec3(radius * std::cos(angle), heap.height(radius, angle), radius * std::sin(angle));
@@ -397,12 +399,16 @@ namespace merutilm::biome {
                 for (uint32_t k = 0; k < sides; ++k) {
                     constexpr float E = 0.04f;
 
-                    // every second ring turned by half a step: no spokes
-                    const float a = 2 * PI * static_cast<float>(k) / static_cast<float>(sides);
+                    // uneven steps: no spokes
+                    const float a = 2 * PI * (static_cast<float>(k) + rng.uniform(-0.25f, 0.25f)) / static_cast<float>(sides);
                     const glm::vec3 p = point(ring, a), further = point(std::min(ring + E, 2.0f), a) - point(ring - E, a);
                     const glm::vec3 beside = point(ring, a + E) - point(ring, a - E);
-                    const float shade = 0.85f + 0.3f * calc::gradient_noise(p * (3.0f / heap.width), heap.seed + 3) + (ring < 1.2f ? -0.12f : 0.0f);
-                    mb.vertex(p, glm::normalize(glm::cross(beside, further)), glm::vec3(kind == MoundKind::DRIFT ? 0.5f : 0.5f * shade), VegetationMaterial::BARK);
+                    const float shade = 1.0f + 0.3f * calc::gradient_noise(p * (3.0f / heap.width), heap.seed + 3) + (ring < 1.2f ? -0.06f : 0.0f);
+
+                    // toward the rim it is lit like the ground, so that no edge is seen where it goes into that
+                    const float own = glm::smoothstep(0.0f, 0.4f, p.y);
+                    const glm::vec3 n = glm::normalize(glm::mix(UP, glm::normalize(glm::cross(beside, further)), own));
+                    mb.vertex(p, n, glm::vec3(drift ? 0.5f : 0.5f * glm::mix(1.0f, shade, own)), VegetationMaterial::BARK);
                 }
             }
             for (uint32_t k = 0; k < sides; ++k) mb.triangle(middle, base + (k + 1) % sides, base + k);
