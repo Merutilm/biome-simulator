@@ -388,7 +388,9 @@ void main() {
         return;
     }
     // sub-texel jitter of the quarter-resolution sample per frame: TAA reconstructs smooth cloud edges
-    float frame = mod(floor(scene.cameraFrac.w * 60.0), 16.0);
+    // Counted, not taken from the time: at a low frame rate the time skips most of the 64 and the average keeps a grid of dots
+    float counted = frames[frameSlot].jitter.w;
+    float frame = mod(counted, 16.0);
     vec2 texel = 1.0 / vec2(textureSize(sceneDepth, 0)) * 4.0;
     vec2 centre = inUV + frames[frameSlot].jitter.xy; // the scene is jittered, the clouds are composited without it
     vec2 uv = centre + (vec2(fract(frame * 0.618034), fract(frame * 0.754878)) - 0.5) * texel;
@@ -396,7 +398,7 @@ void main() {
     // not jittered: the depth by which quarterBilateral tells the texels in front of the sky from those in front of a tree
     float depth = textureLod(sceneDepth, inUV, 0.0).r;
 
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(scene.cameraFrac.w * 60.0), 64.0),
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * counted,
                                                 vec2(0.06711056, 0.00583715))));
 
     // no surface, or one that the fog has turned into sky (applyFog)

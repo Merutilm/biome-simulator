@@ -390,7 +390,7 @@ namespace merutilm::biome {
             fd.invViewProj = glm::inverse(scene.viewProj);
             fd.prevViewProj = prevViewProj;
             fd.cameraDelta = glm::vec4(glm::vec3(delta), valid ? 1.0f : 0.0f);
-            fd.jitter = glm::vec4(jitter * 0.5f, scene.cameraFrac.w - prevSceneTime, 0.0f);
+            fd.jitter = glm::vec4(jitter * 0.5f, scene.cameraFrac.w - prevSceneTime, static_cast<float>(temporalFrame % 64));
             prevSceneTime = scene.cameraFrac.w;
             fd.camera = glm::vec4(0.0f, post.dof, post.motionBlur, post.dt);
             fd.look = glm::vec4(post.vignette, post.grain, post.grading, scene.cameraFrac.w);

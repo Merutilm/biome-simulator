@@ -11,7 +11,7 @@ struct FrameData {
     mat4 invViewProj;  // current, jittered (reconstructs camera-relative positions from depth)
     mat4 prevViewProj; // previous frame, unjittered, relative to the previous camera
     vec4 cameraDelta;  // xyz: current camera - previous camera (m), w: 1 = history valid
-    vec4 jitter;       // xy: current jitter (uv units), z: s since the last frame (scene time)
+    vec4 jitter;       // xy: current jitter (uv units), z: s since the last frame (scene time), w: number of the frame, 0 .. 63
     vec4 camera;       // x: focus distance (m, 0 = auto), y: aperture (DOF strength, 0 = off), z: motion blur, w: frame dt
     vec4 look;         // x: vignette, y: grain, z: grading (0 = off), w: time
 

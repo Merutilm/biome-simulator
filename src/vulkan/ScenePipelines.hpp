@@ -514,7 +514,7 @@ namespace merutilm::biome {
         glm::mat4 invViewProj;  // current, jittered
         glm::mat4 prevViewProj; // previous, unjittered, relative to the previous camera
         glm::vec4 cameraDelta;  // xyz: current - previous camera (m), w: history valid
-        glm::vec4 jitter;       // xy: current jitter (uv units)
+        glm::vec4 jitter;       // xy: current jitter (uv units), z: s since the last frame (scene time), w: number of the frame, 0 .. 63
         glm::vec4 camera;       // x: focus distance (0 = auto), y: aperture (0 = off), z: motion blur, w: dt
         glm::vec4 look;         // x: vignette, y: grain, z: grading, w: time
 
