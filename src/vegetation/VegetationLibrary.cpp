@@ -682,7 +682,11 @@ namespace merutilm::biome {
             for (size_t k = 0; parts != nullptr && distance < PART_SHADOW_DISTANCE + radius && k < parts->size(); ++k) {
                 const TreePart &part = (*parts)[k];
                 if (part.part != TrunkPart::STUB && part.part != TrunkPart::BRACKETS) continue;
-                const glm::mat4 tree = glm::scale(glm::rotate(glm::translate(glm::mat4(1.0f), relChunk), in.yaw, glm::vec3(0, 1, 0)), glm::vec3(in.scale));
+
+                // as the tree leans and turns: restPoint in tree_details.glsl
+                glm::mat4 leaning = glm::translate(glm::mat4(1.0f), relChunk);
+                leaning[1] = glm::vec4(sway.lean.x, 1.0f, sway.lean.y, 0.0f);
+                const glm::mat4 tree = glm::scale(glm::rotate(leaning, in.yaw + sway.twist, glm::vec3(0, 1, 0)), glm::vec3(in.scale));
                 const glm::mat4 place = glm::scale(tree * glm::rotate(glm::translate(glm::mat4(1.0f), part.local), part.angle, glm::vec3(0, 1, 0)), glm::vec3(part.size));
                 const float away = glm::length(glm::vec3(place[3]) + glm::vec3(chunkOrigin - camera));
                 // as it is drawn: rays from its surface would start inside of a coarser one

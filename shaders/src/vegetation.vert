@@ -106,8 +106,8 @@ void main() {
         outRestPos = rest;
     }
 
-    // the instance of the TLAS leans and turns with the wind: the rays start from there
-    if (inst.twist != 0.0) {
+    // the instance of the TLAS leans and turns with the wind: the rays start from there. What lies has its curvature in these numbers
+    if (kind == KIND_PLANT && inst.twist != 0.0) {
         vec3 local = v.position * inst.params.x;
         outRestPos = inst.positionYaw.xyz - scene.cameraFrac.xyz + yawRotation(inst.positionYaw.w + inst.twist) * local + vec3(inst.lean.x, 0.0, inst.lean.y) * local.y;
     }
