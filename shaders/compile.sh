@@ -20,4 +20,9 @@ glslangValidator --target-env vulkan1.2 -Iinclude -DFAR_PLANTS -o "$out/far_plan
 
 # the grass shares the shading of the plants (GRASS_PASS)
 glslangValidator --target-env vulkan1.2 -Iinclude -DGRASS_PASS -o "$out/grass.frag.spv" src/vegetation.frag > /dev/null || fail=1
+
+# the driver takes 50 s for it, 20 s when its functions are inlined already; the others gain nothing (measured)
+if command -v spirv-opt > /dev/null; then
+    spirv-opt -O "$out/grass_generate.comp.spv" -o "$out/grass_generate.comp.spv" || fail=1
+fi
 exit $fail
