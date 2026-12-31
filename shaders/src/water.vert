@@ -64,8 +64,11 @@ ivec2 quadFromOutside(int k) {
 
 void main() {
     const ivec2 CORNERS[6] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
-    ivec2 cell = GRID_QUADS / 2 + quadFromOutside(gl_VertexIndex / 6) + CORNERS[gl_VertexIndex % 6];
     bool swamp = (gl_InstanceIndex & 1) == 1;
+
+    // inland water is nearly flat and hides little of itself; row after row it is drawn faster
+    int quad = gl_VertexIndex / 6;
+    ivec2 cell = (swamp ? ivec2(quad % GRID_QUADS, quad / GRID_QUADS) : GRID_QUADS / 2 + quadFromOutside(quad)) + CORNERS[gl_VertexIndex % 6];
     outFalls = fallingHeader(gl_InstanceIndex >> 1);
     outLift = 0.0;
     float radius = swamp ? SWAMP_RADIUS : detailReach(scene) * 1.55;
