@@ -136,7 +136,8 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/vegetation/TrunkParts.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/TwigMesh.cpp
 
-        # [water]
+        ${CMAKE_SOURCE_DIR}/src/vegetation/WaterStonePlacement.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/WaterWeed.cpp
 
         # [life]
 

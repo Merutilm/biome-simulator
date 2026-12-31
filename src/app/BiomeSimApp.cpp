@@ -619,6 +619,7 @@ namespace merutilm::biome {
         const auto p = glm::vec3(camera.position);
         const calc::TerrainColumn column = calc::terrain_column({p.x, p.z}, seed);
         surfaceHeight = calc::surface_height(column, seed);
+        waterLevel = calc::water_level(column, surfaceHeight, seed);
 
         // deep in a pit it is as dark as in a cave, although nothing but air is above
         const float dark = column.cliff.rise > 0.0f ? surfaceHeight : column.height - calc::SURFACE_SEARCH;
@@ -679,7 +680,7 @@ namespace merutilm::biome {
         const bool walking = settings.controls.walk && !airborne;
         const std::optional<Footsteps::Step> step = footsteps.update(sole, camera.yaw, walking, gait.interval, dt);
 
-        // [water] rings of the walker
+        updateRipples(sole, step, dt);
 
         if (!step || (cameraFlags & CAMERA_IN_WATER)) return;
         const bool underground = cameraDepth > 3.0;
@@ -695,6 +696,29 @@ namespace merutilm::biome {
         // above a cave grows the grass of the hill
         if (!underground) grass->getTrodden().walk({step->at.x, step->at.z}, step->yaw, step->strength, sceneTime);
 
+    }
+
+    void BiomeSimApp::updateRipples(const glm::dvec3 &sole, const std::optional<Footsteps::Step> &step, const float dt) {
+        const auto below = [this](const double height) { return static_cast<float>(waterLevel - height); };
+        const float head = below(camera.position.y), feet = settings.controls.walk ? below(sole.y) : head, before = submerged;
+        submerged = head;
+
+        // on dry ground, high above the water or deep below it
+        if (feet < -0.05f || head > 1.5f || waterLevel == calc::NO_WATER || cameraDepth > 3.0) return;
+        const glm::dvec2 at = {camera.position.x, camera.position.z};
+        const float speed = std::min(cameraSpeed, 6.0f);
+        const bool crossed = before > -100.0f && (before < 0.0f) != (head < 0.0f);
+        if (!step && !crossed && speed < 0.2f) return;
+        if (calc::freezes(waterLevel, climate::sample({camera.position.x, camera.position.z}, waterLevel, 1.0f, streamer->getSeed()).temperature)) return;
+        NearWater &water = renderer->getNearWater();
+
+        // legs that push the water in front of them
+        if (step) water.touch({step->at.x, step->at.z}, 0.14f, 0.2f + 0.45f * step->strength);
+        if (settings.controls.walk && !airborne && head < 0.0f && feet > 0.15f) water.push(at, 0.17f, 4.2f * std::sqrt(speed) * dt);
+
+        // a swimmer: the body itself, and the moment in which the head comes up or goes under
+        if (head > 0.0f && head < 1.0f) water.push(at, 0.40f, 4.0f * (1.0f - head) * std::sqrt(speed) * dt);
+        if (crossed) water.touch(at, 0.5f, 1.2f * std::min(std::abs(head - before) / std::max(dt, 1e-3f), 8.0f) / 8.0f);
     }
 
     void BiomeSimApp::applySway(const float dt) {
@@ -731,7 +755,7 @@ namespace merutilm::biome {
                 // the grass lies as far as it is seen to, and a little beyond for whoever comes nearer
                 if (away < 60.0) grass->getTrodden().press(Tread::ofAnimal(step.at, step.yaw, printSize(step), step.force, sceneTime));
 
-                // [water] rings of animals
+                if (away < 15.0) renderer->getNearWater().touch(step.at, 0.13f * std::sqrt(step.scale), 0.12f + 0.25f * step.force);
 
             }
         }

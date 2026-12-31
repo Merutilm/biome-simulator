@@ -17,6 +17,7 @@
 #include "SoundDirector.hpp"
 #include "WalkMotion.hpp"
 #include "WeatherCycle.hpp"
+#include "../terrain/Puddles.hpp"
 #include "../terrain/RegionSearch.hpp"
 #include "../wildlife/Wildlife.hpp"
 #include "../terrain/SeaWaves.hpp"
@@ -99,6 +100,10 @@ namespace merutilm::biome {
         double smoothedFrameMs = 0;
         // where the camera is (CPU density at the camera, refreshed every frame)
         float surfaceHeight = 0;     // topmost surface in the camera's column
+
+        // m, the water in the camera's column (calc::water_level), and the camera below it in the last frame
+        float waterLevel = calc::NO_WATER;
+        float submerged = calc::NO_WATER;
         double cameraDepth = 0;      // surfaceHeight - camera y: > 0 underground, < 0 above / in water
         uint32_t cameraFlags = 0;    // CAMERA_IN_ROCK | CAMERA_IN_WATER (ScenePipelines.hpp)
         float mistLevel = 0;         // height of the mist in the valleys of a plateau (m), 0: none
@@ -204,6 +209,9 @@ namespace merutilm::biome {
 
         /** Lets the walker step on, with a print in the ground for each step. */
         void updateFootsteps(float dt);
+
+        /** Rings and wakes on the water that the camera wades or swims through. sole: under the feet of the walker, step: of this frame */
+        void updateRipples(const glm::dvec3 &sole, const std::optional<Footsteps::Step> &step, float dt);
 
         /** The animals, or none of them when the options hide them. */
         [[nodiscard]] const Wildlife &visibleWildlife() const;

@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <vulkan-helper/engine/img/StorageImage.hpp>
+#include "render/NearWater.hpp"
 #include "render/SurfaceCache.hpp"
 #include "render/VolcanicSmoke.hpp"
 
@@ -79,6 +80,41 @@ namespace merutilm::biome {
         scene.viewProj[0].x = static_cast<float>(first); // the matrix is not used by the pass
         scenePush->getHostObject().set<ScenePush>(PUSH_SCENE, scene);
         setGroupCount({SurfaceCache::SIZE / 8, static_cast<uint32_t>(count) / 8, SurfaceCache::SHADOW_LAYERS});
+    }
+
+    // ---------------- traces of the water ----------------
+
+    void CPCNearWater::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<ScenePush>(PUSH_SCENE);
+        scenePush = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_COMPUTE_BIT, std::move(host));
+        manager.appendPushConstantManager(scenePush.get());
+    }
+
+    void CPCNearWater::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        const NearWater &water = NearWater::get();
+        vkh::DescriptorManager manager;
+        SurfaceCache::get().appendInputs(manager, 0, VK_SHADER_STAGE_COMPUTE_BIT);
+        manager.appendStorageImage(3, VK_SHADER_STAGE_COMPUTE_BIT, storageImage(wc.core, water.getImage()));
+        manager.appendExternSSBO(4, VK_SHADER_STAGE_COMPUTE_BIT, std::make_unique<vkh::ExternShaderStorage>(water.getSources()));
+        appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
+    }
+
+    void CPCNearWater::bindImages() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_INPUTS);
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void CPCNearWater::setPart(ScenePush scene, const Part &part) {
+        // the matrix is not used by the pass
+        scene.viewProj[0] = {part.sand ? 1.0f : 0.0f, static_cast<float>(part.layer), part.dt, part.sea};
+        scene.viewProj[1] = {static_cast<float>(part.firstRow), static_cast<float>(part.firstSource), static_cast<float>(part.touches),
+                             static_cast<float>(part.stones)};
+        scene.viewProj[2].x = part.forget ? 1.0f : 0.0f;
+        scenePush->getHostObject().set<ScenePush>(PUSH_SCENE, scene);
+        setGroupCount({NearWater::SIZE / 8, part.rows / 8, 1});
     }
 
     // ---------------- world map ----------------

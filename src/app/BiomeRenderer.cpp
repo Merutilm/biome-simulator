@@ -52,6 +52,7 @@ namespace merutilm::biome {
         materials = std::make_unique<MaterialTextures>(engine, wc);
         giVolume = std::make_unique<GiVolume>(engine, wc);
         surfaceCache = std::make_unique<SurfaceCache>(engine);
+        nearWater = std::make_unique<NearWater>(engine);
         fallingWater = std::make_unique<FallingWater>(engine);
         volcanicSmoke = std::make_unique<VolcanicSmoke>(engine);
         footprints = std::make_unique<Footprints>(engine);
@@ -121,6 +122,8 @@ namespace merutilm::biome {
         surfaceFill->bindImages(waterNet->getBuffer());
         cloudShadow = vkh::ComputePipelineConfigurator::createComputePipeline<CPCCloudShadow>(computeConfigurators, engine, wc);
         cloudShadow->bindImages();
+        nearWaterPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCNearWater>(computeConfigurators, engine, wc);
+        nearWaterPass->bindImages();
         worldMapPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCWorldMap>(computeConfigurators, engine, wc);
         worldMapPass->bindImage(worldMap->getImage(), worldMap->getWaterNet());
         caveMapPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCCaveMap>(computeConfigurators, engine, wc);
@@ -149,6 +152,7 @@ namespace merutilm::biome {
         worldMap.reset();
         waterNet.reset();
         surfaceCache.reset();
+        nearWater.reset();
         giVolume.reset();
         materials.reset();
     }
@@ -435,6 +439,7 @@ namespace merutilm::biome {
         fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea, snow);
         volcanicSmoke->update(seedOf(scene), {cameraPosition.x, cameraPosition.z});
         surfaceCache->cmdUpdate(cbh, frameIndex, scene, *surfaceFill, *cloudShadow);
+        nearWater->cmdUpdate(cbh, frameIndex, scene, sea, *nearWaterPass);
         timestamps->cmdWrite(cbh, frameIndex, TS_PRE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         if (streamer != nullptr && giPass->isBound() && (static_cast<uint32_t>(scene.params.z) & RENDER_NO_GI) == 0) {
             const uint32_t probes = giVolume->cmdBeginFrame(cbh, glm::ivec3(scene.cameraChunk), glm::vec3(scene.cameraFrac),

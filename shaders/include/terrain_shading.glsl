@@ -28,6 +28,7 @@
 #include "underwater.glsl"
 #include "rain.glsl"
 #include "glints.glsl"
+#include "near_water.glsl"
 
 int biomeGroundLayer(uint biome) {
     switch (biome) {
@@ -450,8 +451,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         roughness = mix(roughness, max(roughness, 0.85), bog * (1.0 - stays));
         bog *= stays;
     }
-    float film = 1.0 - smoothstep(0.3, 1.5, p.y - SEA_LEVEL);
-    float wet = max(bog, film);
+    vec2 shore = shoreDampness(p.y - SEA_LEVEL, chunkPos, relDistance);
+    float film = shore.y;
+    float wet = max(bog, 1.3 * shore.x);
     if (bog > 0.0) film = max(film, bog * swampFilm(p, geomN.y));
     if (inland.kind != WATER_NONE) {
         // river / lake banks. The slope below a waterfall lies under the level of the river above it, too, but is dry
@@ -500,7 +502,8 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         float deep = 0.10 * snowCover * (1.0 - 0.9 * ice) * (1.0 - rockW) + soil * (0.030 * sand + 0.022 * mud);
         if (deep > 0.004) {
             // the sea washes them away, snow and rain fill them
-            float washed = 1.0 - smoothstep(0.5, 1.1, p.y - SEA_LEVEL);
+            float reached = shoreReach(stormLevel(scene));
+            float washed = 1.0 - smoothstep(reached, reached + 0.4, p.y - SEA_LEVEL);
             float life = mix(mix(snowCover > 0.5 ? 1500.0 : 600.0, 240.0, stormLevel(scene)), 9.0, washed);
             Pressed pressed = footprintAt(scene.cameraChunk.xz * int(CHUNK_SIZE0), chunkPos.xz, snowCover > 0.5 ? 0.016 : mix(0.010, 0.020, sand),
                                           life, deep, KEY_DIR, t);
@@ -549,7 +552,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // light absorbed on the way down through it; caves are sealed from the water
     vec3 waterAbsorb = mix(waterAbsorption(waterLevel - p.y), vec3(1.0), underground);
     if (textured && visibility * ndl > 0.0 && underground <= 0.0) {
-        if (p.y < waterLevel) visibility *= caustics(p, waterLevel, sunDir, t, relDistance);
+        if (p.y < waterLevel) visibility *= caustics(p, waterLevel, sunDir, t, relDistance) * rippleLight(chunkPos, waterLevel - p.y, sunDir, relDistance);
     }
     vec3 surfaceAmbient = ambientIrradiance(inRelPos, n, geomN, underground) * waterAbsorb;
     // the mantle lava sea lights the cavern ceiling from below
@@ -561,7 +564,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float open = (cameraFlags(scene) & RENDER_NO_SHADOWS) != 0u ? 1.0 - underground : 1.0;
     vec3 sunLight = KEY_COLOR * waterAbsorb * visibility * open;
     vec3 v = -relPos / max(relDistance, 1e-3);
-    float f0 = snowCover > 0.5 ? 0.02 : 0.04;
+
+    // between water and stone hardly any light is thrown back
+    float f0 = mix(snowCover > 0.5 ? 0.02 : 0.04, 0.004, smoothstep(0.0, 0.2, waterLevel - p.y) * (1.0 - underground));
     vec3 color = albedo * (sunLight * roughDiffuse(n, v, sunDir) * facing + ambient) + e;
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) return vec3(0.5) * ambient; // indirect light only
     color += sunLight * ggxSpecular(n, v, sunDir, roughness, vec3(f0), grazingReflectance(roughness)) * facing;

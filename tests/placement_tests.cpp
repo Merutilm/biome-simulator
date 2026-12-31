@@ -1513,7 +1513,7 @@ namespace {
 
 #include "trees_tests.hpp"
 
-// [water] #include "water_tests.hpp"
+#include "water_tests.hpp"
 
 // [life] #include "life_tests.hpp"
 
@@ -1529,7 +1529,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   testLeafTwigs, testNearCards, testTreeParts, testBrokenLimbs, testPoolSize,
 
-                                  // [water]
+                                  testWaterStones, testWaterLevel, testWaterWeed, testRippleWaves,
 
                                   // [life]
 

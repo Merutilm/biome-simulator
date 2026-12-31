@@ -24,6 +24,7 @@ layout (set = 0, binding = 3) uniform accelerationStructureEXT tlas;
 #define MAT_BINDING 4
 #define GI_BINDING 6
 #define SURFACE_BINDING 7
+#define NEAR_WATER_BINDING 11
 
 #include "terrain_shading.glsl"
 #include "water_waves.glsl"
@@ -226,6 +227,14 @@ void main() {
         n = normalize(n - vec3(ripples.x, 0.0, ripples.y));
     }
 
+    // rings, wakes and the water around the stones
+    float away = length(inRelPos), splashed = 0.0;
+    if (away < RIPPLE_REACH) {
+        vec3 near = nearRipple(inRelPos + scene.cameraFrac.xyz, away);
+        n = normalize(n - vec3(near.x, 0.0, near.y));
+        splashed = near.z;
+    }
+
     vec3 v = normalize(-inRelPos);
     float cosTheta = max(dot(n, v), 0.0);
     float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0);
@@ -309,7 +318,7 @@ void main() {
         float crest = smoothstep(0.2, 0.95, inLift / 7.0 + 0.8 * patches);
         white = max(white, sea * max(0.95 * crest * smoothstep(-0.2, 0.7, 0.5 * torn + streaks + 0.7 * crest), 0.3 * smoothstep(0.15, 0.7, streaks + 0.35 * patches + 0.25 * torn - 0.1)));
     }
-    if (white > 0.0 || shore.foam > 0.0 || wall > 0.0) {
+    if (white > 0.0 || shore.foam > 0.0 || wall > 0.0 || splashed > 0.02) {
         // the white of the breaking waves and of the backwash, torn into laces
         float broad = flowing ? flowValue(p.xz, 0.45, t * 0.10, phase, 80u) : gradientNoise(vec3(p.xz * 0.45, t * 0.10), 80u);
         vec2 bent = p.xz + 0.9 * broad;
@@ -333,6 +342,14 @@ void main() {
         // foam floats in flakes with water between them; far away only their mean is left
         float flakes = lace + (length(inRelPos) < 60.0 ? 0.35 * gradientNoise(vec3(bent * 5.0, t * 0.3), 114u) : 0.0);
         foam = max(foam, mix(smoothstep(0.0, 0.45, white - 0.5 + 0.65 * flakes), 0.75 * white, smoothstep(120.0, 400.0, length(inRelPos))));
+
+        // near the eye the foam of streams and around stones and legs is made of bubbles with the water between them
+        if (away < 14.0 && (splashed > 0.02 || inland && foam > 0.02)) {
+            float bubbles = flowing ? flowValue(bent, 6.0, t * 0.5, phase, 221u) + 0.6 * flowValue(bent, 15.0, t * 0.7, phase, 222u)
+                                    : gradientNoise(vec3(bent * 6.0, t * 0.5), 221u) + 0.6 * gradientNoise(vec3(bent * 15.0, t * 0.7), 222u);
+            foam *= mix(1.0, smoothstep(-0.45, 0.25, bubbles + 0.5 * foam - 0.35), 1.0 - smoothstep(6.0, 14.0, away));
+            foam = max(foam, 0.7 * smoothstep(0.0, 0.55, splashed - 0.62 + 0.9 * bubbles));
+        }
         color = mix(color, vec3(0.85, 0.88, 0.9) * foamLight, foam * 0.9);
         alpha = mix(alpha, 1.0, foam);
     }

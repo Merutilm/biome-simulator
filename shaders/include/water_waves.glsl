@@ -89,10 +89,11 @@ float shorePhase(vec2 xz, float depth, float t) {
 /** SHORE_DEPTH for a sea of the state 0 .. 1 (WeatherCycle). */
 float shoreDepth(float sea) { return SHORE_DEPTH + 9.0 * sea; }
 
-/** m from trough to crest before the wave breaks: sets of higher and lower ones. */
-float shoreSwell(vec2 xz, float t, float sea) {
-    return (0.85 + 0.75 * gradientNoise(vec3(xz / 160.0, t / 23.0), 92u)) * (1.0 + 5.0 * sea);
-}
+/** How high the waves of the moment are at a place, about 0.3 .. 1.4: sets of higher and lower ones. */
+float shoreSet(vec2 xz, float t) { return 0.85 + 0.75 * gradientNoise(vec3(xz / 160.0, t / 23.0), 92u); }
+
+/** m from trough to crest before the wave breaks. */
+float shoreSwell(vec2 xz, float t, float sea) { return shoreSet(xz, t) * (1.0 + 5.0 * sea); }
 
 /**
  * Waves that rise on the shallow ground, break where they are higher than 0.8 of the depth and run up the beach. A
@@ -100,10 +101,11 @@ float shoreSwell(vec2 xz, float t, float sea) {
  */
 ShoreWave shoreWave(vec2 xz, float depth, float t, float sea) {
     float psi = shorePhase(xz, depth, t);
-    float swell = shoreSwell(xz, t, sea) * (1.0 - smoothstep(2.5 + 6.0 * sea, shoreDepth(sea), depth));
+    float set = shoreSet(xz, t);
+    float swell = set * (1.0 + 5.0 * sea) * (1.0 - smoothstep(2.5 + 6.0 * sea, shoreDepth(sea), depth));
 
-    // m above the still water that the waves reach on the beach
-    float runUp = 0.4 + 1.4 * sea;
+    // m above the still water that the waves reach on the beach: the high ones of a set wet sand that the next ones leave to dry
+    float runUp = (0.4 + 1.4 * sea) * (0.35 + 0.8 * set);
     float highest = depth > 0.0 ? 0.8 * depth + runUp : runUp * max(1.0 + depth / (1.4 * runUp), 0.0);
     float breaking = smoothstep(0.6, 1.0, swell / max(highest, 0.05));
     float front = mix(0.40, 0.11 + 0.10 * sea, breaking);

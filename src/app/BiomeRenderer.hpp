@@ -23,6 +23,7 @@
 #include "../render/Footprints.hpp"
 #include "../render/VolcanicSmoke.hpp"
 #include "../render/SurfaceCache.hpp"
+#include "../render/NearWater.hpp"
 #include "../render/WorldMap.hpp"
 #include "../render/DlssUpscaler.hpp"
 
@@ -124,6 +125,7 @@ namespace merutilm::biome {
         std::unique_ptr<MaterialTextures> materials = nullptr; // before the pipelines (their descriptors sample it)
         std::unique_ptr<GiVolume> giVolume = nullptr;
         std::unique_ptr<SurfaceCache> surfaceCache = nullptr;
+        std::unique_ptr<NearWater> nearWater = nullptr;
         std::unique_ptr<FallingWater> fallingWater = nullptr;
         SnowFalls snowFalls = {};
         std::unique_ptr<VolcanicSmoke> volcanicSmoke = nullptr;
@@ -139,6 +141,7 @@ namespace merutilm::biome {
         glm::vec4 lightningForm = {};
         CPCSurfaceFill *surfaceFill = nullptr;
         CPCCloudShadow *cloudShadow = nullptr;
+        CPCNearWater *nearWaterPass = nullptr;
         std::unique_ptr<WorldMap> worldMap = nullptr;
         CPCWorldMap *worldMapPass = nullptr;
         CPCCaveMap *caveMapPass = nullptr;
@@ -193,6 +196,8 @@ namespace merutilm::biome {
         }
 
         void setSea(const float state) { sea = state; }
+
+        [[nodiscard]] NearWater &getNearWater() const { return *nearWater; }
 
         /** The bolt of the moment. foot: relative to the camera (m); light: Lightning::brightness; dice, bolt, clouds: of Lightning::Strike. */
         void setLightning(const glm::vec3 foot, const float light, const uint32_t dice, const bool bolt, const float clouds) {

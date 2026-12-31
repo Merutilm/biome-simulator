@@ -15,6 +15,7 @@
 
 // Instance 1: precipitation (rain streaks / snow flakes) in a box around the camera while it rains or snows there
 // (clouds.glsl precipitation, blizzard), hidden under cover (one upward TLAS ray: canopies, overhangs, caves).
+// Instance 2: the drops that fall from wet crowns and from under wet stones, the longer after the rain the fewer.
 
 #include "terrain_common.glsl"
 #include "scene_common.glsl"
@@ -163,6 +164,73 @@ void precipitationParticle(uint id, vec2 corner) {
         outColor *= mix(0.8, 3.0, g.z * g.z) * exp(min(density * (d + behind), BLIZZARD_MAX_DEPTH) - min(density * d, BLIZZARD_MAX_DEPTH));
     }
     gl_Position = place;
+}
+
+const int DRIPS_PER_SIDE = 32; // GPCParticles::DRIPS
+const float DRIP_CELL = 0.5;
+
+/** m that a drop has fallen after a time (s): the air soon holds it. */
+float dropFall(float age) { return age < 0.7 ? 4.9 * age * age : 2.4 + 6.9 * (age - 0.7); }
+
+void drip(uint id, vec2 corner) {
+    if ((cameraFlags(scene) & (CAMERA_IN_ROCK | CAMERA_IN_WATER)) != 0u || scene.params.y > 3.0) return;
+    vec3 cam = cameraWorld(scene);
+    vec2 rain = rainAt(cam.xz);
+    if (rain.x < 0.3) return;
+    float t = scene.cameraFrac.w;
+
+    // places fixed in the world
+    ivec2 cell = ivec2(floor(scene.cameraFrac.xz / DRIP_CELL)) - DRIPS_PER_SIDE / 2 + ivec2(int(id) % DRIPS_PER_SIDE, int(id) / DRIPS_PER_SIDE);
+    ivec2 place = cell + scene.cameraChunk.xz * 128;
+    uint own = hashU(uint(place.x) * 73856093u ^ hashU(uint(place.y) * 19349663u));
+    vec3 h = hash3(own);
+    vec2 across = (vec2(cell) + 0.1 + 0.8 * h.xy) * DRIP_CELL - scene.cameraFrac.xz;
+    float d = length(across), fade = (1.0 - smoothstep(6.0, 8.0, d)) * smoothstep(0.5, 1.6, d);
+    if (fade <= 0.0) return;
+
+    // ever fewer drops fall while the leaves dry; in the rain itself one hardly tells them from it
+    float period = 1.6 + 2.6 * h.z, clock = t / period + h.x;
+    vec3 g = hash3(own ^ uint(int(floor(clock)) & 65535) * 0x9E3779B9u);
+    if (g.x > smoothstep(0.3, 0.85, rain.x) * (rain.y > 0.5 ? 0.33 : 1.0)) return;
+    float age = fract(clock) * period;
+    const float LONGEST = 1.9;
+    if (age > LONGEST || surfaceAt(cam.xz).temperature - 0.0065 * max(cam.y, 0.0) < 0.5) return;
+
+    // what is wet up there: the crown of a tree, the lower side of a stone. Not the ground of a slope
+    vec3 from = vec3(across.x, 0.35, across.y);
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, from + scene.cameraFrac.xyz, 0.0, vec3(0.0, 1.0, 0.0), 9.0);
+    while (rayQueryProceedEXT(query)) {
+    }
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ||
+        uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)) < VEGETATION_INSTANCE_BIT) return;
+    float top = from.y + rayQueryGetIntersectionTEXT(query, true) - 0.03;
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, vec3(from.x, top, from.z) + scene.cameraFrac.xyz, 0.0, vec3(0.0, -1.0, 0.0), 14.0);
+    while (rayQueryProceedEXT(query)) {
+    }
+    float deep = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 14.0 : rayQueryGetIntersectionTEXT(query, true);
+    float way = dropFall(age);
+    vec3 light = SKY_AMBIENT + KEY_COLOR * 0.25;
+    if (way > deep) {
+        // it bursts
+        float gone = age - (deep < 2.4 ? sqrt(deep / 4.9) : 0.7 + (deep - 2.4) / 6.9);
+        if (gone > 0.11 || deep >= 14.0) return;
+        vec3 rel = vec3(from.x, top - deep + 0.012, from.z);
+        vec4 clip = scene.viewProj * vec4(rel, 1.0);
+        if (clip.w <= 0.1) return;
+        float size = mix(0.006, 0.025, gone / 0.11) * abs(scene.viewProj[1][1]) / clip.w, seen = min(size / MIN_NDC, 1.0);
+        outColor = light * 0.20 * fade * (1.0 - gone / 0.11) * seen;
+        size = max(size, MIN_NDC);
+        gl_Position = clip + vec4(corner.x * size * abs(scene.viewProj[0][0] / scene.viewProj[1][1]), corner.y * 0.6 * size, 0.0, 0.0) * clip.w;
+        return;
+    }
+    float speed = min(9.8 * age, 6.9), coverage;
+    vec3 rel = vec3(from.x, top - way, from.z);
+    vec4 at = streakCorner(rel, rel + vec3(0.0, max(speed * 0.012, 0.008), 0.0), 0.002, MIN_NDC, corner, coverage);
+    if (at.w <= 0.0) return;
+    outCorner = vec2(corner.x, 0.0);
+    outColor = light * 0.25 * fade * (0.7 + 0.6 * g.y) * max(coverage, 0.55);
+    gl_Position = at;
 }
 
 /** Round spot at rel. radius: in m; a spot smaller than a pixel is drawn larger and dimmer. */
@@ -339,6 +407,11 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // culled unless lit
     if (gl_InstanceIndex == 1) {
         precipitationParticle(id, corner);
+        return;
+    }
+
+    if (gl_InstanceIndex == 2) {
+        drip(id, corner);
         return;
     }
 

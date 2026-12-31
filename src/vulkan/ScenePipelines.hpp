@@ -670,6 +670,9 @@ namespace merutilm::biome {
         static constexpr uint32_t SET_PARTICLES = 0;
         static constexpr uint32_t PARTICLES = 6144; // particles.vert
         static constexpr uint32_t PRECIP_PARTICLES = 12288; // particles.vert
+
+        // places around the camera from which water may drip
+        static constexpr uint32_t DRIPS = 32 * 32;
         bool enabled = true;
 
         explicit GPCParticles(vkh::Engine &engine, vkh::WindowContext &wc) :
@@ -794,6 +797,9 @@ namespace merutilm::biome {
     class GPCFallingLeaves final : public GPCParticles {
     public:
         static constexpr uint32_t LEAVES = 3072;
+
+        // 64 rafts of at most 8
+        static constexpr uint32_t FLOATING = 512;
 
         explicit GPCFallingLeaves(vkh::Engine &engine, vkh::WindowContext &wc) :
             GPCParticles(engine, wc, "falling_leaves.vert", "falling_leaves.frag") {}

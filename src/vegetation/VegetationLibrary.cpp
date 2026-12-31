@@ -22,6 +22,7 @@
 #include "CavePlacement.hpp"
 #include "PlantPlacement.hpp"
 #include "RuinPlacement.hpp"
+#include "WaterStonePlacement.hpp"
 
 namespace merutilm::biome {
 
@@ -159,7 +160,9 @@ namespace merutilm::biome {
             plants.insert(plants.end(), ruins.begin(), ruins.end());
         }
 
-        // [water] stones in the water: SHRUBS
+        if (layer == Layer::SHRUBS) {
+            for (const WaterStone &stone: placeWaterStones(seed, {key.x, key.z})) plants.push_back(stone.plant);
+        }
 
         // [life] burrows: SHRUBS
 

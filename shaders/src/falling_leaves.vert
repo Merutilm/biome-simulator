@@ -9,6 +9,7 @@
 // box around the camera like the motes of particles.vert, but opaque. Each one tumbles, swings and drifts with the gusts.
 // A gale tears green leaves and twigs from the trees of all the other forests, too, and drives them along.
 // One is there only if the way it has come leads back to a tree: none above the crowns or in the open.
+// Instance 1: those that lie on the rivers and lakes below the trees, alone or in rafts, and drift with the water.
 
 #include "scene_common.glsl"
 #include "density.glsl"
@@ -47,6 +48,74 @@ float share(BiomeSample s, uint biome) {
     return s.primary == biome ? 1.0 - s.blend : s.secondary == biome ? s.blend : 0.0;
 }
 
+const uint RAFTS = 64u; // GPCFallingLeaves::FLOATING / LEAVES_PER_RAFT
+const uint LEAVES_PER_RAFT = 8u;
+const int RAFTS_PER_SIDE = 8;
+const float RAFT_CELL = 3.0;
+
+void floatingLeaf(uint id, vec2 corner) {
+    if ((cameraFlags(scene) & (CAMERA_IN_ROCK | CAMERA_IN_WATER)) != 0u || scene.params.y > 4.0) return;
+    float t = scene.cameraFrac.w;
+
+    // cells fixed in the world, numbered from the chunk 0
+    uint raft = id / LEAVES_PER_RAFT, number = id % LEAVES_PER_RAFT;
+    vec2 origin = mod(vec2(scene.cameraChunk.xz), 48.0) * 64.0;
+    ivec2 cell = ivec2(floor((origin + scene.cameraFrac.xz) / RAFT_CELL)) - RAFTS_PER_SIDE / 2 + ivec2(raft % uint(RAFTS_PER_SIDE), raft / uint(RAFTS_PER_SIDE));
+    uint own = hashU(uint(cell.x & 1023) * 73856093u ^ hashU(uint(cell.y & 1023) * 19349663u ^ worldSeed(scene)));
+
+    // every raft goes a part of the way, then another one takes its place
+    const float STAY = 16.0;
+    float clock = t / STAY + float(own & 1023u) / 1024.0, age = (fract(clock) - 0.5) * STAY;
+    vec3 r = hash3(own ^ uint(int(floor(clock)) & 4095) * 0x9E3779B9u);
+    vec3 l = hash3(own ^ (number + 1u) * 0x85EBCA6Bu ^ uint(int(floor(clock)) & 4095) * 0x5bd1e995u);
+    uint members = r.z < 0.4 ? 3u + uint(r.z * 14.9) : r.z < 0.75 ? 1u : 0u;
+    if (number >= members) return;
+    vec2 home = (vec2(cell) + 0.15 + 0.7 * r.xy) * RAFT_CELL - origin;
+    vec3 cam = cameraWorld(scene);
+    vec2 world = home + vec2(scene.cameraChunk.xz) * 64.0;
+    SurfaceSample column = surfaceAt(world);
+    InlandWater water = column.water;
+    if ((water.kind != WATER_RIVER && water.kind != WATER_LAKE) || water.weight < 0.6 || column.temperature - 0.0065 * max(water.level, 0.0) < 0.5) return;
+    vec2 flow = flowAt(world);
+
+    // rapids swallow them, and far from the shore there are none
+    if (length(flow) > 0.8 || water.level - column.height > 1.6) return;
+    BiomeSample bs = biomeSample(column.height, 1.0, column.temperature, column.humidity, column.zone, water);
+    if (bs.primary == BIOME_HOT_SPRINGS || r.x > 2.2 * mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend)) return;
+
+    // the still water of a lake: the wind pushes them a little
+    vec2 at = home + (flow + 0.012 * WIND_DIRECTION) * age;
+    float angle = 6.2831853 * l.x, turn = 6.2831853 * l.y + age * mix(-0.10, 0.10, l.z);
+    if (number > 0u) at += vec2(cos(angle), sin(angle)) * (0.05 + 0.055 * float(number));
+    at += 0.02 * vec2(sin(0.7 * t + angle), cos(0.6 * t + 3.0 * angle));
+    vec3 rel = vec3(at.x - scene.cameraFrac.x, water.level + 0.008 + 0.0015 * float(number) - cam.y, at.y - scene.cameraFrac.z);
+    float d = length(rel), rim = 0.5 * float(RAFTS_PER_SIDE - 1) * RAFT_CELL;
+    float there = smoothstep(rim, 0.8 * rim, d) * smoothstep(0.3, 0.6, d) * smoothstep(0.5 * STAY, 0.44 * STAY, abs(age));
+    bool petal = l.z < share(bs, BIOME_CHERRY);
+    bool red = !petal && l.z < share(bs, BIOME_AUTUMN) + share(bs, BIOME_GINKGO);
+    float size = (petal ? mix(0.010, 0.016, l.y) : mix(0.022, 0.042, l.y)) * there;
+    vec4 centre = scene.viewProj * vec4(rel, 1.0);
+    if (size <= 0.0 || centre.w <= 0.1) return;
+    size = max(size, 1.2 / 1440.0 * centre.w / abs(scene.viewProj[1][1]) * 2.0 * there);
+
+    // flat on the water, one edge a little up
+    vec3 side = normalize(vec3(cos(turn), 0.10 * (l.x - 0.5), sin(turn))), along = normalize(vec3(-sin(turn), 0.16 * l.z, cos(turn)));
+    vec3 n = cross(along, side);
+    if (n.y < 0.0) n = -n;
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, rel + scene.cameraFrac.xyz + vec3(0.0, 0.02, 0.0), 0.0, KEY_DIR, 40000.0);
+    while (rayQueryProceedEXT(query)) {
+    }
+    float lit = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+
+    // soaked: darker than those in the air; elsewhere what fell long ago
+    vec3 albedo = petal ? mix(vec3(0.72, 0.44, 0.50), vec3(0.78, 0.62, 0.64), l.x)
+                  : red ? (l.x < 0.4 ? vec3(0.36, 0.06, 0.02) : l.x < 0.75 ? vec3(0.42, 0.17, 0.04) : vec3(0.44, 0.34, 0.06))
+                        : (l.x < 0.45 ? vec3(0.20, 0.13, 0.06) : l.x < 0.8 ? vec3(0.27, 0.23, 0.07) : vec3(0.12, 0.17, 0.05));
+    outColor = albedo * (KEY_COLOR * lit * max(dot(n, KEY_DIR), 0.0) / PI + SKY_AMBIENT * 0.6);
+    gl_Position = scene.viewProj * vec4(rel + (side * corner.x * 0.72 + along * corner.y) * size, 1.0);
+}
+
 void main() {
     const vec2 CORNERS[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
     uint id = uint(gl_VertexIndex) / 6u;
@@ -54,6 +123,10 @@ void main() {
     outCorner = corner;
     outColor = vec3(0.0);
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // culled unless one falls here
+    if (gl_InstanceIndex == 1) {
+        floatingLeaf(id, corner);
+        return;
+    }
     // nothing under water, in caves or high above the crowns
     if ((cameraFlags(scene) & (CAMERA_IN_ROCK | CAMERA_IN_WATER)) != 0u || scene.params.y > 4.0) return;
     vec3 cam = cameraWorld(scene);

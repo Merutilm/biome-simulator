@@ -1,0 +1,214 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2026-12-31.
+//
+// Traces of the water around the camera (NearWater): ripples as a wave equation on a grid of 6 cm that is fixed in the
+// world, driven by feet, hooves and swimmers; the waves that stand at stones; the sand that the waves of the sea wet and
+// that dries again. Toroidal: a texel that comes into the window tells by its number that it holds another place.
+
+#include "terrain_common.glsl"
+#include "scene_common.glsl"
+#include "density.glsl"
+
+// the matrix is not used (CPCNearWater::setPart): [0] part, layer to read, s since the last step, state of the sea;
+// [1] first row, first number of the sources, number of touches, number of stones; [2].x: 1 to forget everything
+layout (push_constant) uniform Push { ScenePush scene; };
+#define SURFACE_BINDING 0
+#include "clouds.glsl"
+#include "water_waves.glsl"
+#include "near_water.glsl"
+
+layout (local_size_x = 8, local_size_y = 8) in;
+
+layout (set = 0, binding = 3, rgba16f) uniform image2DArray waterTraces;
+
+// touches: place, radius, strength; then stones: place, radius, 1 in the sea | current, dice, 0 .. 1: covered .. looks out. Places relative to the chunk of the camera
+layout (std430, set = 0, binding = 4) readonly buffer Sources { vec4 sources[]; };
+
+// NearWater::MAX_TOUCHES
+const int MAX_TOUCHES = 32;
+
+const int PART_RIPPLES = 0;
+const int PART_SAND = 1;
+
+float square(float x) { return x * x; }
+
+/** Number of the window that a texel (chunk of the camera) lies in, 0 .. 1023: neighbours in the image are one window apart. */
+int windowNumber(ivec2 texel, float texelsPerMetre) {
+    vec2 windows = vec2(scene.cameraChunk.xz) * (CHUNK_SIZE0 * texelsPerMetre / float(NEAR_WATER_SIZE));
+    ivec2 tile = ivec2(floor(windows + vec2(texel) / float(NEAR_WATER_SIZE)));
+    return (tile.x & 31) * 32 + (tile.y & 31);
+}
+
+/** m, the ground as the mesh has it near a level of the water (terrainDensity = 0). */
+float groundNear(vec2 xz, SurfaceSample s, float level) {
+    return s.height + terrainNoise(vec3(xz.x, level, xz.y), s.mountain, s.water.weight + s.lava, swampWeight(s.height, swampShare(s.zone)), calmShare(s.zone), worldSeed(scene)) / 0.12;
+}
+
+/** x: 1 on dry ground, y: 0 .. 1 how swift the water runs. */
+vec2 waterAt(vec2 xz) {
+    SurfaceSample s = surfaceAt(xz);
+    float level = SEA_LEVEL;
+    if (s.water.kind != WATER_NONE && s.water.weight > 0.5) {
+        level = s.water.level;
+    } else if (swampWeight(s.height, swampShare(s.zone)) >= 0.5) {
+        level = max(level, swampLevel(s.height, swampStandingAt(xz)));
+    }
+    return vec2(groundNear(xz, s, level) < level + 0.03 ? 0.0 : 1.0, smoothstep(0.2, 1.2, length(flowAt(xz))));
+}
+
+/**
+ * Height (m) of the water that a stone dams up and throws into standing waves, at q from its middle. flow: m/s
+ * white: grows with the foam. The arms of the V are shaken by noise: no two alike, never quite still.
+ */
+float stoneWaves(vec2 q, float radius, vec2 flow, bool sea, float dice, float t, inout float white) {
+    float around = length(q), beside = around - radius, u = length(flow);
+    if (around > 8.0 * radius + 0.5) return 0.0;
+
+    // still water laps at it
+    float height = 0.0035 * sin(11.0 * beside - 2.3 * t + dice) * exp(-max(beside, 0.0) / 0.35) * (1.0 - smoothstep(0.2, 0.6, u));
+    if (sea) {
+        float phase = shorePhase(q + vec2(dice), 0.3, t);
+        white = max(white, 0.95 * exp(-3.0 * phase) * exp(-square(max(beside, 0.0) / 0.22)) * smoothstep(-0.3 * radius, 0.0, beside));
+    }
+    if (u < 0.25) return height;
+    vec2 along = flow / u;
+    float a = dot(q, along), b = dot(q, vec2(-along.y, along.x));
+    float shake = gradientNoise(vec3(q * 1.6 + dice, t * 0.7), 221u), fine = gradientNoise(vec3((q - flow * t * 0.35) * 4.5 + dice, t * 1.3), 222u);
+
+    // the cushion in front
+    float wide = 0.3 * radius + 0.05;
+    float cushion = exp(-square((beside - 0.04) / wide)) * smoothstep(0.2, -0.8, a / max(around, 1e-3));
+    height += min(0.045 * min(u * u, 4.0), 0.25 * wide) * cushion;
+
+    // the two arms behind it, waves along them
+    float faded = exp(-max(a, 0.0) / (4.0 * radius));
+    float arm = abs(b) - 0.9 * radius - max(a, 0.0) * tan(asin(min(0.55 / u, 0.8))) + (0.10 + 0.05 * a) * shake;
+    float length0 = clamp(0.45 * u * u, 0.28, 0.8);
+    float strong = smoothstep(0.35, 0.9, u) * smoothstep(-0.5 * radius, 0.4 * radius, a) * faded;
+    height += 0.022 * u * sqrt(radius) * strong * cos(6.2831853 * arm / length0) * exp(-square(arm / (0.6 * length0)));
+
+    // torn water in its lee
+    float lee = smoothstep(0.0, 0.5 * radius, a) * faded * smoothstep(1.0, 0.5, abs(b) / radius);
+    height += 0.016 * min(u, 2.0) * lee * fine;
+    float swift = smoothstep(0.9, 2.2, u);
+    white = max(white, swift * max(0.85 * cushion * exp(-square(max(beside, 0.0) / 0.16)), lee * (0.55 + 0.9 * fine) * smoothstep(1.0, 0.3, a / (6.0 * radius))));
+    white = max(white, 0.55 * swift * strong * smoothstep(0.5, 1.0, cos(6.2831853 * arm / length0)) * exp(-square(arm / 0.12)) * (0.6 + fine));
+
+    // hollows on top of the stone hold clear water
+    white *= smoothstep(-0.3 * radius, 0.0, beside);
+    return height;
+}
+
+void ripples(ivec2 slot) {
+    ivec2 corner = ivec2(floor(scene.cameraFrac.xz * RIPPLE_TEXELS)) - NEAR_WATER_SIZE / 2;
+    ivec2 texel = corner + ((slot - corner) & (NEAR_WATER_SIZE - 1));
+    vec2 place = (vec2(texel) + 0.5) / RIPPLE_TEXELS;
+    int from = int(scene.viewProj[0].y), number = windowNumber(texel, RIPPLE_TEXELS);
+    bool forget = scene.viewProj[2].x > 0.5;
+    vec4 state = imageLoad(waterTraces, ivec3(slot, from));
+
+    // b: 2 number + 1 on dry ground
+    bool known = !forget && state.b >= 0.0 && int(state.b) / 2 == number;
+    float t = scene.cameraFrac.w, dt = min(scene.viewProj[0].z, 0.04);
+    if (!known) {
+        vec2 water = waterAt(place + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0);
+        state = vec4(0.0, 0.0, float(2 * number) + water.x, water.y);
+    }
+    bool dry = (int(state.b) & 1) == 1;
+    const ivec2 SIDES[4] = ivec2[](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+    vec2 beside[4];
+    for (int k = 0; k < 4; ++k) {
+        vec4 there = known ? imageLoad(waterTraces, ivec3((slot + SIDES[k]) & (NEAR_WATER_SIZE - 1), from)) : state;
+
+        // the shore throws the waves back
+        bool open = known && (int(there.b) & 1) == 0 && int(there.b) / 2 == windowNumber(texel + SIDES[k], RIPPLE_TEXELS);
+        beside[k] = open ? there.xy : state.xy;
+    }
+    vec2 slope = vec2(beside[0].x - beside[1].x, beside[2].x - beside[3].x) * (0.5 * RIPPLE_TEXELS);
+    int first = int(scene.viewProj[1].y), touches = int(scene.viewProj[1].z), stones = int(scene.viewProj[1].w);
+    float curved = 0.0;
+    if (!dry) {
+        const float SPEED = 0.85, SMOOTHING = 0.002;
+        vec2 bend = (beside[0] + beside[1] + beside[2] + beside[3] - 4.0 * state.xy) * RIPPLE_TEXELS * RIPPLE_TEXELS;
+        curved = bend.x;
+
+        // rings do not drift with a river: there they die soon
+        state.g += dt * (SPEED * SPEED * bend.x - mix(0.35, 3.0, state.a) * state.g + SMOOTHING * bend.y);
+        [[dont_unroll]] for (int i = 0; i < touches; ++i) {
+            vec4 touch = sources[first + i];
+            vec2 d = (place - touch.xy) / touch.z;
+            float q = dot(d, d);
+
+            // its sum over the surface is 0: no water comes from nowhere
+            if (q < 9.0) state.g += touch.w * (1.0 - q) * exp(-q);
+        }
+        state.r = clamp((state.r + dt * state.g) * exp(-0.15 * dt), -0.05, 0.05);
+    } else {
+        state.rg = vec2(0.0);
+    }
+
+
+    // steeper than the grid can carry them
+    const float GAIN = 2.0;
+    slope *= GAIN;
+
+    // stones: three heights for the slope
+    float white = smoothstep(0.028, 0.05, abs(state.r)) * 0.8;
+    [[dont_unroll]] for (int i = 0; i < stones; ++i) {
+        vec4 at = sources[first + MAX_TOUCHES + 2 * i], form = sources[first + MAX_TOUCHES + 2 * i + 1];
+        vec2 q = place - at.xy;
+        const float E = 0.07;
+        if (dot(q, q) > square(8.0 * at.z + 1.0)) continue;
+        float unused = 0.0, foam = 0.0;
+        float height = stoneWaves(q, at.z, form.xy, at.w > 0.5, form.z, t, foam);
+        white = max(white, foam * form.w * form.w);
+        float beside = stoneWaves(q + vec2(E, 0.0), at.z, form.xy, false, form.z, t, unused), before = stoneWaves(q + vec2(0.0, E), at.z, form.xy, false, form.z, t, unused);
+        slope += mix(0.4, 1.0, form.w) * vec2(beside - height, before - height) / E;
+    }
+    float seen = 1.0 - smoothstep(13.0, RIPPLE_REACH, distance(place, scene.cameraFrac.xz));
+    imageStore(waterTraces, ivec3(slot, 1 - from), state);
+    imageStore(waterTraces, ivec3(slot, RIPPLE_SLOPES), vec4(clamp(slope, -0.8, 0.8) * seen, clamp(white, 0.0, 1.0) * seen, clamp(curved, -6.0, 6.0) * seen));
+}
+
+void sand(ivec2 slot) {
+    ivec2 corner = ivec2(floor(scene.cameraFrac.xz * SAND_TEXELS)) - NEAR_WATER_SIZE / 2;
+    ivec2 half0 = (scene.cameraChunk.xz & 1) * (NEAR_WATER_SIZE / 2);
+
+    // the window is two chunks wide
+    ivec2 texel = corner + ((slot - half0 - corner) & (NEAR_WATER_SIZE - 1));
+    if (scene.viewProj[2].x > 0.5) {
+        imageStore(waterTraces, ivec3(slot, SAND_LAYER), vec4(-1.0));
+        return;
+    }
+    int number = windowNumber(texel, SAND_TEXELS);
+    vec2 xz = (vec2(texel) + 0.5) / SAND_TEXELS + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0;
+    SurfaceSample s = surfaceAt(xz);
+    float t = scene.cameraFrac.w, dt = scene.viewProj[0].z, sea = scene.viewProj[0].w;
+    vec4 state = imageLoad(waterTraces, ivec3(slot, SAND_LAYER));
+    float ground = abs(s.height) < 14.0 ? groundNear(xz, s, SEA_LEVEL) - SEA_LEVEL : s.height;
+    if (int(state.b) != number || state.r < 0.0) state = vec4(meanDampness(ground, stormLevel(scene)), 0.0, float(number), 0.0);
+    if (abs(ground) < 4.0) {
+        // the sand is not smooth: a lobed edge
+        float bumps = 0.05 * gradientNoise(vec3(xz / 1.3, 3.7), 221u) + 0.02 * gradientNoise(vec3(xz / 0.45, 5.7), 222u);
+        bool frozen = s.temperature < -7.0;
+        bool covered = !frozen && ground + bumps < shoreWave(xz, SEA_LEVEL - s.height, t, sea).height;
+
+        // in patches, slower without the sun
+        float drying = (scene.sunDir.w > 0.0 ? 80.0 : 240.0) * (0.75 + 0.9 * gradientNoise(vec3(xz / 2.1, 6.3), 221u));
+        state.r = covered ? 1.0 : max(state.r - dt / max(drying, 20.0), frozen ? 0.0 : 0.8 * rainAt(xz).x);
+        state.g = covered ? 1.0 : state.g * exp(-dt / 2.2);
+    }
+    imageStore(waterTraces, ivec3(slot, SAND_LAYER), state);
+}
+
+void main() {
+    ivec2 slot = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, int(scene.viewProj[1].x));
+    if (int(scene.viewProj[0].x) == PART_RIPPLES) {
+        ripples(slot);
+    } else {
+        sand(slot);
+    }
+}

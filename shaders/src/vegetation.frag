@@ -22,6 +22,7 @@ layout (set = 0, binding = 2) uniform accelerationStructureEXT tlas;
 #include "flowers.glsl"
 #include "wind.glsl"
 #include "plant_snow.glsl"
+#include "trunk_water.glsl"
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec3 inNormal;
@@ -89,6 +90,13 @@ float barkMoss(vec3 p, vec3 n, float height, float amount) {
     float place = 0.38 + 0.30 * north + 0.28 * exp(-max(height, 0.0) / 1.6) + 0.35 * max(n.y, 0.0) - 0.12 * smoothstep(2.0, 9.0, height) +
                   0.45 * gradientNoise(p * vec3(2.2, 1.1, 2.2), 220u);
     return 0.92 * amount * smoothstep(0.35, 0.80, place);
+}
+
+/** m, the water around a stone or a weed: the sea or a river or a lake beside it. */
+float waterAround(vec2 xz) {
+    InlandWater water = surfaceAt(xz).water;
+    bool inland = water.weight > 0.3 && water.kind != WATER_NONE && water.kind != WATER_LAVA;
+    return inland ? max(water.level, SEA_LEVEL) : SEA_LEVEL;
 }
 
 void main() {
@@ -196,6 +204,9 @@ void main() {
         }
         // none on ice
         float moss = inCave || inAlbedo.b > 0.8 || (inKind & 1u << 30) != 0u ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
+
+        // nor in dry lands
+        if (moss > 0.0) moss *= smoothstep(0.15, 0.40, surfaceAt(pw.xz).humidity);
         albedo = mix(albedo, vec3(0.10, 0.16, 0.05), moss * 0.7);
     } else if (inMaterial == MATERIAL_BARK) {
         float moss = grass ? 0.0 : float((inKind >> MOSS_SHIFT) & 15u) / 15.0;
@@ -285,13 +296,18 @@ void main() {
         // a film of rain: darker, and the leaves shine
         float wet = rainAt(pw.xz).x;
         if (wet > 0.0) wet *= smoothstep(0.0, 1.0, surfaceAt(pw.xz).temperature - 0.0065 * max(pw.y, 0.0));
-        albedo *= 1.0 - (leaf ? 0.15 : 0.3) * wet;
+        albedo *= 1.0 - (leaf ? 0.15 : inMaterial == MATERIAL_BARK && !rock ? 0.2 : 0.3) * wet;
         roughness = mix(roughness, min(roughness, leaf ? 0.38 : 0.45), wet);
+
+        if (!leaf && !rock && inMaterial == MATERIAL_BARK && wet > 0.35 && distance < RUNS_FAR) {
+            vec2 runs = trunkRuns(chunkPos, scene.cameraChunk.xyz, geomN, wet, scene.cameraFrac.w, distance);
+            albedo *= 1.0 - 0.42 * runs.x;
+            roughness = mix(roughness, 0.24, 0.8 * runs.y);
+            n = normalize(mix(n, geomN, 0.25 * runs.y));
+        }
 
         // loose ground soaks it up
         if ((inKind & 1u << 30) != 0u) roughness = max(roughness, 0.8);
-
-        // [water] runs on the trunks
 
         if (grass && inKind >> 16 != 0u) {
             // rime whitens the ends and the edges first, dew is a grey breath
@@ -303,7 +319,18 @@ void main() {
 
     }
 
-    // [water] stones at the waterline
+    if (rock && !inCave && distance < 160.0) {
+        float over = pw.y - waterAround(pw.xz);
+        if (over < 0.5) {
+            // splashed as far as the ripples reach, slime where it is always wet
+            float ragged = 0.08 * gradientNoise(chunkPos * 4.0, 223u);
+            float soaked = 1.0 - smoothstep(0.07, 0.17, over + ragged);
+            float slime = 1.0 - smoothstep(-0.10, 0.03, over + 1.6 * ragged);
+            albedo = mix(albedo, albedo * vec3(0.62, 0.66, 0.46) + vec3(0.004, 0.007, 0.001), 0.65 * slime);
+            albedo *= 1.0 - 0.65 * soaked;
+            roughness = mix(roughness, 0.24, 0.8 * soaked);
+        }
+    }
 
     if (!grass && leaf && inKind == SNOW_CUSHION) {
         // from below one sees the needles that carry it
@@ -390,8 +417,12 @@ void main() {
     // the bumps of the bark still catch light where the trunk turns away from the sun: it fades out toward its own shadow
     if (!leaf && flower == FLOWER_NONE) visibility *= smoothstep(0.0, 0.25, dot(geomN, sunDir));
 
-    vec3 absorbed = grass ? waterAbsorption(SEA_LEVEL - p.y) : vec3(1.0); // seagrass
-    if (grass && p.y < SEA_LEVEL) visibility *= caustics(p, SEA_LEVEL, sunDir, scene.cameraFrac.w, distance);
+    // what stands in the water: seagrass, weed (grass.vert), stones
+    bool weed = grass && flower == FLOWER_NONE && ((inKind >> 12) & 15u) == 15u;
+    float waterLevel = weed || (rock && !inCave && distance < 160.0) ? waterAround(p.xz) : grass ? SEA_LEVEL : -1e9;
+    bool submerged = p.y < waterLevel;
+    vec3 absorbed = submerged ? waterAbsorption(waterLevel - p.y) : vec3(1.0);
+    if (submerged) visibility *= caustics(p, waterLevel, sunDir, scene.cameraFrac.w, distance);
     vec3 sun = KEY_COLOR * visibility * absorbed;
     // translucency: thin leaves / blades pass warm-green light through
     vec3 direct = sun * (max(ndl, 0.0) + back * (grass ? 0.3 : 0.45) * (flower != FLOWER_NONE ? vec3(1.2) : mix(vec3(0.9, 1.1, 0.6), vec3(1.1, 0.8, 0.9), blossom)) * (grass ? 1.0 : leafTex.a));
@@ -412,7 +443,7 @@ void main() {
     if ((inKind & 1u << 30) != 0u) ambient *= 1.25;
     if (inMaterial == MATERIAL_BARK && inUv.x < 0.3) ambient *= mix(0.8, 1.0, smoothstep(0.0, 0.3, inUv.x));
 #endif
-    if (grass && p.y < SEA_LEVEL) {
+    if (submerged) {
         spec = vec3(0.0); // water on both sides of the wax: hardly any reflection
     } else if (leaf && distance < 120.0) { // the waxy side of the leaves mirrors the sky, as far as it is open here
         const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -421,8 +452,10 @@ void main() {
                 open * (grass ? 0.2 : 0.4) * (1.0 - smoothstep(80.0, 120.0, distance));
     }
     vec3 color = albedo * (direct + ambient) + spec + light;
-    if (inCave && roughness < 0.6) {
-        color += reflectedAmbient(inRelPos, reflect(-v, n), underground) *
+
+    // caves drip; outside the water on bark and stones mirrors what the crowns leave of the sky
+    if (roughness < 0.6 && (inCave || (!leaf && !submerged && inMaterial == MATERIAL_BARK))) {
+        color += reflectedAmbient(inRelPos, reflect(-v, n), underground) * (inCave ? 1.0 : exposed) *
                  envBrdfApprox(vec3(0.04), roughness, max(dot(n, v), 1e-3)) * cavity * (1.0 - smoothstep(0.35, 0.6, roughness));
     }
     color += headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04), underground * exposed);
@@ -437,6 +470,6 @@ void main() {
         if (visibility > 0.0) color += sun * reach * glints(at, scene.cameraChunk.xyz, n, halfway, distance * PIXEL, sparkle);
     }
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) color = vec3(0.5) * ambient;
-    if (grass) color = submergedView(color, inRelPos, p, absorbed, scene);
+    if (submerged) color = submergedView(color, inRelPos, p, absorbed, scene);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
 }

@@ -15,6 +15,7 @@
 #include "render/FallingWater.hpp"
 #include "render/Footprints.hpp"
 #include "render/MammalBuffer.hpp"
+#include "render/NearWater.hpp"
 #include "render/VolcanicSmoke.hpp"
 #include "render/GiVolume.hpp"
 #include "render/MaterialTextures.hpp"
@@ -133,6 +134,7 @@ namespace merutilm::biome {
         SurfaceCache::get().appendInputs(manager, 6, VK_SHADER_STAGE_FRAGMENT_BIT);
         manager.appendExternSSBO(9, VK_SHADER_STAGE_FRAGMENT_BIT, std::make_unique<vkh::ExternShaderStorage>(Footprints::get().getBuffer()));
         manager.appendExternSSBO(10, VK_SHADER_STAGE_FRAGMENT_BIT, std::make_unique<vkh::ExternShaderStorage>(MammalBuffer::get().getShades()));
+        NearWater::get().appendInput(manager, 11);
         appendUniqueDescriptor(SET_TERRAIN, descriptors, std::move(manager));
     }
 
@@ -174,6 +176,7 @@ namespace merutilm::biome {
         SurfaceCache::get().appendInputs(manager, 7, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
         manager.appendExternSSBO(10, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                  std::make_unique<vkh::ExternShaderStorage>(FallingWater::get().getBuffer()));
+        NearWater::get().appendInput(manager, 11);
         appendUniqueDescriptor(SET_WATER, descriptors, std::move(manager));
     }
 
@@ -822,6 +825,9 @@ namespace merutilm::biome {
         cmdPushAll(cbh);
         vkCmdDraw(cbh, PARTICLES * 6, 1, 0, 0);
         vkCmdDraw(cbh, PRECIP_PARTICLES * 6, 1, 0, 1); // rain / snow (the shader drops them when it is dry)
+
+        // from the crowns after the rain (as well)
+        vkCmdDraw(cbh, DRIPS * 6, 1, 0, 2);
     }
 
     void GPCFallingLeaves::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
@@ -829,6 +835,9 @@ namespace merutilm::biome {
         pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
         cmdPushAll(cbh);
         vkCmdDraw(cbh, LEAVES * 6, 1, 0, 0);
+
+        // on the water
+        vkCmdDraw(cbh, FLOATING * 6, 1, 0, 1);
     }
 
     // ---------------- GI probe update ----------------

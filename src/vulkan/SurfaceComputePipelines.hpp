@@ -75,6 +75,54 @@ namespace merutilm::biome {
         void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
     };
 
+    /** near_water.comp: the traces of the water around the camera. Bindings: 0-2 surface cache, 3 their image (storage), 4 NearWater::getSources. */
+    class CPCNearWater final : public vkh::ComputePipelineConfigurator {
+        std::unique_ptr<vkh::PushConstant> scenePush = nullptr;
+
+    public:
+        static constexpr uint32_t SET_INPUTS = 0;
+        static constexpr uint32_t PUSH_SCENE = 0;
+
+        /** One dispatch: the ripples or the sand. */
+        struct Part {
+            bool sand = false;
+
+            // of the state of the ripples before this step
+            uint32_t layer = 0;
+
+            // s since the last step
+            float dt = 0;
+            float sea = 0;
+            uint32_t firstRow = 0;
+
+            // a multiple of 8
+            uint32_t rows = 0;
+            uint32_t firstSource = 0;
+            uint32_t touches = 0;
+            uint32_t stones = 0;
+            bool forget = false;
+        };
+
+        CPCNearWater(vkh::Engine &engine, vkh::WindowContext &wc) :
+            ComputePipelineConfigurator(engine, wc, "near_water.comp") {}
+
+        void updateQueue(vkh::DescriptorUpdateQueue &, uint32_t) override {}
+
+        void pipelineInitialized() override {}
+
+        void renderContextRefreshed() override {}
+
+        /** Writes the descriptors (the images and the buffer never change). */
+        void bindImages();
+
+        void setPart(ScenePush scene, const Part &part);
+
+    protected:
+        void configurePushConstant(vkh::PipelineLayoutManager &manager) override;
+
+        void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+    };
+
     /** world_map.comp or cave_map.comp: draws the map. Bindings: 0 its picture (storage image), 1 DrainageBuffer. */
     class CPCWorldMap : public vkh::ComputePipelineConfigurator {
         std::unique_ptr<vkh::PushConstant> push = nullptr;

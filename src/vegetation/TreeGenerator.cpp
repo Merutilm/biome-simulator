@@ -10,6 +10,7 @@
 #include "GroundMeshes.hpp"
 #include "MeshBuilder.hpp"
 #include "SnowMesh.hpp"
+#include "WaterWeed.hpp"
 #include "TrunkForm.hpp"
 #include "TrunkParts.hpp"
 #include "TwigMesh.hpp"
@@ -2264,7 +2265,7 @@ namespace merutilm::biome {
 
             if (kind < static_cast<uint32_t>(GroundPiece::COUNT)) return generateGroundPiece(worldSeed, static_cast<GroundPiece>(kind), (variant - GRASS_SPECIAL) % 4);
 
-            // [water] if (kind == 15) return ...
+            if (kind == 15) return generateWaterWeed(seedOf(worldSeed, 0xFFFFu, variant), (variant - GRASS_SPECIAL) % 4);
 
             // nothing to see
             VegetationMesh none;

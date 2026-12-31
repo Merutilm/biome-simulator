@@ -65,14 +65,29 @@ vec2 flowerUv(uint flower, uint k) {
 /** Where the wind (or the swell) moves a point of a tuft, by itself. up: 0 root .. 1 tip, across: place on the blade, gust: windForce. */
 vec3 tuftSway(vec2 worldXZ, float up, float across, float height, bool seagrass, float gust, float time) {
 
-    if (seagrass) { // the swell moves it slowly to and fro
-        return windLean(up * height, up * up * height * (0.25 + 0.45 * sin(time * 0.9 + dot(worldXZ, vec2(0.23, 0.31))) +
-                                                         0.10 * sin(time * 2.1 + dot(worldXZ, vec2(1.9, 1.3)))));
+    if (seagrass) {
+        // the swell runs over the meadow and moves it to and fro, in sets of strong and weak ones; the tips follow later
+        float set = 0.55 + 0.45 * sin(time * 0.19 + dot(worldXZ, vec2(0.017, -0.011)) + 1.5 * sin(worldXZ.y * 0.021));
+        float swell = time * 0.95 - dot(worldXZ, vec2(0.17, 0.13)) - 1.3 * up;
+        float own = sin(time * 2.1 + dot(worldXZ, vec2(1.9, 1.3)) - 2.4 * up);
+        return windLean(up * height, pow(up, 1.6) * height * (0.18 + set * (0.62 * sin(swell) + 0.16 * sin(2.0 * swell + 0.7)) + 0.10 * own));
     }
     float gale = galeShare(stormLevel(scene));
     float flutter = sin(time * 4.7 + dot(worldXZ, vec2(1.3, 0.7))) * 0.25;
     if (gale > 0.0) flutter += gale * sin(time * 12.7 + dot(worldXZ, vec2(3.1, 2.3)) + across * 9.0) * 0.8;
     return windLean(up * height, up * up * height * 0.35 * (gust + flutter));
+}
+
+/**
+ * Weed in a river: pressed down by the water that runs over it, waves run along it to its tips. up, height: as tuftSway,
+ * along: horizontal, down the river, speed: 0 .. 1
+ */
+vec3 weedSway(vec2 worldXZ, float up, float height, vec2 along, float speed, float time) {
+    float beat = time * mix(0.7, 2.6, speed) + dot(worldXZ, vec2(1.7, 2.3));
+    float wave = sin(beat - 3.6 * up) + 0.4 * sin(1.7 * beat - 6.0 * up + 1.0);
+    float bend = up * (0.10 + 1.15 * smoothstep(0.0, 0.7, speed) + 0.10 * wave);
+    vec2 across = vec2(-along.y, along.x) * up * height * mix(0.05, 0.09, speed) * sin(0.83 * beat - 4.2 * up + 2.0);
+    return vec3(along * sin(bend) * up * height + across, (cos(bend) - 1.0) * up * height).xzy;
 }
 
 void main() {
@@ -116,7 +131,13 @@ void main() {
     vec3 now = tuftSway(worldXZ, v.position.y, v.position.x, height, seagrass, gusts.x, time);
     vec3 before = tuftSway(worldXZ, v.position.y, v.position.x, height, seagrass, gusts.y, time - FLOW_STEP);
 
-    // [water] weed: now, before
+    bool weed = variant == GRASS_SPECIAL && tuftTint(t) == KIND_WEED;
+    if (weed) {
+        vec2 along = (rotation * vec3(0.0, 0.0, 1.0)).xz;
+        float speed = float((t.ground >> 16) & 255u) / 255.0;
+        now = weedSway(worldXZ, v.position.y, height, along, speed, time);
+        before = weedSway(worldXZ, v.position.y, height, along, speed, time - FLOW_STEP);
+    }
 
     // pieces lie on the ground, whose slope they follow: no wind; the last ones shrink
     bool piece = tuftPiece(t);
@@ -176,7 +197,7 @@ void main() {
         outHeight = 4.0 + 40.0 * v.position.y;
     }
 
-    // [water] weed: outKind
+    if (weed) outKind |= 15u << 12;
 
     // bits 16-23 dew, 24-31 frost
     outKind |= seen.rime << 16;

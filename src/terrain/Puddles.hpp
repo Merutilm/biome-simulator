@@ -11,6 +11,31 @@
 /** Shallow water that is no surface of its own but a look of the ground: the same patches as the shaders draw. */
 namespace merutilm::biome::calc {
 
+    // m, where nothing but dry ground is
+    inline constexpr float NO_WATER = -1e9f;
+
+    /**
+     * m, the open water over the ground of a column: the sea, rivers, lakes and swamps, else NO_WATER. Not lava.
+     * ground: surface_height of the column
+     */
+    inline float water_level(const TerrainColumn &column, const float ground, const uint32_t seed) {
+        const InlandWater &water = column.water;
+        float level = Constants::SEA_LEVEL;
+        if (water.kind != InlandWater::NONE && water.weight > 0.5f) {
+            if (water.kind == InlandWater::LAVA) return NO_WATER;
+            level = water.level;
+        } else if (column.swamp >= 0.5f) {
+            level = std::max(level, swamp_level(column.height, swamp_standing_at(column.xz, column.height, seed)));
+        }
+        return ground < level ? level : NO_WATER;
+    }
+
+    /** Whether water of this level is ice (water.frag). */
+    inline bool freezes(const float level, const float temperature) {
+        constexpr float SEA_FREEZES = -7.0f, LAKE_FREEZES = -5.0f;
+        return temperature < (level > Constants::SEA_LEVEL ? LAKE_FREEZES : SEA_FREEZES);
+    }
+
     /** Height of the normal of the ground at p, as the mesh has it. */
     inline float ground_up(const glm::vec3 p, const uint32_t seed) {
         constexpr float STEP = 1.0f;
@@ -55,16 +80,14 @@ namespace merutilm::biome::calc {
             return cave_puddle(p, ground_up(p, seed), damp * (1.0f - 0.6f * broken) * (1.0f - caves[CaveBiome::LAVA]) * (1.0f - caves[CaveBiome::ICE]));
         }
 
-        // deg C below which the sea and other waters are ice (water.frag)
-        constexpr float SEA_FREEZES = -7.0f, LAKE_FREEZES = -5.0f;
         const BiomeSample sample = climate::sample({p.x, p.z}, p.y, 1.0f, seed);
-        if (p.y < Constants::SEA_LEVEL + 0.1f) return sample.temperature > SEA_FREEZES ? 1.0f : 0.0f;
+        if (p.y < Constants::SEA_LEVEL + 0.1f) return freezes(Constants::SEA_LEVEL, sample.temperature) ? 0.0f : 1.0f;
         const InlandWater &water = column.water;
 
         // the slope below a waterfall lies far under the level of the river above it, but is dry
         const float above = p.y - water.level;
         const bool wet = water.kind != InlandWater::NONE && water.kind != InlandWater::LAVA && (water.weight > 0.5f || above > -2.5f);
-        if (wet && water.weight > 0.0f && above < 0.03f) return sample.temperature > LAKE_FREEZES ? 1.0f : 0.0f;
+        if (wet && water.weight > 0.0f && above < 0.03f) return freezes(water.level, sample.temperature) ? 0.0f : 1.0f;
         if (sample.temperature <= 0.0f) return 0.0f;
 
         const auto swampy = [](const Biome biome) { return biome == Biome::SWAMP || biome == Biome::PEAT_BOG || biome == Biome::MANGROVE; };
