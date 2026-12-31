@@ -15,6 +15,7 @@
 #ifndef MATERIALS_GLSL
 #define MATERIALS_GLSL
 
+#include "leaf_kind.glsl"
 #include "reflectance.glsl"
 
 layout (set = 0, binding = MAT_BINDING) uniform sampler2DArray matAlbedo;
@@ -53,6 +54,21 @@ const int MAT_REDWOOD_BARK = 29;
 const int MAT_PLANE_BARK = 30;
 const int MAT_CHERRY_BARK = 31;
 const int MAT_BIRCH_BARK = 32;
+
+// leaf cards of the shapes from OAK on, single leaves of two shapes each (LeafTwig.hpp)
+const int MAT_LEAF_CARDS = 33;
+const int MAT_LEAF_ATLAS = 38;
+
+/** Layer of the leaf card of a kind. */
+int leafCardLayer(uint kind) {
+    int shape = int((kind >> LEAF_SHAPE_SHIFT) & 7u);
+    return shape < 3 ? MAT_LEAF_BROAD + shape : MAT_LEAF_CARDS + shape - 3;
+}
+
+/** Layer that the uv of a leaf refer to: its card, or the atlas with single leaves. */
+int leafLayer(uint kind) {
+    return (kind & LEAF_SINGLE) != 0u ? MAT_LEAF_ATLAS + int((kind >> LEAF_SHAPE_SHIFT) & 7u) / 2 : leafCardLayer(kind);
+}
 
 // tiles per 64 m chunk, across and up (tile size = 64 / value; integer so chunk shifts move whole tiles): the scans about
 // as large as the ground they were taken from

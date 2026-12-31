@@ -20,7 +20,9 @@ namespace merutilm::biome {
         uint16_t species = 0;
         uint8_t variant = 0;
 
-        // [trees] damp, temperature
+        // for the moss and what else grows on trees: 0 dry or icy .. 1, and deg C
+        float damp = 0;
+        float temperature = 0;
 
         // the ground around it: its slope, its height above the position (m), groundSoil; without soil it floats, lies on others or stands in the sea
         glm::vec2 slope = {0, 0};

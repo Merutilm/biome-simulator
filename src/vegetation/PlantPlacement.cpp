@@ -135,7 +135,10 @@ namespace merutilm::biome {
                          .species = static_cast<uint16_t>(*chosen),
                          .variant = static_cast<uint8_t>(hash32(h2 ^ 0x99u) & 3u)};
 
-            // [trees] damp, temperature
+            // moss wants moist air and hardly any frost
+            const glm::vec2 air = climate::species_climate(climate, biome);
+            plant.damp = glm::smoothstep(0.42f, 0.80f, air.y) * glm::smoothstep(-6.0f, 3.0f, air.x);
+            plant.temperature = air.x;
 
             plant.slope = glm::vec2(sx, sz) / 1.5f;
             plant.ground = 0.25f;

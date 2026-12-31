@@ -76,6 +76,21 @@ float birchScar(vec3 p, float height) {
     return mix(share, smoothstep(edge, edge + 0.05 + 2.0 * pixel, scar + ragged), resolved);
 }
 
+// up to here (m) the moss on bark is a layer with a relief, beyond a colour
+const float MOSS_LAYER_REACH = 40.0;
+const vec3 MOSS_COLOR = vec3(0.075, 0.115, 0.035);
+
+/**
+ * How much of the bark lies under moss (0 .. 1): in the shade of the north side, on the foot and on top of what leans.
+ * amount: of this tree, height: above the root (m).
+ */
+float barkMoss(vec3 p, vec3 n, float height, float amount) {
+    float north = -n.z / max(length(n.xz), 0.2);
+    float place = 0.38 + 0.30 * north + 0.28 * exp(-max(height, 0.0) / 1.6) + 0.35 * max(n.y, 0.0) - 0.12 * smoothstep(2.0, 9.0, height) +
+                  0.45 * gradientNoise(p * vec3(2.2, 1.1, 2.2), 220u);
+    return 0.92 * amount * smoothstep(0.35, 0.80, place);
+}
+
 void main() {
     outFlow = inFlow;
     vec3 n = normalize(inNormal);
@@ -120,11 +135,11 @@ void main() {
         n = perturbNormal(n, inRelPos, inUv, vec3(-there.xy * 0.35 * petals, 1.0));
         roughness = 0.6;
     } else if (leaf && card < 3u) {
-        int layer = MAT_LEAF_BROAD + int(card);
+        int layer = leafLayer(inKind);
         leafTex = texture(matAlbedo, vec3(inUv, float(layer)));
         vec4 surf = texture(matSurface, vec3(inUv, float(layer)));
         n = perturbNormal(n, inRelPos, inUv, vec3(surf.xy * 2.0 - 1.0, 1.0) * vec3(0.8, 0.8, 1.0));
-        vec3 detail = leafTex.rgb / max(materialMean(layer), vec3(0.02));
+        vec3 detail = leafTex.rgb / max(materialMean(leafCardLayer(inKind)), vec3(0.02));
         albedo *= mix(detail, vec3(dot(detail, vec3(0.2126, 0.7152, 0.0722))), blossom);
         roughness = surf.b;
         cavity = surf.a;
@@ -183,7 +198,10 @@ void main() {
         float moss = inCave || inAlbedo.b > 0.8 || (inKind & 1u << 30) != 0u ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
         albedo = mix(albedo, vec3(0.10, 0.16, 0.05), moss * 0.7);
     } else if (inMaterial == MATERIAL_BARK) {
-        if ((abs(n.y) < 0.75 || material != MAT_BARK) && texDetail > 0.0) {
+        float moss = grass ? 0.0 : float((inKind >> MOSS_SHIFT) & 15u) / 15.0;
+        if (moss > 0.0 && distance < 160.0) moss = barkMoss(pw, geomN, inHeight, moss);
+        float mossLayer = 1.0 - smoothstep(0.8 * MOSS_LAYER_REACH, MOSS_LAYER_REACH, distance);
+        if ((abs(n.y) < 0.75 || material != MAT_BARK || moss > 0.0) && texDetail > 0.0) {
             // furrows that hide each other near the eye
             vec3 texturePos = chunkPos;
             float nearby = 1.0 - smoothstep(5.0, 9.0, distance);
@@ -192,9 +210,10 @@ void main() {
                 float height;
                 if (relief.depth > 0.001) texturePos = reliefPoint(relief, chunkPos, n, -inRelPos / max(distance, 1e-3), height);
             }
-            vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(0.0), vec4(0.0), vec4(0.0));
+            vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(MOSS_COLOR, 1.0), vec4(0.0), vec4(0.0));
+            float layered = moss * mossLayer;
             Surface srf = triplanarMaterials(texturePos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz,
-                                             ivec4(material, 0, 0, 0), vec4(1, 0, 0, 0), tints, texDetail, false);
+                                             ivec4(material, MAT_MOSS, 0, 0), vec4(1.0 - layered, layered, 0, 0), tints, texDetail, false);
             albedo = srf.albedo * mix(1.0, srf.ao, 0.5);
             n = srf.normal;
             cavity = srf.ao;
@@ -209,11 +228,12 @@ void main() {
                 roughness = max(roughness, 0.85);
             }
             if (material == MAT_BIRCH_BARK) {
-                float scar = birchScar(pw, inHeight);
+                float scar = birchScar(pw, inHeight) * (1.0 - layered);
                 float crust = gradientNoise(pw * vec3(28.0, 12.0, 28.0), 214u) * 0.5 + 0.5;
                 albedo = mix(albedo, vec3(0.070, 0.062, 0.055) * (0.5 + 1.1 * mix(0.5, crust, near)), scar);
                 roughness = mix(roughness, 0.92, scar);
             }
+            albedo = mix(albedo, MOSS_COLOR, 0.8 * moss * (1.0 - mossLayer));
         } else if (abs(n.y) >= 0.75) {
             // horizontal bark-material surfaces (mushroom caps, gill undersides): soft mottling
             albedo *= 0.85 + 0.3 * (gradientNoise(pw * 2.2, 203u) * 0.5 + 0.5);

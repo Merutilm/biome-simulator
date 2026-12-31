@@ -58,7 +58,7 @@ add_executable(BiomeSimMaterialPack
         ${CMAKE_SOURCE_DIR}/tools/material_pack/ScannedMaterial.cpp
         ${CMAKE_SOURCE_DIR}/src/render/MaterialSet.cpp
 
-        # [trees]
+        ${CMAKE_SOURCE_DIR}/src/vegetation/LeafTwig.cpp
 
         )
 target_include_directories(BiomeSimMaterialPack PRIVATE
@@ -131,7 +131,10 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
 
         ${CMAKE_SOURCE_DIR}/src/vegetation/TroddenMap.cpp
 
-        # [trees]
+        ${CMAKE_SOURCE_DIR}/src/vegetation/LeafTwig.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/NearCards.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/TrunkParts.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/TwigMesh.cpp
 
         # [water]
 

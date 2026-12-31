@@ -6,15 +6,18 @@
 #pragma once
 #include <condition_variable>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vulkan-helper/engine/Engine.hpp>
 #include "../terrain/BlasBuilder.hpp"
-#include "SnowHost.hpp"
 #include "GroundPlacement.hpp"
+#include "NearCards.hpp"
+#include "SnowHost.hpp"
 #include "TreeGenerator.hpp"
+#include "TrunkParts.hpp"
 
 namespace merutilm::biome {
 
@@ -83,8 +86,18 @@ namespace merutilm::biome {
         static constexpr float CASTER_MARGIN = 120.0f;
         static constexpr float SHRUB_SHADOW_DISTANCE = 60.0f;
         static constexpr float CAVE_SHADOW_DISTANCE = 60.0f;
-        static constexpr uint32_t VERTEX_CAPACITY = 6u << 20; // 96 MiB
-        static constexpr uint32_t INDEX_CAPACITY = 18u << 20; // 72 MiB
+        static constexpr uint32_t VERTEX_CAPACITY = POOL_VERTICES;
+        static constexpr uint32_t INDEX_CAPACITY = POOL_INDICES;
+
+        // up to here (m) the parts of a tree (partsOf) are looked up; each kind ends earlier (partRange)
+        static constexpr float PARTS_DISTANCE = 60.0f;
+
+        // leaf cards open into twigs within so many of their lengths, where they stand dense within fewer: not more of them than TWIG_BUDGET
+        static constexpr float TWIG_REACH = 4.0f;
+        static constexpr uint32_t TWIG_BUDGET = 512;
+
+        // lengths of the card up to which the leaves of a twig are bent (LOD 0)
+        static constexpr float TWIG_LOD0_REACH = 1.5f;
 
         enum class Layer : uint8_t { TREES, SHRUBS, CAVES, GROUND };
         static constexpr size_t LAYERS = 4;
@@ -122,7 +135,8 @@ namespace merutilm::biome {
             float flexibility = 1;
             TrunkForm form = {};
 
-            // [trees] cards near the eye
+            // of LOD 0, where they open into twigs
+            std::shared_ptr<const NearCards> cards = {};
 
             // VegetationMesh::boughs
             std::vector<glm::vec4> boughs = {};
@@ -141,7 +155,9 @@ namespace merutilm::biome {
             Layer layer = Layer::TREES;
             float stretch = 1; // vertical scale / scale
 
-            // [trees] damp, temperature
+            // Plant::damp, Plant::temperature
+            float damp = 0;
+            float temperature = 0;
 
             // Plant: the ground around it
             glm::vec2 slope = {0, 0};
@@ -179,14 +195,26 @@ namespace merutilm::biome {
         };
 
     private:
+        // a card that may open, seen from the camera
+        struct NearCard {
+            // lengths of the card between it and the eye
+            float lengths;
+
+            // its tree in the list of the visible instances
+            uint32_t tree;
+
+            // number of its first vertex in the pool
+            uint32_t first;
+            LeafShape shape;
+            glm::vec3 centre;
+            float length;
+        };
+
         struct Cell {
             std::vector<Instance> instances;
 
             // Layer::GROUND
             std::vector<GroundThing> things = {};
-
-            // [trees] parts
-
         };
 
         struct CellHash {
@@ -248,6 +276,23 @@ namespace merutilm::biome {
         std::vector<SnowHost> snowHosts = {};
         BareBoughs bareBoughs = {};
         Stats stats = {};
+
+        // what grows on the trees that have come near, by a number of the tree
+        std::unordered_map<uint64_t, std::vector<TreePart>> treeParts = {};
+
+        // reach of the twigs in the last frame, where and when that was
+        float twigReach = 0;
+        glm::dvec3 twigEye = {1e9, 0, 0};
+        float twigTime = 0;
+
+        /** The parts of a tree whose LOD 0 is there. */
+        [[nodiscard]] const std::vector<TreePart> &partsOn(const Instance &tree);
+
+        /** Whether the meshes of a twig are there; asks for them otherwise. */
+        [[nodiscard]] bool twigReady(LeafShape shape);
+
+        /** Reach of the twigs in this frame, from the nearest TWIG_BUDGET + 1 distances of cards: never jumps outward, or leaves would leap. */
+        void moveTwigReach(const glm::dvec3 &camera, float time, std::vector<NearCard> &near);
 
         /** slot: LOD, SNOW_SLOT or ROOT_SLOT. */
         [[nodiscard]] static uint32_t meshIndex(const uint32_t species, const uint32_t variant, const uint32_t slot) {

@@ -5,6 +5,7 @@
 
 #include "MaterialBake.hpp"
 #include "render/MaterialLayers.hpp"
+#include "vegetation/LeafTwig.hpp"
 
 #include <algorithm>
 #include <array>
@@ -182,42 +183,20 @@ namespace merutilm::biome {
             }
         };
 
-        // shared leaf drawing: ovate blade with midrib and veins
-        struct LeafStyle {
-            float widthRatio = 0.42f; // half width / length
-            float tipPointiness = 1.0f;
-            float veinCount = 7;
-        };
+        /** Draws one leaf (LeafTwig) from the foot of its stalk on. tone: factor on its colour, level: its height, colours of the texels: dilated later. */
+        void drawLeaf(Canvas &c, const LeafShape shape, const LeafCell cell, const glm::vec2 base, const glm::vec2 dir, const float length,
+                      const glm::vec3 tone, const float level) {
+            const glm::vec2 across(-dir.y, dir.x);
+            c.stamp(base, dir, length, length * leafHalfWidth(shape), [&](const int32_t i, const float s, const float t) {
+                const LeafSample leaf = leafSample(shape, cell, s / length, t / length);
+                if (leaf.coverage <= 0.0f || (leaf.coverage < 0.5f && leaf.coverage <= c.alpha[i])) return;
+                c.albedo[i] = leaf.color * tone;
+                c.height[i] = level + leaf.height;
+                c.rough[i] = leaf.roughness;
+                c.alpha[i] = std::max(c.alpha[i], leaf.coverage);
 
-        /** Draws one leaf; returns nothing. depth: draw order (later leaves on top). */
-        void drawLeaf(Canvas &c, const glm::vec2 base, const glm::vec2 dir, const float length, const LeafStyle &style,
-                      const glm::vec3 color, const float layerHeight, const float curl, const bool writeAlpha) {
-            const float halfWidth = length * style.widthRatio;
-            c.stamp(base, dir, length, halfWidth, [&](const int32_t i, const float s, const float t) {
-                const float sn = s / length;
-                // ovate outline: widest at ~40 %, pointed tip
-                const float outline = halfWidth * std::pow(std::sin(PI * std::pow(sn, 0.8f)), style.tipPointiness) *
-                                      (1.0f - 0.15f * sn);
-                const float at = std::abs(t);
-                if (at > outline) return;
-                const float edge = smooth(outline, outline * 0.85f, at); // soft rim for mips
-                const float tn = at / std::max(outline, 1e-5f);
-                // midrib and veins (running forward from the midrib)
-                const float midrib = 1.0f - smooth(0.0f, 0.06f, tn);
-                const float veinPhase = sn * style.veinCount - tn * 1.4f;
-                const float vein = std::pow(std::max(0.0f, std::cos(veinPhase * 2.0f * PI)), 24.0f) * (1.0f - tn) * 0.7f;
-                glm::vec3 col = color * (0.92f + 0.16f * sn) * (1.0f - 0.25f * tn * tn);
-                col = mix3(col, color * 1.35f + glm::vec3(0.03f, 0.04f, 0.0f), std::max(midrib * 0.8f, vein * 0.5f));
-                if (!writeAlpha || edge > c.alpha[i] || c.alpha[i] < 0.5f) {
-                    c.albedo[i] = mix3(c.albedo[i], col, writeAlpha ? 1.0f : edge);
-                    const float h = layerHeight + curl * (tn * tn) * 0.5f + midrib * 0.02f - vein * 0.01f;
-                    c.height[i] = writeAlpha ? h : std::max(c.height[i], h * edge + c.height[i] * (1 - edge));
-                    // fold: the two halves tilt apart along the midrib
-                    const glm::vec2 across(-dir.y, dir.x);
-                    c.normalExtra[i] = across * (t > 0 ? 1.0f : -1.0f) * (0.22f * (1.0f - tn)) - dir * 0.08f;
-                    c.rough[i] = 0.55f + 0.2f * tn;
-                    if (writeAlpha) c.alpha[i] = std::max(c.alpha[i], edge);
-                }
+                // the two halves tilt apart along the midrib
+                c.normalExtra[i] = across * (t > 0 ? leaf.fold.x : -leaf.fold.x) - dir * leaf.fold.y;
             });
         }
 
@@ -357,86 +336,15 @@ namespace merutilm::biome {
             }
         }
 
-        void bakeLeafCard(Canvas &c, const uint32_t kind) {
-            for (int32_t i = 0; i < c.size * c.size; ++i) {
-                c.alpha[i] = 0;
-                c.height[i] = 0;
-                c.rough[i] = 0.6f;
-            }
-            Rng rng{80u + kind};
-            const glm::vec3 base(0.16f, 0.28f, 0.08f);
-            // twig: from the card's base (v = 0) toward its tip, gently curved
-            const int32_t twigPoints = 12;
-            std::vector<glm::vec2> twig;
-            for (int32_t k = 0; k <= twigPoints; ++k) {
-                const float t = static_cast<float>(k) / twigPoints;
-                twig.emplace_back(0.5f + 0.05f * std::sin(t * 3.0f), 0.02f + t * (kind == 2 ? 0.9f : 0.72f));
-            }
-            for (int32_t k = 0; k < twigPoints; ++k) {
-                drawLine(c, twig[k], twig[k + 1], kind == 2 ? 0.006f : 0.008f * (1.0f - 0.5f * k / twigPoints),
-                         glm::vec3(0.22f, 0.17f, 0.12f), 0.3f, 0.85f);
-            }
-            const auto twigAt = [&](const float t) {
-                const float f = t * twigPoints;
-                const int32_t k = std::min(static_cast<int32_t>(f), twigPoints - 1);
-                return twig[k] + (twig[k + 1] - twig[k]) * (f - static_cast<float>(k));
-            };
-            if (kind == 0) {
-                // broad leaves on side shoots that alternate: a card is about a metre long, a leaf a tenth of it. What is
-                // drawn first lies on top
-                const auto leafOn = [&](const glm::vec2 at, const float angle, const float length, const float level) {
-                    const float young = rng.next();
-                    const glm::vec3 col = base * rng.range(0.72f, 1.18f) * mix3(glm::vec3(0.92f, 1, 1), glm::vec3(1.28f, 1.12f, 0.85f), young * young);
-                    drawLeaf(c, at, glm::vec2(std::cos(angle), std::sin(angle)), length,
-                             LeafStyle{rng.range(0.29f, 0.36f), 0.9f, 6}, col, level, 0.10f, true);
-                };
-                static constexpr int32_t SHOOTS = 10;
-                leafOn(twigAt(1.0f), PI * 0.5f + rng.range(-0.3f, 0.3f), 0.13f, 1.0f);
-                for (int32_t k = SHOOTS - 1; k >= 0; --k) {
-                    const float t = 0.06f + 0.92f * static_cast<float>(k) / SHOOTS;
-                    const float side = k % 2 ? 1.0f : -1.0f;
-                    const float ang = PI * 0.5f - side * rng.range(0.65f, 1.15f) * (1.0f - 0.35f * t);
-                    const glm::vec2 a = twigAt(t);
-                    const float length = rng.range(0.27f, 0.38f) * (1.0f - 0.35f * t);
-                    const glm::vec2 along(std::cos(ang), std::sin(ang));
-                    const float level = 0.35f + 0.05f * static_cast<float>(k);
-                    drawLine(c, a, a + along * length, 0.0035f, glm::vec3(0.23f, 0.18f, 0.12f), 0.3f, 0.85f);
-                    static constexpr int32_t LEAVES = 7;
-                    leafOn(a + along * length, ang + rng.range(-0.3f, 0.3f), rng.range(0.10f, 0.13f), level + 0.04f);
-                    for (int32_t l = LEAVES - 1; l >= 0; --l) {
-                        const float s = 0.12f + 0.86f * static_cast<float>(l) / LEAVES;
-                        const float turn = (l % 2 ? 1.0f : -1.0f) * rng.range(0.55f, 1.15f);
-                        leafOn(a + along * (length * s), ang + turn, rng.range(0.085f, 0.125f), level + 0.004f * static_cast<float>(l));
-                    }
-                }
-            } else if (kind == 1) { // small round leaves on short side shoots
-                for (int32_t k = 0; k < 9; ++k) {
-                    const float t = 0.1f + 0.85f * static_cast<float>(k) / 9;
-                    const float side = k % 2 ? 1.0f : -1.0f;
-                    const float ang = PI * 0.5f - side * rng.range(0.6f, 1.1f);
-                    const glm::vec2 a = twigAt(t);
-                    const glm::vec2 b = a + glm::vec2(std::cos(ang), std::sin(ang)) * rng.range(0.15f, 0.28f);
-                    drawLine(c, a, b, 0.003f, glm::vec3(0.24f, 0.19f, 0.13f), 0.35f, 0.85f);
-                    for (int32_t l = 0; l < 5; ++l) {
-                        const float s = 0.2f + 0.8f * static_cast<float>(l) / 5;
-                        const float la = ang + rng.range(-0.9f, 0.9f);
-                        const glm::vec3 col = base * rng.range(0.85f, 1.3f) * glm::vec3(1.1f, 1.05f, 0.9f);
-                        drawLeaf(c, a + (b - a) * s, glm::vec2(std::cos(la), std::sin(la)), rng.range(0.07f, 0.1f),
-                                 LeafStyle{0.62f, 0.7f, 5}, col, 0.4f + 0.04f * static_cast<float>(k * 5 + l) / 5, 0.1f, true);
-                    }
-                }
-            } else { // needles: dense spray along the twig
-                for (int32_t k = 0; k < 260; ++k) {
-                    const float t = rng.range(0.03f, 0.98f);
-                    const float side = rng.next() < 0.5f ? 1.0f : -1.0f;
-                    const float ang = PI * 0.5f - side * rng.range(0.6f, 1.2f);
-                    const glm::vec2 a = twigAt(t);
-                    const float len = rng.range(0.12f, 0.2f) * (1.0f - 0.35f * t);
-                    const glm::vec3 col = glm::vec3(0.10f, 0.22f, 0.10f) * rng.range(0.75f, 1.35f);
-                    drawLine(c, a, a + glm::vec2(std::cos(ang), std::sin(ang)) * len, 0.0035f, col, 0.4f + rng.next() * 0.5f, 0.5f);
-                }
-            }
-            // dilate leaf colour into transparent texels so mips do not darken the rims
+        /** An empty layer for leaves. */
+        void clearLeaves(Canvas &c) {
+            std::ranges::fill(c.alpha, 0.0f);
+            std::ranges::fill(c.height, 0.0f);
+            std::ranges::fill(c.rough, 0.6f);
+        }
+
+        /** Gives the empty texels the mean colour of the leaves, so that the mips do not darken the rims. */
+        void dilateLeaves(Canvas &c) {
             glm::vec3 mean(0);
             float count = 0;
             for (int32_t i = 0; i < c.size * c.size; ++i) {
@@ -449,6 +357,57 @@ namespace merutilm::biome {
             for (int32_t i = 0; i < c.size * c.size; ++i) {
                 if (c.alpha[i] < 0.5f) c.albedo[i] = mean;
             }
+        }
+
+        /** A twig with its leaves (twigLayout), seen from above. */
+        void bakeLeafCard(Canvas &c, const LeafShape shape) {
+            clearLeaves(c);
+            const TwigLayout twig = twigLayout(shape);
+            for (const TwigShoot &shoot: twig.shoots) drawLine(c, shoot.from, shoot.to, shoot.radius, glm::vec3(0.180f, 0.173f, 0.112f), 0.3f, 0.85f);
+            for (size_t k = 0; k < twig.leaves.size(); ++k) {
+                const TwigLeaf &leaf = twig.leaves[k];
+                const float level = 0.35f + 0.5f * static_cast<float>(k) / static_cast<float>(twig.leaves.size());
+                drawLeaf(c, shape, leaf.cell, leaf.base, {std::cos(leaf.angle), std::sin(leaf.angle)}, leaf.length,
+                         {leaf.tone.x, leaf.tone.y, leaf.tone.y}, level);
+            }
+            dilateLeaves(c);
+        }
+
+        /** The single leaves of two shapes that follow each other, each in the middle of its cell (leafAtlasUv). */
+        void bakeLeafAtlas(Canvas &c, const LeafShape first) {
+            clearLeaves(c);
+            for (const uint32_t next: {0u, 1u}) {
+                const auto shape = static_cast<LeafShape>(static_cast<uint32_t>(first) + next);
+                for (uint32_t k = 0; k < static_cast<uint32_t>(LeafCell::COUNT); ++k) {
+                    const auto cell = static_cast<LeafCell>(k);
+                    const glm::vec2 foot = leafAtlasUv(shape, cell, 0.0f, 0.0f);
+                    drawLeaf(c, shape, cell, foot, {0, 1}, leafAtlasUv(shape, cell, 1.0f, 0.0f).y - foot.y, glm::vec3(1.0f), 0.0f);
+                }
+            }
+            dilateLeaves(c);
+        }
+
+        /** Needles: a dense spray along the twig. */
+        void bakeNeedles(Canvas &c) {
+            clearLeaves(c);
+            Rng rng{82u};
+            constexpr int32_t POINTS = 12;
+            const auto twigPoint = [](const int32_t k) {
+                const float t = static_cast<float>(k) / POINTS;
+                return glm::vec2(0.5f + 0.05f * std::sin(t * 3.0f), 0.02f + t * 0.9f);
+            };
+            for (int32_t k = 0; k < POINTS; ++k) drawLine(c, twigPoint(k), twigPoint(k + 1), 0.006f, glm::vec3(0.180f, 0.173f, 0.112f), 0.3f, 0.85f);
+            for (int32_t k = 0; k < 260; ++k) {
+                const float t = rng.range(0.03f, 0.98f);
+                const float side = rng.next() < 0.5f ? 1.0f : -1.0f;
+                const float ang = PI * 0.5f - side * rng.range(0.6f, 1.2f);
+                const int32_t piece = std::min(static_cast<int32_t>(t * POINTS), POINTS - 1);
+                const glm::vec2 a = twigPoint(piece) + (twigPoint(piece + 1) - twigPoint(piece)) * (t * POINTS - static_cast<float>(piece));
+                const float len = rng.range(0.12f, 0.2f) * (1.0f - 0.35f * t);
+                const glm::vec3 col = glm::vec3(0.10f, 0.22f, 0.10f) * rng.range(0.75f, 1.35f);
+                drawLine(c, a, a + glm::vec2(std::cos(ang), std::sin(ang)) * len, 0.0035f, col, 0.4f + rng.next() * 0.5f, 0.5f);
+            }
+            dilateLeaves(c);
         }
 
         // ---------------- encode ----------------
@@ -528,7 +487,7 @@ namespace merutilm::biome {
     } // namespace
 
     void bakeMaterial(const uint32_t layer, const uint32_t size, std::byte *albedo, std::byte *surface) {
-        const bool leaf = layer >= MaterialLayer::LEAF_BROAD && layer <= MaterialLayer::NEEDLES;
+        const bool leaf = (layer >= MaterialLayer::LEAF_BROAD && layer <= MaterialLayer::NEEDLES) || layer >= MaterialLayer::LEAF_CARDS;
         Canvas c(static_cast<int32_t>(size), !leaf);
         float strength;
         switch (layer) {
@@ -536,7 +495,19 @@ namespace merutilm::biome {
             case MaterialLayer::BIRCH_BARK: bakeBirchBark(c); strength = 5.0f; break;
             case MaterialLayer::SALT: bakeSalt(c); strength = 6.0f; break;
             case MaterialLayer::MOSS: bakeMoss(c); strength = 8.0f; break;
-            default: bakeLeafCard(c, layer - MaterialLayer::LEAF_BROAD); strength = 4.0f; break;
+            case MaterialLayer::NEEDLES: bakeNeedles(c); strength = 4.0f; break;
+            case MaterialLayer::LEAF_BROAD: bakeLeafCard(c, LeafShape::OVATE); strength = 4.0f; break;
+            case MaterialLayer::LEAF_SMALL: bakeLeafCard(c, LeafShape::SMALL); strength = 4.0f; break;
+            default:
+                if (layer < MaterialLayer::LEAF_ATLAS) {
+                    bakeLeafCard(c, static_cast<LeafShape>(static_cast<uint32_t>(LeafShape::OAK) + layer - MaterialLayer::LEAF_CARDS));
+                    strength = 4.0f;
+                } else {
+                    // twice as many texels per leaf as on a card
+                    bakeLeafAtlas(c, static_cast<LeafShape>(2 * (layer - MaterialLayer::LEAF_ATLAS)));
+                    strength = 8.0f;
+                }
+                break;
         }
         encode(c, strength * static_cast<float>(size) / 512.0f, albedo, surface, leaf);
     }

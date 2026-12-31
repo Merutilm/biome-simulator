@@ -10,6 +10,7 @@
 #include <vector>
 #include "../render/MaterialLayers.hpp"
 #include "../terrain/BiomeTable.hpp"
+#include "LeafTwig.hpp"
 #include "TrunkForm.hpp"
 #include <glm/glm.hpp>
 
@@ -57,6 +58,7 @@ namespace merutilm::biome {
         // life
         BURROW, NEST
     };
+    enum class TrunkPart : uint8_t { STUB, KNOT, BRACKETS, CLIMBER, LIANA, COUNT };
     enum class MineWork : uint8_t { FRAME, BROKEN_FRAME, RAILS, CLIMBING_RAILS, WAGON };
     enum class DripstoneKind : uint8_t { STALACTITE, STALAGMITE, COLUMN };
 
@@ -143,7 +145,11 @@ namespace merutilm::biome {
         uint32_t moundKind = 0;
         uint32_t moundSize = 0;
 
-        // [trees] fields
+        // of the leaves on its cards; TWIG: of the twig
+        LeafShape leafShape = LeafShape::OVATE;
+
+        // TRUNK_PART archetype only
+        TrunkPart trunkPart = TrunkPart::STUB;
 
     };
 
@@ -152,6 +158,14 @@ namespace merutilm::biome {
 
     /** Length of a piece of rails (m). */
     static constexpr float RAIL_LENGTH = 4.0f;
+
+    /** Index of the opened twig of a leaf shape (not NEEDLES), or of a part of a trunk, in defaultSpecies(). */
+    uint32_t twigSpecies(LeafShape shape);
+
+    uint32_t partSpecies(TrunkPart part);
+
+    /** Whether the leaf cards of a species open into twigs near the eye. */
+    bool opensTwigs(const TreeSpecies &species);
 
     /** Index of a species of the caves in defaultSpecies(). */
     uint32_t caveSpecies(CaveSpecies species);
@@ -172,6 +186,10 @@ namespace merutilm::biome {
 
     // 0: full, 1: ~1/7, 2: ~1/14, 3: ~1/45, 4: ~1/130 of the triangles (trees only)
     static constexpr uint32_t TREE_LODS = 5;
+
+    // of the buffers for the meshes of all species at once: 96 and 72 MiB
+    static constexpr uint32_t POOL_VERTICES = 6u << 20;
+    static constexpr uint32_t POOL_INDICES = 18u << 20;
 
     // from this LOD on the leaves are opaque diamonds instead of alpha-tested cards
     static constexpr uint32_t OPAQUE_LOD = 3;

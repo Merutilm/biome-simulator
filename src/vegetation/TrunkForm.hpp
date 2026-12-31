@@ -3,7 +3,10 @@
 //
 
 #pragma once
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <vector>
 #include <glm/glm.hpp>
 
 namespace merutilm::biome {
@@ -43,7 +46,39 @@ namespace merutilm::biome {
         // radius of the thing at the ground (m), 0: unknown
         float foot = 0;
 
-        // [trees] RootFlare, points of the trunk, limbs, forks
+        struct Point {
+            glm::vec3 at;
+            float radius;
+        };
+
+        // the trunk from below the ground up, as far as it is thick
+        std::vector<Point> trunk = {};
+
+        // on boughs away from the trunk (radius above 5 cm), and where a branch 2 - 6 cm thick divides
+        std::vector<Point> limbs = {};
+        std::vector<Point> forks = {};
+
+        // height of the lowest branch (m)
+        float clear = 0;
+        RootFlare flare = {0, 0, false};
+
+        // rad: the direction that is angle 0 for the flare
+        float flareTurn = 0;
+
+        /** The axis of the trunk at a height, and its radius there toward an angle: direction (sin, 0, cos), as yawRotation turns +z. */
+        [[nodiscard]] Point surface(const float y, const float angle) const {
+            if (trunk.size() < 2) return {{0, y, 0}, 0};
+            size_t k = 1;
+            while (k + 1 < trunk.size() && trunk[k].at.y < y) ++k;
+            const Point &low = trunk[k - 1], &high = trunk[k];
+            const float t = glm::clamp((y - low.at.y) / std::max(high.at.y - low.at.y, 1e-4f), 0.0f, 1.0f);
+            const float round = glm::mix(low.radius, high.radius, t);
+            const bool foot = flare.root > 0.0f && y < 4.0f * flare.reach();
+
+            // the flare counts its angle from flareTurn on, the other way round (buildWood)
+            const float own = flareTurn - (1.5707963f - angle);
+            return {glm::vec3(glm::mix(low.at.x, high.at.x, t), y, glm::mix(low.at.z, high.at.z, t)), foot ? round * flare.factor(y, own) : round};
+        }
 
     };
 } // namespace merutilm::biome

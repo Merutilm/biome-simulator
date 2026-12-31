@@ -11,6 +11,7 @@
 #include "scene_common.glsl"
 #include "vegetation_common.glsl"
 #include "flowers.glsl"
+#include "leaf_kind.glsl"
 #include "wind.glsl"
 #include "density.glsl"
 #include "climate.glsl"
@@ -27,15 +28,21 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight; // canopy occlusion term (m above the root)
 layout (location = 5) out vec2 outUv;      // leaf cards: card uv (u across, v base -> tip)
-layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, from 9 on MAT_* of the bark or the rock, 23-28 load of snow, 29 frozen
+layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, 9-14 MAT_* of the bark or the rock, 15-17 LeafShape, 18-21 moss, 22 LEAF_SINGLE, 23-28 load of snow, 29 frozen, 30 mound
 layout (location = 7) out vec3 outRestPos; // where the TLAS has this point: as the tree leans as a whole, without the bending of the branches
 
 layout (location = 8) out vec2 outFlow; // MF_FLOW
 
 invariant gl_Position; // the depth pass and the shading pass must agree exactly
 
-/** Way of a vertex of a plant in the wind. rest: where it is without, relative to the camera. */
-vec3 plantSway(VegetationVertex v, VegetationInstance inst, vec3 rest, float time) {
+/** Place in the world (x, z) of a point relative to the camera. */
+vec2 worldPlace(vec3 rel) { return rel.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * 64.0; }
+
+/** Force of the wind on the plants at a place in the world. */
+float plantWind(vec2 worldXZ, float time) { return windForce(worldXZ, time, galeShare(stormLevel(scene))); }
+
+/** Way of a vertex of a plant in the wind. worldXZ: where it is without, gust: plantWind there. */
+vec3 plantSway(VegetationVertex v, VegetationInstance inst, vec2 worldXZ, float gust, float time) {
     // the plant bends with the square of the height (trunk stiff at the root), a thin trunk farther than a thick one,
     // whose branches and leaves move less, too; leaves flutter on top; logs and rocks lie still. In a gale the branches
     // whip, the more the farther they reach from the trunk. The level of the storm changes how far things move, never
@@ -43,9 +50,7 @@ vec3 plantSway(VegetationVertex v, VegetationInstance inst, vec3 rest, float tim
     float flexible = inst.params.z * 5.0;
     float supple = sqrt(flexible);
     float hgt = max(v.position.y * inst.params.x, 0.0);
-    vec2 worldXZ = rest.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * 64.0;
     float gale = galeShare(stormLevel(scene));
-    float gust = windForce(worldXZ, time, gale);
     float phase = dot(worldXZ, vec2(0.11, 0.07));
     float k = flexible * hgt * hgt * 0.0011 / (1.0 + hgt * hgt / 1225.0) * gust * (1.0 + 0.25 * sin(time * 1.7 + phase));
     vec3 whip = vec3(0.0);
@@ -67,6 +72,8 @@ vec3 plantSway(VegetationVertex v, VegetationInstance inst, vec3 rest, float tim
     }
     return whip + windLean(hgt, k) + flutter;
 }
+
+#include "tree_details.glsl"
 
 void main() {
     VegetationVertex v = vertices[gl_VertexIndex];
@@ -120,11 +127,37 @@ void main() {
     vec3 rel = rest;
     outFlow = vec2(0.0);
     if (inst.params.z < 0.5) {
-        rel += plantSway(v, inst, rest, scene.cameraFrac.w);
-        outFlow = windFlow(scene.viewProj, rest + plantSway(v, inst, rest, scene.cameraFrac.w - FLOW_STEP), rel);
+        vec2 worldXZ = worldPlace(rest);
+        float time = scene.cameraFrac.w;
+        rel += plantSway(v, inst, worldXZ, plantWind(worldXZ, time), time);
+        outFlow = windFlow(scene.viewProj, rest + plantSway(v, inst, worldXZ, plantWind(worldXZ, time - FLOW_STEP), time - FLOW_STEP), rel);
     }
 
-    // [trees] parts and twigs: rel, outRestPos, outFlow
+    // parts and twigs take all from their tree
+    bool attached = kind == KIND_PART || kind == KIND_TWIG;
+    VegetationInstance tree = inst;
+    uint cardFirst = uint(inst.positionYaw.x);
+    Attached there;
+
+    // a card is either flat or open: outside of the picture then
+    bool hidden = false;
+    if (attached) {
+        tree = instances[uint(inst.params.w)];
+        if (kind == KIND_TWIG) {
+            float nearness = cardNearness(tree, cardFirst);
+            hidden = nearness >= 1.0;
+            there = openTwig(v, tree, cardFirst, nearness);
+        } else {
+            there = attachPart(v, inst, tree);
+        }
+        rest = there.rest;
+        outRestPos = there.shadow;
+        rel = there.now;
+        outFlow = windFlow(scene.viewProj, there.before, there.now);
+    } else if (kind == KIND_PLANT && (v.packed >> 30) == 1u && fract(inst.params.w) > 0.0) {
+        uint bits = (v.packed >> 26) & 15u;
+        hidden = bits < 12u && cardNearness(inst, uint(gl_VertexIndex) - (bits & 3u)) < 1.0;
+    }
 
     outRelPos = rel;
     outNormal = rotation * normalize(unpackVegetationNormal(v.packed) / stretch);
@@ -151,7 +184,40 @@ void main() {
     if (kind == KIND_DRY_ROCK) outKind |= 256u;
     outKind |= (uint(inst.params.y / 4.0) & 63u) << 9;
 
-    // [trees] outKind bits 15-22
+    uint shape = (uint(inst.params.y / 4.0) >> 6) & 7u;
+    if (kind == KIND_PLANT || attached) outKind |= shape << LEAF_SHAPE_SHIFT | (uint(tree.params.w) & 15u) << MOSS_SHIFT;
+
+    // of a twig: place on its card from the base to the tip
+    float along = v.position.y;
+    if (attached) {
+        outNormal = there.normal;
+        v.position.y = there.height;
+    }
+    if (kind == KIND_TWIG) {
+        // the leaves of a card one by one, in its colour; the shoots as brown as on the card, which is tinted like its leaves
+        vec3 low = unpackVegetationAlbedo(vertices[cardFirst].packed), high = unpackVegetationAlbedo(vertices[cardFirst + 2u].packed);
+        bool shoot = outMaterial == 0u;
+        albedo = mix(low, high, along);
+        albedo.b = leafBlue(albedo);
+        vec2 tone = sqrt(vec2(uvec2(v.packed >> 16, v.packed >> 21) & 31u) * (2.0 / 31.0));
+
+        // the opened twig shows the bark itself
+        albedo = shoot ? mix(albedo * vec3(1.03, 0.80, 1.18), vec3(0.36, 0.30, 0.24), smoothstep(0.0, 0.4, there.open)) : albedo * tone.xyy;
+        outMaterial = 1u;
+        outUv = vec2(uvec2(v.packed, v.packed >> 8) & 255u) / 256.0;
+        outKind = (outKind & ~(3u | LEAF_BLOSSOM)) | (shoot ? 3u : LEAF_SINGLE);
+    } else if (kind == KIND_PART && outMaterial == 1u) {
+        uint corner = (v.packed >> 26) & 3u;
+        outUv = atlasUv(shape, leafCell(uint(gl_VertexIndex) - corner + uint(gl_InstanceIndex) * 7u), outUv);
+        outKind |= LEAF_SINGLE;
+    } else if (kind == KIND_PART && inst.foot.x > 0.0) {
+        albedo *= sqrt(inst.foot.xyz);
+    }
+
+    // no two trees have quite the same green
+    if (outMaterial == 1u && (kind == KIND_PLANT || kind == KIND_TWIG) && albedo.r < 0.95 * albedo.g) {
+        albedo.r *= 1.0 + 0.09 * (fract(tree.positionYaw.w * 7.13) - 0.5);
+    }
 
     if (cushion) {
         // lit like the needles around it
@@ -182,5 +248,7 @@ void main() {
     // per-instance tint (albedo is sqrt-stored); cushions: the place on the host (m), their lumps sway with it
     outAlbedo = cushion ? v.position * inst.params.x : albedo * sqrt(mod(inst.params.y, 4.0));
     outHeight = v.position.y;
-    gl_Position = fallen ? vec4(0.0, 0.0, -2.0, 1.0) : scene.viewProj * vec4(rel, 1.0);
+
+    // behind the far plane, all corners at one point
+    gl_Position = hidden || fallen ? vec4(0.0, 0.0, -2.0, 1.0) : scene.viewProj * vec4(rel, 1.0);
 }

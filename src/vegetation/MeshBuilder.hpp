@@ -125,6 +125,9 @@ namespace merutilm::biome::mesh {
         int32_t parent;
         std::vector<int32_t> children;
         float radius = 0;
+
+        // the limb broke off here
+        bool broken = false;
     };
 
     struct Skeleton {

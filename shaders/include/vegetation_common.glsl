@@ -27,9 +27,13 @@ const uint KIND_TWIG = 11u;
 
 struct VegetationInstance {
     vec4 positionYaw; // xyz relative to the camera's LOD-0 chunk origin, w yaw
-    vec4 params;      // trees: x scale, y tint + 4 MAT_*, z KIND_*, plants + flexibility / 5 (0 .. 2, VegetationMesh), w vertical / horizontal scale; grass: x height, y variant
 
-    // xy slope of the ground, z its height above the instance (m), w biome 6 | biome 6 | blend 6 | moss 6 as a number; -1: no soil
+    // x scale, y tint + 4 (MAT_* + 64 LeafShape), z KIND_*, plants + flexibility / 5 (0 .. 2, VegetationMesh), w vertical / horizontal scale;
+    // plants: moss (0 .. 15) + reach of the twigs in card lengths / 8; parts and twigs: number of their tree. Twigs: positionYaw.x first vertex of the card
+    vec4 params;
+
+    // xy slope of the ground, z its height above the instance (m), w biome 6 | biome 6 | blend 6 | moss 6 as a number; -1: no soil.
+    // Parts: xyz colour of the bark they are made of, 0: the mesh has colours of its own
     vec4 foot;
 
     // m sideways per m of height, rad: how the wind bends the instance of the TLAS
@@ -46,7 +50,8 @@ uint instanceKind(VegetationInstance inst) { return uint(inst.params.z + 0.5); }
 float verticalScale(VegetationInstance inst) {
     uint kind = instanceKind(inst);
 
-    // [trees] PART, TWIG
+    // parts and twigs: number of their tree
+    if (kind == KIND_PART || kind == KIND_TWIG) return 1.0;
 
     return kind == KIND_PLANT ? 1.0 : inst.params.w;
 }

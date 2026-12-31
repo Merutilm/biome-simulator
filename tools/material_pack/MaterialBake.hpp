@@ -10,7 +10,7 @@
 namespace merutilm::biome {
 
     /**
-     * Computes a layer that no scan is used for (MaterialLayer: BARK, the leaf cards, SALT, MOSS, BIRCH_BARK) as size * size RGBA8
+     * Computes a layer that no scan is used for (MaterialLayer: BARK, the leaf cards and atlases, SALT, MOSS, BIRCH_BARK) as size * size RGBA8
      * texels of both arrays, laid out as in MaterialSet. Bark and ground tile seamlessly, leaf layers are single cards
      * (alpha tested, clamp-safe border).
      */

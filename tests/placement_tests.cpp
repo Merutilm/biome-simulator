@@ -1511,7 +1511,7 @@ namespace {
 
 #include "grass_tests.hpp"
 
-// [trees] #include "trees_tests.hpp"
+#include "trees_tests.hpp"
 
 // [water] #include "water_tests.hpp"
 
@@ -1527,7 +1527,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   testTrodden, testRime,
 
-                                  // [trees]
+                                  testLeafTwigs, testNearCards, testTreeParts, testBrokenLimbs, testPoolSize,
 
                                   // [water]
 

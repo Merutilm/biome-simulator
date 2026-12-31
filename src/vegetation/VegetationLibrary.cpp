@@ -16,6 +16,7 @@
 #include <vulkan-helper/engine/executor/ScopedPipelineBarrierRecorder.hpp>
 #include <vulkan-helper/util/BufferImageContextUtils.hpp>
 #include <vulkan-helper/util/Constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include "../terrain/Density.hpp"
 #include "../terrain/Wind.hpp"
 #include "CavePlacement.hpp"
@@ -43,24 +44,29 @@ namespace merutilm::biome {
             return true;
         }
 
+        /** LOD of a part of a tree at a distance (m). */
+        uint32_t partLod(const TrunkPart part, const float away) {
+            const bool small = part == TrunkPart::KNOT || part == TrunkPart::STUB;
+            return away < 9.0f ? 0 : away < 22.0f || small ? 1 : 2;
+        }
+
+        /** A number of its own for every tree. */
+        uint64_t numberOf(const VegetationLibrary::Instance &tree) {
+            const auto x = static_cast<uint64_t>(static_cast<int64_t>(std::floor(tree.position.x * 16.0))), z = static_cast<uint64_t>(static_cast<int64_t>(std::floor(tree.position.z * 16.0)));
+            uint64_t h = x * 0x9E3779B97F4A7C15ull ^ (z * 0xC2B2AE3D27D4EB4Full + tree.species);
+            h ^= h >> 31;
+            h *= 0xBF58476D1CE4E5B9ull;
+            return h ^ h >> 29;
+        }
+
         constexpr VkMemoryPropertyFlags HOST = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
-        /** Rhombus with the area, the centre and the spread of the leaves on a card, in its uv. */
-        struct LeafOutline {
-            glm::vec2 centre;
-            glm::vec2 extent;
-        };
-
-        // measured on bakeLeafCard: the leaves cover 29, 17 and 14 % of the card
-        constexpr std::array<LeafOutline, 3> LEAF_OUTLINES = {{{{0.525f, 0.488f}, {0.323f, 0.455f}},
-                                                               {{0.508f, 0.454f}, {0.234f, 0.358f}},
-                                                               {{0.535f, 0.492f}, {0.139f, 0.516f}}}};
 
         /**
          * Positions of a mesh as shadow rays see it: they do not look at the texture, so that a leaf card shrinks to
          * the area of its leaves. The order of the vertices stays, the triangles are the ones of the drawn mesh.
          */
-        std::vector<glm::vec3> shadowPositions(const VegetationMesh &mesh) {
+        std::vector<glm::vec3> shadowPositions(const VegetationMesh &mesh, const LeafShape shape) {
             std::vector<glm::vec3> positions(mesh.vertices.size());
             std::ranges::transform(mesh.vertices, positions.begin(), &VegetationVertex::position);
             for (size_t i = 0; i + 3 < positions.size(); ++i) {
@@ -70,7 +76,7 @@ namespace merutilm::biome {
 
                 // corners (0, 0), (1, 0), (1, 1), (0, 1): lower, right, upper and left point of the rhombus
                 const glm::vec3 origin = positions[i], u = positions[i + 1] - origin, v = positions[i + 3] - origin;
-                const auto &[centre, extent] = LEAF_OUTLINES[card];
+                const auto &[centre, extent] = LEAF_OUTLINES[static_cast<size_t>(shape)];
                 const glm::vec3 middle = origin + u * centre.x + v * centre.y;
                 positions[i] = middle - v * extent.y;
                 positions[i + 1] = middle + u * extent.x;
@@ -166,7 +172,8 @@ namespace merutilm::biome {
                            .variant = p.variant,
                            .layer = layer,
 
-                           // [trees] damp, temperature
+                           .damp = p.damp,
+                           .temperature = p.temperature,
 
                            .slope = p.slope,
                            .ground = p.ground,
@@ -375,7 +382,7 @@ namespace merutilm::biome {
         m.flexibility = generated.flexibility;
         m.form = generated.form;
 
-        // [trees] cards near the eye
+        if (index % MESH_SLOTS == 0 && opensTwigs(defaultSpecies()[index / MESH_SLOTS / 4])) m.cards = std::make_shared<const NearCards>(generated);
 
         m.boughs = generated.boughs;
 
@@ -384,7 +391,7 @@ namespace merutilm::biome {
         indicesUsed += static_cast<uint32_t>(generated.indices.size());
         if (generated.triangles() > 0 && generated.castsShadow) {
             vkh::Core &core = engine.getCore();
-            const std::vector<glm::vec3> positions = shadowPositions(generated);
+            const std::vector<glm::vec3> positions = shadowPositions(generated, defaultSpecies()[index / MESH_SLOTS / 4].leafShape);
             vkh::BufferContext outline = vkh::BufferContext::createContext(
                     core, {.size = sizeof(glm::vec3) * positions.size(),
                            .usage = vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
@@ -477,6 +484,46 @@ namespace merutilm::biome {
         }
     }
 
+    // ---------------- twigs and parts ----------------
+
+    const std::vector<TreePart> &VegetationLibrary::partsOn(const Instance &tree) {
+        // the trees that were near long ago
+        constexpr size_t MOST = 4096;
+        if (treeParts.size() > MOST) treeParts.clear();
+        const uint64_t number = numberOf(tree);
+        const auto found = treeParts.find(number);
+        if (found != treeParts.end()) return found->second;
+        const Mesh &mesh = meshes[meshIndex(tree.species, tree.variant, 0)];
+        return treeParts[number] = partsOf(defaultSpecies()[tree.species], mesh.form, static_cast<uint32_t>(number ^ number >> 32), tree.damp, tree.temperature);
+    }
+
+    bool VegetationLibrary::twigReady(const LeafShape shape) {
+        bool ready = true;
+        for (uint32_t k = 0; k < 8; ++k) {
+            const uint32_t index = meshIndex(twigSpecies(shape), k % 4, k / 4);
+            if (!meshes[index].generated) {
+                wantedMeshes.insert(index);
+                ready = false;
+            }
+        }
+        return ready;
+    }
+
+    void VegetationLibrary::moveTwigReach(const glm::dvec3 &camera, const float time, std::vector<NearCard> &near) {
+        // per s: a leaf that rises by itself must not be noticed. After a jump of the camera at once
+        constexpr float SPEED = 0.6f;
+        constexpr double JUMP = 5.0;
+        float most = TWIG_REACH;
+        if (near.size() > TWIG_BUDGET) {
+            std::ranges::nth_element(near, near.begin() + TWIG_BUDGET, {}, &NearCard::lengths);
+            most = near[TWIG_BUDGET].lengths / 1.02f;
+        }
+        const float passed = std::clamp(time - twigTime, 0.0f, 0.1f);
+        twigReach = glm::distance(camera, twigEye) > JUMP ? most : std::min(most, twigReach + SPEED * passed);
+        twigTime = time;
+        twigEye = camera;
+    }
+
     // ---------------- per frame ----------------
 
     uint32_t VegetationLibrary::writeFrame(const uint32_t frameIndex, const glm::dvec3 &camera,
@@ -484,12 +531,15 @@ namespace merutilm::biome {
                                            const float time, const float gale, VkAccelerationStructureInstanceKHR *tlasInstances, const uint32_t tlasCapacity) {
         const auto planes = frustumPlanes(viewProjRelative);
         const glm::dvec3 chunkOrigin = glm::dvec3(cameraChunk0) * Constants::CHUNK_SIZE0;
+        static constexpr uint32_t NO_TREE = UINT32_MAX;
         struct Visible {
             float distance;
             uint32_t mesh;
             VegetationInstanceGpu gpu;
 
-            // [trees] parent
+            // place in this list, given to those that have children (addChild), and the place of the parent
+            uint32_t id = NO_TREE;
+            uint32_t parent = NO_TREE;
 
         };
         static thread_local std::vector<Visible> visible;
@@ -497,6 +547,42 @@ namespace merutilm::biome {
         snowHosts.clear();
         uint32_t tlasCount = 0;
         stats.shadowCasters = 0;
+
+        static thread_local std::vector<NearCard> nearCards;
+        nearCards.clear();
+
+        /**
+         * Something that hangs on a tree or shrub and sways with it (KIND_PART, KIND_TWIG). parent: a copy of its entry, whose id is set; local, angle,
+         * size: place in the unscaled frame of the tree, turn around the trunk and scale; radius: > 0 bent around a trunk that thick
+         * (slope: change per m upward), < 0 hangs down so many metres, 0 rigid.
+         */
+        const auto addPart = [&](const Visible &parent, const uint32_t species, const uint32_t variant, const uint32_t lod, const glm::vec3 local, const float angle,
+                                 const float size, const float radius, const float slope, const float tint, const glm::vec3 bark, const LeafShape shape) {
+            const uint32_t index = meshIndex(species, variant, lod);
+            if (!meshes[index].generated) wantedMeshes.insert(index);
+            if (meshes[index].indexCount == 0) return;
+
+            // steps of 2^-20, exact in the fraction of a number between 8 and 16
+            const auto bent = static_cast<uint32_t>(std::lround(std::clamp(std::abs(radius) / (radius < 0 ? 16.0f : 4.0f), 0.0f, 1.0f) * 1023.0f));
+            const auto sloping = static_cast<uint32_t>(std::lround((std::clamp(slope, -1.5f, 0.5f) + 1.5f) * 127.5f));
+            const uint32_t bits = bent | sloping << 10 | (radius < 0 ? 1u << 18 : 0u);
+            VegetationInstanceGpu gpu = parent.gpu;
+            const uint32_t material = static_cast<uint32_t>(parent.gpu.params.y / 4.0f) & 63u;
+            gpu.positionYaw = glm::vec4(local, angle);
+            gpu.params = glm::vec4(size, 4.0f * static_cast<float>(material + 64u * static_cast<uint32_t>(shape)) + tint,
+                                   static_cast<float>(InstanceKind::PART) + static_cast<float>(bits) / 1048576.0f, 0.0f);
+
+            // no soil at its foot: the colour of the bark instead
+            gpu.foot = glm::vec4(bark, -1.0f);
+            visible.push_back({parent.distance, index, gpu});
+            visible.back().parent = parent.id;
+        };
+
+        /** addPart for what has its own colours. */
+        [[maybe_unused]] const auto addChild = [&](const Visible &parent, const uint32_t species, const uint32_t variant, const uint32_t lod, const glm::vec3 local, const float angle,
+                                                   const float size, const float radius, const float tint) {
+            addPart(parent, species, variant, lod, local, angle, size, radius, 0.0f, tint, glm::vec3(0.0f), LeafShape::OVATE);
+        };
 
         const auto process = [&](const Instance &in) {
             const glm::vec3 rel = glm::vec3(in.position - camera);
@@ -573,7 +659,42 @@ namespace merutilm::biome {
                 }
             }
 
-            // [trees] rigid parts in the TLAS
+            const size_t nearBegin = nearCards.size();
+            const std::vector<TreePart> *parts = nullptr;
+            if (in.layer != Layer::CAVES && distance < PARTS_DISTANCE && meshes[meshIndex(in.species, in.variant, 0)].generated) {
+                // cards that may open, also the ones behind the eye: turning around must not change the reach
+                if (m.cards && lod == 0 && distance < std::max(height, 2.0f * radius) + TWIG_REACH * m.cards->longest() * in.scale && twigReady(species.leafShape)) {
+                    static thread_local std::vector<NearCards::Near> found;
+                    found.clear();
+                    const float c = std::cos(in.yaw), s = std::sin(in.yaw);
+                    const glm::vec3 eye = glm::vec3(-c * rel.x + s * rel.z, -rel.y, -s * rel.x - c * rel.z) / in.scale;
+                    m.cards->within(eye, TWIG_REACH * 1.02f, found);
+                    for (const auto &[card, lengths]: found) {
+                        const glm::vec3 at = in.scale * card.centre;
+                        nearCards.push_back({lengths, NO_TREE, m.vertexOffset + card.first, species.leafShape,
+                                             rel + glm::vec3(c * at.x + s * at.z, at.y, -s * at.x + c * at.z), in.scale * card.length});
+                    }
+                }
+                if (in.layer == Layer::TREES) parts = &partsOn(in);
+            }
+
+            // rigid parts, in the frame of their tree
+            for (size_t k = 0; parts != nullptr && distance < PART_SHADOW_DISTANCE + radius && k < parts->size(); ++k) {
+                const TreePart &part = (*parts)[k];
+                if (part.part != TrunkPart::STUB && part.part != TrunkPart::BRACKETS) continue;
+                const glm::mat4 tree = glm::scale(glm::rotate(glm::translate(glm::mat4(1.0f), relChunk), in.yaw, glm::vec3(0, 1, 0)), glm::vec3(in.scale));
+                const glm::mat4 place = glm::scale(tree * glm::rotate(glm::translate(glm::mat4(1.0f), part.local), part.angle, glm::vec3(0, 1, 0)), glm::vec3(part.size));
+                const float away = glm::length(glm::vec3(place[3]) + glm::vec3(chunkOrigin - camera));
+                // as it is drawn: rays from its surface would start inside of a coarser one
+                const Mesh &mesh = meshes[meshIndex(partSpecies(part.part), part.variant, partLod(part.part, away))];
+                if (away < PART_SHADOW_DISTANCE && mesh.blas.valid() && tlasCount < tlasCapacity) {
+                    const glm::mat4 rows = glm::transpose(place);
+                    VkTransformMatrixKHR transform;
+                    std::memcpy(&transform, &rows, sizeof(transform));
+                    tlasInstances[tlasCount++] = vkh::AccelerationStructureUtils::makeInstance(mesh.blas, transform, Constants::VEGETATION_INSTANCE_BIT | tlasCount,
+                                                                                               Constants::VEGETATION_RAY_MASK);
+                }
+            }
 
             // sideways ones reach as far as they are high, in the direction they are turned to
             const float reach = 0.5f * height;
@@ -583,7 +704,13 @@ namespace merutilm::biome {
                     .positionYaw = glm::vec4(relChunk, in.yaw),
                     .params = glm::vec4(in.scale, 4.0f * static_cast<float>(species.material) + in.tint, static_cast<float>(kind) + flexible / 5.0f, in.stretch)};
 
-            // [trees] gpu.params: leaf shape, moss, reach of the twigs
+            if (kind == InstanceKind::PLANT) {
+                // the reach of the twigs follows when it is known
+                const float lot = static_cast<float>(numberOf(in) & 255u) / 255.0f;
+                const float moss = std::clamp(std::max(in.damp * (0.35f + 0.65f * lot), species.name == "이끼 낀 참나무" ? 0.7f * std::min(4.0f * in.damp, 1.0f) : 0.0f), 0.0f, 1.0f);
+                gpu.params.y += 4.0f * 64.0f * static_cast<float>(species.leafShape);
+                gpu.params.w = std::round(moss * 15.0f);
+            }
 
             if (in.soil != UINT32_MAX) gpu.foot = glm::vec4(in.slope, in.ground, static_cast<float>(in.soil));
 
@@ -593,7 +720,25 @@ namespace merutilm::biome {
 
             visible.push_back({distance, index, gpu});
 
-            // [trees] twigs and parts
+            if (nearCards.size() > nearBegin || (parts != nullptr && !parts->empty())) {
+                visible.back().id = static_cast<uint32_t>(visible.size() - 1);
+                const Visible tree = visible.back();
+                for (size_t k = nearBegin; k < nearCards.size(); ++k) nearCards[k].tree = tree.id;
+                for (size_t k = 0; parts != nullptr && k < parts->size(); ++k) {
+                    const TreePart &part = (*parts)[k];
+                    const float c = std::cos(in.yaw), s = std::sin(in.yaw);
+                    const glm::vec3 at = in.scale * part.local;
+                    const float away = glm::length(rel + glm::vec3(c * at.x + s * at.z, at.y, -s * at.x + c * at.z)), range = partRange(part.part);
+
+                    // it shrinks into the trunk before it is left out
+                    const float size = part.size * (1.0f - glm::smoothstep(0.75f, 1.0f, away / range));
+                    if (size <= 0.0f) continue;
+                    const bool leafy = part.part == TrunkPart::CLIMBER || part.part == TrunkPart::LIANA;
+                    addPart(tree, partSpecies(part.part), part.variant, partLod(part.part, away), part.local, part.angle, size, part.radius,
+                            part.slope, part.tint * in.tint, part.part == TrunkPart::BRACKETS ? glm::vec3(0.0f) : leafy ? glm::vec3(0.23f, 0.18f, 0.13f) : species.barkColor,
+                            part.broad ? LeafShape::OVATE : LeafShape::NEEDLES);
+                }
+            }
 
             if (in.snow >= CUSHION_LOAD && distance < SNOW_HOSTS) {
                 const uint32_t cushions = meshIndex(in.species, in.variant, SNOW_SLOT);
@@ -687,6 +832,22 @@ namespace merutilm::biome {
         }
         stats.shadowCasters = tlasCount;
 
+        // the nearest cards give way to twigs
+        moveTwigReach(camera, time, nearCards);
+        for (const NearCard &card: nearCards) {
+            if (card.tree == NO_TREE) continue;
+            float &reach = visible[card.tree].gpu.params.w;
+            reach = std::floor(reach) + twigReach / 8.0f;
+            if (card.lengths >= twigReach * 1.02f || !sphereVisible(planes, card.centre, 0.8f * card.length)) continue;
+            const VegetationInstanceGpu tree = visible[card.tree].gpu;
+            VegetationInstanceGpu gpu = tree;
+            gpu.positionYaw = glm::vec4(static_cast<float>(card.first), 0.0f, 0.0f, 0.0f);
+            gpu.params.z = static_cast<float>(InstanceKind::TWIG);
+            gpu.foot.w = -1.0f;
+            visible.push_back({glm::length(card.centre), meshIndex(twigSpecies(card.shape), card.first / 4 % 4, card.lengths < TWIG_LOD0_REACH ? 0 : 1), gpu});
+            visible.back().parent = card.tree;
+        }
+
         // near to far: the depth pass then rejects most of the hidden leaves before it cuts out their shapes
         std::ranges::sort(visible, {}, &Visible::distance);
 
@@ -716,6 +877,25 @@ namespace merutilm::biome {
         static thread_local std::vector<uint32_t> cursor;
         cursor.assign(counts.begin(), counts.end() - 1);
         for (size_t i = 0; i < n; ++i) gpu[cursor[visible[i].mesh]++] = visible[i].gpu;
+
+        // the children find their trees
+        static thread_local std::vector<uint32_t> places;
+        places.assign(visible.size(), NO_TREE);
+        cursor.assign(counts.begin(), counts.end() - 1);
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t place = cursor[visible[i].mesh]++;
+            if (visible[i].id != NO_TREE) places[visible[i].id] = place;
+        }
+        cursor.assign(counts.begin(), counts.end() - 1);
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t place = cursor[visible[i].mesh]++;
+            if (visible[i].parent == NO_TREE) continue;
+            const uint32_t tree = places[visible[i].parent];
+
+            // the tree was one too many: nothing is left of its child
+            if (tree == NO_TREE) gpu[place].params.x = 0.0f;
+            gpu[place].params.w = static_cast<float>(frameIndex * Constants::MAX_VEGETATION_DRAWS + (tree == NO_TREE ? place : tree));
+        }
         stats.drawn = static_cast<uint32_t>(n);
         stats.draws = static_cast<uint32_t>(frameDraws.size());
         return tlasCount;
