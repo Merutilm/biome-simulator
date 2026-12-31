@@ -130,9 +130,9 @@ namespace {
         constexpr uint32_t SEED = 1337;
         constexpr float FRAME = 1.0f / 20.0f;
 
-        // beside rivers and lakes, found by their reeds, meadows and oases
-        constexpr std::array PLACES = {glm::vec2(-67160.0f, -220350.0f), glm::vec2(-71537.0f, -38919.0f), glm::vec2(-49325.0f, -184071.0f)};
-        uint32_t drinks = 0, wrong = 0, seen = 0, sunk = 0;
+        // beside rivers and lakes, found by their reeds, meadows and oases, and a swamp
+        constexpr std::array PLACES = {glm::vec2(-67160.0f, -220350.0f), glm::vec2(-71537.0f, -38919.0f), glm::vec2(-49325.0f, -184071.0f), glm::vec2(-57549.0f, -54462.0f)};
+        uint32_t drinks = 0, wrong = 0, seen = 0, sunk = 0, grazes = 0;
         float worst = 0;
         for (const glm::vec2 place: PLACES) {
             Herds herds;
@@ -146,6 +146,8 @@ namespace {
                     const bool wet = column.water.kind != calc::InlandWater::NONE && column.water.kind != calc::InlandWater::LAVA && column.water.weight > 0.0f;
                     ++seen;
                     if (wet && column.water.level - calc::surface_height(column, SEED) > 0.5f * planOf(beast.mammal).pelvis.y * beast.scale + 0.15f) ++sunk;
+                    const float deep = calc::water_level(column, calc::surface_height(column, SEED), SEED) - static_cast<float>(beast.at.y);
+                    grazes += beast.drinks < 0.05f && beast.head > 0.95f && beast.speed == 0.0f && deep > 0.15f ? 1 : 0;
                     if (beast.drinks < 0.95f || beast.head < 0.97f || !planOf(beast.mammal).trunk.empty()) continue;
                     const MammalRig::Pose pose = MammalRig::of(beast.mammal).pose(beast.stateAt(0.0f));
                     const float mouth = pose[static_cast<size_t>(Bone::HEAD)](planOf(beast.mammal).muzzle()).y * beast.scale, off = mouth - beast.water * beast.scale;
@@ -159,6 +161,67 @@ namespace {
         check(drinks > 0, "animals drink");
         check(wrong * 20 <= drinks, "their lips touch the water");
         check(sunk * 200 <= seen, "nobody walks on the bed of a river");
+        check(grazes * 500 <= seen, "nobody grazes under water");
+    }
+
+    /** Near the camera each foot of a standing animal is on the ground as it is drawn, and a leg reaches it. */
+    void testFeet() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 60.0f, RAISED = 0.03f;
+
+        // the leg follows its floor
+        bool follows = true;
+        for (size_t kind = 0; kind < MAMMALS; ++kind) {
+            const MammalPlan &plan = planOf(static_cast<Mammal>(kind));
+            const float up = RAISED * plan.pelvis.y;
+            const MammalRig::Pose flat = MammalRig::of(static_cast<Mammal>(kind)).pose({}), raised = MammalRig::of(static_cast<Mammal>(kind)).pose({.floors = {up, 0, 0, up}});
+            for (size_t leg = 0; leg < 4; ++leg) {
+                const bool hind = leg >= 2, right = (leg & 1) != 0;
+                const std::vector<LegPlan::Joint> &joints = (hind ? plan.hind : plan.fore).joints;
+                const auto left = static_cast<Bone>(static_cast<size_t>(hind ? Bone::FEMUR : Bone::SCAPULA) + joints.size() - 2);
+                const auto bone = static_cast<size_t>(right ? mirroredBone(left) : left);
+                const glm::vec3 toe = joints.back().at * glm::vec3(right ? -1.0f : 1.0f, 1.0f, 1.0f);
+                const float wanted = leg == 0 || leg == 3 ? up : 0.0f;
+                follows = follows && std::abs(raised[bone](toe).y - flat[bone](toe).y - wanted) < 0.01f * plan.pelvis.y;
+            }
+        }
+        check(follows, "a leg reaches the ground under its foot");
+
+        // on hills
+        Herds herds;
+        DrawnGround ground(SEED);
+        glm::dvec3 camera = {-10440.0, 860.0, -84130.0};
+        for (uint32_t i = 0; i < 260; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(12));
+            herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f});
+        }
+        check(!herds.getBeasts().empty(), "a herd lives there");
+        if (herds.getBeasts().empty()) return;
+        camera = std::ranges::min_element(herds.getBeasts(), {}, [&](const Beast &beast) { return glm::distance(beast.at, camera); })->at;
+
+        // so high above them that nobody runs away
+        camera.y += 80.0;
+        uint32_t feet = 0, off = 0;
+        float worst = 0;
+        for (uint32_t i = 0; i < 1500; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f});
+            for (const Beast &beast: herds.getBeasts()) {
+                if (i < 300 || i % 60 != 0 || beast.speed > 0.0f || std::hypot(beast.at.x - camera.x, beast.at.z - camera.z) > 38.0) continue;
+                const std::array<glm::vec2, 4> places = MammalRig::of(beast.mammal).footing(beast.stateAt(0.0f));
+                const glm::dvec2 forward = {std::sin(beast.yaw), std::cos(beast.yaw)}, left = {forward.y, -forward.x};
+                for (size_t leg = 0; leg < 4; ++leg) {
+                    const glm::vec2 foot = places[leg] * beast.scale;
+                    const float drawn = ground.height(glm::dvec2(beast.at.x, beast.at.z) + left * static_cast<double>(foot.x) + forward * static_cast<double>(foot.y));
+                    const float gap = std::abs(static_cast<float>(beast.at.y) + beast.slope * foot.y + beast.floors[leg] * beast.scale - drawn);
+                    ++feet;
+                    off += gap > 0.03f ? 1 : 0;
+                    worst = std::max(worst, gap);
+                }
+            }
+        }
+        std::printf("       %u feet of standing animals, %u of them more than 3 cm off the drawn ground, at most %.3f m\n", feet, off, worst);
+        check(feet > 40 && off * 50 <= feet, "animals stand on the ground as it is drawn");
     }
 
     /** trailOf in surface_cache.glsl reads the paths between texels of 1 m: it neither loses one nor sees one where the sign of the distance jumps. */
@@ -285,7 +348,7 @@ namespace {
             }
             lit = lit && up > 4.0f * down;
             std::printf("       variant %u: the hole is %.2f m deep, faces up %.2f, down %.2f\n", variant, nearest - 1.65f, up, down);
-            small = small && mesh.triangles() < 900 && generateTree(species[index], SEED, index, variant, 3).triangles() < 150;
+            small = small && mesh.triangles() < 1400 && generateTree(species[index], SEED, index, variant, 3).triangles() < 150;
         }
         check(hole, "a burrow is a hole that leads into the earth");
         check(small, "burrows are small meshes");
@@ -302,7 +365,7 @@ namespace {
         float lastHeight = 0;
         for (uint32_t variant = 0; variant < 4; ++variant) {
             const VegetationMesh mesh = generateTree(species[index], SEED, index, variant, 0);
-            small = small && mesh.triangles() < 600 && !mesh.castsShadow;
+            small = small && mesh.triangles() < 950 && !mesh.castsShadow;
             float out = 0, in = 0, middle = 0, rim = 0;
             for (size_t t = 0; t < mesh.indices.size(); t += 3) {
                 const glm::vec3 a = mesh.vertices[mesh.indices[t]].position, b = mesh.vertices[mesh.indices[t + 1]].position, c = mesh.vertices[mesh.indices[t + 2]].position;

@@ -43,7 +43,10 @@ void breath() {
 
     vec3 v = normalize(inRelPos), l = KEY_DIR;
     float toLamp = forward(-0.9, 0.35);
-    vec3 light = KEY_COLOR * 0.22 * inReach.x * forward(dot(v, l), 0.35) + SKY_AMBIENT * 2.0 * mix(0.06, 1.0, inReach.y) + inLamp * 0.45 * toLamp;
+
+    // the droplets are white: only a part of the blue of the sky is left in the sum over all directions
+    vec3 sky = mix(SKY_AMBIENT, vec3(dot(SKY_AMBIENT, vec3(0.2126, 0.7152, 0.0722))), 0.6);
+    vec3 light = KEY_COLOR * 0.22 * inReach.x * forward(dot(v, l), 0.35) + sky * 2.0 * mix(0.06, 1.0, inReach.y) + inLamp * 0.45 * toLamp;
     outColor = vec4(sceneFog(light, inRelPos, scene), inKind.z * dense);
 }
 
@@ -88,8 +91,9 @@ void main() {
     float cover = covered(abs(inside) * size, 1.6 * width, pixel) * step(0.0, 1.35 - r);
     vec2 way = frameWay;
 
-    // these end in the leaves
-    float held = covered(hold * size, 1.6 * width, pixel) * step(inside, 0.0) * (1.0 - smoothstep(1.35, 1.6, r));
+    // these end in the leaves, upward earlier: the crown of a shrub is narrow there
+    float reach = mix(1.6, 1.36, smoothstep(0.2, 0.8, holdWay.y));
+    float held = covered(hold * size, 1.6 * width, pixel) * step(inside, 0.0) * (1.0 - smoothstep(reach - 0.2, reach, r));
     if (held > cover) way = holdWay;
     cover = max(cover, held);
     if (inside > 0.0) {

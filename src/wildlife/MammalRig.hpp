@@ -44,6 +44,9 @@ namespace merutilm::biome {
             // breaths so far, and 0 .. 1 how much it is out of breath
             float breath = 0;
             float effort = 0;
+
+            // m for scale 1, that the ground under each foot lies above the plane under the body: left, right, in front first
+            std::array<float, 4> floors = {};
         };
 
         /** Turns and moves the points of a bone from their place at rest. */
@@ -117,6 +120,9 @@ namespace merutilm::biome {
             // rad, of the hoof against the ground, and 0 .. 1 how much the wrist folds
             float tilt;
             float fold;
+
+            // m, State::floors
+            float floor = 0;
         };
 
     public:
@@ -139,6 +145,9 @@ namespace merutilm::biome {
         /** Where a foot comes down, from the middle of the body: to the left and toward the head (m). */
         [[nodiscard]] static glm::vec2 landing(const MammalPlan &plan, const GaitPlan &gait, size_t leg);
 
+        /** Where the feet are now, from the middle of the body: to the left and toward the head (m for scale 1). */
+        [[nodiscard]] std::array<glm::vec2, 4> footing(const State &state) const;
+
         /** The body as it stands, roughly, as for its shadow. */
         [[nodiscard]] std::array<Capsule, CAPSULES> outline(const Pose &pose) const;
 
@@ -156,6 +165,9 @@ namespace merutilm::biome {
 
         /** m that a leg is too short for its foot. */
         [[nodiscard]] float lacking(size_t leg, const Move &body, const Foot &foot, float slope) const;
+
+        /** 0 .. 1: stands .. all of the gait. speed: State::speed */
+        [[nodiscard]] static float movingAt(float speed);
 
         [[nodiscard]] Foot footAt(const GaitPlan &gait, float moving, float phase, size_t leg) const;
 

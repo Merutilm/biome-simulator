@@ -3,6 +3,7 @@
 //
 
 #pragma once
+#include <array>
 #include <glm/glm.hpp>
 #include <optional>
 #include <random>
@@ -10,6 +11,7 @@
 #include <vector>
 #include "MammalPlan.hpp"
 #include "MammalRig.hpp"
+#include "NearGround.hpp"
 #include "SettledCells.hpp"
 #include "terrain/BiomeTable.hpp"
 
@@ -56,6 +58,7 @@ namespace merutilm::biome {
         float water = 0;
         float breath = 0;
         float effort = 0;
+        std::array<float, 4> floors = {};
         float scale = 1;
 
         // its own share of the colours, and 0 .. 1 how white it is in winter
@@ -121,7 +124,7 @@ namespace merutilm::biome {
         };
 
         static constexpr size_t MAX_BEASTS = 240;
-        static constexpr size_t MAX_PUFFS = 40;
+        static constexpr size_t MAX_PUFFS = 80;
 
         // s, that a puff is seen
         static constexpr float PUFF_LIFE = 1.6f;
@@ -198,13 +201,7 @@ namespace merutilm::biome {
             float level;
         };
 
-        /** The ground under an animal. */
-        struct Ground {
-            float height;
-
-            // m, of rivers and lakes there
-            float water;
-        };
+        using Ground = NearGround::Point;
 
         struct Member {
             glm::dvec2 at;
@@ -213,6 +210,13 @@ namespace merutilm::biome {
             float ground = 0;
             float height = 0;
             float slope = 0;
+
+            // m, of the water over its front feet, and MammalRig::State::floors
+            float deep = 0;
+            std::array<float, 4> floors = {};
+
+            // s, that its feet have been on the ground without a step
+            float rested = 0;
             float yaw = 0;
             float wantedYaw = 0;
 
@@ -247,6 +251,9 @@ namespace merutilm::biome {
 
             // m walked since the ground was looked at
             float walked = 1e9f;
+
+            // the ground was that of the mesh, not of the world
+            bool drawn = false;
             float scale = 1;
             uint32_t dice = 0;
             bool male = false;
@@ -293,6 +300,7 @@ namespace merutilm::biome {
         std::vector<Ripple> ripples = {};
         std::vector<Puff> puffs = {};
         std::vector<glm::dvec2> wolves = {};
+        NearGround land = {};
 
     public:
         /** Forgets all of them, as in another world. */
@@ -335,8 +343,6 @@ namespace merutilm::biome {
         /** The herd of a cell; without members when nothing lives there. */
         [[nodiscard]] static Herd born(glm::ivec2 cell, bool far, uint32_t seed);
 
-        [[nodiscard]] static Ground groundAt(const glm::dvec2 &at, uint32_t seed);
-
         /** Finds the banks and the path near a new herd. */
         static void explore(Herd &herd, const glm::dvec2 &home, uint32_t seed);
 
@@ -356,6 +362,9 @@ namespace merutilm::biome {
         void breathe(Member &member, const Herd &herd, float dt, double away);
 
         void walk(Member &member, const Herd &herd, float dt, uint32_t seed, glm::dvec2 eye);
+
+        /** Puts each foot on the ground under it, where that is seen. away: m to the camera */
+        void stand(Member &member, Mammal mammal, float dt, double away);
 
         /** The feet that come down between two moments of the gait. */
         void tread(const Member &member, Mammal mammal, const GaitPlan &gait, float before);

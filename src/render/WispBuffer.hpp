@@ -21,7 +21,7 @@ namespace merutilm::biome {
     class WispBuffer {
     public:
         // wisps.glsl
-        static constexpr uint32_t CAPACITY = 64;
+        static constexpr uint32_t CAPACITY = 96;
         static constexpr uint32_t MAX_WEBS = 12;
 
     private:

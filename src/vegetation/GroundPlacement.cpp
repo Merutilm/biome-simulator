@@ -246,16 +246,19 @@ namespace merutilm::biome {
         const uint64_t key = static_cast<uint64_t>(static_cast<uint32_t>(at.x)) << 32 | static_cast<uint32_t>(at.y);
         const auto known = corners.find(key);
         if (known != corners.end()) return known->second;
+        const float height = cornerOf(calc::terrain_column(glm::vec2(at) * Constants::BASE_VOXEL, seed), seed);
+        corners.emplace(key, height);
+        return height;
+    }
+
+    float DrawnGround::cornerOf(const calc::TerrainColumn &column, const uint32_t seed) {
         constexpr float VOXEL = Constants::BASE_VOXEL;
-        const calc::TerrainColumn column = calc::terrain_column(glm::vec2(at) * VOXEL, seed);
         const float ground = calc::surface_height(column, seed);
         const float low = std::floor(ground / VOXEL) * VOXEL;
 
         // the voxel around the surface: rock below, air above
         const float below = calc::terrain_density(column, low, seed), above = calc::terrain_density(column, low + VOXEL, seed);
-        const float height = below > 0.0f && above <= 0.0f ? low + VOXEL * below / (below - above) : std::numeric_limits<float>::quiet_NaN();
-        corners.emplace(key, height);
-        return height;
+        return below > 0.0f && above <= 0.0f ? low + VOXEL * below / (below - above) : std::numeric_limits<float>::quiet_NaN();
     }
 
     float DrawnGround::height(const glm::dvec2 xz) {

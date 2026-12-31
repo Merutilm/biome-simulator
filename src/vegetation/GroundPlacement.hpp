@@ -44,6 +44,9 @@ namespace merutilm::biome {
         /** Height (m), NaN where the ground hangs over. */
         [[nodiscard]] float height(glm::dvec2 xz);
 
+        /** Height at the corner of a voxel, NaN where the ground hangs over. */
+        [[nodiscard]] static float cornerOf(const calc::TerrainColumn &column, uint32_t seed);
+
         /** The patch that fits best up to reach (m) along an axis and up to across beside it. */
         [[nodiscard]] std::optional<GroundPatch> patch(glm::dvec2 centre, glm::vec2 axis, float reach, float across);
 

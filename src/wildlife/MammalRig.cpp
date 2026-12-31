@@ -137,6 +137,18 @@ namespace merutilm::biome {
         return {(leg & 1) != 0 ? -toe.x : toe.x, toe.z + 0.5f * gait.stride * gait.duty - (leg >= 2 ? gait.behind : 0.0f)};
     }
 
+    float MammalRig::movingAt(const float speed) { return glm::smoothstep(0.02f, 0.35f, speed); }
+
+    std::array<glm::vec2, 4> MammalRig::footing(const State &state) const {
+        const GaitPlan gait = gaitAt(plan, state.speed);
+        std::array<glm::vec2, 4> feet = {};
+        for (size_t leg = 0; leg < feet.size(); ++leg) {
+            const float aside = (leg >= 2 ? plan.hind : plan.fore).joints.back().at.x;
+            feet[leg] = {(leg & 1) != 0 ? -aside : aside, footAt(gait, movingAt(state.speed), state.phase, leg).at.x};
+        }
+        return feet;
+    }
+
     std::array<MammalRig::Capsule, MammalRig::CAPSULES> MammalRig::outline(const Pose &pose) const {
         std::array<Capsule, CAPSULES> out = {};
         size_t next = 0;
@@ -242,7 +254,7 @@ namespace merutilm::biome {
 
     glm::vec2 MammalRig::heelAt(const Limb &limb, const Foot &foot, const float slope, std::array<float, 5> &turned) {
         const float ground = std::atan(slope);
-        glm::vec2 end = foot.at + glm::vec2(0.0f, slope * foot.at.x);
+        glm::vec2 end = foot.at + glm::vec2(0.0f, slope * foot.at.x + foot.floor);
         for (int32_t i = limb.count - 2; i >= limb.solved; --i) {
             // the toes stay flatter than the foot above them
             turned[i] = (limb.plan->flat && i == limb.count - 2 ? 0.35f : 1.0f) * foot.tilt + ground;
@@ -420,11 +432,14 @@ namespace merutilm::biome {
     MammalRig::Pose MammalRig::pose(const State &state, Strain *strain) const {
         const GaitPlan gait = gaitAt(plan, state.speed);
         const float fastest = plan.gaits.back().speed;
-        const float moving = glm::smoothstep(0.02f, 0.35f, state.speed), running = glm::smoothstep(0.35f, 0.9f, state.speed / fastest);
+        const float moving = movingAt(state.speed), running = glm::smoothstep(0.35f, 0.9f, state.speed / fastest);
         Pose pose;
 
         std::array<Foot, 4> feet;
-        for (size_t leg = 0; leg < 4; ++leg) feet[leg] = footAt(gait, moving, state.phase, leg);
+        for (size_t leg = 0; leg < 4; ++leg) {
+            feet[leg] = footAt(gait, moving, state.phase, leg);
+            feet[leg].floor = state.floors[leg];
+        }
 
         // legs that reach far apart carry the body lower
         const float height = plan.hind.joints.front().at.y, apart = 0.42f * moving * gait.stride * gait.duty;
