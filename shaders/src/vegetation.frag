@@ -523,11 +523,13 @@ void main() {
     if (mound) ambient *= 1.25;
     if (inMaterial == MATERIAL_BARK && inUv.x < 0.3) ambient *= mix(0.8, 1.0, smoothstep(0.0, 0.3, inUv.x));
 #endif
+    const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+    // how much of the sky is seen from here
+    float open = min(dot(sky, LUMA) / max(dot(SKY_AMBIENT, LUMA), 1e-5), 1.0);
     if (submerged) {
         spec = vec3(0.0); // water on both sides of the wax: hardly any reflection
     } else if (leaf && distance < 120.0) { // the waxy side of the leaves mirrors the sky, as far as it is open here
-        const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-        float open = min(dot(sky, LUMA) / max(dot(SKY_AMBIENT, LUMA), 1e-5), 1.0);
         spec += reflectedAmbient(inRelPos, reflect(-v, n), 0.0) * envBrdfApprox(vec3(0.04), roughness, max(abs(dot(n, v)), 1e-3)) *
                 open * (grass ? 0.2 : 0.4) * (1.0 - smoothstep(80.0, 120.0, distance));
     }
@@ -535,7 +537,7 @@ void main() {
 
     // caves drip; outside the water on bark and stones mirrors what the crowns leave of the sky
     if (roughness < 0.6 && (inCave || (!leaf && !submerged && inMaterial == MATERIAL_BARK))) {
-        color += reflectedAmbient(inRelPos, reflect(-v, n), underground) * (inCave ? 1.0 : exposed) *
+        color += reflectedAmbient(inRelPos, reflect(-v, n), underground) * (inCave ? 1.0 : open) *
                  envBrdfApprox(vec3(0.04), roughness, max(dot(n, v), 1e-3)) * cavity * (1.0 - smoothstep(0.35, 0.6, roughness));
     }
     color += lamp;
