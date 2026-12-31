@@ -220,6 +220,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     InlandWater inland = column.water;
     float depth = surfaceDepth(p, n, surfaceReach(length(relPos)), column, inland, seed);
     float underground = smoothstep(6.0, 18.0, depth);
+
+    // the noise digs hollows beside a river that lie below its level. They are only damp: water is drawn where the base height is lower (water.frag)
+    if (depth < 4.0 && inland.level > p.y) inland.level = mix(p.y - 0.4, inland.level, smoothstep(0.0, 0.3, inland.level - column.height));
     CaveShares cave = NO_CAVE;
     if (depth > 4.0) cave = caveShares(p, depth, caveSurroundings(column.temperature, column.humidity, column.zone, column.height), seed);
     Melt melt;

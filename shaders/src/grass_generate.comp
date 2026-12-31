@@ -100,7 +100,8 @@ void main() {
 
     // rivers and lakes: none under water, reeds along the waterline
     if (!sea && inland.kind != WATER_NONE) {
-        float waterDepth = inland.level - world.y;
+        // hollows of the noise beside the water lie lower than it, but stay dry (terrain_shading.glsl): reeds like the damp ground
+        float waterDepth = groundBase < inland.level ? inland.level - world.y : min(inland.level - world.y, 0.0);
 
         // m, below the surface; there only weed, in the open parts of rivers and lakes
         weedDepth = waterDepth > 0.3 && waterDepth < 1.6 && n.y > 0.8 && (inland.kind == WATER_RIVER || inland.kind == WATER_LAKE) ? waterDepth : 0.0;
