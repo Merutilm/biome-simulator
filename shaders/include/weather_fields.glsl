@@ -11,6 +11,9 @@
 // m above the land without its mountains (cloudLift in clouds.glsl), also in src/app/Lightning.hpp
 const float CLOUD_BOTTOM = 2000.0;
 const float CLOUD_TOP = 4800.0;
+
+// m, tops of the thunderclouds
+const float TOWER_TOP = 12500.0;
 const float CLOUD_EXTINCTION = 0.04; // 1/m at density 1
 
 // m, ground from here on starts to keep the clouds away
@@ -61,17 +64,36 @@ float frontLevel(vec2 xz, float humidity, float t, uint seed) {
 /** Bad weather closes the deck. */
 float stormyCoverage(float coverage, float storm) { return max(coverage, mix(coverage, 0.9, smoothstep(0.0, 0.5, storm))); }
 
-/** Density 0..1 (times CLOUD_EXTINCTION). p.y: height above cloudLift. detail: 2 = full (raymarch), 1 = shape only (shadows). */
-float cloudDensity(vec3 p, float t, uint seed, float coverage, int detail) {
-    float h = (p.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
+/** m, how high the clouds reach at a level of the weather (stormAt): in the heart of a storm they grow into towers. */
+float cloudTop(float storm) { return mix(CLOUD_TOP, TOWER_TOP, smoothstep(0.55, 0.95, storm)); }
+
+/** 0 .. 1, how much of a thundercloud a cloud with this top is. */
+float towering(float top) { return (top - CLOUD_TOP) / (TOWER_TOP - CLOUD_TOP); }
+
+/**
+ * Density 0..1 (times CLOUD_EXTINCTION). p.y: height above cloudLift, top: cloudTop. detail: 2 = full (raymarch), 1 = shape only
+ * (shadows).
+ */
+float cloudDensity(vec3 p, float t, uint seed, float coverage, float top, int detail) {
+    float h = (p.y - CLOUD_BOTTOM) / (top - CLOUD_BOTTOM);
     if (h <= 0.0 || h >= 1.0 || coverage <= 0.01) return 0.0;
-    float profile = smoothstep(0.0, 0.08, h) * smoothstep(1.0, 0.35, h) * (1.0 - 0.35 * h);
+    float tower = towering(top);
     vec2 w = cloudWind(t);
     vec3 q = p + vec3(w.x, 0.0, w.y);
-    float shape = (fbm(q / vec3(2600.0, 1800.0, 2600.0), 3, seed + 302u) * 0.5 + 0.5) * profile;
+    float billows = fbm(q / vec3(2600.0, 1800.0, 2600.0), 3, seed + 302u) * 0.5 + 0.5;
+
+    // the billows stand out of the top and the sides of a tower
+    h = clamp(h + tower * 0.9 * (0.5 - billows) * smoothstep(0.1, 0.4, h), 0.0, 1.0);
+
+    // a cumulus is round on top, a tower is thick all the way up, narrower in the middle, and spreads into an anvil
+    float rounded = smoothstep(1.0, 0.35, h) * (1.0 - 0.35 * h);
+    float column = smoothstep(1.0, 0.9, h) * (1.0 - 0.28 * smoothstep(0.1, 0.45, h) + 0.24 * smoothstep(0.65, 0.85, h));
+    float profile = smoothstep(0.0, 0.08, h) * mix(rounded, column, tower);
+    float shape = billows * profile;
     // distinct clouds with clear sky between: a narrow density ramp above a coverage-driven threshold (a wide ramp
     // turns the 2.8 km slab into an opaque grey veil)
-    float threshold = 0.72 - 0.4 * coverage;
+    // A tower is one body: its billows lie on the outside only
+    float threshold = 0.72 - 0.4 * coverage - 0.10 * tower;
     float d = clamp((shape - threshold) / 0.12, 0.0, 1.0);
     if (detail > 1 && d > 0.0) {
         float fine = fbm(q / 420.0 + vec3(0.0, t * 0.004, 0.0), 3, seed + 303u) * 0.5 + 0.5;

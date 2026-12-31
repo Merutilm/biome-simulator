@@ -29,6 +29,9 @@ const int FAR_SHADOW_LAYER = 4;
 const int RAIN_VEIL_LAYER = 5;
 const float RAIN_VEIL_TEXEL = 256.0;
 
+// the last one: how bad the weather is (stormAround), texels of RAIN_VEIL_TEXEL
+const int STORM_LAYER = 6;
+
 // added to the first zone of a texel: the water there is a crater lake. Above ZONE_YOUNG and ZONE_SWAMPY
 const uint CRATER_TEXEL = 512u;
 
@@ -186,7 +189,13 @@ vec2 rainAt(vec2 xz) {
                 textureLod(cloudShadowMap, vec3(uv, float(RAIN_LAYER + 1)), 0.0).r);
 }
 
-/** How dense the rain or snow hangs under the clouds, 0 .. 1 in rain, 2 in a storm; 0 beyond 51 km. */
+/** SurfaceSample.humidity alone. */
+float humidityAt(vec2 xz) {
+    int level = surfaceLevel(xz);
+    return textureLod(surfaceClimate, vec3(surfaceUV(xz, level), float(level)), 0.0).y;
+}
+
+/** How dense the rain or snow hangs under the clouds, 0 .. 1 in rain, 1.5 in a storm; 0 beyond 51 km. */
 float rainVeilAt(vec2 xz) {
     vec2 d = abs(xz - cameraWorld(scene).xz);
     float edge = max(d.x, d.y) / (RAIN_REACH * RAIN_VEIL_TEXEL);

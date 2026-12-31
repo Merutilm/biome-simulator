@@ -3,8 +3,9 @@
 // Modified by Claude Opus 5.6 on 2026-12-27.
 //
 // Cumulus layer (2.0 - 4.8 km above the land: higher over a plateau, with gaps where mountains reach into it), shared by the
-// cloud raymarch (clouds.frag) and the cloud shadows in the surface shaders. Coverage: humidity climate field + a drifting
-// 55 km weather noise; shape: 2.6 km base fbm with a cumulus height profile (flat bases, rounded tops), eroded by 480 m detail noise. Wind drifts everything.
+// cloud raymarch (clouds.frag) and the cloud shadows in the surface shaders. In the heart of a storm it towers up to 12.5 km
+// (cloudTop). Coverage: humidity climate field + a drifting 55 km weather noise; shape: 2.6 km base fbm with a cumulus height
+// profile (flat bases, rounded tops), eroded by 480 m detail noise. Wind drifts everything.
 // Includers: density.glsl (noise, climate) and scene_common.glsl first, SURFACE_BINDING defined (surface_cache.glsl).
 
 #ifndef CLOUDS_GLSL
@@ -39,20 +40,30 @@ float stormAt(vec2 xz, float humidity, float t, uint seed) {
     return (cameraFlags(scene) & RENDER_FRONTS) != 0u ? frontLevel(xz, humidity, t, seed) : 0.0;
 }
 
+/** stormAt for the clouds in the sky: from the map within 51 km. */
+float stormAround(vec2 xz, float humidity, float t, uint seed) {
+    vec2 d = abs(xz - cameraWorld(scene).xz);
+    if (max(d.x, d.y) > RAIN_REACH * RAIN_VEIL_TEXEL) return stormAt(xz, humidity, t, seed);
+    return textureLod(cloudShadowMap, vec3(fract((xz / RAIN_VEIL_TEXEL + 0.5) / float(SURFACE_SIZE)), float(STORM_LAYER)), 0.0).r;
+}
+
 /** Rain of a shower, 0 .. 1, at a coverage (fairCoverage): under the densest clouds only. */
 float showerRain(float coverage) { return smoothstep(0.47, 0.55, coverage); }
 
-float cloudCoverage(vec2 xz, float humidity, float t, uint seed) {
+/** top: m, cloudTop there */
+float cloudCoverage(vec2 xz, float t, uint seed, out float top) {
+    float humidity = humidityAt(xz);
     float coverage = fairCoverage(xz, humidity, t, seed);
 
     // rain falls from a closed deck
     coverage = mix(coverage, 0.85, showerRain(coverage));
-    return stormyCoverage(coverage, stormAt(xz, humidity, t, seed));
+    float storm = stormAround(xz, humidity, t, seed);
+    top = cloudTop(storm);
+    return stormyCoverage(coverage, storm);
 }
 
-float cloudCoverage(vec2 xz, float t, uint seed) {
-    return cloudCoverage(xz, surfaceAt(xz).humidity, t, seed);
-}
+/** Whether there may be thunderclouds. */
+bool stormy() { return (cameraFlags(scene) & (RENDER_STORM_EVERYWHERE | RENDER_FRONTS)) != 0u; }
 
 // rain / snow: under the densest cloud fields (or forced); 0 .. 1
 float precipitation(vec2 xz, float humidity, float t, uint seed) {
@@ -103,15 +114,16 @@ float cloudTransmittance(vec3 p, vec3 sunDir) {
     float t1 = (CLOUD_TOP - CLOUD_BOTTOM) / max(sunDir.y, CLOUD_SHADOW_MIN_SUN);
     uint seed = worldSeed(scene);
     float time = scene.cameraFrac.w;
-    float coverage = cloudCoverage(p.xz + sunDir.xz * (0.5 * t1), time, seed);
     vec2 middle = p.xz + sunDir.xz * (0.5 * t1);
+    float top, coverage = cloudCoverage(middle, time, seed, top);
     float room = coverage <= 0.01 ? 0.0 : cloudRoom(middle, cloudLift(middle));
     if (room <= 0.0) return 1.0;
     const int STEPS = 4;
+    t1 *= (top - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
     float seg = t1 / float(STEPS);
     float tau = 0.0;
     for (int i = 0; i < STEPS; ++i) {
-        tau += cloudDensity(p + sunDir * (seg * (float(i) + 0.5)), time, seed, coverage, 1) * seg * CLOUD_EXTINCTION;
+        tau += cloudDensity(p + sunDir * (seg * (float(i) + 0.5)), time, seed, coverage, top, 1) * seg * CLOUD_EXTINCTION;
     }
     return exp(-tau * room);
 }

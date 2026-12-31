@@ -122,18 +122,29 @@ VeilLight veilLight(vec3 dir, vec3 cam) {
     return light;
 }
 
+/** Height of p (world) in the clouds there, 0: at their bottom, 1: at their top. */
+float cloudShare(vec3 p) {
+    float top = CLOUD_TOP;
+
+    // a little early: the edge of a tower may lie between two places
+    if (stormy()) top = cloudTop(1.25 * stormAround(p.xz, humidityAt(p.xz), scene.cameraFrac.w, worldSeed(scene)));
+    return (cloudSpace(p).y - CLOUD_BOTTOM) / (top - CLOUD_BOTTOM);
+}
+
 /**
  * Part of the ray from the first to the last place in the layer of the clouds (m), y <= x: none. The layer follows the plateaus:
  * its height is taken at some places along the ray, closer together near the camera.
  */
 vec2 cloudSpan(vec3 cam, vec3 dir, float sceneDist) {
-    const int PARTS = 8;
-    float last = min(sceneDist, cloudReach()), from = 0.0, before = cloudSpace(cam).y;
+
+    // thunderclouds stand here and there: more places, not to miss one
+    int parts = stormy() ? 14 : 8;
+    float last = min(sceneDist, cloudReach()), from = 0.0, before = cloudShare(cam);
     vec2 span = vec2(last, 0.0);
-    [[dont_unroll]] for (int i = 1; i <= PARTS; ++i) {
-        float share = float(i) / float(PARTS), to = last * share * share, here = cloudSpace(cam + dir * to).y;
-        float rise = abs(here - before) < 0.01 ? 0.01 : here - before;
-        float a = (CLOUD_BOTTOM - before) / rise, b = (CLOUD_TOP - before) / rise;
+    [[dont_unroll]] for (int i = 1; i <= parts; ++i) {
+        float share = float(i) / float(parts), to = last * share * share, here = cloudShare(cam + dir * to);
+        float rise = abs(here - before) < 1e-5 ? 1e-5 : here - before;
+        float a = -before / rise, b = (1.0 - before) / rise;
         float enter = max(min(a, b), 0.0), leave = min(max(a, b), 1.0);
         if (leave > enter) span = vec2(min(span.x, mix(from, to, enter)), max(span.y, mix(from, to, leave)));
         from = to;
@@ -156,7 +167,8 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
     float growth = pow((t1 + START) / (t0 + START), 1.0 / float(steps)), from = t0, reach = cloudReach();
     vec3 scatter = vec3(0.0);
     float transmittance = 1.0;
-    float coverage = cloudCoverage(cam.xz + dir.xz * (t0 + 0.5 * span), time, seed);
+    float top, coverage = cloudCoverage(cam.xz + dir.xz * (t0 + 0.5 * span), time, seed, top);
+    int every = stormy() ? 2 : 7;
     float firstHit = -1.0;
     vec4 lightning = frames[frameSlot].lightning;
     vec3 flashAt = vec3(cam.x + lightning.x, frames[frameSlot].lightningForm.w + 500.0, cam.z + lightning.z);
@@ -165,23 +177,23 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
         float dt = (from + START) * (growth - 1.0), t = from + jitter * dt;
         from += dt;
         vec3 p = cam + dir * t;
-        // coverage changes slowly: refresh it every 7 steps
-        if (i % 7 == 6 || dt > COARSE) coverage = cloudCoverage(p.xz, time, seed);
+        // coverage changes slowly: refresh it every 7 steps, the edge of a tower is steeper
+        if (i % every == every - 1 || dt > COARSE) coverage = cloudCoverage(p.xz, time, seed, top);
         float lift = cloudLift(p.xz), room = cloudRoom(p.xz, lift);
         if (room <= 0.0) continue;
 
         // cloudSpace
         vec3 q = vec3(p.x, p.y - lift + earthDrop(t * length(dir.xz)), p.z);
-        float d = room * cloudDensity(q, time, seed, coverage, dt > COARSE ? 1 : 2) * (1.0 - smoothstep(0.75, 1.0, t / reach));
+        float d = room * cloudDensity(q, time, seed, coverage, top, dt > COARSE ? 1 : 2) * (1.0 - smoothstep(0.75, 1.0, t / reach));
         if (d <= 0.0) continue;
         if (firstHit < 0.0) firstHit = t;
         float sigma = d * CLOUD_EXTINCTION;
         // light march toward the sun (shape only)
         float tau = 0.0;
         if (light.dir.y > -0.05) {
-            float ls = min(220.0, (CLOUD_TOP - q.y) / max(light.dir.y, 0.05) / float(LIGHT_STEPS));
+            float ls = min(mix(220.0, 700.0, towering(top)), (top - q.y) / max(light.dir.y, 0.05) / float(LIGHT_STEPS));
             for (int j = 0; j < LIGHT_STEPS; ++j) {
-                tau += room * cloudDensity(q + light.dir * ls * (float(j) + 0.5), time, seed, coverage, 1) * ls * CLOUD_EXTINCTION;
+                tau += room * cloudDensity(q + light.dir * ls * (float(j) + 0.5), time, seed, coverage, top, 1) * ls * CLOUD_EXTINCTION;
             }
         }
         // multiple scattering octaves: extinction a^n, phase contrast c^n, contribution b^n
@@ -194,8 +206,16 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
             eb *= 0.5;
             ec *= 0.5;
         }
-        float h = clamp((q.y - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM), 0.0, 1.0);
-        vec3 ambient = mix(light.skyBottom, light.skyTop, h);
+
+        // a tower is lit white through and through on the side of the sun: what is left after many more scatterings
+        direct += 0.55 * towering(top) * light.sun / (4.0 * PI) * exp(-0.03 * tau);
+        float h = clamp((q.y - CLOUD_BOTTOM) / (top - CLOUD_BOTTOM), 0.0, 1.0);
+
+        // kilometres of cloud above: little light gets down to the bottom of a tower
+        vec3 ambient = mix(light.skyBottom * mix(1.0, 0.35, towering(top)), light.skyTop, h);
+
+        // thick clouds are grey in the shade: the light in them has been scattered many times
+        ambient = mix(ambient, vec3(1.10, 1.0, 0.93) * dot(ambient, vec3(0.2126, 0.7152, 0.0722)) * 1.15, 0.9 * towering(top));
         // sun term: phase-weighted, x 4 pi x cloud albedo ~0.8 (Lambert-white units of the scene)
         // lightning shines through the clouds around it
         vec3 luminance = (direct * 9.0 + ambient + flashLight * exp(-length(p - flashAt) / 900.0)) * sigma;
@@ -214,15 +234,15 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
  */
 float rainDensity(vec3 p, float t, out float shaft) {
     shaft = 0.0;
-    float ground = surfaceHeight(p.xz, surfaceLevel(p.xz)), above = p.y - ground;
-
-    // in a cave the rain is outside
-    if (above < -4.0) return 0.0;
-    float share = smoothstep(CLOUD_BOTTOM + 500.0, CLOUD_BOTTOM, cloudSpace(p).y);
+    float height = cloudSpace(p).y, share = smoothstep(CLOUD_BOTTOM + 500.0, CLOUD_BOTTOM, height);
     if (share <= 0.0) return 0.0;
-    vec2 from = p.xz + WIND_DIRECTION * 0.22 * (above - 1000.0);
+    vec2 from = p.xz + WIND_DIRECTION * 0.22 * (height - 1000.0);
     float rain = rainVeilAt(from);
     if (rain <= 0.0) return 0.0;
+
+    // in a cave the rain is outside
+    float above = p.y - surfaceHeight(p.xz, surfaceLevel(p.xz));
+    if (above < -4.0) return 0.0;
     vec2 drift = from + 0.6 * cloudWind(t);
     shaft = smoothstep(0.3, 0.7, 0.6 * windNoise(drift / 2300.0) + 0.4 * windNoise(drift / 640.0 + 7.3));
     return rain * share * (mix(0.12, 1.6, shaft) + 0.8 * exp(-max(above, 0.0) / 200.0));
@@ -243,7 +263,11 @@ Veil marchRain(vec3 cam, vec3 dir, float sceneDist, float jitter, VeilLight ligh
 
     // grey light of the deck above, darker in the thick of it; the sun comes in from the side
     float dome = dot(mix(light.skyBottom, light.skyTop, 0.35), vec3(0.2126, 0.7152, 0.0722));
-    vec3 grey = vec3(1.06, 0.98, 0.94) * dome * 0.62, side = light.sun * mix(1.0 / (4.0 * PI), light.phase, 0.5) * 0.5;
+    float under = SKY_LIGHT.overcast;
+    vec3 grey = mix(vec3(1.06, 0.98, 0.94), vec3(0.93, 1.0, 1.05), under) * dome * 0.62;
+
+    // none for a viewer under the closed deck
+    vec3 side = light.sun * mix(1.0 / (4.0 * PI), light.phase, 0.5) * 0.5 * (1.0 - 0.95 * under);
     float middle = 0.0;
     [[dont_unroll]] for (int i = 0; i < RAIN_STEPS; ++i) {
         float dt = (from + START) * (growth - 1.0), t = from + jitter * dt;
@@ -367,7 +391,9 @@ void main() {
     vec2 texel = 1.0 / vec2(textureSize(sceneDepth, 0)) * 4.0;
     vec2 centre = inUV + frames[frameSlot].jitter.xy; // the scene is jittered, the clouds are composited without it
     vec2 uv = centre + (vec2(fract(frame * 0.618034), fract(frame * 0.754878)) - 0.5) * texel;
-    float depth = textureLod(sceneDepth, uv, 0.0).r;
+
+    // not jittered: the depth by which quarterBilateral tells the texels in front of the sky from those in front of a tree
+    float depth = textureLod(sceneDepth, inUV, 0.0).r;
 
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(scene.cameraFrac.w * 60.0), 64.0),
                                                 vec2(0.06711056, 0.00583715))));
