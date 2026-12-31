@@ -87,23 +87,39 @@ vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
 
 // Ice: inland water freezes below LAKE_FREEZES (air temperature at the water level), the sea below -7 degC as floes
 // broken by leads of open water. Matte white-blue with pressure cracks and wind-blown snow, a faint clear-coat
-// reflection; lit like the ground (RT sun shadow, cloud shadow, GI ambient).
-vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow) {
+// reflection; lit like the ground (RT sun shadow, cloud shadow, GI ambient). The snow has the drifts, the texture and the
+// glints of the snow on land (terrain_shading.glsl). dpdx, dpdy: screen derivatives of rel
+vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow, vec3 dpdx, vec3 dpdy) {
     float crack = 1.0 - smoothstep(0.0, 0.035, abs(gradientNoise(vec3(p.xz * 0.07, 3.1), 83u)));
     crack = max(crack, 0.6 * (1.0 - smoothstep(0.0, 0.025, abs(gradientNoise(vec3(p.xz * 0.23, 4.1), 84u)))));
     float clear = smoothstep(0.1, 0.6, gradientNoise(vec3(p.xz * 0.012, 5.1), 85u)); // black (clear) ice patches
     vec3 albedo = mix(vec3(0.55, 0.68, 0.78), vec3(0.20, 0.30, 0.36), clear * (1.0 - snow));
-    albedo = mix(albedo, vec3(0.88, 0.91, 0.94), snow);
+    const vec3 UP = vec3(0.0, 1.0, 0.0);
+    vec3 n = UP, chunkPos = rel + scene.cameraFrac.xyz, white = vec3(0.88, 0.90, 0.94);
+    float away = length(rel);
+    if (snow > 0.0) {
+        float cavity = 1.0, detail = 1.0 - smoothstep(160.0, 260.0, away);
+        n = snowRelief(chunkPos, scene.cameraChunk.xyz, UP, 0.11 * snow, away, cavity);
+        white *= mix(1.0, cavity, 0.5);
+        if (detail > 0.0) {
+            vec2 tiles = materialTilesPerChunk(MAT_SNOW), scale = tiles / CHUNK_SIZE0;
+            MatTap tap = materialStochastic(chunkPos.xz * scale, scene.cameraChunk.xz * ivec2(tiles), MAT_SNOW, dpdx.xz * scale, dpdy.xz * scale);
+            white *= mix(vec3(1.0), 0.4 + 0.6 * tap.albedoHeight.rgb / max(materialMean(MAT_SNOW), vec3(0.004)), detail);
+            vec2 grain = (tap.surface.xy * 2.0 - 1.0) * materialRelief(MAT_SNOW) * detail * snow;
+            n = normalize(n + vec3(grain.x, 0.0, grain.y));
+        }
+    }
+    albedo = mix(albedo, white, snow);
     albedo *= 1.0 - 0.35 * crack * (1.0 - snow);
-    vec3 n = vec3(0.0, 1.0, 0.0);
     vec3 keyDir = KEY_DIR;
-    float sun = KEY_ON ? max(keyDir.y, 0.0) * sunVisibility(rel, n, keyDir) * distantShadow(p, keyDir) : 0.0;
+    float sun = KEY_ON ? max(dot(n, keyDir), 0.0) * sunVisibility(rel, UP, keyDir) * distantShadow(p, keyDir) : 0.0;
     vec3 lit = albedo * (KEY_COLOR * sun + ambientIrradiance(rel, n, n, 0.0));
     vec3 v = normalize(-rel);
+    if (snow > 0.5 && sun > 0.0) lit += KEY_COLOR * sun * snow * glints(chunkPos, scene.cameraChunk.xyz, n, normalize(v + keyDir), away * PIXEL, SPARKLE_SNOW);
     float fresnel = 0.02 + 0.98 * pow(1.0 - max(v.y, 0.0), 5.0);
-    vec3 r = reflect(-v, n);
+    vec3 r = reflect(-v, UP);
     lit = mix(lit, skyColor(r, SKY_LIGHT), fresnel * (1.0 - snow) * 0.5);
-    float sparkle = pow(max(dot(normalize(v + sunDir), n), 0.0), 400.0) * 8.0 * (1.0 - snow) * sun;
+    float sparkle = pow(max(dot(normalize(v + sunDir), UP), 0.0), 400.0) * 8.0 * (1.0 - snow) * sun;
     return lit + SUN_COLOR * sparkle + headlampLight(rel, rel, n, n, v, albedo, 0.4, vec3(0.02), 0.0);
 }
 
@@ -129,7 +145,7 @@ void main() {
     if (river && abs(up.y) < 0.75 * length(up)) discard;
 
     // the rear slopes of the waves: whatever is drawn after them hides them. Not near the eye, a crest may roll over it
-    vec3 face = cross(dFdx(inRelPos), dFdy(inRelPos));
+    vec3 dpdx = dFdx(inRelPos), dpdy = dFdy(inRelPos), face = cross(dpdx, dpdy);
     if (!inland && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u && length(inRelPos) > 40.0 && dot(face, inRelPos) * sign(face.y) > 0.0) discard;
     vec3 p = inWorldPos;
     float t = scene.cameraFrac.w;
@@ -203,7 +219,7 @@ void main() {
         bool frozen = airT < freezes && floes > 0.5;
         if (frozen && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
             float snow = smoothstep(-0.2, 0.5, gradientNoise(vec3(p.xz * 0.02, 8.1), 88u) + 0.05 * (LAKE_FREEZES - airT));
-            outColor = vec4(sceneFog(shadeIce(p, inRelPos, sunDir, snow), inRelPos, scene), 1.0);
+            outColor = vec4(sceneFog(shadeIce(p, inRelPos, sunDir, snow, dpdx, dpdy), inRelPos, scene), 1.0);
             return;
         }
     }
@@ -381,8 +397,8 @@ void main() {
             // what a leg stirs is hardly wider than one bubble: finer ones, as long as they are larger than a pixel
             float flecks = 0.9 * bubbles, close = 1.0 - smoothstep(4.0, 6.0, away);
             if (splashed > 0.02 && close > 0.0) {
-                float fine = chunkNoise(vec3(inRelPos.x + scene.cameraFrac.x, t * 0.025, inRelPos.z + scene.cameraFrac.z), ivec3(scene.cameraChunk.x, 0, scene.cameraChunk.z), ivec3(2560), 223u);
-                flecks = mix(flecks, 0.45 * bubbles + 0.9 * fine, close);
+                float fine = chunkNoise(vec3(inRelPos.x + scene.cameraFrac.x, t * 0.025, inRelPos.z + scene.cameraFrac.z), ivec3(scene.cameraChunk.x, 0, scene.cameraChunk.z), ivec3(1600), 223u);
+                flecks = mix(flecks, 0.75 * bubbles + 0.45 * fine, close);
             }
             foam = max(foam, 0.7 * smoothstep(0.0, 0.55, splashed - 0.62 + flecks));
         }

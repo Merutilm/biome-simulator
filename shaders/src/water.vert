@@ -37,6 +37,12 @@ float gridCoordinate(int i, float radius) {
     return sign(u) * (linear * abs(u) + (radius - linear) * pow(abs(u), 4.0));
 }
 
+/** Size (m) of the cells of the grid at gridCoordinate(i, radius). */
+float gridCell(int i, float radius) {
+    float u = abs(float(i) / float(GRID_QUADS / 2) - 1.0);
+    return INNER_CELL + 4.0 * (radius - INNER_CELL * float(GRID_QUADS / 2)) * u * u * u / float(GRID_QUADS / 2);
+}
+
 /**
  * Lower corner of the k-th quad, relative to the middle: ring after ring from the outside inwards. The surface is blended
  * without writing depth, so what lies farther away has to come first; row after row the waves were cut into teeth. Rings
@@ -124,7 +130,7 @@ void main() {
         // on the shallow ground the waves of the shore take over (water.frag computes their normals)
         float sea = seaState(gl_InstanceIndex >> 1);
         float near = 1.0 - smoothstep(mix(35.0, 100.0, sea), mix(100.0, 400.0, sea), dist);
-        float depth = 100.0;
+        float depth = 100.0, share = 0.0;
         if (dist < 600.0 + 2400.0 * step(0.001, sea)) {
             SurfaceSample column = surfaceAt(xz);
             depth = SEA_LEVEL - column.height;
@@ -134,12 +140,19 @@ void main() {
         // at a cliff the water keeps its waves up to the wall and into it
         if (depth < shoreDepth(sea) && dist < 500.0) {
             float ground = depth, lowest = depth;
+            vec2 slope = vec2(0.0);
             [[dont_unroll]] for (int i = 0; i < 6; ++i) {
                 float a = 1.0472 * float(i);
-                float beside = SEA_LEVEL - surfaceAt(xz + 7.0 * vec2(cos(a), sin(a))).height;
+                vec2 side = vec2(cos(a), sin(a));
+                float beside = SEA_LEVEL - surfaceAt(xz + 7.0 * side).height;
+                slope += beside * side / 21.0;
                 lowest = min(lowest, beside);
                 if (beside > max(ground, 0.0) + 5.0) depth = max(depth, beside);
             }
+
+            // by how much of a period the phase of shorePhase changes over a cell, along the steeper of its sides
+            vec2 along = abs(slope) * vec2(gridCell(cell.x, radius), gridCell(cell.y, radius));
+            share = max(along.x, along.y) * (ground > 0.0 ? 5.3 / sqrt(max(ground, 0.4)) : 3.5) / SHORE_PERIOD;
 
             // no breakers at the foot of a wall
             if (depth > 0.0) near *= smoothstep(-9.0, -4.0, lowest);
@@ -148,7 +161,7 @@ void main() {
         WaveSum waves = seaWaves(xz, scene.cameraFrac.w, fade * smoothstep(0.5, SHORE_DEPTH, depth), storm, dist);
         normal = waves.normal;
         outLift = storm > 0.0 ? waves.offset.y : 0.0;
-        if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWave(xz, depth, scene.cameraFrac.w, sea).height;
+        if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWaveOnGrid(xz, depth, scene.cameraFrac.w, sea, share);
         world = vec3(xz.x, SEA_LEVEL, xz.y) + waves.offset;
         outSwamp = -1.0;
         outRiver = 0.0;

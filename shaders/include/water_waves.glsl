@@ -119,6 +119,17 @@ ShoreWave shoreWave(vec2 xz, float depth, float t, float sea) {
     return wave;
 }
 
+/**
+ * Height of shoreWave for a grid whose cells take this share of a period: a front steeper than the cells would be cut into
+ * teeth, so it gets longer, and waves shorter than two cells stay flat.
+ */
+float shoreWaveOnGrid(vec2 xz, float depth, float t, float sea, float share) {
+    float height = shoreWave(xz, depth, t, sea).height;
+    if (share <= 0.04) return height;
+    float mean = 0.25 * (2.0 * height + shoreWave(xz, depth, t + 0.75 * share * SHORE_PERIOD, sea).height + shoreWave(xz, depth, t - 0.75 * share * SHORE_PERIOD, sea).height);
+    return mix(height, mean, smoothstep(0.04, 0.10, share)) * (1.0 - smoothstep(0.25, 0.6, share));
+}
+
 /** Share of the waves of the shore that is left at a river: where it reaches the sea its own surface lies on the same level. */
 float shoreAtRiver(InlandWater water) { return water.kind == WATER_RIVER ? 1.0 - smoothstep(0.2, 0.6, water.weight) : 1.0; }
 #endif
