@@ -29,42 +29,66 @@ namespace merutilm::biome::audio {
             return s * s;
         }
 
-        using Kind = SoundEvent::Kind;
-
-        Call callOf(const Kind kind) {
-            switch (kind) {
-                case Kind::HONK: return {.pitch = 430, .note = 0.32f, .pause = 0.10f, .least = 1, .most = 3, .glide = -0.15f, .breaks = 0.75f, .edge = 0.9f, .rough = 0.25f, .breath = 0.15f, .tract = 15, .open = 0.8f, .attack = 0.015f, .loudness = 0.49f, .carry = 30};
-                case Kind::GULL: return {.pitch = 950, .spread = 0.13f, .note = 0.30f, .pause = 0.09f, .least = 3, .most = 8, .glide = -0.45f, .arch = 0.45f, .edge = 0.8f, .rough = 0.18f, .breath = 0.12f, .tract = 8.5f, .open = 0.9f, .attack = 0.02f, .loudness = 0.46f, .carry = 30};
-                case Kind::EAGLE: return {.pitch = 2400, .spread = 0.08f, .note = 0.17f, .pause = 0.10f, .least = 4, .most = 9, .glide = -0.35f, .arch = 0.12f, .edge = 0.25f, .rough = 0.08f, .breath = 0.10f, .tract = 5, .attack = 0.012f, .decay = 0.8f, .loudness = 0.41f, .carry = 30};
-                case Kind::OWL: return {.pitch = 350, .spread = 0.15f, .note = 0.42f, .pause = 0.38f, .least = 2, .most = 5, .glide = -0.08f, .arch = 0.10f, .edge = 0.06f, .rough = 0.03f, .breath = 0.05f, .tract = 22, .open = 0.1f, .attack = 0.06f, .loudness = 0.44f, .carry = 60};
-                case Kind::CUCKOO: return {.pitch = 660, .spread = 0.05f, .note = 0.24f, .pause = 0.24f, .least = 6, .most = 14, .glide = -0.05f, .arch = 0.03f, .interval = 0.80f, .edge = 0.04f, .rough = 0.02f, .breath = 0.04f, .tract = 13, .open = 0.2f, .attack = 0.03f, .loudness = 0.34f, .carry = 70};
-                case Kind::CROW: return {.pitch = 420, .spread = 0.12f, .note = 0.32f, .pause = 0.18f, .least = 2, .most = 5, .glide = -0.25f, .arch = 0.18f, .rough = 0.75f, .breath = 0.45f, .flutter = 70, .depth = 0.5f, .tract = 11, .open = 0.9f, .attack = 0.012f, .loudness = 0.60f, .carry = 60};
-                case Kind::DOVE: return {.pitch = 470, .spread = 0.08f, .note = 0.36f, .pause = 0.14f, .least = 3, .most = 6, .glide = -0.10f, .arch = 0.16f, .interval = 0.88f, .edge = 0.05f, .rough = 0.05f, .breath = 0.05f, .flutter = 22, .depth = 0.20f, .tract = 17, .open = 0.1f, .attack = 0.05f, .loudness = 0.38f, .carry = 40};
-                case Kind::FROG: return {.pitch = 130, .spread = 0.35f, .note = 0.24f, .pause = 0.22f, .least = 1, .most = 5, .glide = 0.15f, .rough = 0.35f, .breath = 0.15f, .flutter = 38, .depth = 0.75f, .tract = 9, .open = 0.4f, .attack = 0.02f, .loudness = 0.84f, .carry = 25};
-                case Kind::WOLF: return {.pitch = 340, .spread = 0.18f, .note = 4.40f, .pause = 0.8f, .glide = -0.35f, .arch = 0.55f, .edge = 0.25f, .rough = 0.05f, .breath = 0.05f, .tract = 24, .stretch = 0.10f, .open = 0.5f, .attack = 0.35f, .decay = 0.2f, .loudness = 0.44f, .carry = 420};
-                case Kind::DEER: return {.pitch = 480, .spread = 0.15f, .note = 0.30f, .pause = 0.55f, .least = 1, .most = 3, .glide = -0.70f, .arch = 0.10f, .rough = 0.60f, .breath = 0.60f, .tract = 24, .open = 0.9f, .attack = 0.008f, .decay = 2.0f, .loudness = 0.65f, .carry = 45};
-                case Kind::BAT: return {.pitch = 8200, .spread = 0.15f, .note = 0.03f, .pause = 0.05f, .least = 5, .most = 12, .glide = -0.80f, .edge = 0, .rough = 0, .breath = 0, .attack = 0.003f, .loudness = 0.12f, .carry = 15};
-                case Kind::DEER_ROAR: return {.pitch = 118, .spread = 0.18f, .note = 1.70f, .pause = 0.45f, .least = 1, .most = 5, .glide = -0.30f, .arch = 0.35f, .rough = 0.42f, .breath = 0.30f, .tract = 46, .stretch = 0.42f, .open = 0.8f, .attack = 0.09f, .loudness = 0.44f, .carry = 160};
-                case Kind::REINDEER: return {.pitch = 52, .spread = 0.15f, .note = 0.24f, .pause = 0.20f, .least = 2, .most = 8, .glide = -0.25f, .arch = 0.10f, .rough = 0.70f, .breath = 0.55f, .flutter = 21, .depth = 0.5f, .tract = 38, .open = 0.35f, .attack = 0.02f, .decay = 0.9f, .loudness = 0.64f, .carry = 50};
-                case Kind::ANTELOPE: return {.pitch = 260, .note = 0.17f, .pause = 0.45f, .least = 1, .most = 3, .glide = -0.5f, .rough = 0.8f, .voiced = 0.10f, .breath = 2.2f, .flutter = 55, .depth = 0.5f, .tract = 15, .open = 0.3f, .attack = 0.006f, .decay = 2.5f, .loudness = 0.49f, .carry = 45};
-                case Kind::ANTELOPE_ROAR: return {.pitch = 50, .spread = 0.12f, .note = 0.42f, .pause = 0.16f, .least = 3, .most = 8, .glide = -0.20f, .arch = 0.20f, .interval = 1.12f, .rough = 0.55f, .breath = 0.55f, .flutter = 26, .depth = 0.35f, .tract = 31, .open = 0.8f, .attack = 0.03f, .loudness = 0.56f, .carry = 60};
-                case Kind::BOAR: return {.pitch = 68, .spread = 0.20f, .note = 0.20f, .pause = 0.24f, .least = 2, .most = 8, .glide = -0.35f, .arch = 0.25f, .rough = 0.60f, .breath = 0.50f, .flutter = 32, .depth = 0.6f, .tract = 30, .open = 0.25f, .attack = 0.015f, .decay = 1.0f, .loudness = 0.81f, .carry = 30};
-                case Kind::BOAR_WOOF: return {.pitch = 130, .spread = 0.15f, .note = 0.19f, .pause = 0.35f, .least = 1, .most = 2, .glide = -0.80f, .rough = 0.75f, .breath = 1.10f, .tract = 28, .open = 0.8f, .attack = 0.006f, .decay = 2.4f, .loudness = 0.70f, .carry = 45};
-                case Kind::GROWL: return {.pitch = 62, .spread = 0.15f, .note = 1.60f, .pause = 0.35f, .least = 1, .most = 2, .glide = 0.10f, .arch = 0.20f, .rough = 0.80f, .breath = 0.40f, .flutter = 27, .depth = 0.45f, .tract = 22, .open = 0.35f, .attack = 0.15f, .decay = 0.2f, .loudness = 0.78f, .carry = 30};
-                case Kind::BEAR: return {.pitch = 78, .spread = 0.15f, .note = 0.60f, .pause = 0.22f, .least = 1, .most = 4, .glide = -0.35f, .arch = 0.30f, .rough = 0.95f, .breath = 1.00f, .flutter = 24, .depth = 0.4f, .tract = 34, .open = 0.9f, .attack = 0.05f, .decay = 0.7f, .loudness = 0.66f, .carry = 45};
-                case Kind::IBEX: return {.pitch = 3000, .spread = 0.08f, .note = 0.14f, .pause = 0.9f, .least = 1, .most = 2, .glide = -0.55f, .arch = 0.15f, .edge = 0.10f, .rough = 0.15f, .breath = 0.45f, .tract = 12, .attack = 0.006f, .decay = 1.8f, .loudness = 0.32f, .carry = 120};
-                case Kind::TRUMPET: return {.pitch = 370, .spread = 0.12f, .note = 1.10f, .pause = 0.25f, .least = 1, .most = 2, .glide = -0.20f, .arch = 0.50f, .rough = 0.48f, .breath = 0.40f, .flutter = 44, .depth = 0.35f, .tract = 13, .open = 1.0f, .attack = 0.035f, .decay = 0.3f, .loudness = 0.67f, .carry = 200};
-                case Kind::RUMBLE: return {.pitch = 19, .spread = 0.15f, .note = 3.20f, .pause = 0.7f, .least = 1, .most = 2, .glide = -0.10f, .arch = 0.35f, .rough = 0.15f, .breath = 0.12f, .tract = 105, .open = 0.4f, .attack = 0.40f, .decay = 0.2f, .loudness = 0.56f, .carry = 120};
-                case Kind::GIRAFFE: return {.pitch = 85, .spread = 0.12f, .note = 0.42f, .pause = 0.5f, .least = 1, .most = 2, .glide = -0.4f, .rough = 0.8f, .voiced = 0.25f, .breath = 1.80f, .flutter = 31, .depth = 0.7f, .tract = 42, .open = 0.4f, .attack = 0.015f, .decay = 1.6f, .loudness = 0.62f, .carry = 40};
-                case Kind::CAMEL: return {.pitch = 105, .spread = 0.18f, .note = 1.60f, .pause = 0.35f, .least = 1, .most = 3, .glide = -0.30f, .arch = 0.45f, .rough = 0.50f, .breath = 0.30f, .flutter = 15, .depth = 0.6f, .tract = 40, .stretch = -0.12f, .open = 0.9f, .attack = 0.12f, .decay = 0.4f, .loudness = 0.67f, .carry = 70};
+        Call callOf(const SoundKey key) {
+            switch (key) {
+                case SoundKey::HONK: return {.pitch = 430, .note = 0.32f, .pause = 0.10f, .least = 1, .most = 3, .glide = -0.15f, .breaks = 0.75f, .edge = 0.9f, .rough = 0.25f, .breath = 0.15f, .tract = 15, .open = 0.8f, .attack = 0.015f, .loudness = 0.49f, .carry = 30};
+                case SoundKey::GULL: return {.pitch = 950, .spread = 0.13f, .note = 0.30f, .pause = 0.09f, .least = 3, .most = 8, .glide = -0.45f, .arch = 0.45f, .edge = 0.8f, .rough = 0.18f, .breath = 0.12f, .tract = 8.5f, .open = 0.9f, .attack = 0.02f, .loudness = 0.46f, .carry = 30};
+                case SoundKey::EAGLE: return {.pitch = 2400, .spread = 0.08f, .note = 0.17f, .pause = 0.10f, .least = 4, .most = 9, .glide = -0.35f, .arch = 0.12f, .edge = 0.25f, .rough = 0.08f, .breath = 0.10f, .tract = 5, .attack = 0.012f, .decay = 0.8f, .loudness = 0.41f, .carry = 30};
+                case SoundKey::OWL: return {.pitch = 350, .spread = 0.15f, .note = 0.42f, .pause = 0.38f, .least = 2, .most = 5, .glide = -0.08f, .arch = 0.10f, .edge = 0.06f, .rough = 0.03f, .breath = 0.05f, .tract = 22, .open = 0.1f, .attack = 0.06f, .loudness = 0.44f, .carry = 60};
+                case SoundKey::CUCKOO: return {.pitch = 660, .spread = 0.05f, .note = 0.24f, .pause = 0.24f, .least = 6, .most = 14, .glide = -0.05f, .arch = 0.03f, .interval = 0.80f, .edge = 0.04f, .rough = 0.02f, .breath = 0.04f, .tract = 13, .open = 0.2f, .attack = 0.03f, .loudness = 0.34f, .carry = 70};
+                case SoundKey::CROW: return {.pitch = 420, .spread = 0.12f, .note = 0.32f, .pause = 0.18f, .least = 2, .most = 5, .glide = -0.25f, .arch = 0.18f, .rough = 0.75f, .breath = 0.45f, .flutter = 70, .depth = 0.5f, .tract = 11, .open = 0.9f, .attack = 0.012f, .loudness = 0.60f, .carry = 60};
+                case SoundKey::DOVE: return {.pitch = 470, .spread = 0.08f, .note = 0.36f, .pause = 0.14f, .least = 3, .most = 6, .glide = -0.10f, .arch = 0.16f, .interval = 0.88f, .edge = 0.05f, .rough = 0.05f, .breath = 0.05f, .flutter = 22, .depth = 0.20f, .tract = 17, .open = 0.1f, .attack = 0.05f, .loudness = 0.38f, .carry = 40};
+                case SoundKey::FROG: return {.pitch = 130, .spread = 0.35f, .note = 0.24f, .pause = 0.22f, .least = 1, .most = 5, .glide = 0.15f, .rough = 0.35f, .breath = 0.15f, .flutter = 38, .depth = 0.75f, .tract = 9, .open = 0.4f, .attack = 0.02f, .loudness = 0.84f, .carry = 25};
+                case SoundKey::WOLF: return {.pitch = 340, .spread = 0.18f, .note = 4.40f, .pause = 0.8f, .glide = -0.35f, .arch = 0.55f, .edge = 0.25f, .rough = 0.05f, .breath = 0.05f, .tract = 24, .stretch = 0.10f, .open = 0.5f, .attack = 0.35f, .decay = 0.2f, .loudness = 0.44f, .carry = 420};
+                case SoundKey::DEER: return {.pitch = 480, .spread = 0.15f, .note = 0.30f, .pause = 0.55f, .least = 1, .most = 3, .glide = -0.70f, .arch = 0.10f, .rough = 0.60f, .breath = 0.60f, .tract = 24, .open = 0.9f, .attack = 0.008f, .decay = 2.0f, .loudness = 0.65f, .carry = 45};
+                case SoundKey::BAT: return {.pitch = 8200, .spread = 0.15f, .note = 0.03f, .pause = 0.05f, .least = 5, .most = 12, .glide = -0.80f, .edge = 0, .rough = 0, .breath = 0, .attack = 0.003f, .loudness = 0.12f, .carry = 15};
+                case SoundKey::DEER_ROAR: return {.pitch = 118, .spread = 0.18f, .note = 1.70f, .pause = 0.45f, .least = 1, .most = 5, .glide = -0.30f, .arch = 0.35f, .rough = 0.42f, .breath = 0.30f, .tract = 46, .stretch = 0.42f, .open = 0.8f, .attack = 0.09f, .loudness = 0.44f, .carry = 160};
+                case SoundKey::REINDEER: return {.pitch = 52, .spread = 0.15f, .note = 0.24f, .pause = 0.20f, .least = 2, .most = 8, .glide = -0.25f, .arch = 0.10f, .rough = 0.70f, .breath = 0.55f, .flutter = 21, .depth = 0.5f, .tract = 38, .open = 0.35f, .attack = 0.02f, .decay = 0.9f, .loudness = 0.64f, .carry = 50};
+                case SoundKey::ANTELOPE: return {.pitch = 260, .note = 0.17f, .pause = 0.45f, .least = 1, .most = 3, .glide = -0.5f, .rough = 0.8f, .voiced = 0.10f, .breath = 2.2f, .flutter = 55, .depth = 0.5f, .tract = 15, .open = 0.3f, .attack = 0.006f, .decay = 2.5f, .loudness = 0.49f, .carry = 45};
+                case SoundKey::ANTELOPE_ROAR: return {.pitch = 50, .spread = 0.12f, .note = 0.42f, .pause = 0.16f, .least = 3, .most = 8, .glide = -0.20f, .arch = 0.20f, .interval = 1.12f, .rough = 0.55f, .breath = 0.55f, .flutter = 26, .depth = 0.35f, .tract = 31, .open = 0.8f, .attack = 0.03f, .loudness = 0.56f, .carry = 60};
+                case SoundKey::BOAR: return {.pitch = 68, .spread = 0.20f, .note = 0.20f, .pause = 0.24f, .least = 2, .most = 8, .glide = -0.35f, .arch = 0.25f, .rough = 0.60f, .breath = 0.50f, .flutter = 32, .depth = 0.6f, .tract = 30, .open = 0.25f, .attack = 0.015f, .decay = 1.0f, .loudness = 0.81f, .carry = 30};
+                case SoundKey::BOAR_WOOF: return {.pitch = 130, .spread = 0.15f, .note = 0.19f, .pause = 0.35f, .least = 1, .most = 2, .glide = -0.80f, .rough = 0.75f, .breath = 1.10f, .tract = 28, .open = 0.8f, .attack = 0.006f, .decay = 2.4f, .loudness = 0.70f, .carry = 45};
+                case SoundKey::GROWL: return {.pitch = 62, .spread = 0.15f, .note = 1.60f, .pause = 0.35f, .least = 1, .most = 2, .glide = 0.10f, .arch = 0.20f, .rough = 0.80f, .breath = 0.40f, .flutter = 27, .depth = 0.45f, .tract = 22, .open = 0.35f, .attack = 0.15f, .decay = 0.2f, .loudness = 0.78f, .carry = 30};
+                case SoundKey::BEAR: return {.pitch = 78, .spread = 0.15f, .note = 0.60f, .pause = 0.22f, .least = 1, .most = 4, .glide = -0.35f, .arch = 0.30f, .rough = 0.95f, .breath = 1.00f, .flutter = 24, .depth = 0.4f, .tract = 34, .open = 0.9f, .attack = 0.05f, .decay = 0.7f, .loudness = 0.66f, .carry = 45};
+                case SoundKey::IBEX: return {.pitch = 3000, .spread = 0.08f, .note = 0.14f, .pause = 0.9f, .least = 1, .most = 2, .glide = -0.55f, .arch = 0.15f, .edge = 0.10f, .rough = 0.15f, .breath = 0.45f, .tract = 12, .attack = 0.006f, .decay = 1.8f, .loudness = 0.32f, .carry = 120};
+                case SoundKey::TRUMPET: return {.pitch = 370, .spread = 0.12f, .note = 1.10f, .pause = 0.25f, .least = 1, .most = 2, .glide = -0.20f, .arch = 0.50f, .rough = 0.48f, .breath = 0.40f, .flutter = 44, .depth = 0.35f, .tract = 13, .open = 1.0f, .attack = 0.035f, .decay = 0.3f, .loudness = 0.67f, .carry = 200};
+                case SoundKey::RUMBLE: return {.pitch = 19, .spread = 0.15f, .note = 3.20f, .pause = 0.7f, .least = 1, .most = 2, .glide = -0.10f, .arch = 0.35f, .rough = 0.15f, .breath = 0.12f, .tract = 105, .open = 0.4f, .attack = 0.40f, .decay = 0.2f, .loudness = 0.56f, .carry = 120};
+                case SoundKey::GIRAFFE: return {.pitch = 85, .spread = 0.12f, .note = 0.42f, .pause = 0.5f, .least = 1, .most = 2, .glide = -0.4f, .rough = 0.8f, .voiced = 0.25f, .breath = 1.80f, .flutter = 31, .depth = 0.7f, .tract = 42, .open = 0.4f, .attack = 0.015f, .decay = 1.6f, .loudness = 0.62f, .carry = 40};
+                case SoundKey::CAMEL: return {.pitch = 105, .spread = 0.18f, .note = 1.60f, .pause = 0.35f, .least = 1, .most = 3, .glide = -0.30f, .arch = 0.45f, .rough = 0.50f, .breath = 0.30f, .flutter = 15, .depth = 0.6f, .tract = 40, .stretch = -0.12f, .open = 0.9f, .attack = 0.12f, .decay = 0.4f, .loudness = 0.67f, .carry = 70};
                 default: return {};
             }
         }
+
+        /** m, at which a sound has half its strength. */
+        float carryOf(const SoundKey key) {
+            switch (key) {
+                case SoundKey::THUNDER: return 5000.0f;
+                case SoundKey::STEP:
+                case SoundKey::HOOF:
+                case SoundKey::PAD: return 9.0f;
+                case SoundKey::ICE: return 250.0f;
+                case SoundKey::SONG:
+                case SoundKey::CLICK:
+                case SoundKey::WOODPECKER:
+                case SoundKey::SPLASH:
+                case SoundKey::CREAK:
+                case SoundKey::PEBBLES: return 30.0f;
+                default: return callOf(key).carry;
+            }
+        }
+
+        /** What is left of a sound at the place of the listener. */
+        float leftOf(const SoundEvent &event) { return 1.0f / (1.0f + event.distance / carryOf(event.key)); }
     } // namespace
 
     void SoundScape::set(const SoundState &state) {
         const std::lock_guard lock(mutex);
         wanted = state;
+    }
+
+    void SoundScape::setRecordings(std::shared_ptr<const Recordings> next) {
+        const std::lock_guard lock(mutex);
+        offered = std::move(next);
     }
 
     void SoundScape::play(const SoundEvent &event) {
@@ -83,10 +107,16 @@ namespace merutilm::biome::audio {
     void SoundScape::renderBlock(const std::span<float> interleaved) {
         std::vector<SoundEvent> events;
         SoundState target;
+        std::shared_ptr<const Recordings> latest;
         {
             const std::lock_guard lock(mutex);
             events.swap(arrived);
             target = wanted;
+            latest = offered;
+        }
+        if (latest != recordings) {
+            std::erase_if(voices, [](const Voice &voice) { return voice.recording != nullptr; });
+            recordings = std::move(latest);
         }
         for (const SoundEvent &event: events) {
             // the oldest one makes room
@@ -143,8 +173,8 @@ namespace merutilm::biome::audio {
                 const float x = sound(voice);
 
                 // what comes from far away has been reflected on its way
-                const bool far = voice.event.kind == Kind::THUNDER || voice.event.kind == Kind::WOLF || voice.event.kind == Kind::OWL ||
-                                 voice.event.kind == Kind::DEER_ROAR || voice.event.kind == Kind::TRUMPET;
+                const bool far = voice.event.key == SoundKey::THUNDER || voice.event.key == SoundKey::WOLF || voice.event.key == SoundKey::OWL ||
+                                 voice.event.key == SoundKey::DEER_ROAR || voice.event.key == SoundKey::TRUMPET;
                 const float echoes = far ? 0.30f : 0.05f;
                 for (size_t e = 0; e < 2; ++e) {
                     const float heard = x * (voice.sides[e] + (sides[v][e] - voice.sides[e]) * share);
@@ -186,9 +216,9 @@ namespace merutilm::biome::audio {
         return {.pitch = spread(7u, 3u), .colour = spread(3u, 1u), .rhythm = spread(9u, 7u)};
     }
 
-    std::array<uint32_t, SoundScape::EVENT_TYPES> SoundScape::filled() {
-        std::array<uint32_t, EVENT_TYPES> result;
-        result.fill(VARIANTS);
+    std::array<uint32_t, SOUND_TYPES> SoundScape::filled() {
+        std::array<uint32_t, SOUND_TYPES> result;
+        result.fill(NONE);
         return result;
     }
 
@@ -197,7 +227,7 @@ namespace merutilm::biome::audio {
             layerPauses[i] -= dt;
             if (layerPauses[i] <= 0.0f) {
                 layerPauses[i] = dice.between(20.0f, 50.0f);
-                layerTargets[i] = characterOf(EVENT_TYPES + i, static_cast<uint32_t>(dice.share() * static_cast<float>(VARIANTS)));
+                layerTargets[i] = characterOf(SOUND_TYPES + i, static_cast<uint32_t>(dice.share() * static_cast<float>(VARIANTS)));
             }
             const auto follow = [&](float &value, const float target) { value = Glide{value}.toward(target, dt, 6.0f); };
             follow(layers[i].pitch, layerTargets[i].pitch);
@@ -320,16 +350,6 @@ namespace merutilm::biome::audio {
         return sum;
     }
 
-    uint32_t SoundScape::typeOf(const SoundEvent &event) {
-        const auto count = static_cast<uint32_t>(Kind::COUNT), ground = static_cast<uint32_t>(event.ground), grounds = static_cast<uint32_t>(GROUNDS);
-        switch (event.kind) {
-            case Kind::STEP: return count + ground;
-            case Kind::HOOF: return count + grounds + ground;
-            case Kind::PAD: return count + 2u * grounds + ground;
-            default: return static_cast<uint32_t>(event.kind);
-        }
-    }
-
     SoundScape::Sole SoundScape::soleOn(const Ground ground) {
         // all of them close to sand: short coarse grains crunch, a clear blow bounces
         switch (ground) {
@@ -347,14 +367,14 @@ namespace merutilm::biome::audio {
 
     SoundScape::Sole SoundScape::soleOf(const SoundEvent &event) {
         Sole sole = soleOn(event.ground);
-        if (event.kind == Kind::HOOF) {
+        if (event.key == SoundKey::HOOF) {
             // short and firm, the heavier the duller
             sole.seconds *= 0.55f;
             sole.frequency *= 0.90f * std::pow(event.size, -0.35f);
             sole.quality *= 1.2f;
             sole.thump = 0.10f + 0.6f * sole.thump;
             sole.grainShare *= 0.8f;
-        } else if (event.kind == Kind::PAD) {
+        } else if (event.key == SoundKey::PAD) {
             // the weight rolls over soft skin
             sole.seconds *= 0.75f + 0.25f * event.size;
             sole.frequency *= 0.55f * std::pow(event.size, -0.25f);
@@ -366,7 +386,7 @@ namespace merutilm::biome::audio {
 
     void SoundScape::beginStep(Voice &voice) {
         Sole &sole = voice.sole = soleOf(voice.event);
-        const bool boot = voice.event.kind == Kind::STEP;
+        const bool boot = voice.event.key == SoundKey::STEP;
 
         // no two steps meet the same stones and stalks, those of animals differ the most
         const auto vary = [&](float &value, const float octaves) { value *= std::exp2(voice.noise.between(-octaves, octaves)); };
@@ -383,7 +403,7 @@ namespace merutilm::biome::audio {
         // heel and toe, or the two claws of a hoof that spread one after the other
         voice.parts = 2;
         voice.weights[0] = 1.0f;
-        if (voice.event.kind == Kind::HOOF) {
+        if (voice.event.key == SoundKey::HOOF) {
             voice.starts[1] = voice.noise.between(0.008f, 0.045f);
             voice.weights[1] = voice.noise.between(0.15f, 0.90f);
         } else {
@@ -392,7 +412,7 @@ namespace merutilm::biome::audio {
         }
         voice.duration = voice.starts[1] + 1.4f * sole.seconds;
         voice.filter.tune(sole.frequency * std::exp2(0.3f * voice.character.pitch), sole.quality);
-        const float blow = (voice.event.kind == Kind::HOOF ? 210.0f : 110.0f) * std::pow(voice.event.size, -0.4f);
+        const float blow = (voice.event.key == SoundKey::HOOF ? 210.0f : 110.0f) * std::pow(voice.event.size, -0.4f);
         voice.second.tune(blow * std::exp2(voice.noise.between(-0.5f, 0.5f)), 0.8f);
         if (voice.event.wet > 0.0f) beginWater(voice);
     }
@@ -408,22 +428,42 @@ namespace merutilm::biome::audio {
         voice.duration = std::max(voice.duration, 1.25f * (squish.start + squish.seconds) + 0.02f);
     }
 
-    SoundScape::Voice SoundScape::begin(const SoundEvent &event) {
-        // not the variant of the last time
-        const uint32_t type = typeOf(event);
+    uint32_t SoundScape::nextVariant(const uint32_t type, const uint32_t count, const uint32_t dice) {
         uint32_t &last = lastVariants[type];
-        last = last == VARIANTS ? event.dice % VARIANTS : (last + 1u + event.dice % (VARIANTS - 1u)) % VARIANTS;
-        const Character character = characterOf(type, last);
+        last = last >= count ? dice % count : count == 1 ? 0u : (last + 1u + dice % (count - 1u)) % count;
+        return last;
+    }
+
+    SoundScape::Voice SoundScape::beginRecorded(const SoundEvent &event, const std::span<const Recording> takes) {
+        Voice voice = {.event = event, .noise = Noise(event.dice * 2654435761u)};
+        voice.noise.share();
+        voice.recording = &takes[nextVariant(soundTypeOf(event.key, event.ground), static_cast<uint32_t>(takes.size()), event.dice)];
+
+        // large animals sound deeper
+        const float higher = std::exp2(voice.noise.between(-0.06f, 0.06f)) * std::pow(event.size, -0.4f);
+        voice.stride = static_cast<double>(voice.recording->rate / SAMPLE_RATE * higher);
+        voice.duration = static_cast<float>(static_cast<double>(voice.recording->samples.size()) / voice.stride) * DT;
+
+        // the air swallows the high notes
+        voice.filter.tune(300.0f + 19000.0f * std::exp(-event.distance / 900.0f), 0.7f);
+        return voice;
+    }
+
+    SoundScape::Voice SoundScape::begin(const SoundEvent &event) {
+        const auto takes = recordings ? recordings->find(event.key, event.ground) : std::span<const Recording>{};
+        if (!takes.empty()) return beginRecorded(event, takes);
+        const uint32_t type = soundTypeOf(event.key, event.ground), variant = nextVariant(type, VARIANTS, event.dice);
+        const Character character = characterOf(type, variant);
         Voice voice = {.event = event, .character = character, .noise = Noise(event.dice * 2654435761u)};
         voice.noise.share();
 
         // the variant decides on the form, the dice only move the pitch a little
-        Noise noise((type * VARIANTS + last + 1u) * 2654435761u);
+        Noise noise((type * VARIANTS + variant + 1u) * 2654435761u);
         noise.share();
         const float higher = voice.noise.between(0.97f, 1.03f);
         const auto notes = [&](const uint32_t least, const uint32_t most) { voice.parts = least + static_cast<uint32_t>(noise.share() * static_cast<float>(most - least + 1)); };
-        switch (event.kind) {
-            case Kind::THUNDER: {
+        switch (event.key) {
+            case SoundKey::THUNDER: {
                 // the sound of the far end of the channel arrives later
                 const float spread = (0.8f + event.distance / 2200.0f) * std::exp2(0.6f * character.rhythm);
                 voice.parts = 6 + static_cast<uint32_t>(2.0f * (character.colour + 1.0f));
@@ -438,12 +478,12 @@ namespace merutilm::biome::audio {
                 voice.second.tune(160.0f + 5000.0f * std::exp(-event.distance / 1100.0f), 0.6f);
                 break;
             }
-            case Kind::STEP:
-            case Kind::HOOF:
-            case Kind::PAD:
+            case SoundKey::STEP:
+            case SoundKey::HOOF:
+            case SoundKey::PAD:
                 beginStep(voice);
                 break;
-            case Kind::SONG: {
+            case SoundKey::SONG: {
                 const float pitch = 3700.0f * std::exp2(0.5f * character.pitch) * higher, style = 0.5f * (character.colour + 1.0f);
                 if (style < 0.45f) {
                     // a few notes, sung twice
@@ -475,29 +515,29 @@ namespace merutilm::biome::audio {
                 }
                 break;
             }
-            case Kind::CLICK:
+            case SoundKey::CLICK:
                 voice.duration = 0.05f;
                 voice.filter.tune(2700.0f * std::exp2(0.4f * character.pitch) * higher, 9.0f);
                 break;
-            case Kind::WOODPECKER:
+            case SoundKey::WOODPECKER:
                 // knocks per s
                 voice.pace = std::exp2(0.35f * character.rhythm) / 17.0f;
                 voice.duration = noise.between(0.7f, 1.1f);
                 voice.filter.tune(1100.0f * std::exp2(0.5f * character.pitch) * higher, 7.0f);
                 break;
-            case Kind::SPLASH:
+            case SoundKey::SPLASH:
                 voice.duration = 1.3f;
                 voice.filter.tune(900.0f * std::exp2(0.5f * character.pitch), 0.6f);
                 voice.second.tune(330.0f * std::exp2(0.6f * character.colour), 5.0f);
                 break;
-            case Kind::CREAK:
+            case SoundKey::CREAK:
                 voice.starts[0] = 41.0f * std::exp2(0.55f * character.rhythm);
                 voice.weights[0] = noise.between(-0.4f, 0.5f);
                 voice.duration = noise.between(0.5f, 1.5f);
                 voice.filter.tune(590.0f * std::exp2(0.6f * character.pitch) * higher, 8.0f);
                 voice.second.tune(noise.between(1100.0f, 1900.0f), 9.0f);
                 break;
-            case Kind::PEBBLES: {
+            case SoundKey::PEBBLES: {
                 // each time it bounces less high
                 float at = 0, pause = noise.between(0.16f, 0.38f);
                 voice.parts = static_cast<uint32_t>(voice.starts.size());
@@ -511,7 +551,7 @@ namespace merutilm::biome::audio {
                 voice.filter.tune(2200.0f * std::exp2(0.55f * character.pitch) * higher, 9.0f);
                 break;
             }
-            case Kind::ICE:
+            case SoundKey::ICE:
                 voice.starts[0] = 1700.0f * std::exp2(0.6f * character.pitch) * higher;
 
                 // s until the high notes are over
@@ -520,7 +560,7 @@ namespace merutilm::biome::audio {
                 voice.filter.tune(120.0f, 1.2f);
                 break;
             default: {
-                voice.throat = Throat(callOf(event.kind), character, noise, event.size / higher, event.distance);
+                voice.throat = Throat(callOf(event.key), character, noise, event.size / higher, event.distance);
                 voice.duration = voice.throat.duration();
                 break;
             }
@@ -529,25 +569,49 @@ namespace merutilm::biome::audio {
     }
 
     float SoundScape::sound(Voice &voice) {
+        if (voice.recording != nullptr) return recorded(voice) * voice.event.strength;
         float x = 0;
         if (voice.age < voice.duration) {
-            switch (voice.event.kind) {
-                case Kind::THUNDER: x = thunder(voice); break;
-                case Kind::STEP:
-                case Kind::HOOF:
-                case Kind::PAD: x = step(voice); break;
-                case Kind::SONG: x = song(voice); break;
-                case Kind::CLICK:
-                case Kind::WOODPECKER:
-                case Kind::SPLASH:
-                case Kind::CREAK:
-                case Kind::PEBBLES:
-                case Kind::ICE: x = knock(voice); break;
+            switch (voice.event.key) {
+                case SoundKey::THUNDER: x = thunder(voice); break;
+                case SoundKey::STEP:
+                case SoundKey::HOOF:
+                case SoundKey::PAD: x = step(voice); break;
+                case SoundKey::SONG: x = song(voice); break;
+                case SoundKey::CLICK:
+                case SoundKey::WOODPECKER:
+                case SoundKey::SPLASH:
+                case SoundKey::CREAK:
+                case SoundKey::PEBBLES:
+                case SoundKey::ICE: x = knock(voice); break;
                 default: x = voice.throat.sample(voice.age, voice.noise); break;
             }
         }
         voice.age += DT;
         return x * voice.event.strength;
+    }
+
+    float SoundScape::recorded(Voice &voice) {
+        const std::vector<float> &samples = voice.recording->samples;
+        const auto at = static_cast<size_t>(voice.place);
+
+        // from the place: a sum of many tiny steps would be wrong at the end of a long recording
+        voice.age = static_cast<float>(voice.place / voice.stride) * DT;
+        if (at >= samples.size()) {
+            voice.age = voice.duration;
+            return 0.0f;
+        }
+
+        // a smooth curve through the samples (Catmull and Rom)
+        const auto sample = [&](const size_t i) { return i < samples.size() ? samples[i] : 0.0f; };
+        const float before = at > 0 ? samples[at - 1] : 0.0f, from = samples[at], to = sample(at + 1), after = sample(at + 2);
+        const auto t = static_cast<float>(voice.place - static_cast<double>(at));
+        const float x = from + 0.5f * t * (to - before + t * (2.0f * before - 5.0f * from + 4.0f * to - after + t * (3.0f * (from - to) + after - before)));
+        voice.place += voice.stride;
+
+        // a file may begin and end in the middle of a wave
+        voice.filter.feed(x * smooth(0.0f, 0.001f, voice.age) * smooth(voice.duration, voice.duration - 0.01f, voice.age));
+        return leftOf(voice.event) * voice.filter.low;
     }
 
     float SoundScape::thunder(Voice &voice) {
@@ -566,12 +630,12 @@ namespace merutilm::biome::audio {
         const float growl = 0.35f + 1.3f * voice.phase;
         const float fades = smooth(voice.duration, voice.duration - 2.0f, voice.age);
         const float crack = near * std::exp(-voice.age / 0.09f) * voice.second.high;
-        return fades * (4.2f * level * growl * voice.filter.low * (0.45f + 0.55f * near) + 1.1f * crack) / (1.0f + voice.event.distance / 5000.0f);
+        return fades * (4.2f * level * growl * voice.filter.low * (0.45f + 0.55f * near) + 1.1f * crack) * leftOf(voice.event);
     }
 
     float SoundScape::step(Voice &voice) {
         const Sole &sole = voice.sole;
-        const bool hoof = voice.event.kind == Kind::HOOF;
+        const bool hoof = voice.event.key == SoundKey::HOOF;
 
         // the ground gives way within some ms: a sudden blow would click
         const float gives = hoof ? 0.005f : 0.012f;
@@ -594,7 +658,7 @@ namespace merutilm::biome::audio {
         constexpr float SHALLOW = 0.22f;
         const float wet = voice.event.wet;
         if (wet > 0.0f) x += SHALLOW * wet * std::sqrt(wet) * water(voice);
-        return 0.7f / (1.0f + voice.event.distance / 9.0f) * fades * x;
+        return 0.7f * leftOf(voice.event) * fades * x;
     }
 
     float SoundScape::water(Voice &voice) {
@@ -657,18 +721,18 @@ namespace merutilm::biome::audio {
         if (note >= voice.parts) return 0.0f;
         voice.phase += voice.starts[note] * (1.0f + voice.weights[note] * (inside - 0.5f)) * DT;
         voice.phase -= std::floor(voice.phase);
-        return 0.16f / (1.0f + voice.event.distance / 30.0f) * hump(inside / 0.85f) * std::sin(TWO_PI * voice.phase);
+        return 0.16f * leftOf(voice.event) * hump(inside / 0.85f) * std::sin(TWO_PI * voice.phase);
     }
 
     float SoundScape::knock(Voice &voice) {
-        const float fades = smooth(voice.duration, 0.85f * voice.duration, voice.age), near = 1.0f / (1.0f + voice.event.distance / 30.0f);
+        const float fades = smooth(voice.duration, 0.85f * voice.duration, voice.age);
         float x = 0;
-        switch (voice.event.kind) {
-            case Kind::CLICK:
+        switch (voice.event.key) {
+            case SoundKey::CLICK:
                 voice.filter.feed(voice.age < DT ? 45.0f : 0.0f);
                 x = 0.35f * voice.filter.band;
                 break;
-            case Kind::WOODPECKER: {
+            case SoundKey::WOODPECKER: {
                 voice.phase += DT / voice.pace;
                 const bool hits = voice.phase >= 1.0f || voice.age == 0.0f;
                 if (hits) voice.phase -= std::floor(voice.phase);
@@ -676,12 +740,12 @@ namespace merutilm::biome::audio {
                 x = 0.5f * voice.filter.band;
                 break;
             }
-            case Kind::SPLASH:
+            case SoundKey::SPLASH:
                 voice.filter.feed(voice.noise.sample() * smooth(0.0f, 0.02f, voice.age) * std::exp(-voice.age / 0.22f));
                 voice.second.feed(voice.noise.happens(60.0f * std::exp(-voice.age / 0.5f)) ? 40.0f * voice.noise.share() : 0.0f);
                 x = 1.1f * voice.filter.band + 0.7f * voice.second.band;
                 break;
-            case Kind::CREAK: {
+            case SoundKey::CREAK: {
                 // wood sticks and slips: a jolt each time
                 const float along = voice.age / voice.duration;
                 voice.phase += voice.starts[0] * (1.0f + voice.weights[0] * along) * (0.8f + 0.4f * voice.noise.share()) * DT;
@@ -693,7 +757,7 @@ namespace merutilm::biome::audio {
                 x = 0.30f * voice.filter.band + 0.15f * voice.second.band;
                 break;
             }
-            case Kind::PEBBLES: {
+            case SoundKey::PEBBLES: {
                 float hit = 0;
                 for (uint32_t i = 0; i < voice.parts; ++i) {
                     if (voice.age >= voice.starts[i] && voice.age < voice.starts[i] + DT) hit += 60.0f * voice.weights[i];
@@ -702,15 +766,15 @@ namespace merutilm::biome::audio {
                 x = 0.7f * voice.filter.band;
                 break;
             }
-            case Kind::ICE: {
+            case SoundKey::ICE: {
                 // the high notes of a crack run ahead of the low ones through the sheet
                 voice.phase += (90.0f + voice.starts[0] * std::exp(-voice.age / voice.weights[0])) * DT;
                 voice.filter.feed(voice.noise.sample() * std::exp(-voice.age / 0.35f));
                 x = 0.30f * std::exp(-voice.age / 0.28f) * smooth(0.0f, 0.002f, voice.age) * std::sin(TWO_PI * voice.phase) + 1.2f * voice.filter.low;
-                return fades * x / (1.0f + voice.event.distance / 250.0f);
+                break;
             }
             default: break;
         }
-        return near * fades * x;
+        return leftOf(voice.event) * fades * x;
     }
 } // namespace merutilm::biome::audio

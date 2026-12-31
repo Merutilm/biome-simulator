@@ -17,7 +17,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${BIOME_SIM_BIN_DIR})
 add_subdirectory(${CMAKE_SOURCE_DIR}/extern/vulkan-helper/src/vulkan-helper)
 
 file(GLOB_RECURSE BIOME_SIM_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.cpp)
-add_executable(BiomeSim ${BIOME_SIM_SOURCES})
+# stb_vorbis reads the recorded sounds
+add_executable(BiomeSim ${BIOME_SIM_SOURCES} ${CMAKE_SOURCE_DIR}/extern/stb/stb_vorbis.c)
 target_link_libraries(BiomeSim PRIVATE vulkan-helper)
 
 # sound; without it the program is silent
@@ -29,6 +30,7 @@ endif ()
 target_include_directories(BiomeSim PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include
+        ${CMAKE_SOURCE_DIR}/extern/stb
         ${CMAKE_SOURCE_DIR}/extern/imgui)
 # keep the CPU density reference bit-close to the GPU (no FMA contraction)
 target_compile_options(BiomeSim PRIVATE -ffp-contract=off)
@@ -104,7 +106,10 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/app/SoundDirector.cpp
         ${CMAKE_SOURCE_DIR}/src/app/WalkMotion.cpp
         ${CMAKE_SOURCE_DIR}/src/audio/AudioOutput.cpp
+        ${CMAKE_SOURCE_DIR}/src/audio/Recordings.cpp
+        ${CMAKE_SOURCE_DIR}/src/audio/SoundFile.cpp
         ${CMAKE_SOURCE_DIR}/src/audio/SoundScape.cpp
+        ${CMAKE_SOURCE_DIR}/extern/stb/stb_vorbis.c
         ${CMAKE_SOURCE_DIR}/src/audio/Throat.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/MammalRig.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Herds.cpp
@@ -118,9 +123,11 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/vegetation/TreeGenerator.cpp)
 target_include_directories(BiomeSimTests PRIVATE
         ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/extern/stb
         ${CMAKE_SOURCE_DIR}/extern/vulkan-helper/include)
 target_compile_options(BiomeSimTests PRIVATE -ffp-contract=off)
-target_compile_definitions(BiomeSimTests PRIVATE BIOME_SIM_LOCALES="${CMAKE_SOURCE_DIR}/res/locale")
+target_compile_definitions(BiomeSimTests PRIVATE BIOME_SIM_LOCALES="${CMAKE_SOURCE_DIR}/res/locale"
+        BIOME_SIM_TEST_SOUNDS="${CMAKE_SOURCE_DIR}/tests/sounds")
 # in parts, for ctest -j
 foreach(PART RANGE 3)
     add_test(NAME placement${PART} COMMAND BiomeSimTests ${PART} 4)

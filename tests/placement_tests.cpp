@@ -674,12 +674,12 @@ namespace {
         std::printf("       elephants: calves %.2f - %.2f m, cows %.2f - %.2f m, bulls %.2f - %.2f m\n", back(false, true, 0), back(false, true, 1), back(false, false, 0),
                     back(false, false, 1), back(true, false, 0), back(true, false, 1));
         check(back(false, true, 0) > 1.85f && back(false, false, 0) > 2.4f && back(true, false, 0) > 3.0f && back(true, false, 1) < 4.0f, "elephants are as high as real ones");
-        check(audio::isCall(audio::SoundEvent::Kind::TRUMPET) && audio::isCall(audio::SoundEvent::Kind::SONG) && !audio::isCall(audio::SoundEvent::Kind::HOOF) &&
-                      !audio::isCall(audio::SoundEvent::Kind::PAD) && !audio::isCall(audio::SoundEvent::Kind::STEP) && !audio::isCall(audio::SoundEvent::Kind::THUNDER),
+        check(audio::isCall(audio::SoundKey::TRUMPET) && audio::isCall(audio::SoundKey::SONG) && !audio::isCall(audio::SoundKey::HOOF) &&
+                      !audio::isCall(audio::SoundKey::PAD) && !audio::isCall(audio::SoundKey::STEP) && !audio::isCall(audio::SoundKey::THUNDER),
               "calls are told from steps and thunder");
-        check(audio::isFootstep(audio::SoundEvent::Kind::STEP) && audio::isFootstep(audio::SoundEvent::Kind::HOOF) && audio::isFootstep(audio::SoundEvent::Kind::PAD) &&
-                      audio::isFootstep(audio::SoundEvent::Kind::CLICK) && !audio::isFootstep(audio::SoundEvent::Kind::SPLASH) &&
-                      !audio::isFootstep(audio::SoundEvent::Kind::TRUMPET),
+        check(audio::isFootstep(audio::SoundKey::STEP) && audio::isFootstep(audio::SoundKey::HOOF) && audio::isFootstep(audio::SoundKey::PAD) &&
+                      audio::isFootstep(audio::SoundKey::CLICK) && !audio::isFootstep(audio::SoundKey::SPLASH) &&
+                      !audio::isFootstep(audio::SoundKey::TRUMPET),
               "steps are told from splashes and calls");
     }
 
@@ -1276,7 +1276,7 @@ namespace {
 
     /** A sound stays where it is in the world while the listener turns and walks, but the own feet stay below the head. */
     void testDirections() {
-        using Kind = audio::SoundEvent::Kind;
+        using audio::SoundKey;
         audio::SoundScape scape;
 
         // of 0.6 s: how much louder the right ear is than the left one, -1 .. 1
@@ -1292,7 +1292,7 @@ namespace {
             return static_cast<float>((energy[1] - energy[0]) / (energy[0] + energy[1]));
         };
         constexpr float HALF = 3.14159265f;
-        scape.play({.kind = Kind::WOLF, .distance = 100, .at = {100, 0}, .aside = 1, .dice = 5});
+        scape.play({.key = SoundKey::WOLF, .distance = 100, .at = {100, 0}, .aside = 1, .dice = 5});
         const float right = lean(0, {0, 0}), ahead = lean(0.5f * HALF, {0, 0}), left = lean(HALF, {0, 0}), passed = lean(0, {200, 0});
         std::printf("       a wolf at the right %.2f, ahead %.2f, at the left after turning %.2f, after walking past it %.2f\n", right, ahead, left, passed);
         check(right > 0.5f && std::abs(ahead) < 0.25f && left < -0.5f && passed < -0.5f, "sounds keep their place while the head turns");
@@ -1302,7 +1302,7 @@ namespace {
             feet.set({.right = ear, .volume = 1});
             std::vector<float> samples(2 * 24000);
             feet.render(samples);
-            feet.play({.kind = Kind::STEP, .pan = 0.6f, .dice = 5});
+            feet.play({.key = SoundKey::STEP, .pan = 0.6f, .dice = 5});
             feet.render(samples);
             std::array<double, 2> energy = {};
             for (size_t i = 0; i < samples.size(); ++i) energy[i % 2] += static_cast<double>(samples[i]) * samples[i];
@@ -1313,7 +1313,7 @@ namespace {
 
     /** Every sound is audible, none leaves the range, and with the volume at 0 nothing is left. */
     void testSounds() {
-        using Kind = audio::SoundEvent::Kind;
+        using audio::SoundKey;
         bool finite = true, audible = true;
         const auto hear = [&](const char *name, const audio::SoundState &state, const float seconds) {
             audio::SoundScape scape;
@@ -1352,18 +1352,18 @@ namespace {
         };
         bool heard = true;
         for (const Ground ground: {Ground::SNOW, Ground::SAND, Ground::GRASS, Ground::LEAVES, Ground::ROCK, Ground::WATER}) {
-            heard = heard && sound({.kind = Kind::STEP, .strength = 0.6f, .dice = 3, .ground = ground}, 0.6f).peak > 0.02f;
+            heard = heard && sound({.key = SoundKey::STEP, .strength = 0.6f, .dice = 3, .ground = ground}, 0.6f).peak > 0.02f;
         }
         for (const Ground ground: {Ground::SNOW, Ground::SAND, Ground::GRASS, Ground::ROCK}) {
-            heard = heard && sound({.kind = Kind::HOOF, .distance = 5, .dice = 3, .ground = ground}, 0.6f).peak > 0.02f;
-            heard = heard && sound({.kind = Kind::PAD, .distance = 5, .strength = 1.5f, .dice = 3, .ground = ground, .size = 1.5f}, 0.6f).peak > 0.004f;
+            heard = heard && sound({.key = SoundKey::HOOF, .distance = 5, .dice = 3, .ground = ground}, 0.6f).peak > 0.02f;
+            heard = heard && sound({.key = SoundKey::PAD, .distance = 5, .strength = 1.5f, .dice = 3, .ground = ground, .size = 1.5f}, 0.6f).peak > 0.004f;
         }
-        for (uint32_t kind = static_cast<uint32_t>(Kind::SONG); kind < static_cast<uint32_t>(Kind::HOOF); ++kind) {
+        for (uint32_t key = static_cast<uint32_t>(SoundKey::SONG); key < static_cast<uint32_t>(SoundKey::HOOF); ++key) {
             for (uint32_t dice = 1; dice <= 6; ++dice) {
-                const Loudness loudness = sound({.kind = static_cast<Kind>(kind), .distance = 20, .dice = dice}, 2);
+                const Loudness loudness = sound({.key = static_cast<SoundKey>(key), .distance = 20, .dice = dice}, 2);
                 if (loudness.peak > 0.02f && loudness.peak < 0.9f) continue;
                 heard = false;
-                std::printf("       event %u, dice %u: peak %.3f\n", kind, dice, loudness.peak);
+                std::printf("       event %u, dice %u: peak %.3f\n", key, dice, loudness.peak);
             }
         }
 
@@ -1379,15 +1379,57 @@ namespace {
             }
         }
         check(alive, "no two notes of a call are alike");
-        const Loudness near = sound({.kind = Kind::THUNDER, .distance = 400, .dice = 8}, 9);
-        const Loudness far = sound({.kind = Kind::THUNDER, .distance = 7000, .dice = 8}, 16);
+        const Loudness near = sound({.key = SoundKey::THUNDER, .distance = 400, .dice = 8}, 9);
+        const Loudness far = sound({.key = SoundKey::THUNDER, .distance = 7000, .dice = 8}, 16);
         check(heard && finite, "steps and calls are audible");
         check(near.mean > 4.0f * far.mean && far.peak > 0.02f, "near thunder is much louder than far thunder, which is still audible");
 
         audio::SoundScape scape;
         scape.set({.volume = 0, .wind = 1, .rain = 1});
-        scape.play({.kind = Kind::THUNDER, .distance = 400});
+        scape.play({.key = SoundKey::THUNDER, .distance = 400});
         check(listen(scape, 2).peak == 0.0f, "at volume 0 there is silence");
+    }
+
+    /** Files take the place of the computed sounds; tests/sounds holds tones of 1000 Hz, a broken file and one without a sound. */
+    void testRecordings() {
+        using audio::SoundKey;
+        std::set<std::string> paths;
+        for (uint32_t type = 0; type < audio::SOUND_TYPES; ++type) paths.insert(audio::Recordings::pathOf(type));
+        check(paths.size() == audio::SOUND_TYPES, "every sound has a file name of its own");
+        const auto recordings = std::make_shared<const audio::Recordings>(audio::Recordings::load(BIOME_SIM_TEST_SOUNDS));
+        const auto takes = [&](const SoundKey key, const Ground ground = Ground::GRASS) { return recordings->find(key, ground); };
+        check(takes(SoundKey::CROW).size() == 2 && takes(SoundKey::WOLF).size() == 1 && takes(SoundKey::GULL).empty() && takes(SoundKey::OWL).empty(),
+              "takes are found by their name, a broken file is left out");
+        check(takes(SoundKey::STEP, Ground::WATER).size() == 1 && takes(SoundKey::STEP, Ground::WATER).data() != takes(SoundKey::STEP, Ground::SAND).data() &&
+                      takes(SoundKey::STEP, Ground::SAND).data() == takes(SoundKey::STEP, Ground::ROCK).data(),
+              "a step without a take of its own ground gets the common one");
+        check(audio::Recordings::load(std::filesystem::path(BIOME_SIM_TEST_SOUNDS) / "none").find(SoundKey::CROW, Ground::GRASS).empty(), "a missing folder holds no sound");
+
+        // each of them lasts 0.5 s
+        bool tones = true;
+        for (const SoundKey key: {SoundKey::CROW, SoundKey::CROW, SoundKey::WOLF, SoundKey::STEP}) {
+            audio::SoundScape scape;
+            scape.setRecordings(recordings);
+            scape.set({.volume = 1});
+            listen(scape, 2.0f);
+            scape.play({.key = key, .at = {10, 0}, .aside = 1, .dice = 5});
+            std::vector<float> samples(2 * static_cast<size_t>(0.4f * audio::SAMPLE_RATE));
+            scape.render(samples);
+            uint32_t rises = 0;
+            double left = 0, right = 0;
+            for (size_t i = 2; i < samples.size(); i += 2) {
+                rises += samples[i - 1] < 0.0f && samples[i + 1] >= 0.0f ? 1 : 0;
+                left += static_cast<double>(samples[i]) * samples[i];
+                right += static_cast<double>(samples[i + 1]) * samples[i + 1];
+            }
+            const float pitch = static_cast<float>(rises) / 0.4f, peak = listen(scape, 0.05f).peak;
+            listen(scape, 1.0f);
+            const float after = listen(scape, 0.2f).peak;
+            const bool sounds = pitch > 940.0f && pitch < 1060.0f && right > 1.5 * left && peak > 0.05f && peak < 0.9f && after < 0.02f;
+            if (!sounds) std::printf("       sound %u: %.0f Hz, left %.2f, right %.2f, peak %.3f, after %.3f\n", static_cast<uint32_t>(key), pitch, left, right, peak, after);
+            tones = tones && sounds;
+        }
+        check(tones, "recordings keep their pitch, their side and their length");
     }
 
     /** The land around a point sounds as it should. */
@@ -1444,7 +1486,7 @@ namespace {
 
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testHearing, testTexts};
+                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts};
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%u failed\n", failures);

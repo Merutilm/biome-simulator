@@ -3,8 +3,10 @@
 //
 
 #pragma once
+#include <filesystem>
 #include <future>
 #include <glm/glm.hpp>
+#include <memory>
 #include <optional>
 #include <random>
 #include <vector>
@@ -75,13 +77,14 @@ namespace merutilm::biome {
             audio::SoundEvent event;
         };
 
-        // the voices of the animals and all the steps stay silent until there are recordings of them: the computed ones did not
-        // sound real
-        static constexpr bool CALLS = false;
-        static constexpr bool FOOTSTEPS = false;
         audio::SoundScape scape = {};
         audio::AudioOutput output{[this](const std::span<float> samples) { scape.render(samples); }};
+        std::shared_ptr<const audio::Recordings> recordings = std::make_shared<audio::Recordings>();
+        std::future<audio::Recordings> reading = {};
         std::minstd_rand random{31u};
+
+        // where the listener was in the last frame
+        glm::dvec3 ear = {};
         Survey survey = {};
         std::future<Survey> pending = {};
         float surveyPause = 0;
@@ -110,6 +113,18 @@ namespace merutilm::biome {
         SoundDirector(SoundDirector &&) = delete;
         SoundDirector &operator=(SoundDirector &&) = delete;
 
+        /** Reads the recordings below a folder in the background. Until they are there, and without them, sounds are computed. */
+        void load(const std::filesystem::path &folder);
+
+        /**
+         * Plays a sound at a place in the world. more: how strong, how large, on which ground; the rest of it is filled in here.
+         * Animal calls and footsteps without a recording stay silent: the computed ones did not sound real.
+         */
+        void play(audio::SoundKey key, const glm::dvec3 &at, audio::SoundEvent more = {});
+
+        /** Plays a sound at the listener. */
+        void play(audio::SoundKey key, audio::SoundEvent more = {});
+
         /** Once per frame. time: s, scene time. */
         void update(float dt, double time, uint32_t seed, const Listener &listener, const Weather &weather, const Lightning &lightning,
                     const Wildlife &wildlife);
@@ -135,7 +150,7 @@ namespace merutilm::biome {
         void hearHerds(float dt, const Listener &listener, const Herds &herds);
 
         /** What a mammal says, or nothing. */
-        static std::optional<audio::SoundEvent::Kind> voiceOf(Mammal mammal, bool alarm);
+        static std::optional<audio::SoundKey> voiceOf(Mammal mammal, bool alarm);
 
         /** Birds of the day; at most one of them at a time, with a long pause after it. */
         void hearBirds(float dt, const Listener &listener, float calm, const Wildlife &wildlife);
@@ -147,9 +162,9 @@ namespace merutilm::biome {
         [[nodiscard]] bool happens(const float dt, const float seconds) { return share() * seconds < dt; }
 
         /** Every sound that happens once goes through here. */
-        void play(const audio::SoundEvent &event);
+        void send(const audio::SoundEvent &event);
 
         /** Plays a sound from a random side, some m away. */
-        void somewhere(const Listener &listener, audio::SoundEvent::Kind kind, float nearest, float farthest);
+        void somewhere(audio::SoundKey key, float nearest, float farthest);
     };
 } // namespace merutilm::biome

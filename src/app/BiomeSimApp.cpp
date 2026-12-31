@@ -186,6 +186,7 @@ namespace merutilm::biome {
     void BiomeSimApp::registerRenderers() {
         if (std::getenv("BIOME_SIM_TEST_EXPORT")) testExportableBuffers(*engine, *rootWindowContext);
         Localization::load(vkh::ExecutableUtils::getExecutableDirectory() / ".." / "res" / "locale" / "ko.ftl");
+        sounds.load(vkh::ExecutableUtils::getExecutableDirectory() / ".." / "res" / "sounds");
         applyStartupOverrides();
         renderer = registerRenderer<BiomeRenderer>(*engine, *rootWindowContext, [this] { renderImGui(); });
         {

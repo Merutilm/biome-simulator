@@ -17,7 +17,7 @@
 namespace merutilm::biome {
 
     namespace {
-        using Kind = audio::SoundEvent::Kind;
+        using audio::SoundKey;
 
         template<typename... Biomes>
         bool isOne(const Biome biome, const Biomes... of) { return ((biome == of) || ...); }
@@ -121,16 +121,25 @@ namespace merutilm::biome {
 
         // heard all the time: no louder than the land around
         constexpr float LOUDNESS = 0.5f;
-        play({.kind = Kind::STEP,
-                    .pan = leftFoot ? -0.15f : 0.15f,
-                    .strength = LOUDNESS * (0.25f + 0.75f * step.strength),
-                    .dice = static_cast<uint32_t>(random()),
-                    .ground = inWater ? Ground::WATER : ground,
-                    .wet = soaked});
+        const float pan = leftFoot ? -0.15f : 0.15f, strength = LOUDNESS * (0.25f + 0.75f * step.strength);
+        const Ground under = inWater ? Ground::WATER : ground;
+        play(SoundKey::STEP, {.pan = pan, .strength = strength, .ground = under, .wet = soaked});
+
+        // recorded steps are dry: a little of the recorded water goes with them until the shoes are, too. Takes for every ground
+        // are the same ones for both
+        const auto dry = recordings->find(SoundKey::STEP, under), wet = recordings->find(SoundKey::STEP, Ground::WATER);
+        if (soaked > 0.0f && !wet.empty() && wet.data() != dry.data()) {
+            play(SoundKey::STEP, {.pan = pan, .strength = 0.35f * soaked * strength, .ground = Ground::WATER});
+        }
     }
 
     void SoundDirector::update(const float dt, const double time, const uint32_t seed, const Listener &listener, const Weather &weather,
                                const Lightning &lightning, const Wildlife &wildlife) {
+        ear = listener.at;
+        if (reading.valid() && reading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            recordings = std::make_shared<const audio::Recordings>(reading.get());
+            scape.setRecordings(recordings);
+        }
         const glm::vec2 xz = {listener.at.x, listener.at.z};
         if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) survey = pending.get();
         surveyPause -= dt;
@@ -193,7 +202,7 @@ namespace merutilm::biome {
             const double distance = glm::length(way);
             const float deep = glm::smoothstep(4.0f, 60.0f, listener.depth);
             rumbles.push_back({.due = time + distance / SOUND,
-                               .event = {.kind = Kind::THUNDER,
+                               .event = {.key = SoundKey::THUNDER,
                                          .distance = static_cast<float>(distance) * (strike->bolt ? 1.0f : 1.6f) + 3000.0f * deep,
                                          .at = {strike->foot.x, strike->foot.z},
                                          .aside = 0.6f,
@@ -205,42 +214,53 @@ namespace merutilm::biome {
         const float heard = lightning.belowClouds(listener.at.y);
         for (Rumble &rumble: rumbles) {
             rumble.event.strength *= rumble.due <= time ? heard : 1.0f;
-            if (rumble.due <= time && heard > 0.0f) play(rumble.event);
+            if (rumble.due <= time && heard > 0.0f) send(rumble.event);
         }
         std::erase_if(rumbles, [&](const Rumble &rumble) { return rumble.due <= time; });
     }
 
-    void SoundDirector::play(const audio::SoundEvent &event) {
-        if ((CALLS || !audio::isCall(event.kind)) && (FOOTSTEPS || !audio::isFootstep(event.kind))) scape.play(event);
+    void SoundDirector::load(const std::filesystem::path &folder) { reading = std::async(std::launch::async, audio::Recordings::load, folder); }
+
+    void SoundDirector::play(const SoundKey key, const glm::dvec3 &at, audio::SoundEvent more) {
+        more.distance = static_cast<float>(glm::distance(at, ear));
+        more.at = {at.x, at.z};
+        more.aside = 1;
+        play(key, more);
     }
 
-    void SoundDirector::somewhere(const Listener &listener, const Kind kind, const float nearest, const float farthest) {
+    void SoundDirector::play(const SoundKey key, audio::SoundEvent more) {
+        more.key = key;
+        more.dice = static_cast<uint32_t>(random());
+        send(more);
+    }
+
+    void SoundDirector::send(const audio::SoundEvent &event) {
+        const bool computable = !audio::isCall(event.key) && !audio::isFootstep(event.key);
+        if (computable || !recordings->find(event.key, event.ground).empty()) scape.play(event);
+    }
+
+    void SoundDirector::somewhere(const SoundKey key, const float nearest, const float farthest) {
         const float distance = nearest + (farthest - nearest) * share(), angle = glm::two_pi<float>() * share();
-        play({.kind = kind,
-                    .distance = distance,
-                    .at = glm::dvec2(listener.at.x, listener.at.z) + glm::dvec2(distance * glm::vec2(std::cos(angle), std::sin(angle))),
-                    .aside = 1,
-                    .strength = 0.7f + 0.3f * share(),
-                    .dice = static_cast<uint32_t>(random())});
+        play(key, ear + glm::dvec3(distance * std::cos(angle), 0.0f, distance * std::sin(angle)), {.strength = 0.7f + 0.3f * share()});
     }
 
     void SoundDirector::hearThings(const float dt, const Listener &listener, const float wind) {
         if (listener.underwater != wasUnderwater) {
             wasUnderwater = listener.underwater;
-            play({.kind = Kind::SPLASH, .strength = 0.3f + 0.7f * glm::smoothstep(1.0f, 12.0f, listener.speed), .dice = static_cast<uint32_t>(random())});
+            play(SoundKey::SPLASH, {.strength = 0.3f + 0.7f * glm::smoothstep(1.0f, 12.0f, listener.speed)});
         }
         const bool land = listener.height < 40.0f && !listener.underwater;
         if (listener.depth > 10.0f) {
-            if (happens(dt, 28.0f)) somewhere(listener, Kind::PEBBLES, 5.0f, 60.0f);
+            if (happens(dt, 28.0f)) somewhere(SoundKey::PEBBLES, 5.0f, 60.0f);
         } else if (land) {
-            if (survey.leaves > 0.4f && wind > 0.3f && happens(dt, 7.0f / wind)) somewhere(listener, Kind::CREAK, 5.0f, 50.0f);
-            if (isIcy(survey.biome) && happens(dt, 22.0f)) somewhere(listener, Kind::ICE, 60.0f, 900.0f);
+            if (survey.leaves > 0.4f && wind > 0.3f && happens(dt, 7.0f / wind)) somewhere(SoundKey::CREAK, 5.0f, 50.0f);
+            if (isIcy(survey.biome) && happens(dt, 22.0f)) somewhere(SoundKey::ICE, 60.0f, 900.0f);
         }
     }
 
     void SoundDirector::hearAnimals(const float dt, const Listener &listener, const Weather &weather, const Wildlife &wildlife) {
         if (listener.depth > 8.0f) {
-            if (happens(dt, 24.0f)) somewhere(listener, Kind::BAT, 4.0f, 30.0f);
+            if (happens(dt, 24.0f)) somewhere(SoundKey::BAT, 4.0f, 30.0f);
             return;
         }
         hearHerds(dt, listener, wildlife.getHerds());
@@ -252,27 +272,27 @@ namespace merutilm::biome {
         } else if (calm > 0.5f) {
             const bool forest = isBroadleaf(survey.biome) || isConiferous(survey.biome);
             const bool cold = isConiferous(survey.biome) || isOne(survey.biome, Biome::TUNDRA, Biome::MOSS_TUNDRA, Biome::HEATH);
-            if (forest && happens(dt, 35.0f)) somewhere(listener, Kind::OWL, 20.0f, 150.0f);
-            if (cold && happens(dt, 90.0f)) somewhere(listener, Kind::WOLF, 300.0f, 1500.0f);
+            if (forest && happens(dt, 35.0f)) somewhere(SoundKey::OWL, 20.0f, 150.0f);
+            if (cold && happens(dt, 90.0f)) somewhere(SoundKey::WOLF, 300.0f, 1500.0f);
         }
 
         // frogs like the dark and the rain, but not the cold
         const bool wet = isWet(survey.biome) || (glm::length(survey.river) > 0.3f && survey.meadow > 0.5f);
-        if (wet && survey.temperature > 9.0f && (night || weather.level > 0.3f) && happens(dt, 1.4f)) somewhere(listener, Kind::FROG, 5.0f, 70.0f);
+        if (wet && survey.temperature > 9.0f && (night || weather.level > 0.3f) && happens(dt, 1.4f)) somewhere(SoundKey::FROG, 5.0f, 70.0f);
     }
 
-    std::optional<Kind> SoundDirector::voiceOf(const Mammal mammal, const bool alarm) {
+    std::optional<SoundKey> SoundDirector::voiceOf(const Mammal mammal, const bool alarm) {
         switch (mammal) {
-            case Mammal::DEER: return alarm ? Kind::DEER : Kind::DEER_ROAR;
-            case Mammal::REINDEER: return Kind::REINDEER;
-            case Mammal::ANTELOPE: return alarm ? Kind::ANTELOPE : Kind::ANTELOPE_ROAR;
-            case Mammal::BOAR: return alarm ? Kind::BOAR_WOOF : Kind::BOAR;
-            case Mammal::WOLF: return alarm ? Kind::GROWL : Kind::WOLF;
-            case Mammal::BEAR: return Kind::BEAR;
-            case Mammal::IBEX: return Kind::IBEX;
-            case Mammal::ELEPHANT: return alarm ? Kind::TRUMPET : Kind::RUMBLE;
-            case Mammal::GIRAFFE: return Kind::GIRAFFE;
-            case Mammal::CAMEL: return Kind::CAMEL;
+            case Mammal::DEER: return alarm ? SoundKey::DEER : SoundKey::DEER_ROAR;
+            case Mammal::REINDEER: return SoundKey::REINDEER;
+            case Mammal::ANTELOPE: return alarm ? SoundKey::ANTELOPE : SoundKey::ANTELOPE_ROAR;
+            case Mammal::BOAR: return alarm ? SoundKey::BOAR_WOOF : SoundKey::BOAR;
+            case Mammal::WOLF: return alarm ? SoundKey::GROWL : SoundKey::WOLF;
+            case Mammal::BEAR: return SoundKey::BEAR;
+            case Mammal::IBEX: return SoundKey::IBEX;
+            case Mammal::ELEPHANT: return alarm ? SoundKey::TRUMPET : SoundKey::RUMBLE;
+            case Mammal::GIRAFFE: return SoundKey::GIRAFFE;
+            case Mammal::CAMEL: return SoundKey::CAMEL;
             case Mammal::HARE: break;
         }
         return std::nullopt;
@@ -300,35 +320,24 @@ namespace merutilm::biome {
             const bool hard = plan.toes == 2 && loudest->mammal != Mammal::CAMEL;
             const float size = sizeOf(*loudest);
             const Ground ground = loudest->mammal == Mammal::IBEX ? Ground::ROCK : survey.ground;
-            play({.kind = hard ? Kind::HOOF : Kind::PAD,
-                        .distance = awayOf(*loudest),
-                        .at = loudest->at,
-                        .aside = 1,
-                        .strength = std::min(size * (0.45f + 0.75f * loudest->force), 1.6f),
-                        .dice = static_cast<uint32_t>(random()),
-                        .ground = ground,
-                        .size = size});
+            const glm::dvec3 at = {loudest->at.x, listener.at.y - static_cast<double>(listener.height), loudest->at.y};
+            play(hard ? SoundKey::HOOF : SoundKey::PAD, at,
+                 {.strength = std::min(size * (0.45f + 0.75f * loudest->force), 1.6f), .ground = ground, .size = size});
 
             // the sinews in the feet of a reindeer snap at each step
-            if (loudest->mammal == Mammal::REINDEER && awayOf(*loudest) < 25.0f) {
-                play({.kind = Kind::CLICK, .distance = awayOf(*loudest), .at = loudest->at, .aside = 1, .strength = 0.5f, .dice = static_cast<uint32_t>(random())});
-            }
+            if (loudest->mammal == Mammal::REINDEER && awayOf(*loudest) < 25.0f) play(SoundKey::CLICK, at, {.strength = 0.5f});
         }
         for (const Herds::Cry &cry: herds.getCries()) {
-            const glm::vec3 way = cry.at - listener.at;
-            const float away = glm::length(way);
-            const auto kind = voiceOf(cry.mammal, cry.alarm);
-            if (kind && away < 700.0f) {
-                play({.kind = *kind, .distance = away, .at = {cry.at.x, cry.at.z}, .aside = 1, .strength = 0.8f, .dice = static_cast<uint32_t>(random()), .size = cry.scale});
-            }
+            const auto voice = voiceOf(cry.mammal, cry.alarm);
+            if (voice && glm::distance(cry.at, listener.at) < 700.0) play(*voice, cry.at, {.strength = 0.8f, .size = cry.scale});
         }
     }
 
     void SoundDirector::hearBirds(const float dt, const Listener &listener, const float calm, const Wildlife &wildlife) {
         birdPause -= dt;
         if (birdPause > 0.0f || calm < 0.3f) return;
-        const auto sing = [&](const Kind kind, const float farthest) {
-            somewhere(listener, kind, 10.0f, farthest);
+        const auto sing = [&](const SoundKey key, const float farthest) {
+            somewhere(key, 10.0f, farthest);
             birdPause = 9.0f + 9.0f * share();
         };
 
@@ -336,15 +345,15 @@ namespace merutilm::biome {
         const float trees = std::max(survey.leaves - 0.2f, 0.0f) / 0.8f, morning = 1.0f - glm::smoothstep(0.0f, 0.5f, listener.sun);
         const bool warm = survey.temperature > 2.0f, leafy = isBroadleaf(survey.biome);
         if (warm && trees > 0.05f && happens(dt, (22.0f - 10.0f * morning) / trees)) {
-            sing(Kind::SONG, 70.0f);
+            sing(SoundKey::SONG, 70.0f);
         } else if (warm && leafy && happens(dt, 110.0f)) {
-            sing(Kind::CUCKOO, 220.0f);
+            sing(SoundKey::CUCKOO, 220.0f);
         } else if (warm && leafy && happens(dt, 90.0f)) {
-            sing(Kind::DOVE, 80.0f);
+            sing(SoundKey::DOVE, 80.0f);
         } else if ((leafy || isConiferous(survey.biome)) && happens(dt, 80.0f)) {
-            sing(Kind::WOODPECKER, 120.0f);
+            sing(SoundKey::WOODPECKER, 120.0f);
         } else if ((survey.meadow > 0.5f || isConiferous(survey.biome)) && survey.temperature < 20.0f && happens(dt, 100.0f)) {
-            sing(Kind::CROW, 200.0f);
+            sing(SoundKey::CROW, 200.0f);
         } else if (happens(dt, 14.0f)) {
             // one of those in the sky
             std::vector<const Animal *> callers;
@@ -353,9 +362,8 @@ namespace merutilm::biome {
             }
             if (!callers.empty()) {
                 const Animal &caller = *callers[static_cast<size_t>(share() * 0.999f * static_cast<float>(callers.size()))];
-                const glm::vec3 way = caller.at - listener.at;
-                const Kind kind = caller.call == BirdCall::HONK ? Kind::HONK : caller.call == BirdCall::GULL ? Kind::GULL : caller.call == BirdCall::EAGLE ? Kind::EAGLE : Kind::SONG;
-                play({.kind = kind, .distance = glm::length(way), .at = {caller.at.x, caller.at.z}, .aside = 1, .strength = 0.7f, .dice = static_cast<uint32_t>(random())});
+                const SoundKey key = caller.call == BirdCall::HONK ? SoundKey::HONK : caller.call == BirdCall::GULL ? SoundKey::GULL : caller.call == BirdCall::EAGLE ? SoundKey::EAGLE : SoundKey::SONG;
+                play(key, caller.at, {.strength = 0.7f});
                 birdPause = 9.0f + 9.0f * share();
             }
         }

@@ -6,12 +6,14 @@
 #include <array>
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <vector>
+#include "Recordings.hpp"
+#include "SoundKey.hpp"
 #include "Synthesis.hpp"
 #include "Throat.hpp"
-#include "app/Footsteps.hpp"
 
 namespace merutilm::biome::audio {
 
@@ -53,16 +55,7 @@ namespace merutilm::biome::audio {
 
     /** Something that sounds once. */
     struct SoundEvent {
-        enum class Kind : uint32_t {
-            THUNDER, STEP, SONG, HONK, GULL, EAGLE, OWL, CUCKOO, CROW, DOVE, FROG, WOLF, DEER, BAT, WOODPECKER, SPLASH, CREAK, PEBBLES, ICE,
-
-            // mammals: when startled, and to each other
-            DEER_ROAR, REINDEER, ANTELOPE, ANTELOPE_ROAR, BOAR, BOAR_WOOF, GROWL, BEAR, IBEX, TRUMPET, RUMBLE, GIRAFFE, CAMEL,
-
-            // hard and soft feet, and the sinews of a reindeer
-            HOOF, PAD, CLICK, COUNT
-        };
-        Kind kind = Kind::STEP;
+        SoundKey key = SoundKey::STEP;
 
         // m; thunder: also decides how dull it is
         float distance = 0;
@@ -87,21 +80,9 @@ namespace merutilm::biome::audio {
         float size = 1;
     };
 
-    /** Whether an animal makes this sound with its voice (or its beak), and not with its feet. */
-    constexpr bool isCall(const SoundEvent::Kind kind) {
-        using enum SoundEvent::Kind;
-        return (kind >= SONG && kind <= WOODPECKER) || (kind >= DEER_ROAR && kind <= CAMEL);
-    }
-
-    /** Whether it is the sound of a foot, of the player or of an animal. */
-    constexpr bool isFootstep(const SoundEvent::Kind kind) {
-        using enum SoundEvent::Kind;
-        return kind == STEP || kind == HOOF || kind == PAD || kind == CLICK;
-    }
-
     /**
-     * All the sounds of the world, computed from noise and sines; nothing is recorded. set and play may be called from another
-     * thread than render.
+     * All the sounds of the world: recordings where there are some, everything else is computed from noise and sines. Only render
+     * belongs to the thread of the output, the others may be called from another one.
      */
     class SoundScape {
         /** How a ground sounds under a foot. */
@@ -184,6 +165,11 @@ namespace merutilm::biome::audio {
 
             // of animals that call
             Throat throat = {};
+
+            // or a recording instead of all this: where it is, and how far it goes on with each sample (both in its samples)
+            const Recording *recording = nullptr;
+            double place = 0;
+            double stride = 1;
         };
 
         /** The layers of one ear, so that the noise surrounds the listener. */
@@ -201,21 +187,19 @@ namespace merutilm::biome::audio {
 
         static constexpr size_t MAX_VOICES = 28;
 
-        // variants of each type
+        // variants of each computed type
         static constexpr uint32_t VARIANTS = 10;
-
-        // steps of boots, hooves and paws on each ground are types of their own
-        static constexpr size_t GROUNDS = static_cast<size_t>(Ground::WATER) + 1;
-        static constexpr size_t EVENT_TYPES = static_cast<size_t>(SoundEvent::Kind::COUNT) + 3 * GROUNDS;
 
         /** The sounds that never stop have variants, too. */
         enum Layer : uint32_t { WIND, LEAVES, RAIN, SURF, RIVER, FALL, LAYERS };
         std::mutex mutex = {};
         SoundState wanted = {};
         std::vector<SoundEvent> arrived = {};
+        std::shared_ptr<const Recordings> offered = {};
 
         // from here on only of the thread that renders
         SoundState now = {};
+        std::shared_ptr<const Recordings> recordings = {};
         std::vector<Voice> voices = {};
         std::array<Ear, 2> ears = {Ear{Noise(11u), Echo(0)}, Ear{Noise(977u), Echo(23)}};
         Noise dice{4711u};
@@ -227,8 +211,9 @@ namespace merutilm::biome::audio {
         float gustPause = 0;
         float flutter = 0;
 
-        // the variant each type had last, VARIANTS: none
-        std::array<uint32_t, EVENT_TYPES> lastVariants = filled();
+        // the variant or the take each type had last, NONE: it has not sounded yet
+        static constexpr uint32_t NONE = UINT32_MAX;
+        std::array<uint32_t, SOUND_TYPES> lastVariants = filled();
 
         // the layers move from one variant to another
         std::array<Character, LAYERS> layers = {};
@@ -237,6 +222,9 @@ namespace merutilm::biome::audio {
 
     public:
         void set(const SoundState &state);
+
+        /** From now on they sound instead of the computed ones. */
+        void setRecordings(std::shared_ptr<const Recordings> next);
 
         void play(const SoundEvent &event);
 
@@ -255,9 +243,6 @@ namespace merutilm::biome::audio {
         /** wave: how loud the surf is at this moment; left: which ear */
         float ambience(Ear &ear, bool left, float wave);
 
-        /** Number of what sounds alike, below EVENT_TYPES. */
-        static uint32_t typeOf(const SoundEvent &event);
-
         static Sole soleOn(Ground ground);
 
         /** How the ground sounds under the foot of an event. */
@@ -268,13 +253,21 @@ namespace merutilm::biome::audio {
 
         [[nodiscard]] Voice begin(const SoundEvent &event);
 
+        /** One of the takes, a little higher or lower than it was recorded. */
+        [[nodiscard]] Voice beginRecorded(const SoundEvent &event, std::span<const Recording> takes);
+
+        /** Which one of so many a type gets now: not that of the last time. */
+        uint32_t nextVariant(uint32_t type, uint32_t count, uint32_t dice);
+
         /** Evenly spread: no two variants of a type share a pitch, a colour or a rhythm. */
         static Character characterOf(uint32_t type, uint32_t variant);
 
-        static std::array<uint32_t, EVENT_TYPES> filled();
+        static std::array<uint32_t, SOUND_TYPES> filled();
 
         /** Next sample of a voice. */
         static float sound(Voice &voice);
+
+        static float recorded(Voice &voice);
 
         static float thunder(Voice &voice);
 
