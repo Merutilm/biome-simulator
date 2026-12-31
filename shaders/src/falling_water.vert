@@ -51,8 +51,8 @@ float hash1(uint x) {
     return float(x >> 8) / 16777216.0;
 }
 
-/** Light on white water at rel: the sun or the moon unless something stands before it, and the sky. */
-vec3 waterLight(vec3 rel) {
+/** Light on what flies at rel: the sun or the moon unless something stands before it, and scattered times the light of the sky. */
+vec3 airLight(vec3 rel, vec3 scattered) {
     vec3 keyDir = KEY_DIR;
     float lit = 0.0;
     if (KEY_ON) {
@@ -65,11 +65,13 @@ vec3 waterLight(vec3 rel) {
         lit = open ? distantShadow(rel + cameraWorld(scene), keyDir) : 0.0;
     }
 
-    // white water mixes the light of the sky and of the ground
+    // it mixes the light of the sky and of the ground
     vec3 ambient = SKY_AMBIENT;
-    ambient = (2.0 + 1.5 * SKY_LIGHT.overcast) * mix(ambient, vec3(dot(ambient, vec3(0.2126, 0.7152, 0.0722))), 0.8);
+    ambient = scattered * mix(ambient, vec3(dot(ambient, vec3(0.2126, 0.7152, 0.0722))), 0.8);
     return KEY_COLOR * 0.45 * lit + ambient;
 }
+
+vec3 waterLight(vec3 rel) { return airLight(rel, vec3(2.0 + 1.5 * SKY_LIGHT.overcast)); }
 
 /**
  * Snow that a bough has let go: clumps that fall straight, the powder that they leave behind and that drifts away, and what they
@@ -103,8 +105,8 @@ void snowPuff(int id, FallingPlace place, vec2 corner) {
         offset.y -= (0.35 + 0.5 * a) * since;
         offset.xz += place.direction.xy * since * smoothstep(0.0, 1.2, since);
         if (offset.y < -below) return;
-        radius = 0.20 + 0.75 * sqrt(life);
-        alpha = 0.60 * (1.0 - life) * (1.0 - life) * smoothstep(0.0, 0.1, since);
+        radius = 0.10 + 0.40 * sqrt(life);
+        alpha = 0.42 * (1.0 - life) * (1.0 - life) * smoothstep(0.0, 0.1, since);
     } else {
         // from the ground
         float since = age - sqrt(below / 4.4) - 0.1 * b, life = since / (0.9 + 0.8 * c);
@@ -114,14 +116,16 @@ void snowPuff(int id, FallingPlace place, vec2 corner) {
         offset.y += 0.05 + (0.5 + 0.5 * c) * out1 - 0.3 * since * since;
         offset.xz += place.direction.xy * 0.5 * since;
         radius = 0.18 + 0.45 * sqrt(life);
-        alpha = 0.55 * (1.0 - life);
+        alpha = 0.30 * (1.0 - life);
     }
     vec3 rel = place.lip.xyz + offset;
     alpha *= smoothstep(0.5, 2.0, length(rel));
     if (alpha <= 0.002) return;
     vec3 right = normalize(vec3(scene.viewProj[0][0], scene.viewProj[1][0], scene.viewProj[2][0]));
     vec3 up = normalize(vec3(scene.viewProj[0][1], scene.viewProj[1][1], scene.viewProj[2][1]));
-    outLight = sceneFog(waterLight(rel) * vec3(0.82, 0.89, 1.0), rel, scene);
+
+    // between the crowns less of the blue sky, as on the snow below
+    outLight = sceneFog(airLight(rel, vec3(1.0, 1.05, 0.82)) * vec3(0.96, 0.98, 1.0), rel, scene);
     rel += (right * corner.x + up * corner.y) * radius;
     outRelPos = rel;
     outKind = clump ? 3.0 : 1.0;
