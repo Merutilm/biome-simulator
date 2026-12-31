@@ -3,12 +3,15 @@
 //
 
 #include "BurrowPlacement.hpp"
+#include "GroundPlacement.hpp"
 #include "TraceMeshes.hpp"
 #include "TreeGenerator.hpp"
 #include "terrain/Climate.hpp"
+#include "terrain/Puddles.hpp"
 #include "terrain/Trails.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -48,6 +51,30 @@ namespace merutilm::biome {
             for (uint32_t i = 0; i < 24; ++i) xz += turnedBack(q - calc::trail_plane(xz, seed));
             return xz;
         }
+
+        /** The nearest place around xz where the rain leaves no puddle under a mound; nothing if none is near enough. */
+        std::optional<glm::vec2> dryBeside(const glm::vec2 xz) {
+            // m: the bare ground of the warren reaches a little farther (trails.glsl)
+            constexpr std::array REACHES = {0.0f, 0.5f, 1.0f, 1.5f};
+            const auto dry = [](const glm::vec2 at) {
+                // m, steps closer than the narrowest arm of a puddle
+                constexpr float RADIUS = 0.95f, STEP = 0.19f;
+                bool all = true;
+                for (int32_t i = 0; i < 121 && all; ++i) {
+                    const glm::vec2 way = STEP * glm::vec2(i % 11 - 5, i / 11 - 5);
+                    all = glm::length(way) > RADIUS || calc::rain_puddle({at.x + way.x, 0.0f, at.y + way.y}, 1.0f, 1.0f) < 0.1f;
+                }
+                return all;
+            };
+            for (const float reach: REACHES) {
+                for (uint32_t k = 0; k < 8; ++k) {
+                    const float angle = 0.25f * std::numbers::pi_v<float> * static_cast<float>(k);
+                    const glm::vec2 at = xz + reach * glm::vec2(std::cos(angle), std::sin(angle));
+                    if (dry(at)) return at;
+                }
+            }
+            return std::nullopt;
+        }
     } // namespace
 
     std::vector<Plant> placeBurrows(const uint32_t seed, const glm::ivec2 cell) {
@@ -69,7 +96,9 @@ namespace merutilm::biome {
             const calc::Warren warren = calc::warren_of(candidate, seed);
             for (uint32_t i = 0; i < warren.holes; ++i) {
                 const std::optional<Plant> burrow = [&]() -> std::optional<Plant> {
-                    const glm::vec2 xz = worldOf(warren.at[i], seed);
+                    const std::optional<glm::vec2> place = dryBeside(worldOf(warren.at[i], seed));
+                    if (!place) return std::nullopt;
+                    const glm::vec2 xz = *place;
                     if (glm::ivec2(glm::floor(xz / SIZE)) != cell || calc::warren_at(xz, seed) <= 0.0f) return std::nullopt;
                     const calc::TerrainColumn column = calc::terrain_column(xz, seed);
                     const float height = calc::surface_height(column, seed);
@@ -85,11 +114,15 @@ namespace merutilm::biome {
                     const float size = burrowSize(there.blend < 0.5f ? there.primary : there.secondary);
                     if (size <= 0.0f || there.temperature < -4.0f || column.swamp > 0.3f) return std::nullopt;
 
+                    // on the mesh, which cuts the crests off
+                    const float drawn = DrawnGround(seed).height(xz);
+                    if (!std::isfinite(drawn)) return std::nullopt;
+
                     // down the hill, on level ground anywhere
                     const float any = 2.0f * std::numbers::pi_v<float> * static_cast<float>(dice & 1023u) / 1024.0f;
                     const glm::vec2 mouth = -rise + 0.02f * glm::vec2(std::sin(any), std::cos(any));
                     const float luck = static_cast<float>((dice >> 10) & 1023u) / 1023.0f;
-                    return Plant{.position = {xz.x, height - 0.02f, xz.y},
+                    return Plant{.position = {xz.x, drawn - 0.02f, xz.y},
                                  .yaw = std::atan2(mouth.x, mouth.y),
                                  .scale = size * (0.85f + 0.35f * luck),
                                  .tint = 0.88f + 0.24f * static_cast<float>((dice >> 20) & 1023u) / 1023.0f,

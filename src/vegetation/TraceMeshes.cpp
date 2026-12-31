@@ -54,7 +54,7 @@ namespace merutilm::biome::mesh {
 
     void buildBurrow(MeshBuilder &mb, Rng &rng, const glm::vec3 color, const uint32_t variant, const uint32_t lod) {
         const BurrowShape shape = burrowShape(variant);
-        const uint32_t sides = lod == 0 ? 24 : (lod == 1 ? 13 : 8);
+        const uint32_t sides = lod == 0 ? 40 : (lod == 1 ? 18 : 8);
         const uint32_t inner = lod == 0 ? 4 : 3, outer = lod == 0 ? 13 : (lod == 1 ? 7 : 4);
         const uint32_t rings = inner + outer;
         const bool old = variant >= OLD_BURROW;
@@ -63,7 +63,8 @@ namespace merutilm::biome::mesh {
 
         // the earth is thrown out in front, farther to one side, and washed out into tongues
         const auto border = [&](const glm::vec2 way) {
-            const float tongues = calc::gradient_noise({way.x * 1.3f, way.y * 1.3f, 7.7f}, noiseSeed + 2u) + 0.5f * calc::gradient_noise({way.x * 3.1f, way.y * 3.1f, 3.3f}, noiseSeed + 2u);
+            const float tongues = calc::gradient_noise({way.x * 1.3f, way.y * 1.3f, 7.7f}, noiseSeed + 2u) + 0.5f * calc::gradient_noise({way.x * 3.1f, way.y * 3.1f, 3.3f}, noiseSeed + 2u) +
+                                  0.25f * calc::gradient_noise({way.x * 7.0f, way.y * 7.0f, 5.9f}, noiseSeed + 2u);
             return shape.extent * (1.10f + 0.28f * way.y + 0.9f * skew * way.x * way.y) * (1.0f + 0.36f * tongues);
         };
 
@@ -71,10 +72,12 @@ namespace merutilm::biome::mesh {
         const auto earth = [&](const glm::vec2 p) {
             const glm::vec2 behind = (p - glm::vec2(0.5f * skew, -0.34f) * shape.extent) / (glm::vec2(0.50f, 0.44f) * shape.extent);
             const glm::vec2 front = (p - glm::vec2(-skew, 0.52f) * shape.extent) / (glm::vec2(0.48f, 0.50f) * shape.extent);
-            const float away = glm::length(p), inside = glm::smoothstep(0.98f, 0.45f, away / border(p / std::max(away, 1e-3f)));
+            const float away = glm::length(p), inside = glm::smoothstep(0.86f, 0.35f, away / border(p / std::max(away, 1e-3f)));
             const float groove = 0.045f * std::exp(-p.x * p.x / 0.012f) * glm::smoothstep(1.0f, 0.1f, p.y);
             const float lumps = 0.075f * calc::gradient_noise({p.x * 3.1f, 1.3f, p.y * 3.1f}, noiseSeed) + 0.045f * calc::gradient_noise({p.x * 8.0f, 4.1f, p.y * 8.0f}, noiseSeed);
-            return inside * (shape.height * std::exp(-glm::dot(behind, behind)) + (shape.heap - groove) * std::exp(-glm::dot(front, front)) + 0.02f + lumps * (old ? 0.6f : 1.0f));
+            // where it has run out, crumbs still stick out of the ground here and there: no line around it
+            const float crumbs = 0.030f * calc::gradient_noise({p.x * 7.0f, 2.9f, p.y * 7.0f}, noiseSeed + 3u);
+            return crumbs + inside * (shape.height * std::exp(-glm::dot(behind, behind)) + (shape.heap - groove) * std::exp(-glm::dot(front, front)) + 0.02f + lumps * (old ? 0.6f : 1.0f));
         };
         std::vector<glm::vec3> points, tones;
         points.reserve(static_cast<size_t>(rings) * sides);
@@ -101,11 +104,12 @@ namespace merutilm::biome::mesh {
                 const float free = glm::smoothstep(0.0f, lod == 0 ? 0.32f : 0.45f, t);
 
                 // the earth runs out under the ground
-                const float y = glm::mix(edge.y + 0.05f * std::sin(PI * std::min(3.0f * t, 1.0f)) * std::max(around.y, 0.0f), earth(plan), free) - 0.20f * glm::smoothstep(0.80f, 1.0f, t);
+                const float y = glm::mix(edge.y + 0.05f * std::sin(PI * std::min(3.0f * t, 1.0f)) * std::max(around.y, 0.0f), earth(plan), free) - 0.13f * glm::smoothstep(0.62f, 1.0f, t);
                 points.push_back({plan.x, y, plan.y});
 
-                // damp earth from below is darker, the heap in front has been washed out
-                const glm::vec3 tone = color * (0.72f + 0.38f * t) * (r == inner ? 0.70f : 1.0f);
+                // damp earth from below is darker, the heap has been washed out; at the rim it is the trodden ground around it
+                const float dried = glm::mix(0.72f, 0.98f, glm::smoothstep(0.0f, 0.5f, t)) * glm::mix(1.0f, 0.84f, glm::smoothstep(0.5f, 0.9f, t));
+                const glm::vec3 tone = color * dried * (r == inner ? 0.70f : 1.0f);
                 tones.push_back(old ? 0.92f * tone : tone);
             }
         }
@@ -118,50 +122,56 @@ namespace merutilm::biome::mesh {
     }
 
     void buildNest(MeshBuilder &mb, Rng &rng, const glm::vec3 color) {
-        constexpr uint32_t SIDES = 11, TWIGS = 33;
+        constexpr uint32_t SIDES = 14, TWIGS = 70, LOW = 26;
         const auto noiseSeed = static_cast<uint32_t>(rng.uniform(0, 1e6f));
 
         // the body from the middle of the underside over the rim to the middle of the hollow: m from the axis and up
-        constexpr std::array<glm::vec2, 7> PROFILE = {{{0.0f, 0.0f}, {0.105f, 0.022f}, {0.158f, 0.085f}, {0.150f, 0.128f}, {0.108f, 0.120f}, {0.075f, 0.070f}, {0.0f, 0.052f}}};
+        constexpr std::array<glm::vec2, 8> PROFILE = {{{0.0f, 0.0f}, {0.055f, 0.004f}, {0.108f, 0.030f}, {0.150f, 0.085f}, {0.143f, 0.124f}, {0.108f, 0.117f}, {0.075f, 0.070f}, {0.0f, 0.052f}}};
         std::vector<glm::vec3> points;
         for (const glm::vec2 &ring: PROFILE) {
             for (uint32_t s = 0; s < SIDES; ++s) {
                 const float angle = 2.0f * PI * static_cast<float>(s) / SIDES;
                 const glm::vec2 around = {std::cos(angle), std::sin(angle)};
                 const float uneven = 1.0f + 0.30f * calc::gradient_noise({around.x * 1.7f, 9.0f * ring.y, around.y * 1.7f}, noiseSeed);
-                points.push_back({ring.x * uneven * around.x, ring.y * (0.6f + 0.4f * uneven), ring.x * uneven * around.y});
+                const float lifted = 0.022f * calc::gradient_noise({around.x * 2.3f, 9.0f * ring.y + 4.0f, around.y * 2.3f}, noiseSeed) * std::min(ring.x / 0.1f, 1.0f);
+                points.push_back({ring.x * uneven * around.x, ring.y * (0.6f + 0.4f * uneven) + lifted, ring.x * uneven * around.y});
             }
         }
         const std::vector<glm::vec3> normals = ringNormals(points, PROFILE.size(), SIDES);
         const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
         for (size_t i = 0; i < points.size(); ++i) {
-            // lined with dry grass, dark in the depth of it
+            // lined with dry grass, dark in the depth of it and between the twigs
             const size_t ring = i / SIDES;
-            const glm::vec3 tone = ring >= 4 ? glm::vec3(0.21f, 0.165f, 0.095f) * (ring == 6 ? 0.45f : ring == 5 ? 0.6f : 0.95f) : color * 0.55f;
+            const glm::vec3 tone = ring >= 5 ? glm::vec3(0.21f, 0.165f, 0.095f) * (ring == 7 ? 0.45f : ring == 6 ? 0.6f : 0.95f) : color * 0.35f;
             mb.vertex(points[i], glm::length(normals[i]) > 0.0f ? normals[i] : glm::vec3(0, 1, 0), tone * rng.uniform(0.75f, 1.2f), VegetationMaterial::BARK);
         }
         joinRings(mb, first, PROFILE.size(), SIDES);
 
-        // the twigs lie around it, each a piece of a circle that leans and does not quite fit
+        // the twigs lie around it, each a piece of a circle that leans and does not quite fit; the first ones are straight and carry it
         for (uint32_t t = 0; t < TWIGS; ++t) {
-            const float level = (static_cast<float>(t) + rng.uniform()) / TWIGS;
-            const float height = glm::mix(0.02f, 0.138f, std::sqrt(level)), ring = glm::mix(0.105f, 0.160f, glm::smoothstep(0.0f, 0.6f, level));
-            const float start = rng.uniform(0, 2.0f * PI), length = rng.uniform(0.17f, 0.36f), turn = rng.uniform() < 0.5f ? 1.0f : -1.0f;
-            const float lean = rng.uniform(-0.42f, 0.42f), bent = rng.uniform(0.35f, 1.0f), radius = rng.uniform(0.0022f, 0.0050f);
+            const bool low = t < LOW;
+            const float level = low ? 0.30f * (static_cast<float>(t) + rng.uniform()) / LOW : glm::mix(0.15f, 1.0f, (static_cast<float>(t - LOW) + rng.uniform()) / (TWIGS - LOW));
+
+            // some of the upper ones are stalks in the hollow
+            const bool within = !low && t % 5 == 0;
+            const float height = within ? glm::mix(0.074f, 0.118f, level) : glm::mix(0.008f, 0.134f, std::sqrt(level));
+            const float ring = within ? glm::mix(0.070f, 0.102f, level) : glm::mix(0.075f, 0.156f, glm::smoothstep(0.0f, 0.6f, level));
+            const float start = rng.uniform(0, 2.0f * PI), length = rng.uniform(0.17f, 0.36f) * (within ? 0.6f : 1.0f), turn = rng.uniform() < 0.5f ? 1.0f : -1.0f;
+            const float lean = rng.uniform(-0.42f, 0.42f) * (within ? 0.5f : 1.0f), bent = rng.uniform(0.35f, 1.0f), radius = rng.uniform(0.0022f, 0.0050f);
             const glm::vec3 out = {std::cos(start), 0, std::sin(start)}, beside = {-turn * out.z, lean, turn * out.x};
             const glm::vec3 middle = out * (ring + rng.uniform(-0.012f, 0.016f)) + glm::vec3(0, height, 0), way = glm::normalize(beside);
-            const glm::vec3 across = glm::normalize(glm::cross(way, out)), tone = color * rng.uniform(0.55f, 1.5f);
+            const glm::vec3 across = glm::normalize(glm::cross(way, out)), tone = (within ? glm::vec3(0.26f, 0.21f, 0.125f) : color) * rng.uniform(0.55f, 1.5f);
             const auto base = static_cast<uint32_t>(mb.mesh.vertices.size());
-            for (int32_t k = -1; k <= 1; ++k) {
+            for (int32_t k = -1; k <= 1; k += low ? 2 : 1) {
                 const float u = 0.5f * static_cast<float>(k) * length;
-                const glm::vec3 at = middle + way * u - out * (0.5f * bent * u * u / ring);
+                const glm::vec3 at = middle + way * u - out * (low ? 0.0f : 0.5f * bent * u * u / ring);
                 for (uint32_t s = 0; s < 3; ++s) {
                     const float a = 2.0f * PI * static_cast<float>(s) / 3.0f;
                     const glm::vec3 n = std::cos(a) * out + std::sin(a) * across;
                     mb.vertex(at + n * radius * (k == 0 ? 1.0f : 0.55f), n, tone, VegetationMaterial::BARK);
                 }
             }
-            for (uint32_t r = 0; r < 2; ++r) {
+            for (uint32_t r = 0; r < (low ? 1u : 2u); ++r) {
                 for (uint32_t s = 0; s < 3; ++s) {
                     const uint32_t a = base + 3 * r + s, b = base + 3 * r + (s + 1) % 3;
                     mb.triangle(a, a + 3, b);

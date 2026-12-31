@@ -2213,7 +2213,9 @@ namespace merutilm::biome {
             nest.rock = false;
             nest.kind = InstanceKind::PLANT;
             nest.barkColor = {0.190f, 0.150f, 0.110f};
-            nest.material = MaterialLayer::BARK;
+
+            // fibres: no lichen grows on twigs that were carried there this year
+            nest.material = MaterialLayer::PALM_BARK;
             v.push_back(nest);
 
             return v;

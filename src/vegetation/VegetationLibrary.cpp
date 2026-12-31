@@ -851,7 +851,11 @@ namespace merutilm::biome {
                     const float away = glm::length(rel + glm::vec3(c * at.x + s * at.z, at.y, -s * at.x + c * at.z));
                     visible[own].id = static_cast<uint32_t>(own);
                     const float size = nest->size * (1.0f - glm::smoothstep(NEST_WHOLE, NEST_REACH, away));
-                    if (size > 0.0f) addChild(Visible(visible[own]), nestSpecies(), nest->variant, 0, nest->at, nest->turn, size / in.scale, 0.0f, 1.0f);
+
+                    // of its own material, not of the bark of the tree
+                    Visible host = visible[own];
+                    host.gpu.params.y = 4.0f * static_cast<float>(defaultSpecies()[nestSpecies()].material);
+                    if (size > 0.0f) addChild(host, nestSpecies(), nest->variant, 0, nest->at, nest->turn, size / in.scale, 0.0f, 1.0f);
                 }
             }
 
