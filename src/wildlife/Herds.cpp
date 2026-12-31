@@ -337,11 +337,12 @@ namespace merutilm::biome {
                 const glm::dvec2 edge = edgeBetween(guess + 3.0 * up, guess - 3.0 * up);
                 const float reached = columnAt(edge).water.level;
                 if (std::abs(reached - level) < 0.1f) {
-                    // where the bank is steep one steps closer, until the neck is long enough
+                    // where the bank is steep one steps closer, until the neck is long enough. A trunk reaches down anyway
+                    const bool stoops = planOf(herd.mammal).trunk.empty();
                     const double back = mouthDown(herd.mammal, false).z - 0.10f;
                     const float lowest = mouthDown(herd.mammal, true).y;
                     float closer = 0.0f;
-                    while (closer < 0.6f && reached - heightAt(edge + (back - closer) * up, seed) < lowest - 0.07f) closer += 0.1f;
+                    while (stoops && closer < 0.6f && reached - heightAt(edge + (back - closer) * up, seed) < lowest - 0.07f) closer += 0.1f;
                     if (closer < 0.6f) herd.banks.push_back({.edge = edge, .yaw = toward(-up), .level = reached, .closer = closer});
                 }
             }

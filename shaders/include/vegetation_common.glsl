@@ -28,8 +28,9 @@ const uint KIND_TWIG = 11u;
 struct VegetationInstance {
     vec4 positionYaw; // xyz relative to the camera's LOD-0 chunk origin, w yaw
 
-    // x scale, y tint + 4 (MAT_* + 64 LeafShape), z KIND_*, plants + flexibility / 5 (0 .. 2, VegetationMesh), w vertical / horizontal scale;
-    // plants: moss (0 .. 15) + reach of the twigs in card lengths / 8; parts and twigs: number of their tree. Twigs: positionYaw.x first vertex of the card
+    // x scale, y tint + 4 (MAT_* + 64 LeafShape; mounds: + 64 (MAT_* of the ground + 1)), z KIND_*, plants + flexibility / 5 (0 .. 2, VegetationMesh),
+    // w vertical / horizontal scale; plants: moss (0 .. 15) + reach of the twigs in card lengths / 8; roots: moss; parts and twigs: number of their tree.
+    // Twigs: positionYaw.x first vertex of the card
     vec4 params;
 
     // xy slope of the ground, z its height above the instance (m), w biome 6 | biome 6 | blend 6 | moss 6 as a number; -1: no soil.

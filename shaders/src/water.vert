@@ -115,7 +115,7 @@ void main() {
 
                 // farther away the grid is too coarse for them, their normals stay (water.frag)
                 float strength = poolStrength(xz, fall) * (1.0 - smoothstep(60.0, 140.0, dist));
-                if (strength > 0.01) outLift = poolWave(xz, fall, strength, scene.cameraFrac.w).height;
+                if (strength > POOL_CALM) outLift = poolWave(xz, fall, strength, scene.cameraFrac.w).height;
             }
         }
 
@@ -134,10 +134,14 @@ void main() {
         float sea = seaState(gl_InstanceIndex >> 1);
         float near = 1.0 - smoothstep(mix(35.0, 100.0, sea), mix(100.0, 400.0, sea), dist);
         float depth = 100.0, share = 0.0;
+
+        // how much of the waves a river leaves
+        float left = 1.0;
         if (dist < 600.0 + 2400.0 * step(0.001, sea)) {
             SurfaceSample column = surfaceAt(xz);
             depth = SEA_LEVEL - column.height;
-            near *= shoreAtRiver(column.water);
+            left = shoreAtRiver(column.water);
+            near *= left;
         }
 
         // at a cliff the water keeps its waves up to the wall and into it
@@ -160,8 +164,8 @@ void main() {
             // no breakers at the foot of a wall
             if (depth > 0.0) near *= smoothstep(-9.0, -4.0, lowest);
         }
-        float storm = stormShare(depth, sea);
-        WaveSum waves = seaWaves(xz, scene.cameraFrac.w, fade * smoothstep(0.5, SHORE_DEPTH, depth), storm, dist);
+        float storm = left * stormShare(depth, sea);
+        WaveSum waves = seaWaves(xz, scene.cameraFrac.w, left * fade * smoothstep(0.5, SHORE_DEPTH, depth), storm, dist);
         normal = waves.normal;
         outLift = storm > 0.0 ? waves.offset.y : 0.0;
         if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWaveOnGrid(xz, depth, scene.cameraFrac.w, sea, share);

@@ -8,19 +8,19 @@
 #include <chrono>
 #include <cmath>
 #include "terrain/Density.hpp"
+#include "terrain/Puddles.hpp"
 #include "vegetation/GroundPlacement.hpp"
 
 namespace merutilm::biome {
 
     namespace {
         constexpr double CELL = Constants::BASE_VOXEL;
-        constexpr float NO_WATER = -1e9f;
 
         /** Water that one stands in, not lava. */
         float waterOf(const calc::TerrainColumn &column, const uint32_t seed) {
             const calc::InlandWater &water = column.water;
             const bool wet = water.kind != calc::InlandWater::NONE && water.kind != calc::InlandWater::LAVA && water.weight > 0.0f;
-            const float level = wet ? water.level : NO_WATER;
+            const float level = wet ? water.level : calc::NO_WATER;
             return column.swamp > 0.5f ? std::max(level, calc::swamp_level(column.height, calc::swamp_standing_at(column.xz, column.height, seed))) : level;
         }
     } // namespace
@@ -75,13 +75,13 @@ namespace merutilm::biome {
             height += share * corner.height;
             lowest = std::min(lowest, corner.height);
             highest = std::max(highest, corner.height);
-            if (corner.water > NO_WATER) {
+            if (corner.water > calc::NO_WATER) {
                 water += (share + 1e-4f) * corner.water;
                 wet += share + 1e-4f;
             }
         }
         if (highest - lowest > WALL) return std::nullopt;
-        return Point{.height = height, .water = wet > 0.0f ? water / wet : NO_WATER};
+        return Point{.height = height, .water = wet > 0.0f ? water / wet : calc::NO_WATER};
     }
 
     NearGround::Point NearGround::lookAt(const glm::dvec2 &at, const uint32_t seed) {

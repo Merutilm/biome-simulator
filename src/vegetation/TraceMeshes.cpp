@@ -75,6 +75,7 @@ namespace merutilm::biome::mesh {
             const float away = glm::length(p), inside = glm::smoothstep(0.86f, 0.35f, away / border(p / std::max(away, 1e-3f)));
             const float groove = 0.045f * std::exp(-p.x * p.x / 0.012f) * glm::smoothstep(1.0f, 0.1f, p.y);
             const float lumps = 0.075f * calc::gradient_noise({p.x * 3.1f, 1.3f, p.y * 3.1f}, noiseSeed) + 0.045f * calc::gradient_noise({p.x * 8.0f, 4.1f, p.y * 8.0f}, noiseSeed);
+
             // where it has run out, crumbs still stick out of the ground here and there: no line around it
             const float crumbs = 0.030f * calc::gradient_noise({p.x * 7.0f, 2.9f, p.y * 7.0f}, noiseSeed + 3u);
             return crumbs + inside * (shape.height * std::exp(-glm::dot(behind, behind)) + (shape.heap - groove) * std::exp(-glm::dot(front, front)) + 0.02f + lumps * (old ? 0.6f : 1.0f));

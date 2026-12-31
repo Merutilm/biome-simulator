@@ -160,8 +160,10 @@ void main() {
     // the caves below the land are dry; only where the open sea is near does it reach below the rock
     if (!inland && column.height > SEA_LEVEL + 4.0 && lowestAround(p.xz, column.height) > SEA_LEVEL + 4.0) discard;
 
-    // the river is drawn from a weight of 0.5 on (above): the sea does not cross it, they only overlap a little
-    if (!inland && column.water.kind == WATER_RIVER && column.water.weight > 0.6 && column.water.level > SEA_LEVEL) discard;
+    // the river is drawn from a weight of 0.5 on (above): the sea does not cross it, they only overlap a little. Not where the
+    // cells of the inland water are wider than a small river: its surface has gaps there, the sea lies flat below it and fills the bed
+    if (!inland && column.water.kind == WATER_RIVER && column.water.weight > 0.6 && column.water.level > SEA_LEVEL &&
+        inlandCellAt(max(abs(inRelPos.x), abs(inRelPos.z))) < 6.0) discard;
 
     // at a waterfall: no surface where the water falls (falling_water.vert draws it), foam around its foot
     float white = 0.0;
@@ -176,7 +178,7 @@ void main() {
         if (level > fall.direction.z + 0.5 && abs(level - column.water.level) > 0.5) discard;
         if (level > fall.direction.z + 0.6) continue;
         float strength = poolStrength(p.xz, fall);
-        if (strength < 0.02) continue;
+        if (strength < POOL_CALM) continue;
 
         // white on the crests
         PoolWave wave = poolWave(p.xz, fall, strength, t);

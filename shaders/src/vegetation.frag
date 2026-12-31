@@ -448,24 +448,25 @@ void main() {
                 // most along the twig in the middle of the card, the tips of the needles stick out of it
                 float needles = card < 3u ? leafTex.g / max(materialMean(leafCardLayer(inKind)).g, 0.02) - 1.0 : 0.0;
                 float rim = 0.75 * (single || card == 3u ? 0.4 : abs(2.0 * inUv.x - 1.0));
-                if (!single && leafCardLayer(inKind) == MAT_NEEDLES) {
+                if (card < 3u && !single && leafCardLayer(inKind) == MAT_NEEDLES) {
                     across = needlePlace(inUv);
                     rim = 1.4 * smoothstep(0.25, 0.90, abs(across));
                 }
                 float torn = 0.30 - rim + 0.45 * needles;
-                if (load > 0.0) {
-                    snow = snowOpacity(load) * snowOnLeaves(load, face, torn + 0.7 * gradientNoise(pw * 0.9, 204u), distance);
-                } else {
-                    // few flakes stay, they lie in spots along the twigs
+                if (load > 0.0) snow = snowOpacity(load) * snowOnLeaves(load, face, torn + 0.7 * gradientNoise(pw * 0.9, 204u), distance);
+
+                // few flakes stay, they lie in spots along the twigs. The snow of a load of 0.4 hides them
+                if (powder > 0.0 && load < 0.4) {
                     float spots = distance < 40.0 ? chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(512), 231u) * (1.0 - smoothstep(25.0, 40.0, distance)) : 0.0;
-                    snow = 0.55 * powder * smoothstep(0.55, 0.85, face.y + torn - 0.85 + spots);
+                    snow = max(snow, 0.55 * powder * smoothstep(0.55, 0.85, face.y + torn - 0.85 + spots));
                 }
 
                 // the needles beneath shape it: hollows between them, near the eye
                 relief = 1.0 + near * clamp(0.55 * needles, -0.40, 0.08);
 
-                // and it lies on the twig as a rounded bank, not as a flat sheet
-                if (load > 0.0 && near > 0.0 && across != 0.0) bank = perturbNormal(geomN, inRelPos, inUv, vec3(0.9 * near * clamp(across, -1.0, 1.0), 0.0, 1.0));
+                // and it lies on the twig as a rounded bank, not as a flat sheet. perturbNormal turns the slope around where the normal faces the eye
+                float lean = dot(geomN, face) > 0.0 ? -0.9 : 0.9;
+                if (load > 0.0 && near > 0.0 && across != 0.0) bank = perturbNormal(geomN, inRelPos, inUv, vec3(lean * near * clamp(across, -1.0, 1.0), 0.0, 1.0));
             } else if (load > 0.0) {
                 snow = snowOpacity(load) * snowOnSolid(load, chunkPos, scene.cameraChunk.xyz, geomN, rock, distance);
             }

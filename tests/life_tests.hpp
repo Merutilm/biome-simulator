@@ -130,9 +130,10 @@ namespace {
         constexpr uint32_t SEED = 1337;
         constexpr float FRAME = 1.0f / 20.0f;
 
-        // beside rivers and lakes, found by their reeds, meadows and oases, and a swamp
-        constexpr std::array PLACES = {glm::vec2(-67160.0f, -220350.0f), glm::vec2(-71537.0f, -38919.0f), glm::vec2(-49325.0f, -184071.0f), glm::vec2(-57549.0f, -54462.0f)};
-        uint32_t drinks = 0, wrong = 0, seen = 0, sunk = 0, grazes = 0;
+        // beside rivers and lakes, found by their reeds, meadows and oases, a swamp, and a savanna with elephants
+        constexpr std::array PLACES = {glm::vec2(-67160.0f, -220350.0f), glm::vec2(-71537.0f, -38919.0f), glm::vec2(-49325.0f, -184071.0f), glm::vec2(-57549.0f, -54462.0f),
+                                       glm::vec2(-91510.0f, -177805.0f)};
+        uint32_t drinks = 0, wrong = 0, seen = 0, sunk = 0, grazes = 0, trunks = 0;
         float worst = 0;
         for (const glm::vec2 place: PLACES) {
             Herds herds;
@@ -148,6 +149,7 @@ namespace {
                     if (wet && column.water.level - calc::surface_height(column, SEED) > 0.5f * planOf(beast.mammal).pelvis.y * beast.scale + 0.15f) ++sunk;
                     const float deep = calc::water_level(column, calc::surface_height(column, SEED), SEED) - static_cast<float>(beast.at.y);
                     grazes += beast.drinks < 0.05f && beast.head > 0.95f && beast.speed == 0.0f && deep > 0.15f ? 1 : 0;
+                    trunks += beast.drinks > 0.95f && !planOf(beast.mammal).trunk.empty() ? 1 : 0;
                     if (beast.drinks < 0.95f || beast.head < 0.97f || !planOf(beast.mammal).trunk.empty()) continue;
                     const MammalRig::Pose pose = MammalRig::of(beast.mammal).pose(beast.stateAt(0.0f));
                     const float mouth = pose[static_cast<size_t>(Bone::HEAD)](planOf(beast.mammal).muzzle()).y * beast.scale, off = mouth - beast.water * beast.scale;
@@ -159,6 +161,7 @@ namespace {
         }
         std::printf("       %u of %u looks at drinking animals, mouth at most %.2f m off the water; %u stood too deep\n", drinks, seen, worst, sunk);
         check(drinks > 0, "animals drink");
+        check(trunks > 0, "elephants drink");
         check(wrong * 20 <= drinks, "their lips touch the water");
         check(sunk * 200 <= seen, "nobody walks on the bed of a river");
         check(grazes * 500 <= seen, "nobody grazes under water");

@@ -65,7 +65,7 @@ void main() {
     vec3 n = cr / (2.0 * area);
     vec3 nv = decodeNormal(v0.normalOct) + decodeNormal(v1.normalOct) + decodeNormal(v2.normalOct);
     if (dot(n, nv) < 0.0) n = -n;
-    if (n.y < 0.62) return;
+    if (n.y < 0.57) return;
 
     vec3 triCentre = (a + b + c) / 3.0;
     vec3 world = vec3(pc.chunk.xyz) * CHUNK_SIZE0 + triCentre;
@@ -100,8 +100,9 @@ void main() {
 
     // rivers and lakes: none under water, reeds along the waterline
     if (!sea && inland.kind != WATER_NONE) {
-        // hollows of the noise beside the water lie lower than it, but stay dry (terrain_shading.glsl): reeds like the damp ground
-        float waterDepth = groundBase < inland.level ? inland.level - world.y : min(inland.level - world.y, 0.0);
+        // hollows of the noise beside the water lie lower than it, but stay dry beyond a weight of 0.5, where none is drawn (water.frag):
+        // reeds like the damp ground
+        float waterDepth = groundBase < inland.level || inland.weight > 0.5 ? inland.level - world.y : min(inland.level - world.y, 0.0);
 
         // m, below the surface; there only weed, in the open parts of rivers and lakes
         weedDepth = waterDepth > 0.3 && waterDepth < 1.6 && n.y > 0.8 && (inland.kind == WATER_RIVER || inland.kind == WATER_LAKE) ? waterDepth : 0.0;
@@ -133,6 +134,9 @@ void main() {
     bool bank = !sea && inland.kind != WATER_NONE && inland.weight > 0.0 && world.y < inland.level + 1.2;
     if (bank) pieces = max(pieces, 6.0);
     if (reedsOnly && (!bank || world.y < inland.level + 0.04)) pieces = 0.0;
+
+    // they roll off steeper ground
+    if (n.y < 0.62) pieces = 0.0;
 
     // most of them are under the snow, single ones have fallen on it
     pieces *= 1.0 - 0.9 * snowLoad(bs, world.y, inland.heat);
