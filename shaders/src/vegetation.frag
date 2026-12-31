@@ -436,25 +436,37 @@ void main() {
         if (load < 0.18 && (inKind & 1u << 29) != 0u) load = max(load, 0.18 * rainAt(pw.xz).x);
         if (load > 0.0) {
             float snow, relief = 1.0;
+            vec3 bank = geomN;
+            float across = 0.0;
             if (leaf) {
                 vec3 face = normalize(cross(dFdx(inRelPos), dFdy(inRelPos)));
                 if (dot(face, inRelPos) > 0.0) face = -face;
 
                 // most along the twig in the middle of the card, the tips of the needles stick out of it
                 float needles = card < 3u ? leafTex.g / max(materialMean(leafCardLayer(inKind)).g, 0.02) - 1.0 : 0.0;
-                float torn = 0.30 - 0.75 * (single || card == 3u ? 0.4 : abs(2.0 * inUv.x - 1.0)) + 0.45 * needles + 0.7 * gradientNoise(pw * 0.9, 204u);
-                snow = snowOnLeaves(load, face, torn, distance);
+                float rim = 0.75 * (single || card == 3u ? 0.4 : abs(2.0 * inUv.x - 1.0));
+                if (!single && leafCardLayer(inKind) == MAT_NEEDLES) {
+                    across = needlePlace(inUv);
+                    rim = 1.4 * smoothstep(0.25, 0.90, abs(across));
+                }
+
+                // near the eye: lumps with gaps between them
+                float lumps = distance < 40.0 ? chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(512), 231u) * (1.0 - smoothstep(25.0, 40.0, distance)) : 0.0;
+                float torn = 0.30 - rim + 0.45 * needles + 0.7 * gradientNoise(pw * 0.9, 204u) + 0.9 * lumps;
+                snow = snowOpacity(load) * snowOnLeaves(load, face, torn, distance);
 
                 // the needles beneath shape it: hollows between them, near the eye
                 relief = 1.0 + near * clamp(0.55 * needles, -0.40, 0.08);
+
+                // and it lies on the twig as a rounded bank, not as a flat sheet
+                if (near > 0.0 && across != 0.0) bank = perturbNormal(geomN, inRelPos, inUv, vec3(0.9 * near * clamp(across, -1.0, 1.0), 0.0, 1.0));
             } else {
-                snow = snowOnSolid(load, chunkPos, scene.cameraChunk.xyz, geomN, rock, distance);
+                snow = snowOpacity(load) * snowOnSolid(load, chunkPos, scene.cameraChunk.xyz, geomN, rock, distance);
             }
-            snow *= snowOpacity(load);
             albedo = mix(albedo, SNOW_ALBEDO * relief, snow);
             roughness = mix(roughness, 0.9, snow);
             cavity = mix(cavity, 1.0, snow);
-            n = normalize(mix(n, geomN, (leaf ? 0.4 : 0.8) * snow));
+            n = normalize(mix(n, bank, (across == 0.0 && leaf ? 0.4 : 0.8) * snow));
 
             // less light comes through
             leafTex.a *= 1.0 - 0.7 * snow;

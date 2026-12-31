@@ -28,6 +28,15 @@ float snowOnLeaves(float load, vec3 face, float torn, float distance) {
     return mix(seen, SNOW_CROWN_SHARE * load, smoothstep(SNOW_BLURRED_FROM, SNOW_BLURRED, distance));
 }
 
+/**
+ * On a card of needles: 0 on the twig .. 1 or -1 where most of its needles end, some reach 1.25. The twig and the lengths are
+ * those of bakeNeedles (MaterialBake.cpp), which fill only the middle third of the card
+ */
+float needlePlace(vec2 uv) {
+    float along = clamp((uv.y - 0.02) / 0.9, 0.0, 1.0);
+    return (uv.x - 0.5 - 0.05 * sin(3.0 * along)) / (0.15 - 0.05 * along);
+}
+
 /** On wood and stone: on top, and the wind has blown it against the trunks from one side. chunkPos: p in the frame of chunk */
 float snowOnSolid(float load, vec3 chunkPos, ivec3 chunk, vec3 n, bool rock, float distance) {
     float torn = 0.0;
