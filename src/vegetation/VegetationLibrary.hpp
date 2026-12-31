@@ -20,8 +20,18 @@ namespace merutilm::biome {
     struct VegetationInstanceGpu {
         glm::vec4 positionYaw; // xyz: position relative to the camera's LOD-0 chunk origin, w: yaw (rad)
         glm::vec4 params;      // x: scale, y: albedo tint + 4 MaterialLayer, z: InstanceKind, plants + flexibility / 5, w: vertical / horizontal scale
+
+        // xy: slope of the ground, z: its height above the instance (m), w: biome 6 | biome 6 | blend 6 | moss 6 as a number; -1: no soil
+        glm::vec4 foot = {0, 0, 0, -1};
+
+        // m sideways per m of height, rad: how the wind bends the instance of the TLAS
+        glm::vec2 lean = {0, 0};
+        float twist = 0;
+
+        // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion
+        uint32_t snow = 0;
     };
-    static_assert(sizeof(VegetationInstanceGpu) == 32);
+    static_assert(sizeof(VegetationInstanceGpu) == 64);
 
     /**
      * Trees and shrubs (design §3.4 / §3.5).
@@ -71,6 +81,11 @@ namespace merutilm::biome {
         enum class Layer : uint8_t { TREES, SHRUBS, CAVES };
         static constexpr size_t LAYERS = 3;
 
+        // meshes of a species and variant: the LODs, the snow on it, its roots (two LODs)
+        static constexpr uint32_t SNOW_SLOT = TREE_LODS;
+        static constexpr uint32_t ROOT_SLOT = SNOW_SLOT + 1;
+        static constexpr uint32_t MESH_SLOTS = ROOT_SLOT + 2;
+
         /** Placement cell: columns (y = 0) for the plants, cubes for the caves. */
         struct CellKey {
             int32_t x = 0, y = 0, z = 0;
@@ -87,6 +102,12 @@ namespace merutilm::biome {
 
             // VegetationMesh::flexibility
             float flexibility = 1;
+            TrunkForm form = {};
+
+            // [trees] cards near the eye
+
+            // [sky] ends of the boughs
+
             vkh::AccelerationStructureContext blas = {};
             bool generated = false;
         };
@@ -100,6 +121,13 @@ namespace merutilm::biome {
             uint8_t variant = 0;
             Layer layer = Layer::TREES;
             float stretch = 1; // vertical scale / scale
+
+            // [trees] damp, temperature
+
+            // [ground] slope, ground, soil
+
+            // [sky] snow, frozen
+
         };
 
         struct Draw {
@@ -124,6 +152,13 @@ namespace merutilm::biome {
         };
 
     private:
+        struct Cell {
+            std::vector<Instance> instances;
+
+            // [trees] parts
+
+        };
+
         struct CellHash {
             size_t operator()(const CellKey &k) const {
                 return static_cast<uint32_t>(k.x) * 0x9E3779B1u ^ static_cast<uint32_t>(k.y) * 0x85EBCA77u ^
@@ -155,7 +190,7 @@ namespace merutilm::biome {
         // of wantedMeshes: given to the mesh worker
         std::unordered_set<uint32_t> requestedMeshes = {};
 
-        std::unordered_map<CellKey, std::vector<Instance>, CellHash> cells[LAYERS] = {}; // index: Layer
+        std::unordered_map<CellKey, Cell, CellHash> cells[LAYERS] = {}; // index: Layer
         std::unordered_set<CellKey, CellHash> requested[LAYERS] = {};
         float clearRadius = 0; // capture hook: no vegetation this close to the camera (horizontal)
         std::vector<Instance> explicitInstances = {}; // lineup preview; replaces placement while non-empty
@@ -181,8 +216,9 @@ namespace merutilm::biome {
         std::vector<Draw> frameDraws = {};
         Stats stats = {};
 
-        [[nodiscard]] static uint32_t meshIndex(const uint32_t species, const uint32_t variant, const uint32_t lod) {
-            return (species * 4 + variant) * TREE_LODS + lod;
+        /** slot: LOD, SNOW_SLOT or ROOT_SLOT. */
+        [[nodiscard]] static uint32_t meshIndex(const uint32_t species, const uint32_t variant, const uint32_t slot) {
+            return (species * 4 + variant) * MESH_SLOTS + slot;
         }
 
         void workerLoop();
@@ -232,10 +268,10 @@ namespace merutilm::biome {
 
         /**
          * Per frame: LOD / culling / grouping; writes this frame's GPU instances and the TLAS instances at
-         * tlasInstances. Returns the number of TLAS instances written.
+         * tlasInstances. time: of the wind (s). Returns the number of TLAS instances written.
          */
         uint32_t writeFrame(uint32_t frameIndex, const glm::dvec3 &camera, const glm::ivec3 &cameraChunk0,
-                            const glm::mat4 &viewProjRelative, VkAccelerationStructureInstanceKHR *tlasInstances,
+                            const glm::mat4 &viewProjRelative, float time, VkAccelerationStructureInstanceKHR *tlasInstances,
                             uint32_t tlasCapacity);
 
         [[nodiscard]] const std::vector<Draw> &getFrameDraws() const { return frameDraws; }

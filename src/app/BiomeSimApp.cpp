@@ -678,6 +678,9 @@ namespace merutilm::biome {
         sole.y -= settings.controls.eyeHeight;
         const bool walking = settings.controls.walk && !airborne;
         const std::optional<Footsteps::Step> step = footsteps.update(sole, camera.yaw, walking, gait.interval, dt);
+
+        // [water] rings of the walker
+
         if (!step || (cameraFlags & CAMERA_IN_WATER)) return;
         const bool underground = cameraDepth > 3.0;
         if (step->heard) {
@@ -688,6 +691,9 @@ namespace merutilm::biome {
         }
         renderer->getFootprints().add(step->at.x, step->at.z, step->yaw, step->left ? Footprints::Kind::LEFT : Footprints::Kind::RIGHT,
                                       0.6f + 0.4f * step->strength, static_cast<float>(sceneTime));
+
+        // [grass] trodden by the walker
+
     }
 
     void BiomeSimApp::applySway(const float dt) {
@@ -716,8 +722,15 @@ namespace merutilm::biome {
                             {.camera = camera.position, .speed = cameraSpeed, .sun = sunDirection().y, .storm = weather.getLevel()});
             const glm::dvec2 eye = {camera.position.x, camera.position.z};
             for (const Herds::Footfall &step: wildlife.getHerds().getFootfalls()) {
+                const double away = glm::distance(step.at, eye);
+
                 // as far as footprints are drawn
-                if (glm::distance(step.at, eye) < 45.0) addPrint(step);
+                if (away < 45.0) addPrint(step);
+
+                // [grass] trodden by animals
+
+                // [water] rings of animals
+
             }
         }
         renderer->setAnimals(visibleWildlife(), camera.position, camera.forward(), sceneTime);
@@ -1098,6 +1111,9 @@ namespace merutilm::biome {
         lightning.update(dt, sceneTime, streamer->getSeed(), stormAt, camera.position, boltPlace);
         updateCameraMedium();
         updateMist(dt);
+
+        // [life] what the insects need to know
+
         updateFootsteps(dt);
         updateWildlife(dt);
         updateSounds(dt);

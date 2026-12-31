@@ -403,7 +403,7 @@ namespace merutilm::biome {
             uint32_t instanceCount = streamer->writeInstances(frameIndex, glm::ivec3(scene.cameraChunk));
             if (vegetation != nullptr) {
                 instanceCount += vegetation->writeFrame(
-                        frameIndex, cameraPosition, glm::ivec3(scene.cameraChunk), scene.viewProj,
+                        frameIndex, cameraPosition, glm::ivec3(scene.cameraChunk), scene.viewProj, scene.cameraFrac.w,
                         streamer->getAccel().instances(frameIndex) + instanceCount,
                         std::min(Constants::MAX_TLAS_INSTANCES - instanceCount, Constants::MAX_VEGETATION_INSTANCES));
                 std::vector<GPCVegetation::Draw> draws, opaqueDraws;

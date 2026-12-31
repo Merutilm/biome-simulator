@@ -19,10 +19,37 @@ const uint KIND_MUSHROOM = 5u;
 const uint KIND_DRY_ROCK = 6u;
 const uint KIND_TIMBER = 7u;
 
+// not in a cave: what lies against the foot of a plant, roots, parts of trees, opened leaf cards
+const uint KIND_GROUND = 8u;
+const uint KIND_ROOT = 9u;
+const uint KIND_PART = 10u;
+const uint KIND_TWIG = 11u;
+
 struct VegetationInstance {
     vec4 positionYaw; // xyz relative to the camera's LOD-0 chunk origin, w yaw
     vec4 params;      // trees: x scale, y tint + 4 MAT_*, z KIND_*, plants + flexibility / 5 (0 .. 2, VegetationMesh), w vertical / horizontal scale; grass: x height, y variant
+
+    // xy slope of the ground, z its height above the instance (m), w biome 6 | biome 6 | blend 6 | moss 6 as a number; -1: no soil
+    vec4 foot;
+
+    // m sideways per m of height, rad: how the wind bends the instance of the TLAS
+    vec2 lean;
+    float twist;
+
+    // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion
+    uint snow;
 };
+
+uint instanceKind(VegetationInstance inst) { return uint(inst.params.z + 0.5); }
+
+/** Vertical / horizontal scale: other things stand in params.w of a plant. */
+float verticalScale(VegetationInstance inst) {
+    uint kind = instanceKind(inst);
+
+    // [trees] PART, TWIG
+
+    return kind == KIND_PLANT ? 1.0 : inst.params.w;
+}
 
 vec3 unpackVegetationNormal(uint packed) {
     vec2 e = vec2(float(int(packed << 24) >> 24), float(int(packed << 16) >> 24)) / 127.0;

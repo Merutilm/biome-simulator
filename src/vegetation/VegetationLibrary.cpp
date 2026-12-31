@@ -151,6 +151,11 @@ namespace merutilm::biome {
             const std::vector<Plant> ruins = placeRuins(seed, {key.x, key.z});
             plants.insert(plants.end(), ruins.begin(), ruins.end());
         }
+
+        // [water] stones in the water: SHRUBS
+
+        // [life] burrows: SHRUBS
+
         for (const Plant &p: plants) {
             out.push_back({.position = p.position,
                            .yaw = p.yaw,
@@ -158,7 +163,15 @@ namespace merutilm::biome {
                            .tint = p.tint,
                            .species = p.species,
                            .variant = p.variant,
-                           .layer = layer});
+                           .layer = layer,
+
+                           // [trees] damp, temperature
+
+                           // [ground] slope, ground, soil
+
+                           // [sky] snow, frozen
+
+                          });
         }
         return out;
     }
@@ -230,7 +243,7 @@ namespace merutilm::biome {
                         if (!meshes[index].generated) wantedMeshes.insert(index);
                     }
                 }
-                cells[layer][job.key] = std::move(instances);
+                cells[layer][job.key].instances = std::move(instances);
             }
             finished.clear();
         }
@@ -298,7 +311,7 @@ namespace merutilm::biome {
         stats.treeCells = static_cast<uint32_t>(cells[0].size());
         stats.shrubCells = static_cast<uint32_t>(cells[1].size());
         stats.caveCells = static_cast<uint32_t>(cells[2].size());
-        for (const auto &layer: cells) for (const auto &[key, instances]: layer) stats.instances += instances.size();
+        for (const auto &layer: cells) for (const auto &[key, cell]: layer) stats.instances += cell.instances.size();
     }
 
     bool VegetationLibrary::settled() {
@@ -317,9 +330,16 @@ namespace merutilm::biome {
     // ---------------- meshes ----------------
 
     VegetationMesh VegetationLibrary::generateMesh(const uint32_t index) const {
-        const uint32_t lod = index % TREE_LODS;
-        const uint32_t variant = index / TREE_LODS % 4;
-        const uint32_t species = index / TREE_LODS / 4;
+        const uint32_t lod = index % MESH_SLOTS;
+        const uint32_t variant = index / MESH_SLOTS % 4;
+        const uint32_t species = index / MESH_SLOTS / 4;
+
+        // [sky] SNOW_SLOT
+
+        // [ground] ROOT_SLOT
+
+        // nothing on it
+        if (lod >= TREE_LODS) return {};
         return generateTree(defaultSpecies()[species], seed, species, variant, lod);
     }
 
@@ -333,7 +353,7 @@ namespace merutilm::biome {
         if (verticesUsed + generated.vertices.size() > VERTEX_CAPACITY ||
             indicesUsed + generated.indices.size() > INDEX_CAPACITY) {
             std::fprintf(stderr, "[vegetation] pools full, %s k%u L%u skipped\n",
-                         defaultSpecies()[index / TREE_LODS / 4].name.c_str(), index / TREE_LODS % 4, index % TREE_LODS);
+                         defaultSpecies()[index / MESH_SLOTS / 4].name.c_str(), index / MESH_SLOTS % 4, index % MESH_SLOTS);
             return m;
         }
         m.vertexOffset = verticesUsed;
@@ -342,10 +362,16 @@ namespace merutilm::biome {
         m.height = generated.height;
         m.radius = generated.radius;
         m.flexibility = generated.flexibility;
+        m.form = generated.form;
+
+        // [trees] cards near the eye
+
+        // [sky] ends of the boughs
+
         if (generated.triangles() > 0) uploadMesh(generated);
         verticesUsed += static_cast<uint32_t>(generated.vertices.size());
         indicesUsed += static_cast<uint32_t>(generated.indices.size());
-        if (generated.triangles() > 0) {
+        if (generated.triangles() > 0 && generated.castsShadow) {
             vkh::Core &core = engine.getCore();
             const std::vector<glm::vec3> positions = shadowPositions(generated);
             vkh::BufferContext outline = vkh::BufferContext::createContext(
@@ -444,13 +470,16 @@ namespace merutilm::biome {
 
     uint32_t VegetationLibrary::writeFrame(const uint32_t frameIndex, const glm::dvec3 &camera,
                                            const glm::ivec3 &cameraChunk0, const glm::mat4 &viewProjRelative,
-                                           VkAccelerationStructureInstanceKHR *tlasInstances, const uint32_t tlasCapacity) {
+                                           const float time, VkAccelerationStructureInstanceKHR *tlasInstances, const uint32_t tlasCapacity) {
         const auto planes = frustumPlanes(viewProjRelative);
         const glm::dvec3 chunkOrigin = glm::dvec3(cameraChunk0) * Constants::CHUNK_SIZE0;
         struct Visible {
             float distance;
             uint32_t mesh;
             VegetationInstanceGpu gpu;
+
+            // [trees] parent
+
         };
         static thread_local std::vector<Visible> visible;
         visible.clear();
@@ -503,6 +532,9 @@ namespace merutilm::biome {
             const float height = m.height * vertical;
             const float radius = std::max(height * 0.5f, m.radius * in.scale);
             const glm::vec3 relChunk = glm::vec3(in.position - chunkOrigin);
+
+            // [sky] lean and twist, for the TLAS, too
+
             // shadow casters: near instances regardless of the frustum (off-screen trees shade the view)
             if (distance < shadowDistance && tlasCount < tlasCapacity) {
                 const uint32_t shadowIndex = meshIndex(in.species, in.variant, lod1 < lod2 ? wantLod : std::min(wantLod, 1u));
@@ -520,22 +552,44 @@ namespace merutilm::biome {
                 }
             }
 
+            // [trees] rigid parts in the TLAS
+
             // sideways ones reach as far as they are high, in the direction they are turned to
             const float reach = 0.5f * height;
             const glm::vec3 middle = species.sideways ? reach * glm::vec3(std::cos(in.yaw), 0, -std::sin(in.yaw)) : glm::vec3(0, species.hanging ? -reach : reach, 0);
             if (!sphereVisible(planes, rel + middle, radius)) return;
-            const InstanceKind kind = species.cave ? species.kind : species.rock ? InstanceKind::ROCK : InstanceKind::PLANT;
+            const InstanceKind kind = species.cave || species.kind >= InstanceKind::GROUND ? species.kind : species.rock ? InstanceKind::ROCK : InstanceKind::PLANT;
 
             // below 0.5: the shader still reads the kind of a plant
             const float bend = kind == InstanceKind::PLANT ? std::min(m.flexibility * in.stretch * in.stretch, 2.0f) / 5.0f : 0.0f;
-            visible.push_back({distance, index, {glm::vec4(relChunk, in.yaw),
-                                       glm::vec4(in.scale, 4.0f * static_cast<float>(species.material) + in.tint, static_cast<float>(kind) + bend, in.stretch)}});
+            VegetationInstanceGpu gpu = {
+                    .positionYaw = glm::vec4(relChunk, in.yaw),
+                    .params = glm::vec4(in.scale, 4.0f * static_cast<float>(species.material) + in.tint, static_cast<float>(kind) + bend, in.stretch)};
+
+            // [trees] gpu.params: leaf shape, moss, reach of the twigs
+
+            // [ground] gpu.foot
+
+            // [sky] gpu.lean, gpu.twist, gpu.snow
+
+            visible.push_back({distance, index, gpu});
+
+            // [trees] twigs and parts
+
+            // [ground] mounds and roots
+
+            // [sky] cushions
+
+            // [life] nests
+
         };
 
         if (!explicitInstances.empty()) {
             for (const Instance &in: explicitInstances) process(in);
         } else {
-            for (const auto &layer: cells) for (const auto &[key, instances]: layer) {
+            for (const auto &layer: cells) for (const auto &[key, cell]: layer) {
+                const std::vector<Instance> &instances = cell.instances;
+
                 // cell-level frustum / distance skip for far cells
                 const glm::vec3 centre = glm::vec3((key.x + 0.5) * CELL_SIZE - camera.x, 0.0, (key.z + 0.5) * CELL_SIZE - camera.z);
                 const float d = glm::length(glm::vec2(centre.x, centre.z));
@@ -566,11 +620,12 @@ namespace merutilm::biome {
         frameDraws.clear();
         stats.drawnTriangles = 0;
         for (const uint32_t mIndex: meshOrder) {
+            const uint32_t slot = mIndex % MESH_SLOTS;
             const uint32_t count = counts[mIndex + 1] - counts[mIndex];
             const Mesh &m = meshes[mIndex];
             frameDraws.push_back({m.indexCount, m.firstIndex, static_cast<int32_t>(m.vertexOffset), count,
                                   frameIndex * Constants::MAX_VEGETATION_DRAWS + counts[mIndex],
-                                  mIndex % TREE_LODS >= OPAQUE_LOD});
+                                  slot >= OPAQUE_LOD && slot < TREE_LODS});
             stats.drawnTriangles += static_cast<uint64_t>(m.indexCount / 3) * count;
         }
         static thread_local std::vector<uint32_t> cursor;

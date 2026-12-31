@@ -1,6 +1,8 @@
 #version 460
+#extension GL_GOOGLE_include_directive : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-31.
 //
 // Per frame: thins the resident tufts with distance (a tuft survives while its random rank < keep(d)), culls them
 // against the frustum and appends the survivors' indices to this frame's visible list. A second, single-thread
@@ -8,10 +10,7 @@
 
 layout (local_size_x = 256) in;
 
-struct Tuft {
-    vec3 local;
-    uint packed;
-};
+#include "grass_tuft.glsl"
 
 layout (std430, set = 0, binding = 0) readonly buffer Tufts { Tuft tufts[]; };
 layout (std430, set = 0, binding = 1) readonly buffer SlotChunks { ivec4 slotChunks[]; };
@@ -29,7 +28,6 @@ layout (push_constant) uniform Push {
 } pc;
 
 const float CHUNK_SIZE0 = 64.0;
-const float FULL_DENSITY_DISTANCE = 18.0;
 
 void main() {
     uint frame = uint(pc.cameraChunk.w);
@@ -44,10 +42,10 @@ void main() {
     if (i >= min(counters[slot], pc.counts.y)) return;
     uint index = slot * pc.counts.y + i;
     Tuft t = tufts[index];
-    vec3 rel = vec3(slotChunks[slot].xyz - pc.cameraChunk.xyz) * CHUNK_SIZE0 - pc.cameraFrac.xyz + t.local;
+    vec3 rel = vec3(slotChunks[slot].xyz - pc.cameraChunk.xyz) * CHUNK_SIZE0 - pc.cameraFrac.xyz + tuftLocal(t);
     float d = length(rel);
     if (d > pc.cameraFrac.w) return;
-    float keep = d < FULL_DENSITY_DISTANCE ? 1.0 : pow(FULL_DENSITY_DISTANCE / d, 1.7);
+    float keep = tuftKeep(tuftVariant(t), d);
     if (float(t.packed >> 24) / 255.0 >= keep) return;
     vec4 clip = pc.viewProj * vec4(rel + vec3(0.0, 0.4, 0.0), 1.0);
     float margin = 2.5; // m: tuft size incl. far widening

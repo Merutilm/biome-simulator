@@ -19,6 +19,13 @@ namespace merutilm::biome {
         float tint = 1;
         uint16_t species = 0;
         uint8_t variant = 0;
+
+        // [trees] damp, temperature
+
+        // [ground] slope, ground, soil
+
+        // [sky] snow, frozen
+
     };
 
     static constexpr double PLANT_CELL = 64.0; // m, edge of a placement cell

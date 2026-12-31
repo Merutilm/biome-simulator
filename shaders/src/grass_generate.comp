@@ -19,10 +19,7 @@ layout (local_size_x = 64) in;
 #include "density.glsl"
 #include "climate.glsl"
 
-struct Tuft {
-    vec3 local;  // chunk-local position (m)
-    uint packed; // yaw 8 | height 8 (x 2 m / 255) | variant 4 | tint 4 | rank 8
-};
+#include "grass_tuft.glsl"
 
 layout (std430, set = 0, binding = 0) readonly buffer Pool { PackedVertex vertices[]; };
 layout (std430, set = 0, binding = 1) readonly buffer Indices { uint16_t indices[]; };
@@ -167,9 +164,23 @@ void main() {
             height = mix(0.5, 1.5, unitHash(hashU(hb))) * min(1.0, -world.y / 3.0);
         }
         uint yaw8 = hashU(hk ^ 0x27D4EB2Du) & 255u;
+
         uint height8 = uint(clamp(height / 2.0, 0.0, 1.0) * 255.0);
         uint tint4 = (hk >> 20) & 15u;
         uint rank8 = hashU(hk ^ 0x165667B1u) >> 24;
-        tufts[dst + k] = Tuft(p - n * 0.02, yaw8 | (height8 << 8) | (variant << 16) | (tint4 << 20) | (rank8 << 24));
+        uint temperature8 = packTemperature(bs.temperature);
+
+        // 0: no dew
+        uint moisture8 = 0u;
+
+        // [grass] moisture8
+
+        // [life] paths and warrens: height8
+
+        // [water] weed: variant, tint4, yaw8, height8, temperature8, moisture8
+
+        // [ground] pieces take the places behind the grass
+
+        tufts[dst + k] = packTuft(p - n * 0.02, yaw8, height8, variant, tint4, rank8, -n.xz / n.y, temperature8, moisture8);
     }
 }

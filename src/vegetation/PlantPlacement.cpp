@@ -127,12 +127,20 @@ namespace merutilm::biome {
             if (!species.afloat && std::sqrt(sx * sx + sz * sz) / 1.5f > maxSlope) return std::nullopt;
 
             const uint32_t h2 = hash32(h ^ 0xABCDEFu);
-            return Plant{.position = {x, y - 0.25, z},
+            Plant plant = {.position = {x, y - 0.25, z},
                          .yaw = unit(h2) * 6.2831853f,
                          .scale = 0.82f + 0.36f * unit(hash32(h2)),
                          .tint = 0.86f + 0.28f * unit(hash32(h2 ^ 0x55u)),
                          .species = static_cast<uint16_t>(*chosen),
                          .variant = static_cast<uint8_t>(hash32(h2 ^ 0x99u) & 3u)};
+
+            // [trees] damp, temperature
+
+            // [ground] slope, ground, soil
+
+            // [sky] snow, frozen
+
+            return plant;
         }
     } // namespace
 

@@ -13,13 +13,9 @@
 #include "vegetation_common.glsl"
 #include "wind.glsl"
 #include "flowers.glsl"
+#include "grass_tuft.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
-
-struct Tuft {
-    vec3 local;
-    uint packed;
-};
 
 layout (std430, set = 0, binding = 0) readonly buffer Vertices { VegetationVertex vertices[]; };
 layout (std430, set = 0, binding = 1) readonly buffer Tufts { Tuft tufts[]; };
@@ -38,7 +34,6 @@ layout (location = 7) out vec3 outRestPos; // before the wind (steady shadow ray
 const uint VERTICES_PER_TUFT = 45u; // GRASS_TUFT_TRIANGLES * 3
 const uint TUFTS_PER_SLOT = 174592u; // GrassSystem::SLOT_CAPACITY
 const float GRASS_RADIUS = 150.0;   // GrassSystem::RADIUS
-const float FULL_DENSITY_DISTANCE = 18.0;
 const uint GRASS_SEA = 11u;         // climate.glsl
 
 // the vertices of the flowers of a tuft follow those of its three stems (generateGrassTuft)
@@ -50,7 +45,7 @@ invariant gl_Position; // the depth pass and the shading pass must agree exactly
 
 /** FLOWER_* of a tuft. */
 uint flowerOf(uint variant) {
-    return variant >= 8u && variant <= 10u ? FLOWER_BUTTERCUP + variant - 8u : variant >= 12u ? FLOWER_LAVENDER + variant - 12u : FLOWER_NONE;
+    return variant >= 8u && variant <= 10u ? FLOWER_BUTTERCUP + variant - 8u : variant >= 12u && variant <= 14u ? FLOWER_LAVENDER + variant - 12u : FLOWER_NONE;
 }
 
 /** uv of a vertex of a flower (flowers.glsl); k: its number from FIRST_FLOWER_VERTEX on. */
@@ -62,14 +57,14 @@ vec2 flowerUv(uint flower, uint k) {
     return vec2(corner == 1u || corner == 2u ? 1.0 : -1.0, corner >= 2u ? 1.0 : -1.0);
 }
 
-/** Where the wind (or the swell) moves a point of a tuft, by itself. up: 0 root .. 1 tip, across: place on the blade. */
-vec3 tuftSway(vec2 worldXZ, float up, float across, float height, bool seagrass, float time) {
+/** Where the wind (or the swell) moves a point of a tuft, by itself. up: 0 root .. 1 tip, across: place on the blade, gust: windForce. */
+vec3 tuftSway(vec2 worldXZ, float up, float across, float height, bool seagrass, float gust, float time) {
+
     if (seagrass) { // the swell moves it slowly to and fro
         return windLean(up * height, up * up * height * (0.25 + 0.45 * sin(time * 0.9 + dot(worldXZ, vec2(0.23, 0.31))) +
                                                          0.10 * sin(time * 2.1 + dot(worldXZ, vec2(1.9, 1.3)))));
     }
     float gale = galeShare(stormLevel(scene));
-    float gust = windForce(worldXZ, time, gale);
     float flutter = sin(time * 4.7 + dot(worldXZ, vec2(1.3, 0.7))) * 0.25;
     if (gale > 0.0) flutter += gale * sin(time * 12.7 + dot(worldXZ, vec2(3.1, 2.3)) + across * 9.0) * 0.8;
     return windLean(up * height, up * up * height * 0.35 * (gust + flutter));
@@ -79,12 +74,12 @@ void main() {
     uint index = visible[gl_InstanceIndex];
     Tuft t = tufts[index];
     uint slot = index / TUFTS_PER_SLOT;
-    uint variant = (t.packed >> 16) & 15u;
-    VegetationVertex v = vertices[variant * VERTICES_PER_TUFT + uint(gl_VertexIndex)];
+    uint variant = tuftVariant(t);
+    VegetationVertex v = vertices[tuftMesh(t) * VERTICES_PER_TUFT + uint(gl_VertexIndex)];
 
-    vec3 root = vec3(slotChunks[slot].xyz - scene.cameraChunk.xyz) * CHUNK_SIZE0 - scene.cameraFrac.xyz + t.local;
+    vec3 root = vec3(slotChunks[slot].xyz - scene.cameraChunk.xyz) * CHUNK_SIZE0 - scene.cameraFrac.xyz + tuftLocal(t);
     float d = length(root);
-    float keep = d < FULL_DENSITY_DISTANCE ? 1.0 : pow(FULL_DENSITY_DISTANCE / d, 1.7);
+    float keep = tuftKeep(variant, d);
     float widen = min(2.6, inversesqrt(max(keep, 0.02)));
     float height = float((t.packed >> 8) & 255u) / 255.0 * 2.0;
     height *= (1.0 + 0.25 * (1.0 - keep)) * (1.0 - smoothstep(GRASS_RADIUS - 30.0, GRASS_RADIUS, d));
@@ -96,9 +91,17 @@ void main() {
     float time = scene.cameraFrac.w;
     vec2 worldXZ = root.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0;
     bool seagrass = variant == GRASS_SEA;
-    local += tuftSway(worldXZ, v.position.y, v.position.x, height, seagrass, time);
-    outFlow = windFlow(scene.viewProj, outRestPos + tuftSway(worldXZ, v.position.y, v.position.x, height, seagrass, time - FLOW_STEP),
-                       root + local);
+    float gale = galeShare(stormLevel(scene));
+    vec2 gusts = seagrass ? vec2(0.0) : vec2(windForce(worldXZ, time, gale), windForce(worldXZ, time - FLOW_STEP, gale));
+    vec3 now = tuftSway(worldXZ, v.position.y, v.position.x, height, seagrass, gusts.x, time);
+    vec3 before = tuftSway(worldXZ, v.position.y, v.position.x, height, seagrass, gusts.y, time - FLOW_STEP);
+
+    // [water] weed: now, before
+
+    // [ground] pieces: local, now, before
+
+    local += now;
+    outFlow = windFlow(scene.viewProj, outRestPos + before, root + local);
 
     vec3 rel = root + local;
     outRelPos = rel;
@@ -118,5 +121,12 @@ void main() {
     outUv = flower != FLOWER_NONE ? flowerUv(flower, uint(gl_VertexIndex) - FIRST_FLOWER_VERTEX) : !blade ? vec2(0.0) : tip ? vec2(0.0, 1.0) : vec2((card & 1u) != 0u ? 1.0 : -1.0, (card & 2u) != 0u ? 0.55 : 0.0);
     outKind = 3u | 8u | (blade && (card & 8u) != 0u ? 32u : 0u) | flower << 9 | (flower != FLOWER_NONE ? ((t.packed >> 20) & 15u) << 12 : 0u);
     outHeight = v.position.y * 12.0; // vegetation.frag canopy term: dark at the root, full at the tip
+
+    // [ground] pieces: outNormal, outAlbedo, outUv, outKind, outHeight
+
+    // [water] weed: outKind
+
+    // [grass] outKind bits 16-31
+
     gl_Position = scene.viewProj * vec4(rel, 1.0);
 }

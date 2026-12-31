@@ -33,6 +33,13 @@ layout (location = 8) in vec2 inFlow;
 layout (location = 0) out vec4 outColor;
 layout (location = 1) out vec2 outFlow; // MF_FLOW
 
+// grass.frag is this file with GRASS_PASS (compile.sh): the driver drops what the other one needs
+#ifdef GRASS_PASS
+const bool grass = true;
+#else
+const bool grass = false;
+#endif
+
 layout (early_fragment_tests) in; // the depth pass (leaf_depth.frag) already cut the leaf shapes out
 
 const uint MATERIAL_BARK = 0u;
@@ -72,15 +79,14 @@ void main() {
     vec3 n = normalize(inNormal);
     vec3 geomN = n;
     bool leaf = inMaterial == MATERIAL_LEAF;
-    bool grass = (inKind & 8u) != 0u;
-    bool rock = (inKind & 4u) != 0u;
-    bool inCave = (inKind & 16u) != 0u; // stands or hangs in a cave: no sky light
-    bool ice = (inKind & 64u) != 0u;
-    bool crystal = (inKind & 128u) != 0u;
-    bool dry = (inKind & 256u) != 0u;
+    bool rock = !grass && (inKind & 4u) != 0u;
+    bool inCave = !grass && (inKind & 16u) != 0u; // stands or hangs in a cave: no sky light
+    bool ice = !grass && (inKind & 64u) != 0u;
+    bool crystal = !grass && (inKind & 128u) != 0u;
+    bool dry = !grass && (inKind & 256u) != 0u;
     float underground = inCave ? 1.0 : 0.0;
     uint card = inKind & 3u;
-    int material = int(inKind >> 9); // MAT_* of the bark or the rock
+    int material = int((inKind >> 9) & 63u); // MAT_* of the bark or the rock
     uint flower = grass ? (inKind >> 9) & 7u : FLOWER_NONE;
     // leaves carry crown-bent shading normals (both faces shade alike, the canopy reads as a volume): no flip
     vec3 albedo = inAlbedo * inAlbedo; // stored as sqrt (gamma 2)
@@ -210,7 +216,7 @@ void main() {
         }
     } else if (flower != FLOWER_NONE) {
         vec2 dome;
-        albedo = flowerColor(flower, inUv, float(inKind >> 12), albedo, near, dome);
+        albedo = flowerColor(flower, inUv, float((inKind >> 12) & 15u), albedo, near, dome);
         n = normalize(mix(n, perturbNormal(n, inRelPos, inUv, vec3(dome, 1.0)), near));
         roughness = 0.6;
     } else if (inMaterial == MATERIAL_FLESH && inCave && material == MAT_REDWOOD_BARK) {
@@ -230,13 +236,26 @@ void main() {
         albedo *= mix(vec3(0.78, 0.86, 0.80), mix(vec3(1.18, 1.10, 0.85), vec3(1.12), blossom), clump);
         if (card == 3u) albedo *= 0.88 + 0.24 * (gradientNoise(pw * 5.0, 205u) * 0.5 + 0.5);
     }
+
+    // [ground] soil at the foot, pieces
+
     if (!inCave) {
         // a film of rain: darker, and the leaves shine
         float wet = rainAt(pw.xz).x;
         if (wet > 0.0) wet *= smoothstep(0.0, 1.0, surfaceAt(pw.xz).temperature - 0.0065 * max(pw.y, 0.0));
         albedo *= 1.0 - (leaf ? 0.15 : 0.3) * wet;
         roughness = mix(roughness, min(roughness, leaf ? 0.38 : 0.45), wet);
+
+        // [water] runs on the trunks
+
+        // [grass] dew and frost
+
     }
+
+    // [water] stones at the waterline
+
+    // [sky] snow
+
     vec3 light = inMaterial == MATERIAL_GLOW ? MUSHROOM_GLOW : vec3(0.0);
     if (inMaterial == MATERIAL_FLESH && flower == FLOWER_NONE) {
         // glowing warts: cyan vertices (g > r) blend smoothly across triangles -> round spots

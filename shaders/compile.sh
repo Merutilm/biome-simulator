@@ -14,4 +14,7 @@ for f in src/*; do
         echo "FAIL $n"; grep -E "ERROR" <<< "$log" | head -20; fail=1
     fi
 done
+
+# the grass shares the shading of the plants (GRASS_PASS)
+glslangValidator --target-env vulkan1.2 -Iinclude -DGRASS_PASS -o "$out/grass.frag.spv" src/vegetation.frag > /dev/null || fail=1
 exit $fail

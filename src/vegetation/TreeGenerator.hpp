@@ -10,6 +10,7 @@
 #include <vector>
 #include "../render/MaterialLayers.hpp"
 #include "../terrain/BiomeTable.hpp"
+#include "TrunkForm.hpp"
 #include <glm/glm.hpp>
 
 namespace merutilm::biome {
@@ -33,15 +34,33 @@ namespace merutilm::biome {
 
         // how far the wind bends it: 1 for a trunk 45 times as high as thick (trunkFlexibility), 0 for what lies still
         float flexibility = 1;
+
+        // false: not in the TLAS, no BLAS
+        bool castsShadow = true;
+        TrunkForm form = {};
+
+        // [sky] ends of the boughs with snow
+
         [[nodiscard]] uint32_t triangles() const { return static_cast<uint32_t>(indices.size() / 3); }
     };
 
-    enum class TreeArchetype : uint32_t { SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE, BAMBOO, PRISMS, MINE_WORK };
+    enum class TreeArchetype : uint32_t {
+        SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE, BAMBOO, PRISMS, MINE_WORK,
+
+        // ground
+        MOUND, RILL, MUD_PLATES,
+
+        // trees
+        TWIG, TRUNK_PART,
+
+        // life
+        BURROW, NEST
+    };
     enum class MineWork : uint8_t { FRAME, BROKEN_FRAME, RAILS, CLIMBING_RAILS, WAGON };
     enum class DripstoneKind : uint8_t { STALACTITE, STALAGMITE, COLUMN };
 
-    /** How an instance is shaded: VegetationInstance.params.z (vegetation_common.glsl). From WET_ROCK on it stands in a cave. */
-    enum class InstanceKind : uint8_t { PLANT, ROCK, WET_ROCK, ICE, CRYSTAL, MUSHROOM, DRY_ROCK, TIMBER };
+    /** How an instance is shaded: VegetationInstance.params.z (vegetation_common.glsl). From WET_ROCK to TIMBER it stands in a cave. */
+    enum class InstanceKind : uint8_t { PLANT, ROCK, WET_ROCK, ICE, CRYSTAL, MUSHROOM, DRY_ROCK, TIMBER, GROUND, ROOT, PART, TWIG };
 
     /** What placeCaveObjects places; the ones of ice in the order of the dripstones. */
     enum class CaveSpecies : uint8_t {
@@ -118,6 +137,11 @@ namespace merutilm::biome {
 
         // grows out of a wall, toward +x
         bool sideways = false;
+
+        // [ground] fields
+
+        // [trees] fields
+
     };
 
     /** Distance between the axes of the basalt columns (m); 19 of them make a patch (BASALT_COLUMNS). */
@@ -160,7 +184,10 @@ namespace merutilm::biome {
                                 uint32_t lod = 0);
 
     // 0-3 meadow, 4 savanna, 5 tundra, 6 reed, 7 fern, 8-10 flowering, 11 seagrass, 12 lavender, 13 heather, 14 cotton grass
-    static constexpr uint32_t GRASS_VARIANTS = 15;
+    static constexpr uint32_t GRASS_SPECIAL = 15;
+
+    // from GRASS_SPECIAL on 4 meshes of each of 16 kinds: pieces on the ground, the last one water weed (tuftMesh in grass_tuft.glsl)
+    static constexpr uint32_t GRASS_VARIANTS = GRASS_SPECIAL + 4 * 16;
 
     /** Grass tuft: 5 blades x 3 triangles (bent quad + tip), unit height (scaled per instance). */
     VegetationMesh generateGrassTuft(uint32_t worldSeed, uint32_t variant);

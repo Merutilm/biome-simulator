@@ -1507,9 +1507,34 @@ namespace {
     }
 } // namespace
 
+// [ground] #include "ground_tests.hpp"
+
+// [grass] #include "grass_tests.hpp"
+
+// [trees] #include "trees_tests.hpp"
+
+// [water] #include "water_tests.hpp"
+
+// [life] #include "life_tests.hpp"
+
+// [sky] #include "sky_tests.hpp"
+
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts};
+                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
+
+                                  // [ground]
+
+                                  // [grass]
+
+                                  // [trees]
+
+                                  // [water]
+
+                                  // [life]
+
+                                  // [sky]
+    };
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%u failed\n", failures);

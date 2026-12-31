@@ -18,10 +18,13 @@ const uint KIND_FERN = 32u;
 const float LEAFLETS = 13.0; // per side
 
 void main() {
+
+    // [ground] outlines of the pieces
+
     uint flower = (inKind >> 9) & 7u;
     if (flower != FLOWER_NONE) {
         float pixel = max(length(dFdx(inUv)), length(dFdy(inUv)));
-        if (!flowerCovers(flower, inUv, float(inKind >> 12), pixel)) discard;
+        if (!flowerCovers(flower, inUv, float((inKind >> 12) & 15u), pixel)) discard;
     }
     if ((inKind & KIND_FERN) != 0u) {
         float across = abs(inUv.x);

@@ -67,15 +67,28 @@ void main() {
     VegetationVertex v = vertices[gl_VertexIndex];
     VegetationInstance inst = instances[gl_InstanceIndex];
     mat3 rotation = yawRotation(inst.positionYaw.w);
-    vec3 rel = inst.positionYaw.xyz - scene.cameraFrac.xyz + rotation * (v.position * inst.params.x * vec3(1.0, inst.params.w, 1.0));
-    outRestPos = rel;
+    vec3 stretch = vec3(1.0, verticalScale(inst), 1.0);
+    uint kind = instanceKind(inst);
+
+    // without the wind: as drawn, and where the TLAS has it
+    vec3 rest = inst.positionYaw.xyz - scene.cameraFrac.xyz + rotation * (v.position * inst.params.x * stretch);
+    outRestPos = rest;
+
+    // [ground] mounds and roots follow the slope: rest, outRestPos
+
+    // [sky] outRestPos with lean and twist, cushions sink: rest
+
+    vec3 rel = rest;
     outFlow = vec2(0.0);
     if (inst.params.z < 0.5) {
-        rel += plantSway(v, inst, outRestPos, scene.cameraFrac.w);
-        outFlow = windFlow(scene.viewProj, outRestPos + plantSway(v, inst, outRestPos, scene.cameraFrac.w - FLOW_STEP), rel);
+        rel += plantSway(v, inst, rest, scene.cameraFrac.w);
+        outFlow = windFlow(scene.viewProj, rest + plantSway(v, inst, rest, scene.cameraFrac.w - FLOW_STEP), rel);
     }
+
+    // [trees] parts and twigs: rel, outRestPos, outFlow
+
     outRelPos = rel;
-    outNormal = rotation * normalize(unpackVegetationNormal(v.packed) / vec3(1.0, inst.params.w, 1.0));
+    outNormal = rotation * normalize(unpackVegetationNormal(v.packed) / stretch);
     vec3 albedo = unpackVegetationAlbedo(v.packed);
     outMaterial = v.packed >> 30;
     outKind = 3u;
@@ -91,13 +104,19 @@ void main() {
         // pink: blossom (leaves under snow have as much blue as green)
         if (outKind < 3u && albedo.b > 1.1 * albedo.g) outKind |= LEAF_BLOSSOM;
     }
-    uint kind = uint(inst.params.z + 0.5);
-    if (kind != KIND_PLANT && kind != KIND_MUSHROOM && kind != KIND_TIMBER) outKind |= 4u;
-    if (kind >= KIND_WET_ROCK) outKind |= 16u;
+    if ((kind != KIND_PLANT && kind != KIND_MUSHROOM && kind < KIND_TIMBER) || kind == KIND_GROUND) outKind |= 4u;
+    if (kind >= KIND_WET_ROCK && kind <= KIND_TIMBER) outKind |= 16u;
     if (kind == KIND_ICE) outKind |= 64u;
     if (kind == KIND_CRYSTAL) outKind |= 128u;
     if (kind == KIND_DRY_ROCK) outKind |= 256u;
-    outKind |= uint(inst.params.y / 4.0) << 9;
+    outKind |= (uint(inst.params.y / 4.0) & 63u) << 9;
+
+    // [trees] outKind bits 15-22
+
+    // [sky] outKind bits 23-29
+
+    // [ground] outKind bit 30, the soil
+
     outAlbedo = albedo * sqrt(mod(inst.params.y, 4.0)); // per-instance tint (albedo is sqrt-stored)
     outHeight = v.position.y;
     gl_Position = scene.viewProj * vec4(rel, 1.0);

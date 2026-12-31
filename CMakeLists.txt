@@ -56,7 +56,11 @@ add_executable(BiomeSimMaterialPack
         ${CMAKE_SOURCE_DIR}/tools/material_pack/MaterialBake.cpp
         ${CMAKE_SOURCE_DIR}/tools/material_pack/MaterialPack.cpp
         ${CMAKE_SOURCE_DIR}/tools/material_pack/ScannedMaterial.cpp
-        ${CMAKE_SOURCE_DIR}/src/render/MaterialSet.cpp)
+        ${CMAKE_SOURCE_DIR}/src/render/MaterialSet.cpp
+
+        # [trees]
+
+        )
 target_include_directories(BiomeSimMaterialPack PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/extern/stb
@@ -120,7 +124,21 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/vegetation/FarTrees.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/PlantPlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/RuinPlacement.cpp
-        ${CMAKE_SOURCE_DIR}/src/vegetation/TreeGenerator.cpp)
+        ${CMAKE_SOURCE_DIR}/src/vegetation/TreeGenerator.cpp
+
+        # [ground]
+
+        # [grass]
+
+        # [trees]
+
+        # [water]
+
+        # [life]
+
+        # [sky]
+
+        )
 target_include_directories(BiomeSimTests PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/extern/stb
@@ -136,7 +154,15 @@ endforeach()
 # C++ and shaders must compute the same world (on the GPU, no window): cmake --build <dir> --target BiomeSimMirrorTests
 file(GLOB BIOME_SIM_SHADER_INCLUDES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shaders/include/*.glsl)
 set(BIOME_SIM_TEST_SHADERS)
-foreach(SHADER terrain_columns.comp biome_rules.comp)
+foreach(SHADER terrain_columns.comp biome_rules.comp
+
+        # [grass]
+
+        # [sky]
+
+        # [life]
+
+        )
     set(SPIRV ${BIOME_SIM_RUN_DIR}/shaders/out/${SHADER}.spv)
     add_custom_command(OUTPUT ${SPIRV}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${BIOME_SIM_RUN_DIR}/shaders/out

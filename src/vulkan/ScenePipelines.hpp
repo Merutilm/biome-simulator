@@ -310,7 +310,7 @@ namespace merutilm::biome {
         static constexpr uint32_t SET_GRASS = 0;
 
         explicit GPCGrass(vkh::Engine &engine, vkh::WindowContext &wc, const ScenePass pass = ScenePass::SHADING) :
-            GPCPrepassed(engine, wc, "grass.vert", "vegetation.frag", "grass_depth.frag", pass) {}
+            GPCPrepassed(engine, wc, "grass.vert", "grass.frag", "grass_depth.frag", pass) {}
 
         void bindBuffers(const vkh::BufferContext &variants, const vkh::BufferContext &tufts,
                          const vkh::BufferContext &slotChunks, const vkh::BufferContext &visible,

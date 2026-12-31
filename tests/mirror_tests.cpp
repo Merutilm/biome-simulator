@@ -574,6 +574,12 @@ namespace {
     }
 } // namespace
 
+// [grass] #include "grass_mirror.hpp"
+
+// [sky] #include "sky_mirror.hpp"
+
+// [life] #include "life_mirror.hpp"
+
 int main(const int32_t argc, const char *const *argv) {
     std::unique_ptr<Comparison> comparison;
     try {
@@ -608,6 +614,13 @@ int main(const int32_t argc, const char *const *argv) {
     const std::vector<std::tuple<uint32_t, int32_t, int32_t>> all(tiles.begin(), tiles.end());
     inParallel(static_cast<uint32_t>(all.size()), [&](const uint32_t i) { calc::water_tile({std::get<1>(all[i]), std::get<2>(all[i])}, std::get<0>(all[i])); });
     comparison->compareRules();
+
+    // [grass] rules
+
+    // [sky] rules
+
+    // [life] rules
+
     for (const Place &place: places) comparison->compare(place);
     std::printf("%zu places\n", places.size());
     return report();
