@@ -330,15 +330,15 @@ namespace {
                     clouds += level > 0.12f;
                     rain += level > 0.4f;
                     storm += level > 0.8f;
-                    differs += std::abs(WeatherCycle::levelAt(xz + glm::vec2(20000.0f, 0.0f), time, seed, Weather::CYCLE) - level) > 0.3f;
+                    differs += std::abs(WeatherCycle::levelAt(xz + glm::vec2(50000.0f, 0.0f), time, seed, Weather::CYCLE) - level) > 0.3f;
                 }
             }
         }
         const auto percent = [&](const uint32_t count) { return 100.0 * count / moist; };
-        std::printf("       moist land: %.0f %% bad weather, %.0f %% at least rain, %.0f %% storm; %.0f %% differ 20 km away; dry: %u of %u\n",
+        std::printf("       moist land: %.0f %% bad weather, %.0f %% at least rain, %.0f %% storm; %.0f %% differ 50 km away; dry: %u of %u\n",
                     percent(clouds), percent(rain), percent(storm), percent(differs), dryBad, dry);
         check(percent(clouds) > 25 && percent(clouds) < 55 && percent(storm) > 4 && percent(storm) < 20, "fair weather most of the time, seldom a storm");
-        check(percent(differs) > 20, "20 km away the weather may be another one");
+        check(percent(differs) > 20, "50 km away the weather may be another one");
         check(dry > 1000 && dryBad == 0, "no rain and no storm in the deserts");
 
         // the mountains: rain where the wind climbs them, dry land behind them, seen over all of the time

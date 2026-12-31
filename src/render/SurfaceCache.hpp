@@ -35,7 +35,10 @@ namespace merutilm::biome {
 
         // FAR_SHADOW_LAYER: the shadow of the mountains beyond the chunks
         static constexpr uint32_t FAR_SHADOW_LAYERS = 1;
-        static constexpr uint32_t SHADOW_LAYERS = CLOUD_LEVELS + RAIN_LAYERS + FAR_SHADOW_LAYERS;
+
+        // RAIN_VEIL_LAYER: how dense the rain hangs under the clouds, texels of RAIN_VEIL_TEXEL
+        static constexpr uint32_t RAIN_VEIL_LAYERS = 1;
+        static constexpr uint32_t SHADOW_LAYERS = CLOUD_LEVELS + RAIN_LAYERS + FAR_SHADOW_LAYERS + RAIN_VEIL_LAYERS;
         static constexpr int32_t CLOUD_ROWS = 32; // rows of the cloud shadow per frame
 
     private:

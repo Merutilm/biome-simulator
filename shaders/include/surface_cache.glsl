@@ -25,6 +25,10 @@ const int RAIN_LAYER = 2;
 // behind them: the height below which mountains beyond the chunks take the sun away, texels of RAIN_TEXEL (distantShadow)
 const int FAR_SHADOW_LAYER = 4;
 
+// behind that: how dense the rain hangs under the clouds, seen from afar (rainVeilAt), with its own wider texels (m)
+const int RAIN_VEIL_LAYER = 5;
+const float RAIN_VEIL_TEXEL = 256.0;
+
 // added to the first zone of a texel: the water there is a crater lake. Above ZONE_YOUNG and ZONE_SWAMPY
 const uint CRATER_TEXEL = 512u;
 
@@ -180,6 +184,15 @@ vec2 rainAt(vec2 xz) {
     vec2 uv = fract((xz / RAIN_TEXEL + 0.5) / float(SURFACE_SIZE));
     return vec2(textureLod(cloudShadowMap, vec3(uv, float(RAIN_LAYER)), 0.0).r,
                 textureLod(cloudShadowMap, vec3(uv, float(RAIN_LAYER + 1)), 0.0).r);
+}
+
+/** How dense the rain or snow hangs under the clouds, 0 .. 1 in rain, 2 in a storm; 0 beyond 51 km. */
+float rainVeilAt(vec2 xz) {
+    vec2 d = abs(xz - cameraWorld(scene).xz);
+    float edge = max(d.x, d.y) / (RAIN_REACH * RAIN_VEIL_TEXEL);
+    if (edge > 1.0) return 0.0;
+    vec2 uv = fract((xz / RAIN_VEIL_TEXEL + 0.5) / float(SURFACE_SIZE));
+    return textureLod(cloudShadowMap, vec3(uv, float(RAIN_VEIL_LAYER)), 0.0).r * smoothstep(1.0, 0.85, edge);
 }
 #endif // SURFACE_BINDING
 

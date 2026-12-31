@@ -4,7 +4,7 @@
 //
 // Cumulus layer (2.0 - 4.8 km above the land: higher over a plateau, with gaps where mountains reach into it), shared by the
 // cloud raymarch (clouds.frag) and the cloud shadows in the surface shaders. Coverage: humidity climate field + a drifting
-// 22 km weather noise; shape: 2.6 km base fbm with a cumulus height profile (flat bases, rounded tops), eroded by 480 m detail noise. Wind drifts everything.
+// 55 km weather noise; shape: 2.6 km base fbm with a cumulus height profile (flat bases, rounded tops), eroded by 480 m detail noise. Wind drifts everything.
 // Includers: density.glsl (noise, climate) and scene_common.glsl first, SURFACE_BINDING defined (surface_cache.glsl).
 
 #ifndef CLOUDS_GLSL
@@ -39,9 +39,14 @@ float stormAt(vec2 xz, float humidity, float t, uint seed) {
     return (cameraFlags(scene) & RENDER_FRONTS) != 0u ? frontLevel(xz, humidity, t, seed) : 0.0;
 }
 
+/** Rain of a shower, 0 .. 1, at a coverage (fairCoverage): under the densest clouds only. */
+float showerRain(float coverage) { return smoothstep(0.47, 0.55, coverage); }
+
 float cloudCoverage(vec2 xz, float humidity, float t, uint seed) {
     float coverage = fairCoverage(xz, humidity, t, seed);
 
+    // rain falls from a closed deck
+    coverage = mix(coverage, 0.85, showerRain(coverage));
     return stormyCoverage(coverage, stormAt(xz, humidity, t, seed));
 }
 
@@ -52,7 +57,7 @@ float cloudCoverage(vec2 xz, float t, uint seed) {
 // rain / snow: under the densest cloud fields (or forced); 0 .. 1
 float precipitation(vec2 xz, float humidity, float t, uint seed) {
     float coverage = clamp(fairCoverage(xz, humidity, t, seed), 0.0, 1.0);
-    return max(smoothstep(0.47, 0.55, coverage), smoothstep(0.3, 0.6, stormAt(xz, humidity, t, seed)));
+    return max(showerRain(coverage), smoothstep(0.3, 0.6, stormAt(xz, humidity, t, seed)));
 }
 
 /**

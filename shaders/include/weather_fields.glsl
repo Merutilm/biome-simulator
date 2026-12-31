@@ -22,32 +22,36 @@ float cloudsBlocked(float height) { return smoothstep(CLOUDS_BLOCKED_FROM, CLOUD
 /** m to add to a place to find the cloud over it at the time 0: they move with the wind that bends the trees. */
 vec2 cloudWind(float t) { return -11.7 * t * WIND_DIRECTION; }
 
+// how much wider than they once were the fields of clouds, the showers and the fronts are. A single cloud keeps its size.
+// The humidity says where there are any, SPREAD in WeatherCycle.cpp
+const float WEATHER_SPREAD = 2.5;
+
 /** Share of the bad weather that gets to a place, 0 .. 1: none in the deserts. */
 float moisture(float humidity) { return smoothstep(0.20, 0.38, humidity); }
 
-/** Showers: patches a few km wide that drift with the clouds, grow and die within the hour, 0 .. 1. Not in dry places. */
+/** Showers: patches some 10 km wide that drift with the clouds, grow and die within the hour, 0 .. 1. Not in dry places. */
 float shower(vec2 xz, float humidity, float t, uint seed) {
-    return smoothstep(0.26, 0.40, gradientNoise(vec3((xz + cloudWind(t) * 0.6) / 9000.0, t / 1500.0), seed + 302u)) *
+    return smoothstep(0.26, 0.40, gradientNoise(vec3((xz + cloudWind(t) * 0.6) / (9000.0 * WEATHER_SPREAD), t / 1500.0), seed + 302u)) *
            moisture(humidity);
 }
 
 /** Without the bad weather of WeatherCycle. */
 float fairCoverage(vec2 xz, float humidity, float t, uint seed) {
-    float weather = fbm(vec3((xz + cloudWind(t) * 0.6) / 22000.0, 0.3), 3, seed + 301u);
+    float weather = fbm(vec3((xz + cloudWind(t) * 0.6) / (22000.0 * WEATHER_SPREAD), 0.3), 3, seed + 301u);
     float coverage = clamp(-0.3 + 0.35 * humidity + 0.55 * weather, 0.0, 0.55); // broken cumulus, no full deck...
     return mix(coverage, 0.6, shower(xz, humidity, t, seed)); // ...but dark clouds where it rains
 }
 
 /**
- * Fronts that drift with the clouds and bring clouds, rain (0.5) or a storm (1). Systems of some 100 km with fair weather
- * between them; within one lie cells of 5 .. 30 km, bent by the system, which live a quarter of an hour.
+ * Fronts that drift with the clouds and bring clouds, rain (0.5) or a storm (1). Systems of some 250 km with fair weather
+ * between them; within one lie cells of 12 .. 75 km, bent by the system, which live a quarter of an hour.
  */
 float frontLevel(vec2 xz, float humidity, float t, uint seed) {
     vec2 at = xz + cloudWind(t) * 0.6;
-    float system = gradientNoise(vec3(at / 85000.0, t / 4000.0), seed + 304u);
-    vec2 bent = at + system * vec2(38000.0, -27000.0);
-    float front = 0.75 * system + 0.55 * gradientNoise(vec3(bent / 21000.0, t / 1000.0), seed + 305u) +
-                  0.25 * gradientNoise(vec3(bent / 7300.0, t / 700.0), seed + 306u);
+    float system = gradientNoise(vec3(at / (85000.0 * WEATHER_SPREAD), t / 4000.0), seed + 304u);
+    vec2 bent = at + system * WEATHER_SPREAD * vec2(38000.0, -27000.0);
+    float front = 0.75 * system + 0.55 * gradientNoise(vec3(bent / (21000.0 * WEATHER_SPREAD), t / 1000.0), seed + 305u) +
+                  0.25 * gradientNoise(vec3(bent / (7300.0 * WEATHER_SPREAD), t / 700.0), seed + 306u);
 
     // where the wind climbs a mountain range it rains more often and harder: climateHumidity knows it
     float more = 0.20 * smoothstep(0.75, 1.0, humidity);

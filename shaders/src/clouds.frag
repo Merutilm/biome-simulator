@@ -12,6 +12,7 @@
 // Lighting per sample: sun transmittance from a 4-step light march (shape only), dual-lobe Henyey-Greenstein phase,
 // a multiple-scattering approximation (Wrenninge 2013: 3 octaves of attenuated extinction / phase), sky ambient
 // brighter at the cloud top, then aerial perspective toward the horizon sky.
+// Below the clouds hangs the rain (marchRain), which hides what lies behind it.
 // The smoke of the volcanoes (volcanic_smoke.glsl) is marched in the same way, before or behind the clouds.
 // Output: rgb in-scattered light, a transmittance.
 
@@ -207,6 +208,58 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
     return Veil(scatter, transmittance, firstHit);
 }
 
+/**
+ * How dense the rain is at p (world), 1: some 3 km of sight. It hangs from the clouds in shafts that lean with the wind,
+ * thicker and thinner side by side (shaft: 0 .. 1), and stands as mist over the wet ground.
+ */
+float rainDensity(vec3 p, float t, out float shaft) {
+    shaft = 0.0;
+    float ground = surfaceHeight(p.xz, surfaceLevel(p.xz)), above = p.y - ground;
+
+    // in a cave the rain is outside
+    if (above < -4.0) return 0.0;
+    float share = smoothstep(CLOUD_BOTTOM + 500.0, CLOUD_BOTTOM, cloudSpace(p).y);
+    if (share <= 0.0) return 0.0;
+    vec2 from = p.xz + WIND_DIRECTION * 0.22 * (above - 1000.0);
+    float rain = rainVeilAt(from);
+    if (rain <= 0.0) return 0.0;
+    vec2 drift = from + 0.6 * cloudWind(t);
+    shaft = smoothstep(0.3, 0.7, 0.6 * windNoise(drift / 2300.0) + 0.4 * windNoise(drift / 640.0 + 7.3));
+    return rain * share * (mix(0.12, 1.6, shaft) + 0.8 * exp(-max(above, 0.0) / 200.0));
+}
+
+/** The rain between the camera and sceneDist (m). */
+Veil marchRain(vec3 cam, vec3 dir, float sceneDist, float jitter, VeilLight light) {
+    const int RAIN_STEPS = 16;
+    const float REACH = RAIN_REACH * RAIN_VEIL_TEXEL, EXTINCTION = 1.0 / 1000.0, START = 1500.0;
+
+    // the part of the ray below the clouds; the plateaus raise them by some hundred metres on the way
+    float top = CLOUD_BOTTOM + 900.0 - cloudSpace(cam).y;
+    float t0 = top < 0.0 && dir.y < 0.0 ? top / dir.y : 0.0, t1 = min(sceneDist, REACH);
+    if (top > 0.0 && dir.y > 0.0) t1 = min(t1, top / dir.y);
+    Veil veil = Veil(vec3(0.0), 1.0, -1.0);
+    if (t1 <= t0 || (top < 0.0 && dir.y >= 0.0)) return veil;
+    float growth = pow((t1 + START) / (t0 + START), 1.0 / float(RAIN_STEPS)), from = t0;
+
+    // grey light of the deck above, darker in the thick of it; the sun comes in from the side
+    float dome = dot(mix(light.skyBottom, light.skyTop, 0.35), vec3(0.2126, 0.7152, 0.0722));
+    vec3 grey = vec3(1.06, 0.98, 0.94) * dome * 0.62, side = light.sun * mix(1.0 / (4.0 * PI), light.phase, 0.5) * 0.5;
+    float middle = 0.0;
+    [[dont_unroll]] for (int i = 0; i < RAIN_STEPS; ++i) {
+        float dt = (from + START) * (growth - 1.0), t = from + jitter * dt;
+        from += dt;
+        float shaft, d = rainDensity(cam + dir * t, scene.cameraFrac.w, shaft);
+        float through = exp(-d * EXTINCTION * dt);
+        middle += t * veil.transmittance * (1.0 - through);
+        veil.scatter += (grey + side) * mix(1.2, 0.55, shaft) * veil.transmittance * (1.0 - through);
+        veil.transmittance *= through;
+    }
+
+    // m, where most of it is seen
+    if (veil.transmittance < 0.999) veil.first = middle / (1.0 - veil.transmittance);
+    return veil;
+}
+
 /** Light of the sun on smoke at q (smokeSpace), of the smoke around it. dir: toward the sun, there */
 float smokeSunlight(vec3 q, vec3 dir, SmokePlume plume, float radius, float t) {
     const int STEPS = 3;
@@ -337,14 +390,19 @@ void main() {
         vec2 span = smokeSpan(smokeSpace(cam, plume), smokeDirection(dir), plume);
         if (span.x < min(span.y, min(sceneDist, cloudReach()))) met |= 1u << i;
     }
-    if (between.y <= between.x && met == 0u) {
+    VeilLight light = veilLight(dir, cam);
+    Veil rain = marchRain(cam, dir, sceneDist, jitter, light);
+    if (between.y <= between.x && met == 0u && rain.first < 0.0) {
         outCloud = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
-
-    VeilLight light = veilLight(dir, cam);
     Veil clouds = marchClouds(cam, dir, between, jitter, light);
     vec4 result = vec4(throughAir(clouds, dir, cam), clouds.transmittance);
+
+    // under the clouds: behind them for a viewer above
+    vec4 shower = vec4(throughAir(rain, dir, cam), rain.transmittance);
+    result = cloudSpace(cam).y > CLOUD_BOTTOM ? vec4(result.rgb + result.a * shower.rgb, result.a * shower.a)
+                                              : vec4(result.rgb * shower.a + shower.rgb, result.a * shower.a);
 
     // what the eye follows: the clouds, or the thickest smoke
     float distance = clouds.first > 0.0 ? clouds.first : 0.5 * (between.x + max(between.y, 20000.0));
@@ -366,6 +424,8 @@ void main() {
             velocity.y = smokeVelocity(age, plume).y;
         }
     }
+
+    if (rain.first > 0.0 && 1.0 - rain.transmittance > covered) distance = rain.first;
 
     // the texel's own direction, without the jitter inside of it
     vec4 middle = inInvViewProj * vec4(centre * 2.0 - 1.0, 0.5, 1.0);

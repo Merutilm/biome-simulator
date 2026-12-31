@@ -7,8 +7,8 @@
 // Transmittance of the cloud layer toward the sun (at night the moon) for the points of the plane cloudShadowPlane
 // around the camera: what lies on one ray of the sun shares a texel. Both levels, a band of rows per call.
 // The smoke of the volcanoes shades the land too.
-// The two layers behind them hold the rain around the camera (rainAt), the last one the shadow of the far mountains
-// (distantShadow).
+// The two layers behind them hold the rain around the camera (rainAt), the next one the shadow of the far mountains
+// (distantShadow), the last one the rain as it is seen from afar (rainVeilAt).
 
 #include "scene_common.glsl"
 #include "density.glsl"
@@ -50,8 +50,9 @@ void main() {
     vec3 sunDir = KEY_DIR;
     int level = int(gl_GlobalInvocationID.z);
     if (level >= RAIN_LAYER) {
-        ivec2 corner = ivec2(floor(cameraWorld(scene).xz / RAIN_TEXEL)) - SURFACE_SIZE / 2;
-        vec2 place = vec2(corner + ((slot - corner) & (SURFACE_SIZE - 1))) * RAIN_TEXEL;
+        float wide = level == RAIN_VEIL_LAYER ? RAIN_VEIL_TEXEL : RAIN_TEXEL;
+        ivec2 corner = ivec2(floor(cameraWorld(scene).xz / wide)) - SURFACE_SIZE / 2;
+        vec2 place = vec2(corner + ((slot - corner) & (SURFACE_SIZE - 1))) * wide;
         if (level == FAR_SHADOW_LAYER) {
             imageStore(outShadow, ivec3(slot, level), vec4(shadowHeight(place, sunDir)));
             return;
@@ -60,6 +61,11 @@ void main() {
         float t = scene.cameraFrac.w;
         uint seed = worldSeed(scene);
         float value = level == RAIN_LAYER ? rainWetness(place, humidity, t, seed) : precipitation(place, humidity, t, seed);
+
+        // no rain where the mountains keep the clouds away
+        if (level == RAIN_VEIL_LAYER && value > 0.0) {
+            value *= (1.0 + smoothstep(0.5, 1.0, stormAt(place, humidity, t, seed))) * cloudRoom(place, cloudLift(place));
+        }
         imageStore(outShadow, ivec3(slot, level), vec4(value));
         return;
     }

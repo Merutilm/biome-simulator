@@ -12,6 +12,9 @@
 namespace merutilm::biome {
 
     namespace {
+        // WEATHER_SPREAD in weather_fields.glsl
+        constexpr float SPREAD = 2.5f;
+
         /** m to add to a place to follow the weather that drifts over it: cloudWind in weather_fields.glsl, WIND_DIRECTION */
         glm::vec2 drift(const float time) { return -11.7f * time * calc::WIND_DIRECTION * 0.6f; }
     } // namespace
@@ -38,18 +41,18 @@ namespace merutilm::biome {
         if (choice != Choice::CYCLE) return choice == Choice::STORM ? 1.0f : 0.0f;
         const auto t = static_cast<float>(time);
         const glm::vec2 at = xz + drift(t);
-        const float system = calc::gradient_noise({at / 85000.0f, t / 4000.0f}, seed + 304u);
-        const glm::vec2 bent = at + system * glm::vec2(38000.0f, -27000.0f);
-        const float front = 0.75f * system + 0.55f * calc::gradient_noise({bent / 21000.0f, t / 1000.0f}, seed + 305u) +
-                            0.25f * calc::gradient_noise({bent / 7300.0f, t / 700.0f}, seed + 306u);
+        const float system = calc::gradient_noise({at / (85000.0f * SPREAD), t / 4000.0f}, seed + 304u);
+        const glm::vec2 bent = at + system * SPREAD * glm::vec2(38000.0f, -27000.0f);
+        const float front = 0.75f * system + 0.55f * calc::gradient_noise({bent / (21000.0f * SPREAD), t / 1000.0f}, seed + 305u) +
+                            0.25f * calc::gradient_noise({bent / (7300.0f * SPREAD), t / 700.0f}, seed + 306u);
         const float humidity = calc::climate_humidity(xz, seed), more = 0.20f * glm::smoothstep(0.75f, 1.0f, humidity);
         return glm::smoothstep(0.05f - more, 0.42f - more, front) * moisture(humidity);
     }
 
     float WeatherCycle::rainAt(const glm::vec2 xz, const float humidity, const float time, const uint32_t seed, const float level) {
-        const float shower = glm::smoothstep(0.26f, 0.40f, calc::gradient_noise({(xz + drift(time)) / 9000.0f, time / 1500.0f}, seed + 302u)) *
+        const float shower = glm::smoothstep(0.26f, 0.40f, calc::gradient_noise({(xz + drift(time)) / (9000.0f * SPREAD), time / 1500.0f}, seed + 302u)) *
                              moisture(humidity);
-        const float cover = calc::fbm({(xz + drift(time)) / 22000.0f, 0.3f}, 3, seed + 301u);
+        const float cover = calc::fbm({(xz + drift(time)) / (22000.0f * SPREAD), 0.3f}, 3, seed + 301u);
         const float coverage = glm::mix(glm::clamp(-0.3f + 0.35f * humidity + 0.55f * cover, 0.0f, 0.55f), 0.6f, shower);
         return std::max(glm::smoothstep(0.47f, 0.55f, coverage), glm::smoothstep(0.3f, 0.6f, level));
     }
