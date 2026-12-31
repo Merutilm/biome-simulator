@@ -603,7 +603,7 @@ namespace merutilm::biome {
                     const float s = std::max(walked - start.inside, 0.0f), t = s / length, high = std::exp(-s / fade);
 
                     // inside it climbs on and gets narrow, so that it runs out on the bark as a ridge
-                    const float climb = std::min(std::exp((start.inside - walked) / fade), 2.1f), narrow = std::pow(std::max(climb, 1.0f), -0.9f);
+                    const float climb = std::min(std::exp((start.inside - walked) / fade), 2.1f), narrow = std::pow(std::max(climb, 1.0f), -1.5f);
                     const float turn = start.heading + 1.9f * t * calc::gradient_noise({2.3f * t, id, 0.5f}, noise) + 1.1f * t * calc::gradient_noise({7.0f * t, id, 3.5f}, noise);
                     const glm::vec2 way = {std::cos(turn), std::sin(turn)};
                     at += way * step;
