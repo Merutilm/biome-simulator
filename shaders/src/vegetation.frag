@@ -375,10 +375,16 @@ void main() {
     }
 #endif
 
+    // how much snow a shower lays on the plants where the ground stays green
+    float powder = 0.0;
     if (!inCave) {
         // a film of rain: darker, and the leaves shine
         float wet = rainAt(pw.xz).x;
-        if (wet > 0.0) wet *= smoothstep(0.0, 1.0, surfaceAt(pw.xz).temperature - 0.0065 * max(pw.y, 0.0));
+        if (wet > 0.0) {
+            float air = surfaceAt(pw.xz).temperature - 0.0065 * max(pw.y, 0.0);
+            if (!grass && (inKind & 1u << 29) != 0u) powder = wet * (1.0 - smoothstep(-1.5, 0.5, air));
+            wet *= smoothstep(0.0, 1.0, air);
+        }
         albedo *= 1.0 - (leaf ? 0.15 : inMaterial == MATERIAL_BARK && !rock ? 0.2 : 0.3) * wet;
         roughness = mix(roughness, min(roughness, leaf ? 0.38 : 0.45), wet);
 
@@ -431,10 +437,7 @@ void main() {
     // the last layer: snow. Not on what the ground lays against the foot of a plant, that has its own
     if (!grass && !inCave && !mound) {
         float load = float(inKind >> 23 & 63u) / 63.0;
-
-        // where the ground stays green, no more than a powder while it falls
-        if (load < 0.18 && (inKind & 1u << 29) != 0u) load = max(load, 0.18 * rainAt(pw.xz).x);
-        if (load > 0.0) {
+        if (load > 0.0 || powder > 0.0) {
             float snow, relief = 1.0;
             vec3 bank = geomN;
             float across = 0.0;
@@ -454,6 +457,9 @@ void main() {
                 float lumps = distance < 40.0 ? chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(512), 231u) * (1.0 - smoothstep(25.0, 40.0, distance)) : 0.0;
                 float torn = 0.30 - rim + 0.45 * needles + 0.7 * gradientNoise(pw * 0.9, 204u) + 0.9 * lumps;
                 snow = snowOpacity(load) * snowOnLeaves(load, face, torn, distance);
+
+                // few flakes stay, they lie in spots along the twigs
+                if (powder > 0.0) snow = max(snow, 0.55 * powder * smoothstep(0.55, 0.85, face.y + torn - 0.85));
 
                 // the needles beneath shape it: hollows between them, near the eye
                 relief = 1.0 + near * clamp(0.55 * needles, -0.40, 0.08);
