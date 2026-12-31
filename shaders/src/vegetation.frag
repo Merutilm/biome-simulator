@@ -257,11 +257,13 @@ void main() {
     // [water] stones at the waterline
 
     if (!grass && leaf && inKind == SNOW_CUSHION) {
+        // from below one sees the needles that carry it
+        bool under = dot(geomN, inRelPos) > 0.0;
+        albedo = under ? SNOW_UNDERSIDE : SNOW_ALBEDO;
+
         // grains and small hollows near the eye
-        albedo = SNOW_ALBEDO;
         roughness = 0.9;
-        cavity = 1.0;
-        n = snowBumps(geomN, chunkPos, scene.cameraChunk.xyz, distance);
+        n = snowBumps(geomN, inAlbedo, inUv.x, distance, cavity);
         leafTex.a = 0.4;
     }
 
@@ -272,7 +274,7 @@ void main() {
         // where the ground stays green, a dusting while it falls
         if (load < 0.3 && (inKind & 1u << 29) != 0u) load = max(load, 0.3 * rainAt(pw.xz).x);
         if (load > 0.0) {
-            float snow;
+            float snow, relief = 1.0;
             if (leaf) {
                 vec3 face = normalize(cross(dFdx(inRelPos), dFdy(inRelPos)));
                 if (dot(face, inRelPos) > 0.0) face = -face;
@@ -281,11 +283,14 @@ void main() {
                 float needles = card < 3u ? leafTex.g / max(materialMean(MAT_LEAF_BROAD + int(card)).g, 0.02) - 1.0 : 0.0;
                 float torn = 0.30 - 0.75 * abs(2.0 * inUv.x - 1.0) + 0.45 * needles + 0.7 * gradientNoise(pw * 0.9, 204u);
                 snow = snowOnLeaves(load, face, torn, distance);
+
+                // the needles beneath shape it: hollows between them, near the eye
+                relief = 1.0 + near * clamp(0.55 * needles, -0.40, 0.08);
             } else {
                 snow = snowOnSolid(load, chunkPos, scene.cameraChunk.xyz, geomN, rock, distance);
             }
             snow *= min(load / 0.5, 1.0);
-            albedo = mix(albedo, SNOW_ALBEDO, snow);
+            albedo = mix(albedo, SNOW_ALBEDO * relief, snow);
             roughness = mix(roughness, 0.9, snow);
             cavity = mix(cavity, 1.0, snow);
             n = normalize(mix(n, geomN, (leaf ? 0.4 : 0.8) * snow));

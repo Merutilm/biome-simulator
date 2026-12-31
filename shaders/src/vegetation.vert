@@ -133,14 +133,15 @@ void main() {
         // lit like the needles around it
         outMaterial = 1u;
         outKind = SNOW_CUSHION;
-        albedo = sqrt(SNOW_ALBEDO);
+        outUv = vec2(float(v.packed >> 21 & 31u) / 31.0 * SNOW_THICKEST * inst.params.x, 0.0);
     } else {
         outKind |= (inst.snow >> 1 & 63u) << 23 | (inst.snow >> 7 & 1u) << 29;
     }
 
     // [ground] outKind bit 30, the soil
 
-    outAlbedo = albedo * sqrt(mod(inst.params.y, 4.0)); // per-instance tint (albedo is sqrt-stored)
+    // per-instance tint (albedo is sqrt-stored); cushions: the place on the host (m), their lumps sway with it
+    outAlbedo = cushion ? v.position * inst.params.x : albedo * sqrt(mod(inst.params.y, 4.0));
     outHeight = v.position.y;
     gl_Position = fallen ? vec4(0.0, 0.0, -2.0, 1.0) : scene.viewProj * vec4(rel, 1.0);
 }

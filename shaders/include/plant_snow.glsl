@@ -10,6 +10,9 @@
 const float SNOW_BLURRED_FROM = 80.0;
 const float SNOW_BLURRED = 160.0;
 
+// needles in the shade of the snow
+const vec3 SNOW_UNDERSIDE = vec3(0.030, 0.045, 0.025);
+
 /** What faces up is covered, the more the steeper: 0 .. 1. up: height of the normal and what tears the edge */
 float snowCovered(float load, float up) {
     float edge = mix(0.95, 0.35, load);
@@ -38,13 +41,19 @@ float snowOnSolid(float load, vec3 chunkPos, ivec3 chunk, vec3 n, bool rock, flo
     return covered;
 }
 
-/** Normal of a cushion of snow with small hollows and lumps, up to 14 m away. chunkPos: p in the frame of chunk */
-vec3 snowBumps(vec3 n, vec3 chunkPos, ivec3 chunk, float distance) {
+/**
+ * Normal of a cushion of snow with lumps and grains, up to 14 m away. place: on its host (m), thickness: m, lit: how much light
+ * reaches the hollows between the lumps and the rim that lies in the needles
+ */
+vec3 snowBumps(vec3 n, vec3 place, float thickness, float distance, out float lit) {
     float strength = 1.0 - smoothstep(6.0, 14.0, distance);
+    lit = mix(0.72, 1.0, smoothstep(0.0, 0.045, thickness));
     if (strength <= 0.0) return n;
-    const ivec3 CELLS = ivec3(832);
-    vec3 bumps = vec3(chunkNoise(chunkPos, chunk, CELLS, 229u), 0.0, chunkNoise(chunkPos.zyx, chunk.zyx, CELLS, 230u));
-    return normalize(n + 0.75 * strength * bumps);
+    vec4 lumps = gradientNoiseSlope(ivec3(floor(place * 17.0)), fract(place * 17.0), 229u);
+    float grains = 1.0 - smoothstep(2.0, 5.0, distance);
+    vec4 fine = grains > 0.0 ? gradientNoiseSlope(ivec3(floor(place * 61.0)), fract(place * 61.0), 230u) : vec4(0.0);
+    lit *= 1.0 + strength * (0.45 * min(lumps.w + 0.1, 0.0) + 0.35 * grains * min(fine.w, 0.0));
+    return normalize(n - strength * (0.55 * lumps.xyz + 0.28 * grains * fine.xyz));
 }
 
 #endif
