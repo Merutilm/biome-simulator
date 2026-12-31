@@ -361,7 +361,9 @@ void main() {
         float grown = soil.a * smoothstep(-0.35, 0.25, torn) * (1.0 - smoothstep(0.15, 1.1, inUv.x + 0.35 * torn));
         albedo = mix(albedo, vec3(0.085, 0.125, 0.035) * (1.0 + 0.8 * torn), 0.75 * grown);
         float reach = max(0.34 + 0.36 * torn, 0.06);
-        float splashed = 0.85 * (1.0 - smoothstep(0.35 * reach, 1.25 * reach + 0.03, inUv.x));
+
+        // what faces up is washed by the same rain
+        float splashed = 0.85 * (1.0 - smoothstep(0.35 * reach, 1.25 * reach + 0.03, inUv.x)) * (1.0 - smoothstep(-0.10, 0.50, geomN.y));
         albedo = mix(albedo, rimedSoil(soil.rgb * soil.rgb, pw, 1.0) * (0.85 + 0.4 * torn), splashed);
         roughness = max(roughness, mix(roughness, 0.92, max(splashed, grown)));
     }

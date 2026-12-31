@@ -795,13 +795,13 @@ namespace merutilm::biome {
 
             if (kind == InstanceKind::PLANT) {
                 // the reach of the twigs follows when it is known
-                const float lot = static_cast<float>(numberOf(in) & 255u) / 255.0f;
-                const float moss = std::clamp(std::max(in.damp * (0.35f + 0.65f * lot), species.name == "이끼 낀 참나무" ? 0.7f * std::min(4.0f * in.damp, 1.0f) : 0.0f), 0.0f, 1.0f);
                 gpu.params.y += 4.0f * 64.0f * static_cast<float>(species.leafShape);
-                gpu.params.w = std::round(moss * 15.0f);
+                gpu.params.w = mossOf(in);
             }
 
-            if (in.soil != UINT32_MAX) gpu.foot = glm::vec4(in.slope, in.ground, static_cast<float>(in.soil));
+            // a log lies in the reach of the splashes with its whole height: they end lower on it
+            const float lower = species.archetype == TreeArchetype::LOG ? 0.28f : 0.0f;
+            if (in.soil != UINT32_MAX) gpu.foot = glm::vec4(in.slope, in.ground - lower, static_cast<float>(in.soil));
 
             gpu.lean = sway.lean;
             gpu.twist = sway.twist;
