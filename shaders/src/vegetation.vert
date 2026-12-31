@@ -23,7 +23,7 @@ layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight; // canopy occlusion term (m above the root)
 layout (location = 5) out vec2 outUv;      // leaf cards: card uv (u across, v base -> tip)
 layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, from 9 on MAT_* of the bark or the rock
-layout (location = 7) out vec3 outRestPos; // before the wind: where the TLAS has this point
+layout (location = 7) out vec3 outRestPos; // where the TLAS has this point: as the tree leans as a whole, without the bending of the branches
 
 layout (location = 8) out vec2 outFlow; // MF_FLOW
 
@@ -70,13 +70,19 @@ void main() {
     vec3 stretch = vec3(1.0, verticalScale(inst), 1.0);
     uint kind = instanceKind(inst);
 
-    // without the wind: as drawn, and where the TLAS has it
+    // without the wind
     vec3 rest = inst.positionYaw.xyz - scene.cameraFrac.xyz + rotation * (v.position * inst.params.x * stretch);
     outRestPos = rest;
 
     // [ground] mounds and roots follow the slope: rest, outRestPos
 
-    // [sky] outRestPos with lean and twist, cushions sink: rest
+    // the instance of the TLAS leans and turns with the wind: the rays start from there
+    if (inst.twist != 0.0) {
+        vec3 local = v.position * inst.params.x;
+        outRestPos = inst.positionYaw.xyz - scene.cameraFrac.xyz + yawRotation(inst.positionYaw.w + inst.twist) * local + vec3(inst.lean.x, 0.0, inst.lean.y) * local.y;
+    }
+
+    // [sky] cushions sink: rest
 
     vec3 rel = rest;
     outFlow = vec2(0.0);

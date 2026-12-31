@@ -18,6 +18,7 @@
 #include <vulkan-helper/util/RenderContextUtils.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <vulkan-helper/util/Constants.hpp>
+#include "../terrain/Wind.hpp"
 
 namespace merutilm::biome {
 
@@ -404,6 +405,7 @@ namespace merutilm::biome {
             if (vegetation != nullptr) {
                 instanceCount += vegetation->writeFrame(
                         frameIndex, cameraPosition, glm::ivec3(scene.cameraChunk), scene.viewProj, scene.cameraFrac.w,
+                        calc::gale_share(stormOf(scene)),
                         streamer->getAccel().instances(frameIndex) + instanceCount,
                         std::min(Constants::MAX_TLAS_INSTANCES - instanceCount, Constants::MAX_VEGETATION_INSTANCES));
                 std::vector<GPCVegetation::Draw> draws, opaqueDraws;

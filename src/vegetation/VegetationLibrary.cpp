@@ -17,6 +17,7 @@
 #include <vulkan-helper/util/BufferImageContextUtils.hpp>
 #include <vulkan-helper/util/Constants.hpp>
 #include "../terrain/Density.hpp"
+#include "../terrain/Wind.hpp"
 #include "CavePlacement.hpp"
 #include "PlantPlacement.hpp"
 #include "RuinPlacement.hpp"
@@ -470,7 +471,7 @@ namespace merutilm::biome {
 
     uint32_t VegetationLibrary::writeFrame(const uint32_t frameIndex, const glm::dvec3 &camera,
                                            const glm::ivec3 &cameraChunk0, const glm::mat4 &viewProjRelative,
-                                           const float time, VkAccelerationStructureInstanceKHR *tlasInstances, const uint32_t tlasCapacity) {
+                                           const float time, const float gale, VkAccelerationStructureInstanceKHR *tlasInstances, const uint32_t tlasCapacity) {
         const auto planes = frustumPlanes(viewProjRelative);
         const glm::dvec3 chunkOrigin = glm::dvec3(cameraChunk0) * Constants::CHUNK_SIZE0;
         struct Visible {
@@ -533,7 +534,12 @@ namespace merutilm::biome {
             const float radius = std::max(height * 0.5f, m.radius * in.scale);
             const glm::vec3 relChunk = glm::vec3(in.position - chunkOrigin);
 
-            // [sky] lean and twist, for the TLAS, too
+            // below 0.5: the shader still reads the kind of a plant
+            const InstanceKind kind = species.cave || species.kind >= InstanceKind::GROUND ? species.kind : species.rock ? InstanceKind::ROCK : InstanceKind::PLANT;
+            const float flexible = kind == InstanceKind::PLANT ? std::min(m.flexibility * in.stretch * in.stretch, 2.0f) : 0.0f;
+
+            // the shadows of the trees move with the wind
+            const calc::TreeSway sway = calc::tree_sway({static_cast<float>(in.position.x), static_cast<float>(in.position.z)}, height, flexible, time, gale, distance);
 
             // shadow casters: near instances regardless of the frustum (off-screen trees shade the view)
             if (distance < shadowDistance && tlasCount < tlasCapacity) {
@@ -541,9 +547,10 @@ namespace merutilm::biome {
                 const Mesh &shadow = meshes[shadowIndex].blas.valid() ? meshes[shadowIndex] : meshes[index];
                 if (shadow.blas.valid()) {
                     const bool glowing = species.kind == InstanceKind::CRYSTAL || species.kind == InstanceKind::MUSHROOM;
-                    const float c = std::cos(in.yaw) * in.scale, s = std::sin(in.yaw) * in.scale;
-                    const VkTransformMatrixKHR transform = {
-                            {{c, 0, s, relChunk.x}, {0, vertical, 0, relChunk.y}, {-s, 0, c, relChunk.z}}};
+                    const float c = std::cos(in.yaw + sway.twist) * in.scale, s = std::sin(in.yaw + sway.twist) * in.scale;
+                    const VkTransformMatrixKHR transform = {{{c, sway.lean.x * vertical, s, relChunk.x},
+                                                             {0, vertical, 0, relChunk.y},
+                                                             {-s, sway.lean.y * vertical, c, relChunk.z}}};
                     tlasInstances[tlasCount++] = vkh::AccelerationStructureUtils::makeInstance(
                             shadow.blas, transform,
                             Constants::VEGETATION_INSTANCE_BIT | (species.rock ? Constants::ROCK_INSTANCE_BIT : 0u) |
@@ -558,19 +565,16 @@ namespace merutilm::biome {
             const float reach = 0.5f * height;
             const glm::vec3 middle = species.sideways ? reach * glm::vec3(std::cos(in.yaw), 0, -std::sin(in.yaw)) : glm::vec3(0, species.hanging ? -reach : reach, 0);
             if (!sphereVisible(planes, rel + middle, radius)) return;
-            const InstanceKind kind = species.cave || species.kind >= InstanceKind::GROUND ? species.kind : species.rock ? InstanceKind::ROCK : InstanceKind::PLANT;
-
-            // below 0.5: the shader still reads the kind of a plant
-            const float bend = kind == InstanceKind::PLANT ? std::min(m.flexibility * in.stretch * in.stretch, 2.0f) / 5.0f : 0.0f;
             VegetationInstanceGpu gpu = {
                     .positionYaw = glm::vec4(relChunk, in.yaw),
-                    .params = glm::vec4(in.scale, 4.0f * static_cast<float>(species.material) + in.tint, static_cast<float>(kind) + bend, in.stretch)};
+                    .params = glm::vec4(in.scale, 4.0f * static_cast<float>(species.material) + in.tint, static_cast<float>(kind) + flexible / 5.0f, in.stretch)};
 
             // [trees] gpu.params: leaf shape, moss, reach of the twigs
 
             // [ground] gpu.foot
 
-            // [sky] gpu.lean, gpu.twist, gpu.snow
+            gpu.lean = sway.lean;
+            gpu.twist = sway.twist;
 
             visible.push_back({distance, index, gpu});
 

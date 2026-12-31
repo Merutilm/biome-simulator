@@ -283,7 +283,7 @@ void main() {
     if ((max(ndl, 0.0) > 0.0 || back > 0.0) && KEY_ON &&
         (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u) {
         // leaves: offset along the face toward the sun so the leaf itself does not occlude its translucency.
-        // From the rest position: the TLAS holds the plants without wind, a ray from the swaying surface would start
+        // From the rest position: the plants of the TLAS bend less than the drawn ones, a ray from the swaying surface would start
         // in front of and behind its own leaves in turn (flickering self-shadows)
         visibility = sunVisibility(inRestPos, dot(geomN, sunDir) >= 0.0 ? geomN : -geomN, sunDir);
     } else if ((cameraFlags(scene) & RENDER_NO_SHADOWS) != 0u) {

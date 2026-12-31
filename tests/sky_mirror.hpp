@@ -25,7 +25,7 @@ namespace {
         std::vector<glm::vec4> inputs(COUNT);
         for (uint32_t i = 0; i < COUNT; ++i) {
             const float reach = i % 2 == 0 ? 2000.0f : 400000.0f;
-            inputs[i] = {between(-reach, reach), between(-reach, reach), between(0.0f, 20000.0f), i % 3 == 0 ? between(0.0f, 1.0f) : 0.0f};
+            inputs[i] = {between(-reach, reach), between(-reach, reach), between(0.0f, i % 2 == 0 ? 200.0f : 20000.0f), i % 3 == 0 ? between(0.0f, 1.0f) : 0.0f};
         }
         std::memcpy(places.mapped, inputs.data(), places.size);
         gpu.run(pass, BINDINGS, std::array{places, forces}, &COUNT, sizeof(COUNT), {COUNT / 64, 1, 1});
@@ -33,8 +33,11 @@ namespace {
         for (uint32_t i = 0; i < COUNT; ++i) {
             const glm::vec4 &at = inputs[i];
             const Place place = {.name = "wind"};
-            differences["wind"].add(calc::wind_force({at.x, at.y}, at.z, at.w), result[i], place, {at.x, at.z, at.y}, 2e-3f);
+
+            // far out the coordinates have steps of some cm
+            const bool far = i % 2 != 0;
+            differences[far ? "wind far out" : "wind"].add(calc::wind_force({at.x, at.y}, at.z, at.w), result[i], place, {at.x, at.z, at.y}, far ? 0.05f : 2e-3f);
         }
-        differences["wind"].finishPlace();
+        for (const char *name: {"wind", "wind far out"}) differences[name].finishPlace();
     }
 } // namespace

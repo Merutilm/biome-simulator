@@ -50,6 +50,9 @@ namespace merutilm::biome {
         return static_cast<float>(strength << 17 | level << 7 | wet);
     }
 
+    /** The storm in ScenePush::params.w, 0 .. 1: stormLevel in scene_common.glsl. */
+    inline float stormOf(const ScenePush &scene) { return static_cast<float>(static_cast<uint32_t>(scene.params.w) >> 7 & 1023u) / 1023.0f; }
+
     // ScenePush::params.z flags, mirrored in scene_common.glsl
     inline constexpr uint32_t CAMERA_IN_ROCK = 1;
     inline constexpr uint32_t CAMERA_IN_WATER = 2;

@@ -268,11 +268,11 @@ namespace merutilm::biome {
 
         /**
          * Per frame: LOD / culling / grouping; writes this frame's GPU instances and the TLAS instances at
-         * tlasInstances. time: of the wind (s). Returns the number of TLAS instances written.
+         * tlasInstances. time: of the wind (s), gale: calc::gale_share. Returns the number of TLAS instances written.
          */
         uint32_t writeFrame(uint32_t frameIndex, const glm::dvec3 &camera, const glm::ivec3 &cameraChunk0,
-                            const glm::mat4 &viewProjRelative, float time, VkAccelerationStructureInstanceKHR *tlasInstances,
-                            uint32_t tlasCapacity);
+                            const glm::mat4 &viewProjRelative, float time, float gale,
+                            VkAccelerationStructureInstanceKHR *tlasInstances, uint32_t tlasCapacity);
 
         [[nodiscard]] const std::vector<Draw> &getFrameDraws() const { return frameDraws; }
 

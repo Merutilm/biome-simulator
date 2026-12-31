@@ -4,6 +4,7 @@
 
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <glm/glm.hpp>
 #include "Density.hpp"
@@ -48,5 +49,33 @@ namespace merutilm::biome::calc {
         const glm::vec2 q = xz - WIND_DIRECTION * time * 19.0f;
         const float g = wind_noise(q / 38.0f) * 0.6f + wind_noise(q / 13.0f + 5.1f) * 0.4f;
         return glm::mix(calm, 1.8f + 3.2f * glm::smoothstep(0.25f, 0.8f, g), gale);
+    }
+
+    /** How the wind bends a tree whose shape stays as it is. */
+    struct TreeSway {
+        // m sideways per m of height
+        glm::vec2 lean = {0, 0};
+
+        // rad, around the trunk
+        float twist = 0;
+    };
+
+    /**
+     * The sway of a tree at xz for its shadow: what is above the root moves with the height, which opens and closes the gaps between
+     * the leaves. As far as plantSway in vegetation.vert bends the middle of the crown, but every tree swings by itself.
+     * height: m, flexible: VegetationMesh::flexibility, distance: m to the camera, none beyond 90.
+     */
+    inline TreeSway tree_sway(const glm::vec2 xz, const float height, const float flexible, const float time, const float gale, const float distance) {
+        constexpr float NEAR = 60.0f, FAR = 90.0f, LOWEST = 3.0f, TWIST = 0.020f;
+        if (distance >= FAR || height < LOWEST || flexible <= 0.0f) return {};
+        const glm::ivec2 spot = glm::ivec2(glm::floor(xz * 8.0f));
+        const float a = 6.2831853f * wind_hash(spot), b = 6.2831853f * wind_hash({spot.y, ~spot.x});
+        const float gust = wind_force(xz, time, gale), crown = 0.7f * height;
+        float push = flexible * crown * crown * 0.0011f / (1.0f + crown * crown / 1225.0f) * gust * (1.0f + 0.35f * std::sin(1.7f * time + a));
+        if (gale > 0.0f) push *= 1.0f + gale * (1.2f + 0.5f * std::sin(2.3f * time + b) + 0.2f * std::sin(3.9f * time + a));
+        push /= 1.0f + push / (0.35f * crown + 0.01f);
+        const float fade = 1.0f - glm::smoothstep(NEAR, FAR, distance);
+        return {.lean = WIND_DIRECTION * push / crown * fade,
+                .twist = fade * TWIST * std::sqrt(flexible) * std::min(gust, 2.0f) * (std::sin(0.9f * time + b) + 0.5f * std::sin(2.3f * time + a))};
     }
 } // namespace merutilm::biome::calc

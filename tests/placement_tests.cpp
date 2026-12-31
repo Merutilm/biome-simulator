@@ -1533,7 +1533,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   // [life]
 
-                                  testWind,
+                                  testWind, testTreeSway,
     };
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
