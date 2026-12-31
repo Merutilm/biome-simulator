@@ -41,7 +41,7 @@ namespace merutilm::biome {
         const float lean = 0.30f * (part(dice, 2) - 0.4f), skew = 0.9f * (part(dice, 3) - 0.5f);
         const glm::vec3 beside = {out.z, 0, -out.x}, across = glm::normalize(beside + skew * out);
         const glm::vec3 up = glm::normalize(glm::vec3(0, 1, 0) + lean * glm::vec3(-across.z, 0, across.x));
-        return Web{.at = foot + glm::dvec3(0.80f * radius * out + glm::vec3(0, height * (0.42f + 0.24f * part(dice, 4)), 0)),
+        return Web{.at = foot + glm::dvec3(0.74f * radius * out + glm::vec3(0, height * (0.38f + 0.20f * part(dice, 4)), 0)),
                    .across = across,
                    .up = up,
                    .radius = size,
