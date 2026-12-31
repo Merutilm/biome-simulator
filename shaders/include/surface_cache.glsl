@@ -74,6 +74,13 @@ vec2 surfaceUV(vec2 xz, int level) { return fract((xz / float(1 << level) + 0.5)
 /** baseHeight alone. */
 float surfaceHeight(vec2 xz, int level) { return textureLod(surfaceHeights, vec3(surfaceUV(xz, level), float(2 * level)), 0.0).r; }
 
+/** swampStanding at a point. */
+float swampStandingAt(vec2 xz) {
+    int level = surfaceLevel(xz);
+    float span = max(SWAMP_SPAN, float(1 << level)), base = surfaceHeight(xz, level);
+    return swampStanding(length(vec2(surfaceHeight(xz + vec2(span, 0.0), level), surfaceHeight(xz + vec2(0.0, span), level)) - base) / span);
+}
+
 /** x: share of the ground at xz under rivers, y: 1 in a lake. */
 vec2 riversAndLakes(vec2 xz, int level) {
     return textureLod(surfaceClimate, vec3(surfaceUV(xz, level), float(2 * SURFACE_LEVELS + level)), 0.0).zw;

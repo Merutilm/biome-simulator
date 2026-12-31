@@ -72,7 +72,7 @@ namespace merutilm::biome::calc {
             return biome == Biome::OCEAN || biome == Biome::COAST || biome == Biome::CORAL_COAST || biome == Biome::BLACK_BEACH || biome == Biome::DUNES ||
                    biome == Biome::DESERT || biome == Biome::CANYON;
         };
-        const float bog = swampy(sample.primary) ? 1.0f - sample.blend : 0.0f;
+        const float bog = swampy(sample.primary) ? (1.0f - sample.blend) * swamp_standing_at({p.x, p.z}, column.height, seed) : 0.0f;
         const float seepage = (sandy(sample.primary) ? 1.0f - sample.blend : 0.0f) + (sandy(sample.secondary) ? sample.blend : 0.0f);
         const float rained = wetness * glm::smoothstep(0.0f, 1.0f, sample.temperature) * (1.0f - seepage);
         if (bog <= 0.0f && rained <= 0.0f) return 0.0f;

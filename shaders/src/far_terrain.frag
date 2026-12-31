@@ -130,6 +130,7 @@ void main() {
         // swamps shine as in terrain_shading.glsl, far away their mean
         float bog = swampy(bs);
         if (bog > 0.0) {
+            bog *= swampStandingAt(xz);
             const float MEAN = 0.2;
             float seen = 1.0 - smoothstep(1.0, 3.0, pixel);
             film = bog * mix(MEAN * smoothstep(0.95, 0.99, n.y), seen > 0.0 ? smoothstep(0.6, 1.0, swampFilm(p, n.y)) : 0.0, seen);

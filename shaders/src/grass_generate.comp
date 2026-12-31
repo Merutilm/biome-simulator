@@ -76,7 +76,23 @@ void main() {
     // swamp water: none in deeper water, only reeds in the shallow margin
     float baseMountain;
     InlandWater inland;
-    float groundBase = baseHeightWater(world.xz, seed, baseMountain, inland);
+    float landLevel;
+    float temperatureSea = climateTemperatureSea(world.xz, seed, landLevel);
+    BiomeZone zone = zoneAt(world.xz, landLevel, seed);
+
+    // in a swamp also beside it, for the slope
+    float groundBase = 0.0;
+    vec2 rise = vec2(0.0);
+    [[dont_unroll]] for (int k = 0; k == 0 || (k < 3 && !sea && swampWeight(groundBase, swampShare(zone)) >= 0.5); ++k) {
+        InlandWater there;
+        float height = baseHeightWater(world.xz + SWAMP_SPAN * vec2(k == 1, k == 2), seed, baseMountain, there);
+        if (k == 0) {
+            groundBase = height;
+            inland = there;
+        } else {
+            rise[k - 1] = height - groundBase;
+        }
+    }
     bool reedsOnly = false;
 
     // nor on lava, whose weight reaches a few metres beyond its edge
@@ -88,11 +104,8 @@ void main() {
         if (waterDepth > 0.35) return;
         reedsOnly = waterDepth > -0.25;
     }
-    float landLevel;
-    float temperatureSea = climateTemperatureSea(world.xz, seed, landLevel);
-    BiomeZone zone = zoneAt(world.xz, landLevel, seed);
     if (!sea && swampWeight(groundBase, swampShare(zone)) >= 0.5) {
-        float waterDepth = groundBase + SWAMP_WATER_OFFSET - world.y;
+        float waterDepth = swampLevel(groundBase, swampStanding(length(rise) / SWAMP_SPAN)) - world.y;
         if (waterDepth > 0.45) return;
         reedsOnly = waterDepth > -0.05;
     }

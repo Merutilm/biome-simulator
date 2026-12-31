@@ -28,7 +28,7 @@ float fallingReach(float drop) { return sqrt(max(drop, 0.0)); }
 const int GRID_QUADS = 192; // GPCWater::GRID_QUADS
 const float INNER_CELL = 0.5;
 
-// inland water grid (instance 1): swamps (base height + SWAMP_WATER_OFFSET), rivers and lakes (their own level);
+// inland water grid (instance 1): swamps (swampLevel), rivers and lakes (their own level);
 // the carved ground hides the surface wherever it rises above the level
 const float SWAMP_RADIUS = 2400.0;
 

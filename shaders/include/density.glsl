@@ -383,6 +383,18 @@ float swampShare(BiomeZone zone) {
 // swamps: the low ground of the swamp zones; flat hummocky relief with standing water at base + SWAMP_WATER_OFFSET
 const float SWAMP_WATER_OFFSET = 0.15;
 
+// m, between two heights that decide how steep the ground of a swamp is
+const float SWAMP_SPAN = 8.0;
+
+/** 0 .. 1, how much water stays on ground of this slope (m per m) of the base height: from a hillside it runs off. */
+float swampStanding(float slope) { return 1.0 - smoothstep(0.03, 0.08, slope); }
+
+/** m, the standing water of a swamp; share: 0 .. 1 of it is there. It sinks into the hollows and then below the ground. */
+float swampLevel(float base, float share) { return base + mix(-3.0, SWAMP_WATER_OFFSET, share); }
+
+/** 0 .. 1, swampStanding of the rule for the biome: upY of the ground with its hummocks. */
+float swampFlat(float upY) { return smoothstep(0.90, 0.96, upY); }
+
 // degC of the air: below it lakes and slow rivers are frozen, about where snow stays on the ground (snowOnGround)
 const float LAKE_FREEZES = -5.0;
 

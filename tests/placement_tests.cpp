@@ -1168,8 +1168,31 @@ namespace {
         check(deep > 10 && hanging == 0, "the floor of a pit is rock");
     }
 
+    /** The water of a swamp stays on level ground: none climbs the sides of a valley that a river has cut into the hills of the zone. */
+    void testSwamps() {
+        constexpr uint32_t SEED = 1;
+        uint32_t slopes = 0, wet = 0, swampy = 0;
+        for (int32_t j = -30; j <= 30; ++j) {
+            for (int32_t i = -30; i <= 30; ++i) {
+                const glm::vec2 xz = glm::vec2(-54250.0f, -16174.0f) + 10.0f * glm::vec2(i, j);
+                float mountain;
+                const float height = calc::base_height(xz, SEED, &mountain);
+                const float x = calc::base_height(xz + glm::vec2(4.0f, 0.0f), SEED, &mountain) - height;
+                const float z = calc::base_height(xz + glm::vec2(0.0f, 4.0f), SEED, &mountain) - height;
+                const float slope = std::hypot(x, z) / 4.0f;
+                if (height < 8.0f || height > 20.0f || slope < 0.55f) continue;
+                ++slopes;
+                wet += calc::swamp_level(height, calc::swamp_standing_at(xz, height, SEED)) > height - 2.0f ? 1 : 0;
+                swampy += climate::sample(xz, height, 1.0f / std::sqrt(1.0f + slope * slope), SEED).primary == Biome::SWAMP ? 1 : 0;
+            }
+        }
+        std::printf("       %u places on the slopes of a valley, %u with standing water, %u swamps\n", slopes, wet, swampy);
+        check(slopes > 50 && wet == 0 && swampy == 0, "no swamp climbs a slope");
+        check(calc::swamp_level(5.0f, calc::swamp_standing(0.01f)) > 5.0f, "the water of a level swamp stands above the ground");
+    }
+
     void testPlacement() {
-        checkPlacement(placePlants(1337, {-837, -381}, false), 32, 25.143, "trees of a swamp cell at a border");
+        checkPlacement(placePlants(1337, {-837, -381}, false), 43, 24.556, "trees of a swamp cell at a border");
         checkPlacement(placePlants(1337, {-131, -532}, true), 47, 121.592, "shrubs of a peat cell");
         const auto stones = placeCaveObjects(1337, {104, -3, -10});
         checkPlacement(stones, 628, -159.966, "dripstones of a limestone cell");
@@ -1486,7 +1509,7 @@ namespace {
 
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts};
+                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts};
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();
     std::printf("%u failed\n", failures);

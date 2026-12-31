@@ -125,7 +125,7 @@ BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum
     float scree = mountain * (1.0 - smoothstep(1.0, 4.0, tEff)) * smoothstep(-12.0, -8.0, tEff) * (1.0 - smoothstep(0.90, 0.96, upY));
     c = max(1.0 - smoothstep(0.5, 0.62, upY), scree) * smoothstep(15.0, 30.0, height);
     if (c > w) { w = c; rule = BIOME_ALPINE; }
-    c = swampWeight(height, swampShare(zone));
+    c = swampWeight(height, swampShare(zone)) * swampFlat(upY);
     bool peat = zoneKind((zone.first & ZONE_SWAMPY) != 0u ? zone.first : zone.second) == BIOME_PEAT_BOG;
     if (c > w) { w = c; rule = peat ? BIOME_PEAT_BOG : BIOME_SWAMP; }
 

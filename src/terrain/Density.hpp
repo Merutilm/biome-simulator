@@ -387,6 +387,18 @@ namespace merutilm::biome::calc {
     }
     inline constexpr float SWAMP_WATER_OFFSET = 0.15f;
 
+    // m, between two heights that decide how steep the ground of a swamp is
+    inline constexpr float SWAMP_SPAN = 8.0f;
+
+    /** 0 .. 1, how much water stays on ground of this slope (m per m) of the base height: from a hillside it runs off. */
+    inline float swamp_standing(const float slope) { return 1.0f - glm::smoothstep(0.03f, 0.08f, slope); }
+
+    /** m, the standing water of a swamp; share: 0 .. 1 of it is there. It sinks into the hollows and then below the ground. */
+    inline float swamp_level(const float base, const float share) { return base + glm::mix(-3.0f, SWAMP_WATER_OFFSET, share); }
+
+    /** 0 .. 1, swamp_standing of the rule for the biome: upY of the ground with its hummocks. */
+    inline float swamp_flat(const float upY) { return glm::smoothstep(0.90f, 0.96f, upY); }
+
     /**
      * Ridged multifractal (Musgrave), each octave weighted by the previous one. ~0 .. 1. roundness 0: sharp crests; the
      * larger, the rounder and the lower.
@@ -2002,6 +2014,14 @@ namespace merutilm::biome::calc {
             d = std::min(d, std::max(mine_section(aside, above), end) + closed * std::max(0.0f, 9.0f - depth) * 0.45f);
         }
         return d + 0.5f * std::max(0.0f, depth - MINE_DEPTH);
+    }
+
+    /** swamp_standing at a point, base: base height there. */
+    inline float swamp_standing_at(const glm::vec2 xz, const float base, const uint32_t seed) {
+        float mountain;
+        const float east = base_height(xz + glm::vec2(SWAMP_SPAN, 0.0f), seed, &mountain) - base;
+        const float south = base_height(xz + glm::vec2(0.0f, SWAMP_SPAN), seed, &mountain) - base;
+        return swamp_standing(glm::length(glm::vec2(east, south)) / SWAMP_SPAN);
     }
 
     /** Everything the density needs that depends on xz only: computed once per vertical line. */

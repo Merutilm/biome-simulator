@@ -118,7 +118,8 @@ namespace merutilm::biome {
             // rivers and lakes: nothing in the water or on the wet margin
             if (column.water.kind != calc::InlandWater::NONE && y < column.water.level + 0.6f) return std::nullopt;
             // standing swamp water: only bald cypress grows in it
-            if (y < base + calc::SWAMP_WATER_OFFSET && column.swamp >= 0.5f && species.name != "낙우송") return std::nullopt;
+            const float wet = column.swamp >= 0.5f && y < base + calc::SWAMP_WATER_OFFSET ? calc::swamp_standing_at(xz, base, seed) : 0.0f;
+            if (wet > 0.0f && y < calc::swamp_level(base, wet) && species.name != "낙우송") return std::nullopt;
             // steep ground (true surface): sample two neighbours
             const float sx = calc::surface_height(xz.x + 1.5f, xz.y, seed) - y;
             const float sz = calc::surface_height(xz.x, xz.y + 1.5f, seed) - y;

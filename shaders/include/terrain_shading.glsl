@@ -445,6 +445,13 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // wet ground: swamps, shorelines, seabed near the surface. Soil draws the water in and turns dark, a film that shines
     // stands on it only just above the water and on level ground of the swamps, in patches
     float bog = swampy(bs);
+    if (bog > 0.0) {
+        float stays = swampStandingAt(p.xz);
+
+        // the scan of the mud is of wet mud
+        roughness = mix(roughness, max(roughness, 0.85), bog * (1.0 - stays));
+        bog *= stays;
+    }
     float film = 1.0 - smoothstep(0.3, 1.5, p.y - SEA_LEVEL);
     float wet = max(bog, film);
     if (bog > 0.0) film = max(film, bog * swampFilm(p, geomN.y));

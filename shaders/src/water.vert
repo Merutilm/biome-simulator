@@ -60,11 +60,14 @@ void main() {
         float base = column.height;
         float swampW = swampWeight(base, swampShare(column.zone));
 
-        // a river through a swamp keeps its level over its low bed: swamp water only where it stands higher
-        bool river = water.kind != WATER_NONE && (swampW < 0.5 || water.level > base + SWAMP_WATER_OFFSET);
         // outside any water the vertex sinks below the ground, so triangles that straddle a bank slope under it
         // instead of lifting a sheet of water over the land
-        float level = river ? water.level : swampW >= 0.5 ? base + SWAMP_WATER_OFFSET : base - 3.0;
+        float stands = swampW > 0.3 ? smoothstep(0.3, 0.7, swampW) * swampStandingAt(xz) : 0.0;
+        float still = swampLevel(base, stands);
+
+        // a river through a swamp keeps its level over its low bed: swamp water only where it stands higher
+        bool river = water.kind != WATER_NONE && (stands <= 0.0 || water.level > still);
+        float level = river ? water.level : still;
 
         // the pool of a waterfall reaches into the rock below the lip: its edge lies behind the falling water
         float u = max(abs(float(cell.x) / float(GRID_QUADS / 2) - 1.0), abs(float(cell.y) / float(GRID_QUADS / 2) - 1.0));
