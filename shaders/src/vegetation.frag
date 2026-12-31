@@ -233,24 +233,34 @@ void main() {
         vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(covering, 1.0), vec4(0.0), vec4(0.0));
         vec3 texturePos = chunkPos;
 
-        // a heap has the relief of the ground around it
-        float nearby = heap ? 1.0 - smoothstep(0.6 * RELIEF_DISTANCE, RELIEF_DISTANCE, distance) : mound ? 1.0 - smoothstep(2.5, 4.0, distance) : 1.0 - smoothstep(6.0, 10.0, distance);
+        // ripples and cracks go on in the ground around a heap, whose tiles are shuffled: the same ones, drawn by their shares instead
+        // of mixed. The sampling of the ground itself would cost every other plant time (measured), and nobody sees it in leaves or moss
+        if (heap && (below == MAT_SAND || below == MAT_RED_SAND || below == MAT_CRACKED)) {
+            vec2 tiles = materialTilesPerChunk(below);
+            Tiling tiling = stochasticTiling(chunkPos.xz * tiles / 64.0, scene.cameraChunk.xz * ivec2(tiles));
+            float lot = interleavedGradientNoise(gl_FragCoord.xy, floor(scene.cameraFrac.w * 60.0)) * dot(tiling.weights, vec3(1.0));
+            vec2 offset = tiling.offsets[lot < tiling.weights.x ? 0 : lot < tiling.weights.x + tiling.weights.y ? 1 : 2];
+            texturePos.xz += offset * 64.0 / tiles;
+        }
+        vec3 tilePos = texturePos;
+
+        // a mound has its shape already
+        float nearby = mound ? 1.0 - smoothstep(3.0, 5.0, distance) : 1.0 - smoothstep(6.0, 10.0, distance);
         if (nearby > 0.0) {
             float strength = heap ? smoothstep(0.45, 0.7, max(weights.x, weights.y)) : 0.7;
-            Relief relief = reliefOf(weights.y > weights.x ? layers.y : layers.x, chunkPos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz, strength * nearby, heap);
+            Relief relief = reliefOf(weights.y > weights.x ? layers.y : layers.x, tilePos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz, strength * nearby, false);
             float height;
-            if (relief.depth > 0.001) texturePos = reliefPoint(relief, chunkPos, n, -inRelPos / max(distance, 1e-3), height);
+            if (relief.depth > 0.001) texturePos = reliefPoint(relief, tilePos, n, -inRelPos / max(distance, 1e-3), height);
         }
         Surface srf = triplanarMaterials(texturePos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz,
-                                         layers, weights, tints, texDetail, heap);
+                                         layers, weights, tints, texDetail, false);
         albedo = srf.albedo;
         n = srf.normal;
         roughness = srf.roughness;
         cavity = srf.ao;
         float uneven = 1.0;
-        if (!inCave || dry) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, heap ? 0.22 * (1.0 - snowy) : basalt || mound ? 0.18 : 0.45, heap ? 0.0 : 1.0, distance, uneven);
+        if (!inCave || dry) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, heap ? mix(0.22, 0.11, snowy) : basalt || mound ? 0.18 : 0.45, heap ? 0.0 : 1.0, distance, uneven);
 #ifndef GRASS_PASS
-        if (snowy > 0.0) n = snowRelief(chunkPos, scene.cameraChunk.xyz, n, 0.11 * snowy, distance, uneven);
         if (heap) albedo *= mix(1.0, uneven, 0.5);
 #endif
         cavity *= uneven;
