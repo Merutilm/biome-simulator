@@ -101,10 +101,13 @@ SeenTuft unpackSeenTuft(uvec3 words) {
     return s;
 }
 
+/** Pieces on the ground: of GRASS_SPECIAL everything but the water weed. */
+bool tuftPiece(Tuft t) { return tuftVariant(t) == GRASS_SPECIAL && tuftTint(t) != KIND_WEED; }
+
 /** Share of the tufts left at a distance (m). */
-float tuftKeep(uint variant, float d) {
+float tuftKeep(Tuft t, float d) {
     // pieces: small, far fewer of them, none far away (grass.vert shrinks the last ones)
-    if (variant == GRASS_SPECIAL) return d < PIECES_RADIUS ? mix(1.0, 0.35, smoothstep(5.0, 12.0, d)) : 0.0;
+    if (tuftPiece(t)) return d < PIECES_RADIUS ? mix(1.0, 0.35, smoothstep(5.0, 12.0, d)) : 0.0;
     return d < GRASS_FULL_DENSITY ? 1.0 : pow(GRASS_FULL_DENSITY / d, 1.7);
 }
 

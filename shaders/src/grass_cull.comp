@@ -53,7 +53,7 @@ void main() {
     vec3 rel = vec3(slotChunks[slot].xyz - pc.cameraChunk.xyz) * CHUNK_SIZE0 - pc.cameraFrac.xyz + tuftLocal(t);
     float d = length(rel);
     if (d > pc.cameraFrac.w) return;
-    float keep = tuftKeep(tuftVariant(t), d);
+    float keep = tuftKeep(t, d);
     if (float(t.packed >> 24) / 255.0 >= keep) return;
     vec4 clip = pc.viewProj * vec4(rel + vec3(0.0, 0.4, 0.0), 1.0);
     float margin = 2.5; // m: tuft size incl. far widening

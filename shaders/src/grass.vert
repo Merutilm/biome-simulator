@@ -85,7 +85,7 @@ void main() {
 
     vec3 root = vec3(slotChunks[slot].xyz - scene.cameraChunk.xyz) * CHUNK_SIZE0 - scene.cameraFrac.xyz + tuftLocal(t);
     float d = length(root);
-    float keep = tuftKeep(variant, d);
+    float keep = tuftKeep(t, d);
     float widen = min(2.6, inversesqrt(max(keep, 0.02)));
     float height = float((t.packed >> 8) & 255u) / 255.0 * 2.0;
     height *= (1.0 + 0.25 * (1.0 - keep)) * (1.0 - smoothstep(GRASS_RADIUS - 30.0, GRASS_RADIUS, d));
@@ -119,7 +119,7 @@ void main() {
     // [water] weed: now, before
 
     // pieces lie on the ground, whose slope they follow: no wind; the last ones shrink
-    bool piece = variant == GRASS_SPECIAL && tuftTint(t) != KIND_WEED;
+    bool piece = tuftPiece(t);
     vec2 rise = tuftRise(t);
     if (piece) {
         height *= 1.0 - smoothstep(PIECES_RADIUS - 3.5, PIECES_RADIUS, d);
@@ -128,6 +128,7 @@ void main() {
         // 0.02: how far grass_generate.comp has sunk them along the normal
         local.y += dot(rise, local.xz) + 0.02 * length(vec3(rise, 1.0));
         outRestPos = root + local;
+        earlier = local;
         now = vec3(0.0);
         before = vec3(0.0);
     }
