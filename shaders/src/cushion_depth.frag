@@ -22,6 +22,6 @@ void main() {
     float away = length(inRelPos);
     if (away < 14.0) {
         float torn = 0.6 + 1.6 * gradientNoise(inAlbedo * 17.0, 229u) + 0.8 * gradientNoise(inAlbedo * 61.0, 230u);
-        if (inUv.x < 0.024 * torn * (1.0 - smoothstep(8.0, 14.0, away))) discard;
+        if (inUv.x < 0.009 * torn * (1.0 - smoothstep(8.0, 14.0, away))) discard;
     }
 }

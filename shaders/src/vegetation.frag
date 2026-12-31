@@ -423,7 +423,9 @@ void main() {
         // grains and small hollows near the eye
         roughness = 0.9;
         n = snowBumps(geomN, inAlbedo, inUv.x, distance, cavity);
-        leafTex.a = 0.4;
+
+        // too thick for much light from behind, which would be green
+        leafTex.a = 0.1;
     }
 
     // the last layer: snow. Not on what the ground lays against the foot of a plant, that has its own
