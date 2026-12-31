@@ -387,7 +387,7 @@ namespace merutilm::biome {
             dilateLeaves(c);
         }
 
-        /** Needles: a dense spray along the twig. */
+        /** Needles: a dense spray along the twig. needlePlace in plant_snow.glsl knows this twig and the lengths. */
         void bakeNeedles(Canvas &c) {
             clearLeaves(c);
             Rng rng{82u};
