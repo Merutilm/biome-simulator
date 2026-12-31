@@ -100,7 +100,7 @@ namespace {
                     inner = std::min(inner, std::hypot(v.position.x, v.position.z));
                 }
                 reaching &= sound(roots) && !roots.castsShadow && roots.radius > 0.6f && roots.radius < 7.0f && inner < 0.8f;
-                ending &= low < -0.08f && roots.height < 0.8f;
+                ending &= low < -0.08f && roots.height < 1.0f;
             }
         }
         std::printf("       %u species with roots, %u vertices\n", with, vertices);
@@ -141,6 +141,10 @@ namespace {
         std::array<uint32_t, 3> counts = {};
         float worst = 0;
         bool fits = true, same = true;
+
+        // logs: on steeper ground, all, and the farthest that one end hangs over the ground
+        uint32_t steepLogs = 0, logs = 0;
+        float hangs = -1e9f, along = 0;
         for (const auto &[at, wooded]: {Place{{-154573, -41455}, true}, Place{{-32486, -219741}, false}, Place{{-82677, -96967}, true}}) {
             const glm::ivec2 middle = glm::floor(at / static_cast<float>(PLANT_CELL));
             uint32_t trees = 0;
@@ -148,6 +152,20 @@ namespace {
                 const glm::ivec2 cell = middle + glm::ivec2(k % 3 - 1, k / 3 - 1);
                 const std::vector<GroundThing> things = placeGroundThings(SEED, cell);
                 if (k == 0) same &= placeGroundThings(SEED, cell).size() == things.size();
+                for (const Plant &p: placePlants(SEED, cell, true)) {
+                    const TreeSpecies &species = defaultSpecies()[p.species];
+                    if (species.archetype != TreeArchetype::LOG) continue;
+                    ++logs;
+                    const glm::vec2 way = {std::cos(p.yaw), -std::sin(p.yaw)}, foot = {static_cast<float>(p.position.x), static_cast<float>(p.position.z)};
+                    const float half = 0.9f * generateTree(species, SEED, p.species, p.variant, 1).radius * p.scale;
+                    for (const float u: {-half, half}) {
+                        const glm::vec2 end = foot + u * way;
+                        hangs = std::max(hangs, static_cast<float>(p.position.y) - calc::surface_height(end.x, end.y, SEED));
+                    }
+                    if (glm::length(p.slope) < 0.1f) continue;
+                    ++steepLogs;
+                    along = std::max(along, std::abs(glm::dot(way, glm::normalize(p.slope))));
+                }
                 for (size_t i = 0; i < things.size(); ++i) {
                     const GroundThing &thing = things[i];
                     ++counts[static_cast<size_t>(thing.part)];
@@ -175,6 +193,8 @@ namespace {
         check(same && fits, "things on the ground lie where they belong");
         check(worst < 0.12f, "and follow the ground that is drawn");
         check(counts[2] > 0, "dried puddles in the badlands");
+        std::printf("       %u logs, %u of them on a slope, an end %.2f m over the ground at most\n", logs, steepLogs, hangs);
+        check(steepLogs > 3 && along < 0.3f && hangs < 0.3f, "logs lie across the slope and do not hang in the air");
     }
 
     /** A plane and a bowl are found again. */

@@ -4,9 +4,11 @@
 
 #include "PlantPlacement.hpp"
 #include "GroundPlacement.hpp"
+#include "MeshBuilder.hpp"
 #include "RuinPlacement.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -65,6 +67,23 @@ namespace merutilm::biome {
                 if (pick < 0) break;
             }
             return weights[chosen] > 0 ? std::optional(chosen) : std::nullopt;
+        }
+
+        /** A fallen trunk comes to rest across the slope. False: its ends would hang in the air. */
+        bool liesDown(Plant &log, const uint32_t seed) {
+            constexpr float SCATTER = 0.52f, STEEP = 0.08f, HANGS = 0.2f;
+            if (glm::length(log.slope) > STEEP) {
+                // the trunk lies along (cos yaw, -sin yaw); its own yaw says how far it is off and where its foot is
+                const float turn = log.yaw / 6.2831853f, across = std::atan2(log.slope.x, log.slope.y);
+                log.yaw = across + SCATTER * (glm::fract(16.0f * turn) - 0.5f) + (turn < 0.5f ? 0.0f : 3.1415927f);
+            }
+            const TreeSpecies &species = defaultSpecies()[log.species];
+            mesh::Rng rng(mesh::seedOf(seed, log.species, log.variant));
+            const float half = 0.45f * rng.uniform(species.height.x, species.height.y) * log.scale;
+            const glm::vec2 way = {std::cos(log.yaw), -std::sin(log.yaw)}, at = {static_cast<float>(log.position.x), static_cast<float>(log.position.z)};
+            return std::ranges::all_of(std::array{-half, half}, [&](const float u) {
+                return calc::surface_height(at.x + u * way.x, at.y + u * way.y, seed) > static_cast<float>(log.position.y) - HANGS;
+            });
         }
 
         /** The plant at (x, z), if one grows there. h: random bits of the spot, maxDensity: of all biomes (1 / m^2), local: climate of the cell. */
@@ -141,6 +160,7 @@ namespace merutilm::biome {
             plant.temperature = air.x;
 
             plant.slope = glm::vec2(sx, sz) / 1.5f;
+            if (species.archetype == TreeArchetype::LOG && !liesDown(plant, seed)) return std::nullopt;
             plant.ground = 0.25f;
             if (!marine && !species.afloat) plant.soil = groundSoil(climate);
 
