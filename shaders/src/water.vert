@@ -37,10 +37,28 @@ float gridCoordinate(int i, float radius) {
     return sign(u) * (linear * abs(u) + (radius - linear) * pow(abs(u), 4.0));
 }
 
+/**
+ * Lower corner of the k-th quad, relative to the middle: ring after ring from the outside inwards. The surface is blended
+ * without writing depth, so what lies farther away has to come first; row after row the waves were cut into teeth. Rings
+ * and not rows from both sides: the waves of a storm move the rows by metres.
+ */
+ivec2 quadFromOutside(int k) {
+    int left = GRID_QUADS * GRID_QUADS - 1 - k;
+
+    // ring r holds 4 (2 r + 1) quads, the ones inside it 4 r^2. The root may be off by its last bit
+    int r = int(sqrt(float(left)) * 0.5);
+    if (4 * r * r > left) --r; else if (4 * (r + 1) * (r + 1) <= left) ++r;
+    int along = left - 4 * r * r, side = along / (2 * r + 1);
+    along = along % (2 * r + 1) - r;
+    if (side == 0) return ivec2(along - 1, -r - 1);
+    if (side == 1) return ivec2(r, along - 1);
+    if (side == 2) return ivec2(-along, r);
+    return ivec2(-r - 1, -along);
+}
+
 void main() {
     const ivec2 CORNERS[6] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
-    int quad = gl_VertexIndex / 6;
-    ivec2 cell = ivec2(quad % GRID_QUADS, quad / GRID_QUADS) + CORNERS[gl_VertexIndex % 6];
+    ivec2 cell = GRID_QUADS / 2 + quadFromOutside(gl_VertexIndex / 6) + CORNERS[gl_VertexIndex % 6];
     bool swamp = (gl_InstanceIndex & 1) == 1;
     outFalls = fallingHeader(gl_InstanceIndex >> 1);
     outLift = 0.0;
