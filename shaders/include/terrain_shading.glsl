@@ -417,7 +417,10 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (textured && underground < 1.0) { // rock is rugged, soil uneven, beaches almost smooth, snow wind-blown
         // smooth faces between broken ones
         float broken = rockW > 0.0 ? smoothstep(-0.35, 0.3, gradientNoise(p / vec3(28.0, 17.0, 28.0), 155u)) : 0.0;
-        float steepness = mix(mix(0.22, 0.10, siltW), mix(0.14, 0.50, broken), rockW) * (1.0 - underground);
+
+        // no deep dents on a steep hillside, away from the sun they would be black
+        float soft = 0.22 - 0.17 * smoothstep(0.08, 0.25, slope);
+        float steepness = mix(mix(soft, 0.10, siltW), mix(0.14, 0.50, broken), rockW) * (1.0 - underground);
         float snowy = snowCover * (1.0 - 0.5 * rockW);
         if (snowy < 1.0) {
             n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, steepness * (1.0 - snowy), rockW, relDistance, cavity);
