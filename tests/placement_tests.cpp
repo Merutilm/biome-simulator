@@ -1517,7 +1517,7 @@ namespace {
 
 // [life] #include "life_tests.hpp"
 
-// [sky] #include "sky_tests.hpp"
+#include "sky_tests.hpp"
 
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
@@ -1533,7 +1533,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   // [life]
 
-                                  // [sky]
+                                  testWind,
     };
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();

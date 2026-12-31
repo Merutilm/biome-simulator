@@ -3,23 +3,29 @@
 // Modified by Claude Opus 5.6 on 2026-12-28.
 //
 // Macro wind field shared by grass and trees: gust patches (~55 m, with 17 m detail) travel downwind at 7 m/s
-// over a slow 400 m swell, so waves of bending sweep visibly across meadows and canopies.
+// over a slow 400 m swell, so waves of bending sweep visibly across meadows and canopies. The strength: src/terrain/Wind.hpp, too.
 
 #ifndef WIND_GLSL
 #define WIND_GLSL
 
 const vec2 WIND_DIRECTION = vec2(0.8, 0.6);
 
-float windHash(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+/** 0 .. 1 for the corner (cell) of a lattice: integers, so that the gusts are the same at any distance from the origin. */
+float windHash(ivec2 cell) {
+    uint h = uint(cell.x) * 0x8da6b343u ^ uint(cell.y) * 0xcb1ab31fu;
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    h ^= h >> 16;
+    return float(h >> 8) / 16777216.0;
 }
 
 float windNoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
+    vec2 fl = floor(p), f = p - fl;
+    ivec2 i = ivec2(fl);
     vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(windHash(i), windHash(i + vec2(1, 0)), u.x), mix(windHash(i + vec2(0, 1)), windHash(i + vec2(1, 1)), u.x), u.y);
+    return mix(mix(windHash(i), windHash(i + ivec2(1, 0)), u.x), mix(windHash(i + ivec2(0, 1)), windHash(i + ivec2(1, 1)), u.x), u.y);
 }
 
 // gust strength ~0.2 (lull) .. ~1.3 (gust front)

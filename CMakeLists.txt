@@ -158,7 +158,7 @@ foreach(SHADER terrain_columns.comp biome_rules.comp
 
         # [grass]
 
-        # [sky]
+        wind_force.comp
 
         # [life]
 

@@ -576,7 +576,7 @@ namespace {
 
 // [grass] #include "grass_mirror.hpp"
 
-// [sky] #include "sky_mirror.hpp"
+#include "sky_mirror.hpp"
 
 // [life] #include "life_mirror.hpp"
 
@@ -617,7 +617,7 @@ int main(const int32_t argc, const char *const *argv) {
 
     // [grass] rules
 
-    // [sky] rules
+    compareWind(std::filesystem::path(argv[0]).parent_path().parent_path() / "shaders" / "out");
 
     // [life] rules
 
