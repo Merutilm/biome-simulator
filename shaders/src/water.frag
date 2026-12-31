@@ -176,6 +176,13 @@ void main() {
     float hot = river && column.water.kind != WATER_CRATER ? volcanicShare(column.zone) : 0.0;
     if (hot > 0.0) hot = smoothstep(0.35, 0.65, hot) * riversAndLakes(p.xz, surfaceLevel(p.xz)).y;
 
+    // the ground that is drawn lies up to metres beside its base height: without its noise the water ended far from the
+    // sand. Not where the water is deep in any case, and not far away
+    float ground = column.height, over = p.y - ground;
+    float exact = swamp ? 0.0 : (1.0 - smoothstep(5.0, 9.0, over)) * (1.0 - smoothstep(200.0, 300.0, length(inRelPos)));
+    if (exact > 0.0) ground += exact * groundNoise(vec3(p.x, p.y - inLift, p.z), column, worldSeed(scene));
+    float waterDepth = max(p.y - ground, 0.0);
+
     SkyLight sky = SKY_LIGHT;
     vec3 sunDir = sky.sunDir;
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) {
@@ -197,6 +204,9 @@ void main() {
             return;
         }
     }
+
+    // no water stands here
+    if (!swamp && waterDepth <= 0.0 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) discard;
 
     // fine ripples on top of the Gerstner swell, fading with distance (no filtering: avoids horizon sparkle)
     FlowPhase phase;
@@ -291,8 +301,7 @@ void main() {
     float unresolved = smoothstep(40.0, 250.0, length(inRelPos)) * (swamp ? 0.12 : river ? 0.45 : 1.0);
     float sharpness = mix(900.0, 90.0, unresolved);
     float glint = pow(max(dot(n, h), 0.0), sharpness) * 0.066 * (sharpness + 8.0);
-    // shallows: water depth over the (base) terrain -> sediment turbidity, clearer water, shore foam
-    float waterDepth = max(p.y - column.height, 0.0); // the bed of rivers and lakes is carved into the height
+    // shallows: water depth over the terrain -> sediment turbidity, clearer water, shore foam
     float shallow = 1.0 - smoothstep(0.0, 7.0, waterDepth);
     vec3 sediment = (swamp ? vec3(0.035, 0.032, 0.018) : river ? vec3(0.06, 0.07, 0.05) : vec3(0.075, 0.085, 0.060)) * skyLevel(sky);
     float stir = 0.6 + 0.4 * gradientNoise(vec3(p.xz * 0.05, t * 0.05), 79u);

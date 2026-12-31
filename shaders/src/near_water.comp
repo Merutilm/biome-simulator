@@ -44,7 +44,7 @@ int windowNumber(ivec2 texel, float texelsPerMetre) {
 
 /** m, the ground as the mesh has it near a level of the water (terrainDensity = 0). */
 float groundNear(vec2 xz, SurfaceSample s, float level) {
-    return s.height + terrainNoise(vec3(xz.x, level, xz.y), s.mountain, s.water.weight + s.lava, swampWeight(s.height, swampShare(s.zone)), calmShare(s.zone), worldSeed(scene)) / 0.12;
+    return s.height + groundNoise(vec3(xz.x, level, xz.y), s, worldSeed(scene));
 }
 
 /** x: 1 on dry ground, y: 0 .. 1 how swift the water runs. */
