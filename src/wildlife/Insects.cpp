@@ -67,10 +67,16 @@ namespace merutilm::biome {
                 if (column.swamp > 0.5f) level = std::max(level, calc::swamp_level(column.height, calc::swamp_standing_at(xz, column.height, seed)));
                 const float share = flowerShare(sample.primary, xz, seed);
                 if (level > ground + 0.12f) {
-                    patch.waters.push_back({{at.x, level, at.y}, {}});
+                    // in shallow water stand the reeds: over them, not between them
+                    constexpr float OPEN = 0.5f, REEDS = 1.0f;
+                    patch.waters.push_back({{at.x, level + (level > ground + OPEN ? 0.0f : REEDS), at.y}, {}});
                 } else if (share > 0.0f && !lake && water.heat <= 0.0f) {
-                    const glm::vec2 slope = glm::vec2(calc::surface_height(xz.x + 1.5f, xz.y, seed) - ground, calc::surface_height(xz.x, xz.y + 1.5f, seed) - ground) / 1.5f;
-                    if (glm::length(slope) < 0.6f) patch.blooms.push_back({{at.x, ground, at.y}, slope});
+                    // on a plane, or they would fly into the next hump
+                    constexpr float SPAN = 1.5f, BUMP = 0.15f;
+                    const glm::vec2 high = {calc::surface_height(xz.x + SPAN, xz.y, seed), calc::surface_height(xz.x, xz.y + SPAN, seed)};
+                    const glm::vec2 low = {calc::surface_height(xz.x - SPAN, xz.y, seed), calc::surface_height(xz.x, xz.y - SPAN, seed)};
+                    const glm::vec2 slope = 0.5f * (high - low) / SPAN, bump = glm::abs(0.5f * (high + low) - ground);
+                    if (glm::length(slope) < 0.6f && std::max(bump.x, bump.y) < BUMP) patch.blooms.push_back({{at.x, ground, at.y}, slope});
                     patch.share = std::max(patch.share, share);
                     patch.tall = std::max(patch.tall, bloomHeight(sample.primary));
                 }
@@ -109,7 +115,7 @@ namespace merutilm::biome {
         // a bee stays with the flowers of one place
         const uint32_t chosen = calc::hash_lattice({bee ? 0 : k, 31, 7}, dice), own = calc::hash_lattice({k, 37, 5}, dice);
         const Station &station = stations[chosen % stations.size()];
-        const double reach = bee ? 2.0 : dragonfly ? 2.5 : 1.8, angle = TWO_PI * part(own, 0), away = reach * std::sqrt(part(own, 1));
+        const double reach = bee ? 2.0 : dragonfly ? 1.6 : 1.8, angle = TWO_PI * part(own, 0), away = reach * std::sqrt(part(own, 1));
         const glm::dvec2 aside = {away * std::sin(angle), away * std::cos(angle)};
         const double above = dragonfly ? 0.55 + 1.2 * part(own, 2) * part(own, 2) : patch.tall * (0.80 + 0.35 * part(own, 2)) + (bee ? 0.05 : 0.02);
         return station.at + glm::dvec3(aside.x, glm::dot(aside, glm::dvec2(station.slope)) + above, aside.y);
@@ -221,7 +227,8 @@ namespace merutilm::biome {
             // they give way to whoever comes near
             const glm::dvec3 apart = one.at - camera;
             const double distance = std::max(glm::length(apart), 0.05);
-            one.at += apart / distance * 1.1 * std::exp(-distance * distance / 0.8);
+            const glm::dvec3 way = apart / distance;
+            one.at += glm::dvec3(way.x, std::max(way.y, 0.0), way.z) * 1.1 * std::exp(-distance * distance / 0.8);
             one.scale *= 1.0f - glm::smoothstep(reach - 4.0f, reach, static_cast<float>(distance));
             if (one.scale > 0.002f && animals.size() - first < MAX_INSECTS) animals.push_back(one);
         };
