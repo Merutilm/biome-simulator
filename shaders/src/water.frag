@@ -369,15 +369,22 @@ void main() {
         float flakes = lace + (length(inRelPos) < 60.0 ? 0.35 * gradientNoise(vec3(bent * 5.0, t * 0.3), 114u) : 0.0);
         foam = max(foam, mix(smoothstep(0.0, 0.45, white - 0.5 + 0.65 * flakes), 0.75 * white, smoothstep(120.0, 400.0, length(inRelPos))));
 
-        // near the eye the foam of streams and around stones and legs is made of bubbles with the water between them
-        if (away < 14.0 && (splashed > 0.02 || inland && foam > 0.02)) {
+        // near the eye the foam is made of bubbles with the water between them
+        if (away < 14.0 && (splashed > 0.02 || foam > 0.02)) {
             float bubbles = 0.0;
             [[dont_unroll]] for (int i = 0; i < (flowing ? 2 : 1); ++i) {
                 vec2 drift = flowing ? phase.drift[i] : vec2(0.0);
                 bubbles += (flowing ? phase.share[i] : 1.0) * foamBubbles(inRelPos.xz + scene.cameraFrac.xz + 0.9 * broad - drift, t);
             }
             foam *= mix(1.0, smoothstep(-0.45, 0.25, bubbles + 0.5 * foam - 0.35), 1.0 - smoothstep(6.0, 14.0, away));
-            foam = max(foam, 0.7 * smoothstep(0.0, 0.55, splashed - 0.62 + 0.9 * bubbles));
+
+            // what a leg stirs is hardly wider than one bubble: finer ones, as long as they are larger than a pixel
+            float flecks = 0.9 * bubbles, close = 1.0 - smoothstep(4.0, 6.0, away);
+            if (splashed > 0.02 && close > 0.0) {
+                float fine = chunkNoise(vec3(inRelPos.x + scene.cameraFrac.x, t * 0.025, inRelPos.z + scene.cameraFrac.z), ivec3(scene.cameraChunk.x, 0, scene.cameraChunk.z), ivec3(2560), 223u);
+                flecks = mix(flecks, 0.45 * bubbles + 0.9 * fine, close);
+            }
+            foam = max(foam, 0.7 * smoothstep(0.0, 0.55, splashed - 0.62 + flecks));
         }
         color = mix(color, vec3(0.85, 0.88, 0.9) * foamLight, foam * 0.9);
         alpha = mix(alpha, 1.0, foam);

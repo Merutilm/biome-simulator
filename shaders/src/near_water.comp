@@ -68,7 +68,13 @@ float stoneWaves(vec2 q, float radius, vec2 flow, bool sea, float dice, float t,
     if (around > 8.0 * radius + 0.5) return 0.0;
 
     // still water laps at it
-    float height = 0.0035 * sin(11.0 * beside - 2.3 * t + dice) * exp(-max(beside, 0.0) / 0.35) * (1.0 - smoothstep(0.2, 0.6, u));
+    // in torn arcs beside it, not in rings, and not over a stone that the waves cover
+    float height = 0.0;
+    if (u < 0.6 && beside > -0.3 * radius && beside < 1.6) {
+        float torn = gradientNoise(vec3(q * 1.6 + dice, t * 0.35), 221u);
+        height = 0.0035 * (sea ? 0.6 : 1.0) * smoothstep(-0.35, 0.25, torn) * sin(11.0 * beside - 2.3 * t + dice + 5.0 * torn) *
+                 exp(-max(beside, 0.0) / 0.35) * (1.0 - smoothstep(0.2, 0.6, u)) * smoothstep(-0.3 * radius, 0.0, beside);
+    }
     if (sea) {
         float phase = shorePhase(q + vec2(dice), 0.3, t);
         white = max(white, 0.95 * exp(-3.0 * phase) * exp(-square(max(beside, 0.0) / 0.22)) * smoothstep(-0.3 * radius, 0.0, beside));
@@ -160,7 +166,7 @@ void ripples(ivec2 slot) {
     int felt = seen > 0.0 ? stones : 0;
 
     // stones: three heights for the slope
-    float white = smoothstep(0.028, 0.05, abs(state.r)) * 0.8;
+    float white = smoothstep(0.028, 0.05, abs(state.r)) * 0.65;
     [[dont_unroll]] for (int i = 0; i < felt; ++i) {
         vec4 at = sources[first + MAX_TOUCHES + 2 * i], form = sources[first + MAX_TOUCHES + 2 * i + 1];
         vec2 q = place - at.xy;
@@ -169,7 +175,7 @@ void ripples(ivec2 slot) {
         float unused = 0.0, foam = 0.0;
         float height = stoneWaves(q, at.z, form.xy, at.w > 0.5, form.z, t, foam);
         white = max(white, foam * form.w * form.w);
-        float beside = stoneWaves(q + vec2(E, 0.0), at.z, form.xy, false, form.z, t, unused), before = stoneWaves(q + vec2(0.0, E), at.z, form.xy, false, form.z, t, unused);
+        float beside = stoneWaves(q + vec2(E, 0.0), at.z, form.xy, at.w > 0.5, form.z, t, unused), before = stoneWaves(q + vec2(0.0, E), at.z, form.xy, at.w > 0.5, form.z, t, unused);
         slope += mix(0.4, 1.0, form.w) * vec2(beside - height, before - height) / E;
     }
     imageStore(waterTraces, ivec3(slot, 1 - from), state);
