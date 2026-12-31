@@ -338,10 +338,10 @@ void main() {
     }
 
 #ifdef GRASS_PASS
-    // pieces on the ground: dull, stones and shells a little speckled
+    // pieces on the ground: dull, stones and shells a little speckled, leaves blotched
     if (flower == FLOWER_NONE && ((inKind >> 12) & 15u) != 0u) {
         roughness = leaf ? 0.75 : 0.85;
-        if ((inKind & 4u) != 0u && near > 0.5) albedo *= 1.0 + 0.45 * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(12800), 226u);
+        if ((leaf || (inKind & 4u) != 0u) && near > 0.5) albedo *= 1.0 + (leaf ? 0.8 : 0.45) * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(leaf ? 6400 : 12800), 226u);
     }
 #else
     if (inMaterial == MATERIAL_BARK && inUv.x < 1.4 && !inCave) {

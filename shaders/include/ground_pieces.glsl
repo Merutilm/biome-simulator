@@ -32,6 +32,7 @@ const uint OUTLINE_GINKGO = 4u;
 const uint OUTLINE_NEEDLES = 5u;
 const uint OUTLINE_PETAL = 6u;
 const uint OUTLINE_LANCE = 7u;
+const uint OUTLINE_OLIVE = 8u;
 const uint OUTLINE_SOLID = 14u;
 
 /**
@@ -55,10 +56,19 @@ bool leafCovers(uint outline, vec2 uv, float pixel) {
             float a = atan(x, max(q.y, 1e-3));
             return length(q) < 1.18 + 0.05 * fine * sin(26.0 * a) - 0.5 * fine * (1.0 - smoothstep(0.0, 0.10, a)) && a < 0.76 && q.y > 0.25;
         }
-        case OUTLINE_NEEDLES: return abs(fract(5.5 * t - 2.6 * x + (uv.x < 0.0 ? 0.5 : 0.0)) - 0.5) < mix(0.5, 0.15, fine) && x < 0.95 * (1.0 - abs(t));
+        case OUTLINE_NEEDLES: {
+            // every needle has its own length, place and thickness, some are lost; dice: for each of them, 0 .. 1
+            float s = 7.5 * t - 3.2 * x + (uv.x < 0.0 ? 0.5 : 0.0), needle = floor(s) + (uv.x < 0.0 ? 40.0 : 0.0);
+            vec3 dice = fract(sin(needle * vec3(12.99, 78.23, 37.72)) * vec3(437.58, 226.14, 143.31));
+            float reach = 0.95 * (1.0 - abs(t)) * mix(1.0, dice.x < 0.14 ? 0.0 : mix(0.40, 1.0, dice.x), fine);
+            return abs(s - floor(s) - 0.5 - 0.40 * fine * (dice.y - 0.5)) < mix(0.5, mix(0.09, 0.17, dice.z), fine) && x < reach;
+        }
         case OUTLINE_PETAL: return x * x + t * t < 0.40 && !(t > 0.35 && x < 0.6 * (t - 0.35));
+        case OUTLINE_OLIVE: return x < 0.24 * round * (1.0 - 0.15 * t);
         case OUTLINE_LANCE: return x < 0.85 * round * (1.0 - 0.45 * t);
-        default: return x < 0.60 * round * (1.0 - 0.25 * t);
+
+        // pointed: a round tip would reach beyond the diamond, whose straight edges would be seen
+        default: return x < 0.52 * round * round * (1.0 - 0.20 * t);
     }
 }
 
@@ -157,7 +167,7 @@ vec3 fallenLeafColor(uint biome, float lot) {
     switch (biome) {
         case BIOME_AUTUMN: return lot < 0.45 ? mix(vec3(0.33, 0.055, 0.025), vec3(0.40, 0.13, 0.03), lot * 2.2) : mix(vec3(0.42, 0.21, 0.04), vec3(0.20, 0.10, 0.05), (lot - 0.45) * 1.8);
         case BIOME_GINKGO: return mix(vec3(0.52, 0.38, 0.05), vec3(0.42, 0.29, 0.06), lot);
-        case BIOME_BIRCH: return mix(vec3(0.42, 0.29, 0.07), vec3(0.22, 0.13, 0.06), lot);
+        case BIOME_BIRCH: return mix(vec3(0.28, 0.225, 0.09), vec3(0.15, 0.115, 0.065), lot);
         case BIOME_CHERRY: return mix(vec3(0.24, 0.12, 0.06), vec3(0.18, 0.12, 0.06), lot);
         case BIOME_BAMBOO: return mix(vec3(0.40, 0.33, 0.17), vec3(0.27, 0.21, 0.11), lot);
         case BIOME_CONIFEROUS:
@@ -198,7 +208,7 @@ vec3 looseStoneColor(uint biome, float lot) {
 /** OUTLINE_* of the leaves of a kind of piece. mesh: number of its mesh */
 uint pieceOutline(uint kind, uint biome, uint mesh) {
     switch (kind) {
-        case PIECE_BROWN_LEAVES: return biome == BIOME_TEMPERATE && mesh < 2u ? OUTLINE_OAK : biome == BIOME_MEDITERRANEAN ? OUTLINE_LANCE : OUTLINE_OVATE;
+        case PIECE_BROWN_LEAVES: return biome == BIOME_TEMPERATE && mesh < 2u ? OUTLINE_OAK : biome == BIOME_MEDITERRANEAN ? OUTLINE_OLIVE : OUTLINE_OVATE;
         case PIECE_AUTUMN_LEAVES: return biome == BIOME_AUTUMN && mesh < 3u ? OUTLINE_MAPLE : OUTLINE_OVATE;
         case PIECE_GINKGO_LEAVES: return OUTLINE_GINKGO;
         case PIECE_NEEDLES: return OUTLINE_NEEDLES;
