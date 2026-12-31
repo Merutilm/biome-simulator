@@ -1,0 +1,37 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2026-12-31.
+//
+// The snow on trees and stones in many climates, for the comparison with the C++ mirror (tests/sky_mirror.hpp).
+
+#include "density.glsl"
+#include "climate.glsl"
+
+layout (local_size_x = 64) in;
+
+struct Climate {
+    // x, y: the two biomes, z: share of the second, w: deg C
+    vec4 biomes;
+
+    // x: height of the ground (m), y: heat of lava
+    vec4 ground;
+};
+
+layout (std430, set = 0, binding = 0) readonly buffer Inputs { Climate inputs[]; };
+layout (std430, set = 0, binding = 1) writeonly buffer Outputs { float outputs[]; };
+layout (push_constant) uniform Push { uint count; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    Climate at = inputs[i];
+    BiomeSample there;
+    there.primary = uint(at.biomes.x);
+    there.secondary = uint(at.biomes.y);
+    there.blend = at.biomes.z;
+    there.temperature = at.biomes.w;
+    there.humidity = 0.5;
+    outputs[i] = snowLoad(there, at.ground.x, at.ground.y);
+}

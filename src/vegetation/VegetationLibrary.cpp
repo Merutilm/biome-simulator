@@ -170,7 +170,8 @@ namespace merutilm::biome {
 
                            // [ground] slope, ground, soil
 
-                           // [sky] snow, frozen
+                           .snow = p.snow,
+                           .frozen = p.frozen,
 
                           });
         }
@@ -575,6 +576,7 @@ namespace merutilm::biome {
 
             gpu.lean = sway.lean;
             gpu.twist = sway.twist;
+            gpu.snow = in.snow | (in.frozen ? 128u : 0u);
 
             visible.push_back({distance, index, gpu});
 

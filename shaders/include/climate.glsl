@@ -262,6 +262,13 @@ float groundShare(BiomeSample s, uint biome) {
     return s.primary == BIOME_ALPINE ? 1.0 : s.blend;
 }
 
+/** Snow that lies on the trees and the stones of a place, 0 .. 1: climate::snow_load. height: of the ground, heat: SurfaceSample.heat */
+float snowLoad(BiomeSample there, float height, float heat) {
+    float load = max(1.0 - smoothstep(-11.0, -6.0, there.temperature), 0.92 * groundShare(there, BIOME_SNOWY_TAIGA));
+    return load * (1.0 - 0.9 * groundShare(there, BIOME_VOLCANIC)) * (1.0 - 0.7 * groundShare(there, BIOME_POLAR_DESERT)) *
+           (1.0 - 0.6 * smoothstep(4000.0, 6000.0, height)) * (1.0 - smoothstep(0.10, 0.45, heat));
+}
+
 /** Share of the ground with the red beds. */
 float badlandsWeight(BiomeSample s) { return max(groundShare(s, BIOME_BADLANDS), groundShare(s, BIOME_CANYON)); }
 

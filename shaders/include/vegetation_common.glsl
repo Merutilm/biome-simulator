@@ -88,6 +88,10 @@ const vec3 BLOSSOM_REFLECTANCE = vec3(0.72);
 /** Whether leaves are blossom or under snow (leafBlue), 0 .. 1; albedo: sqrt-stored. */
 float blossomShare(vec3 albedo) { return smoothstep(0.75, 1.0, albedo.b / max(albedo.g, 0.02)); }
 
+// snow on plants and stones: like the one on the ground; a crown full of it shows this share of it from afar, the rest is needles
+const vec3 SNOW_ALBEDO = vec3(0.88, 0.90, 0.94);
+const float SNOW_CROWN_SHARE = 0.55;
+
 mat3 yawRotation(float yaw) {
     float c = cos(yaw), s = sin(yaw);
     return mat3(vec3(c, 0, -s), vec3(0, 1, 0), vec3(s, 0, c)); // x' = c x + s z, z' = -s x + c z

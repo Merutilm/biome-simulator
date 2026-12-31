@@ -126,7 +126,9 @@ namespace merutilm::biome {
 
             // [ground] slope, ground, soil
 
-            // [sky] snow, frozen
+            // Plant::snow, Plant::frozen
+            uint8_t snow = 0;
+            bool frozen = false;
 
         };
 

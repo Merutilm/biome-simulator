@@ -22,7 +22,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight; // canopy occlusion term (m above the root)
 layout (location = 5) out vec2 outUv;      // leaf cards: card uv (u across, v base -> tip)
-layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, from 9 on MAT_* of the bark or the rock
+layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, from 9 on MAT_* of the bark or the rock, 23-28 load of snow, 29 frozen
 layout (location = 7) out vec3 outRestPos; // where the TLAS has this point: as the tree leans as a whole, without the bending of the branches
 
 layout (location = 8) out vec2 outFlow; // MF_FLOW
@@ -119,7 +119,7 @@ void main() {
 
     // [trees] outKind bits 15-22
 
-    // [sky] outKind bits 23-29
+    outKind |= (inst.snow >> 1 & 63u) << 23 | (inst.snow >> 7 & 1u) << 29;
 
     // [ground] outKind bit 30, the soil
 

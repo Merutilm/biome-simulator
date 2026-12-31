@@ -12,6 +12,7 @@
 #include <span>
 #include <vector>
 #include "HeadlessCompute.hpp"
+#include "terrain/Climate.hpp"
 #include "terrain/Wind.hpp"
 
 namespace {
@@ -41,6 +42,32 @@ namespace {
             differences[far ? "wind far out" : "wind"].add(calc::wind_force({at.x, at.y}, at.z, at.w), result[i], place, {at.x, at.z, at.y}, far ? 0.05f : 2e-3f);
         }
         for (const char *name: {"wind", "wind far out"}) differences[name].finishPlace();
+    }
+
+    /** climate.glsl and Climate.hpp: the snow on the trees near the camera and on the impostors behind them. */
+    void compareSnowLoad(const std::filesystem::path &shaders) {
+        constexpr uint32_t COUNT = 1 << 15;
+        constexpr std::array<uint32_t, 2> BINDINGS = {0, 1};
+        HeadlessCompute gpu;
+        const HeadlessCompute::Pipeline pass = gpu.createPipeline(shaders / "snow_load.comp.spv", BINDINGS, sizeof(uint32_t));
+        const HeadlessCompute::Buffer climates = gpu.createBuffer(2 * sizeof(glm::vec4) * COUNT), loads = gpu.createBuffer(sizeof(float) * COUNT);
+        std::mt19937 random(12);
+        const auto between = [&random](const float low, const float high) { return std::uniform_real_distribution(low, high)(random); };
+        std::vector<glm::vec4> inputs(2 * COUNT);
+        for (uint32_t i = 0; i < COUNT; ++i) {
+            constexpr float BIOMES = static_cast<float>(Biome::COUNT) - 0.01f;
+            inputs[2 * i] = {std::floor(between(0.0f, BIOMES)), std::floor(between(0.0f, BIOMES)), between(0.0f, 0.5f), between(-16.0f, 6.0f)};
+            inputs[2 * i + 1] = {between(0.0f, 8000.0f), i % 2 == 0 ? 0.0f : between(0.0f, 0.6f), 0.0f, 0.0f};
+        }
+        std::memcpy(climates.mapped, inputs.data(), climates.size);
+        gpu.run(pass, BINDINGS, std::array{climates, loads}, &COUNT, sizeof(COUNT), {COUNT / 64, 1, 1});
+        const auto *result = static_cast<const float *>(loads.mapped);
+        for (uint32_t i = 0; i < COUNT; ++i) {
+            const glm::vec4 &at = inputs[2 * i], &ground = inputs[2 * i + 1];
+            const BiomeSample there = {static_cast<Biome>(at.x), static_cast<Biome>(at.y), at.z, at.w, 0.5f};
+            differences["load of snow"].add(climate::snow_load(there, ground.x, ground.y), result[i], {.name = "snow"}, {at.w, ground.x, ground.y}, 1e-4f);
+        }
+        differences["load of snow"].finishPlace();
     }
 
     /** night_events.glsl: as many shooting stars as planned, high enough to be seen, and none cut off by the next one. */

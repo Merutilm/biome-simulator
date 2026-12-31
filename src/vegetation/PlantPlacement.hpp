@@ -24,7 +24,11 @@ namespace merutilm::biome {
 
         // [ground] slope, ground, soil
 
-        // [sky] snow, frozen
+        // 0 .. 127, climate::snow_load
+        uint8_t snow = 0;
+
+        // the rain falls as snow there
+        bool frozen = false;
 
     };
 

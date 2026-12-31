@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdint>
 #include <set>
+#include "terrain/Climate.hpp"
 #include "terrain/Wind.hpp"
+#include "vegetation/PlantPlacement.hpp"
 
 namespace {
     void testWind() {
@@ -54,5 +56,30 @@ namespace {
         check(moved > 0.02f && moved < 0.12f, "one sees them move within a second");
         const calc::TreeSway bush = calc::tree_sway({5.0f, 5.0f}, 1.5f, 1.0f, 3.0f, 1.0f, 5.0f), far = calc::tree_sway({5.0f, 5.0f}, 20.0f, 1.0f, 3.0f, 1.0f, 95.0f);
         check(bush.twist == 0.0f && far.twist == 0.0f && far.lean == glm::vec2(0.0f), "bushes and what is far away stand still");
+    }
+
+    void testSnowLoad() {
+        const auto load = [](const Biome biome, const float temperature, const float height = 300.0f, const float heat = 0.0f) {
+            return climate::snow_load({biome, biome, 0.0f, temperature, 0.5f}, height, heat);
+        };
+        check(load(Biome::SNOWY_TAIGA, -2.0f) > 0.9f && load(Biome::TUNDRA, -12.0f) > 0.99f, "trees of the taiga and of cold heights are white");
+        check(load(Biome::TUNDRA, -5.0f) == 0.0f && load(Biome::CONIFEROUS, 3.0f) == 0.0f && load(Biome::RAINFOREST, 26.0f) == 0.0f, "none where the ground has none");
+        check(load(Biome::VOLCANIC, -12.0f) < 0.11f && load(Biome::SNOWY_TAIGA, -8.0f, 300.0f, 0.5f) == 0.0f, "nor on warm ground and beside lava");
+        check(load(Biome::POLAR_DESERT, -15.0f) < 0.35f && load(Biome::EXTREME, -20.0f, 7000.0f) < 0.45f, "little where the wind takes it");
+
+        // a cell of a snowy taiga: every tree has its share, caves and warm places have none
+        const auto spot = findBiomeSpot(1337, {0.0f, 0.0f}, Biome::SNOWY_TAIGA, 1.7f);
+        check(spot.has_value(), "there is a snowy taiga");
+        if (!spot) return;
+        uint32_t snowy = 0, all = 0;
+        const glm::ivec2 cell = glm::floor(glm::dvec2(spot->eye.x, spot->eye.z) / PLANT_CELL);
+        for (int32_t k = 0; k < 9; ++k) {
+            for (const Plant &plant: placePlants(1337, cell + glm::ivec2(k % 3 - 1, k / 3 - 1), false)) {
+                ++all;
+                snowy += plant.snow > 100 && plant.frozen ? 1 : 0;
+            }
+        }
+        std::printf("       %u of %u trees white\n", snowy, all);
+        check(all > 20 && snowy * 10 > all * 9, "the trees of the taiga carry snow");
     }
 } // namespace

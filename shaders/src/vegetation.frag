@@ -20,6 +20,8 @@ layout (set = 0, binding = 2) uniform accelerationStructureEXT tlas;
 #include "terrain_shading.glsl"
 #include "vegetation_common.glsl"
 #include "flowers.glsl"
+#include "wind.glsl"
+#include "plant_snow.glsl"
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec3 inNormal;
@@ -254,7 +256,35 @@ void main() {
 
     // [water] stones at the waterline
 
-    // [sky] snow
+    // the last layer: snow. Not on what the ground lays against the foot of a plant, that has its own
+    if (!grass && !inCave && (inKind & 1u << 30) == 0u) {
+        float load = float(inKind >> 23 & 63u) / 63.0;
+
+        // where the ground stays green, a dusting while it falls
+        if (load < 0.3 && (inKind & 1u << 29) != 0u) load = max(load, 0.3 * rainAt(pw.xz).x);
+        if (load > 0.0) {
+            float snow;
+            if (leaf) {
+                vec3 face = normalize(cross(dFdx(inRelPos), dFdy(inRelPos)));
+                if (dot(face, inRelPos) > 0.0) face = -face;
+
+                // most along the twig in the middle of the card, the tips of the needles stick out of it
+                float needles = card < 3u ? leafTex.g / max(materialMean(MAT_LEAF_BROAD + int(card)).g, 0.02) - 1.0 : 0.0;
+                float torn = 0.30 - 0.75 * abs(2.0 * inUv.x - 1.0) + 0.45 * needles + 0.7 * gradientNoise(pw * 0.9, 204u);
+                snow = snowOnLeaves(load, face, torn, distance);
+            } else {
+                snow = snowOnSolid(load, chunkPos, scene.cameraChunk.xyz, geomN, rock, distance);
+            }
+            snow *= min(load / 0.5, 1.0);
+            albedo = mix(albedo, SNOW_ALBEDO, snow);
+            roughness = mix(roughness, 0.9, snow);
+            cavity = mix(cavity, 1.0, snow);
+            n = normalize(mix(n, geomN, (leaf ? 0.4 : 0.8) * snow));
+
+            // less light comes through
+            leafTex.a *= 1.0 - 0.7 * snow;
+        }
+    }
 
     vec3 light = inMaterial == MATERIAL_GLOW ? MUSHROOM_GLOW : vec3(0.0);
     if (inMaterial == MATERIAL_FLESH && flower == FLOWER_NONE) {

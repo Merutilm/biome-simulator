@@ -161,7 +161,9 @@ void main() {
     outInfo = uvec3(form, hs, uint(clump + 0.5));
     vec3 leaves = sqrt(tree.color.rgb);
     leaves.b = leafBlue(leaves);
-    outCrown = vec4(leaves * leaves * mix(LEAF_REFLECTANCE, BLOSSOM_REFLECTANCE, blossomShare(leaves)), tree.size.w);
+    vec3 crown = leaves * leaves * mix(LEAF_REFLECTANCE, BLOSSOM_REFLECTANCE, blossomShare(leaves));
+    float load = snowLoad(bs, ground, column.heat);
+    outCrown = vec4(mix(crown, SNOW_ALBEDO, SNOW_CROWN_SHARE * load), tree.size.w);
     outRight = right;
     outToCam = toCam;
     gl_Position = scene.viewProj * vec4(rel, 1.0);

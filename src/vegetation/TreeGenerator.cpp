@@ -1872,7 +1872,7 @@ namespace merutilm::biome {
                 v.back().barkColor = bark;
                 return v.back();
             };
-            variant("가문비나무", "눈 덮인 가문비", {0.60f, 0.60f, 0.60f}, {0.25f, 0.18f, 0.13f});
+            variant("가문비나무", "눈 덮인 가문비", {0.09f, 0.17f, 0.10f}, {0.25f, 0.18f, 0.13f});
             variant("단풍나무", "은행나무", {0.66f, 0.52f, 0.05f}, {0.36f, 0.31f, 0.25f}).crownRadius = 0.32f;
             TreeSpecies &redwood = variant("가문비나무", "세쿼이아", {0.09f, 0.20f, 0.08f}, {0.36f, 0.19f, 0.12f});
             redwood.height = {42, 62};

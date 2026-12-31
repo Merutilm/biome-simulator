@@ -138,7 +138,11 @@ namespace merutilm::biome {
 
             // [ground] slope, ground, soil
 
-            // [sky] snow, frozen
+            // what stands in the sea or floats there stays wet
+            if (!marine && !species.afloat) {
+                plant.snow = static_cast<uint8_t>(127.0f * climate::snow_load(climate, y, column.water.heat) + 0.5f);
+                plant.frozen = climate.temperature < climate::SNOWFALL;
+            }
 
             return plant;
         }

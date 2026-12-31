@@ -55,9 +55,19 @@ namespace merutilm::biome {
             std::vector<Plant> &out;
             uint32_t random;
 
+            // Plant::snow, Plant::frozen of all its stones
+            uint8_t snow = 0;
+            bool frozen = false;
+
         public:
             SiteBuilder(const RuinSite &site, const uint32_t seed, std::vector<Plant> &out) :
-                site(site), seed(seed), out(out), random(site.hash) {}
+                site(site), seed(seed), out(out), random(site.hash) {
+                const glm::vec2 xz = site.centre;
+                const calc::TerrainColumn column = calc::terrain_column(xz, seed);
+                const BiomeSample there = climate::sample(climate::climate_column(xz, seed), column.height, 1.0f, column.water);
+                snow = static_cast<uint8_t>(127.0f * climate::snow_load(there, column.height, column.water.heat) + 0.5f);
+                frozen = there.temperature < climate::SNOWFALL;
+            }
 
             /** 0 .. 1 */
             float next() {
@@ -74,7 +84,9 @@ namespace merutilm::biome {
                                .yaw = site.yaw + yaw,
                                .tint = tint,
                                .species = static_cast<uint16_t>(species),
-                               .variant = static_cast<uint8_t>(std::min(next() * 4.0f, 3.0f))});
+                               .variant = static_cast<uint8_t>(std::min(next() * 4.0f, 3.0f)),
+                               .snow = snow,
+                               .frozen = frozen});
             }
 
             /** A stone that reaches up to the common height, its foot in the ground. */

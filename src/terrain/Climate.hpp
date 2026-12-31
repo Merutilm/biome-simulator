@@ -185,6 +185,24 @@ namespace merutilm::biome {
         inline Biome drawn_biome(const BiomeSample &s, const float random) { return random < s.blend ? s.secondary : s.primary; }
 
         /**
+         * Snow that lies on the trees and the stones of a place, 0 .. 1, as much as on the ground around them. height: of the
+         * ground, heat: InlandWater::heat. The same as snowLoad in climate.glsl.
+         */
+        inline float snow_load(const BiomeSample &there, const float height, const float heat) {
+            const auto share = [&there](const Biome biome) {
+                if (there.primary == biome) return 1.0f - there.blend;
+                if (there.secondary != biome) return 0.0f;
+                return there.primary == Biome::ALPINE ? 1.0f : there.blend;
+            };
+            const float load = std::max(1.0f - glm::smoothstep(-11.0f, -6.0f, there.temperature), 0.92f * share(Biome::SNOWY_TAIGA));
+            return load * (1.0f - 0.9f * share(Biome::VOLCANIC)) * (1.0f - 0.7f * share(Biome::POLAR_DESERT)) *
+                   (1.0f - 0.6f * glm::smoothstep(4000.0f, 6000.0f, height)) * (1.0f - glm::smoothstep(0.10f, 0.45f, heat));
+        }
+
+        // deg C, below it rain falls as snow (particles.vert)
+        inline constexpr float SNOWFALL = 0.5f;
+
+        /**
          * Temperature and humidity that decide which species grow at a place: mostly those typical of its biome (one of the two
          * of s), so that a whole zone has its trees. Coasts, cliffs: the real climate.
          */
