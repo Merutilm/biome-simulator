@@ -190,8 +190,11 @@ float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
 
-/** What a puddle mirrors along dir: the sky, or the dark side of the plants and slopes around it in the haze of their distance. */
-vec3 mirroredWorld(vec3 relPos, vec3 n, vec3 dir) {
+/**
+ * What a puddle mirrors along dir: the sky, or the dark side of the plants and slopes around it in the haze of their distance.
+ * open: 0 .. 1, how much of the light of the sky reaches that place, under dense crowns little.
+ */
+vec3 mirroredWorld(vec3 relPos, vec3 n, vec3 dir, float open) {
     vec3 origin = relPos + scene.cameraFrac.xyz + n * (0.03 + length(relPos) * 2e-4);
     rayQueryEXT query;
     rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, dir, 6000.0);
@@ -200,7 +203,7 @@ vec3 mirroredWorld(vec3 relPos, vec3 n, vec3 dir) {
     if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return skyColorNoDiscAt(dir, SKY_LIGHT, 0.0);
     const vec3 SHADE = vec3(0.036, 0.055, 0.025);
     float t = rayQueryGetIntersectionTEXT(query, true);
-    return sceneFog(SHADE * (KEY_COLOR * 0.05 + SKY_AMBIENT), dir * t, scene);
+    return sceneFog(SHADE * open * (KEY_COLOR * 0.05 + SKY_AMBIENT), dir * t, scene);
 }
 
 // Lit colour of a terrain point before fog. relPos: camera-relative position, n: unit normal.
@@ -628,7 +631,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         vec3 r = reflect(-v, poolNormal);
         r = normalize(vec3(r.x, abs(r.y) + 0.02, r.z));
         float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(poolNormal, v), 0.0), 5.0);
-        color = mix(color, mirroredWorld(inRelPos, geomN, r), fresnel * pool);
+        const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+        float shaded = min(dot(surfaceAmbient, LUMA) / max(dot(SKY_AMBIENT, LUMA), 1e-5), 1.0);
+        color = mix(color, mirroredWorld(inRelPos, geomN, r, shaded), fresnel * pool);
     }
 
     if (depth < 12.0) {
