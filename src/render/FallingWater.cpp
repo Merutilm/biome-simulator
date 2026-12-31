@@ -36,7 +36,7 @@ namespace merutilm::biome {
         return *current;
     }
 
-    void FallingWater::update(const uint32_t seed, const glm::vec2 camera, const float sea) {
+    void FallingWater::update(const uint32_t seed, const glm::vec2 camera, const float sea, const std::span<const Place> snow) {
         constexpr float STEP = 60.0f;
         if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) found = pending.get();
         if (!pending.valid() && (!searched || searchedSeed != seed || glm::distance(camera, searchedAt) >= STEP)) {
@@ -50,6 +50,8 @@ namespace merutilm::biome {
         auto *target = static_cast<Place *>(static_cast<void *>(buffer.mappedMemory)) + STRIDE * list;
         target[0] = header;
         std::ranges::copy(found.places, target + 1);
+        snowFalls = std::min(static_cast<uint32_t>(snow.size()), MAX_SNOW);
+        std::ranges::copy(snow.first(snowFalls), target + 1 + MAX_PLACES);
     }
 
     FallingWater::Found FallingWater::search(const uint32_t seed, const glm::vec2 camera) {

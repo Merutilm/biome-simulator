@@ -4,12 +4,16 @@
 
 #pragma once
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <set>
+#include "app/SnowFalls.hpp"
 #include "terrain/Climate.hpp"
 #include "terrain/Wind.hpp"
 #include "vegetation/PlantPlacement.hpp"
+#include "vegetation/TreeGenerator.hpp"
 
 namespace {
     void testWind() {
@@ -81,5 +85,86 @@ namespace {
         }
         std::printf("       %u of %u trees white\n", snowy, all);
         check(all > 20 && snowy * 10 > all * 9, "the trees of the taiga carry snow");
+    }
+
+    void testSnowMesh() {
+        constexpr uint32_t SEED = 1337;
+        const auto &all = defaultSpecies();
+        uint64_t vertices = 0;
+        for (const char *name: {"눈 덮인 가문비", "가문비나무", "눈잣나무", "소나무", "자작나무", "바위", "큰 바위", "쓰러진 통나무", "선돌"}) {
+            const auto species = std::ranges::find(all, name, &TreeSpecies::name);
+            const auto index = static_cast<uint32_t>(species - all.begin());
+            bool deterministic = true, inside = true, groups = true;
+            uint32_t most = 0, least = 1u << 30, boughs = 0;
+            for (uint32_t variant = 0; variant < 4; ++variant) {
+                const VegetationMesh host = generateTree(*species, SEED, index, variant), snow = generateSnow(*species, SEED, index, variant);
+                const VegetationMesh again = generateSnow(*species, SEED, index, variant);
+                deterministic = deterministic && again.vertices.size() == snow.vertices.size() &&
+                                std::memcmp(again.vertices.data(), snow.vertices.data(), sizeof(VegetationVertex) * snow.vertices.size()) == 0;
+                glm::vec3 low(1e9f), high(-1e9f);
+                for (const VegetationVertex &v: host.vertices) {
+                    low = glm::min(low, v.position);
+                    high = glm::max(high, v.position);
+                }
+                for (const VegetationVertex &v: snow.vertices) {
+                    inside = inside && glm::all(glm::greaterThan(v.position, low - 0.2f)) && glm::all(glm::lessThan(v.position, high + 0.2f));
+                    const uint32_t bough = v.packed >> 16 & 31u;
+                    groups = groups && (bough == 31u || bough < snow.boughs.size());
+                }
+                for (const glm::vec4 &bough: snow.boughs) inside = inside && glm::all(glm::greaterThan(glm::vec3(bough), low - 0.2f)) && glm::all(glm::lessThan(glm::vec3(bough), high + 0.2f));
+                most = std::max(most, snow.triangles());
+                least = std::min(least, snow.triangles());
+                boughs = std::max(boughs, static_cast<uint32_t>(snow.boughs.size()));
+                vertices += snow.vertices.size();
+                check(!snow.castsShadow, "no BLAS for snow");
+            }
+            std::printf("       %s: %u .. %u triangles, %u boughs\n", name, least, most, boughs);
+            check(deterministic && inside && groups && least > 0 && most <= 2400, "cushions lie on their host, the same every time");
+            check(species->archetype != TreeArchetype::CONIFER || species->height.y < 10.0f || boughs == 16, "the boughs of a conifer can shed them");
+        }
+        std::printf("       %.0f k vertices\n", static_cast<double>(vertices) * 1e-3);
+        check(vertices < 100000, "they fit into the pool");
+        const auto palm = std::ranges::find(all, "야자수", &TreeSpecies::name);
+        check(generateSnow(*palm, SEED, static_cast<uint32_t>(palm - all.begin()), 0).triangles() == 0, "none on palms");
+    }
+
+    void testSnowFalls() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float STEP = 0.05f, HOUR = 3600.0f;
+        std::vector<glm::vec4> boughs;
+        for (uint32_t b = 0; b < 16; ++b) boughs.emplace_back(2.0f * std::cos(static_cast<float>(b)), 3.0f + 0.2f * static_cast<float>(b), 2.0f * std::sin(static_cast<float>(b)), 0.2f);
+        std::vector<SnowHost> hosts;
+        for (uint32_t i = 0; i < 24; ++i) {
+            const float angle = static_cast<float>(i) * 0.7f, away = 6.0f + static_cast<float>(i);
+            const glm::vec2 xz = away * glm::vec2(std::cos(angle), std::sin(angle));
+            hosts.push_back({.position = {xz.x, calc::surface_height(xz.x, xz.y, SEED), xz.y}, .yaw = angle, .scale = 1.0f, .boughs = boughs});
+        }
+        const glm::dvec3 camera = {0.0, calc::surface_height(0.0f, 0.0f, SEED) + 1.7, 0.0};
+        for (const float gale: {0.0f, 1.0f}) {
+            SnowFalls falls;
+            size_t most = 0, remembered = 0;
+            uint32_t started = 0;
+            bool near = true, whole = true;
+            for (float time = 0.0f; time < HOUR; time += STEP) {
+                falls.update(STEP, time, gale, SEED, camera, hosts);
+                for (const SnowFalls::Fall &fall: falls.getFalls()) {
+                    started += fall.age < 0.5f * STEP ? 1u : 0u;
+                    near = near && glm::distance(fall.from, camera) < SnowFalls::REACH && fall.from.y > fall.ground;
+                }
+                most = std::max(most, falls.getFalls().size());
+                size_t bare = 0;
+                for (const auto &[host, bits]: falls.getBareBoughs()) {
+                    bare += static_cast<size_t>(std::popcount(bits));
+                    whole = whole && bits < 1u << 16;
+                }
+                remembered = std::max(remembered, bare);
+            }
+            std::printf("       %s: %u in an hour, at most %zu at once, %zu bare\n", gale > 0.0f ? "gale" : "calm", started, most, remembered);
+            check(gale > 0.0f ? started > 600 && started < 2500 : started >= 50 && started <= 130, "now and then in calm air, one after the other in a gale");
+            check(most <= (gale > 0.0f ? SnowFalls::MOST : SnowFalls::MOST_CALM) && remembered <= SnowFalls::REMEMBERED && near && whole, "never too many");
+        }
+        SnowFalls none;
+        for (uint32_t i = 0; i < 10000; ++i) none.update(1.0f, static_cast<float>(i), 1.0f, SEED, camera, {});
+        check(none.getFalls().empty() && none.getBareBoughs().empty(), "none without trees");
     }
 } // namespace

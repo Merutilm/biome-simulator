@@ -421,7 +421,16 @@ namespace merutilm::biome {
                 sceneGraph->setGrassCommandOffset(static_cast<VkDeviceSize>(frameIndex) * GrassSystem::COMMAND_STRIDE);
             }
         }
-        fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea);
+        std::vector<FallingWater::Place> snow;
+        if (vegetation != nullptr) {
+            snowFalls.update(post.dt, scene.cameraFrac.w, calc::gale_share(stormOf(scene)), seedOf(scene), cameraPosition, vegetation->getSnowHosts());
+            vegetation->setBareBoughs(snowFalls.getBareBoughs());
+            for (const SnowFalls::Fall &fall: snowFalls.getFalls()) {
+                snow.push_back({.lip = glm::vec4(glm::vec3(fall.from - cameraPosition), fall.size),
+                                .direction = {fall.drift, fall.ground - static_cast<float>(fall.from.y), 2.0f + fall.age}});
+            }
+        }
+        fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea, snow);
         volcanicSmoke->update(seedOf(scene), {cameraPosition.x, cameraPosition.z});
         surfaceCache->cmdUpdate(cbh, frameIndex, scene, *surfaceFill, *cloudShadow);
         timestamps->cmdWrite(cbh, frameIndex, TS_PRE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);

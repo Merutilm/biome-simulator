@@ -136,7 +136,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
 
         # [life]
 
-        # [sky]
+        ${CMAKE_SOURCE_DIR}/src/app/SnowFalls.cpp
 
         )
 target_include_directories(BiomeSimTests PRIVATE

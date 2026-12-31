@@ -708,11 +708,12 @@ namespace merutilm::biome {
 
     void GPCFallingWater::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
         const FallingWater &places = FallingWater::get();
-        if (places.getFalls() + places.getSurf() == 0) return;
+        if (places.getFalls() + places.getSurf() + places.getSnowFalls() == 0) return;
         pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
         cmdPushAll(cbh);
         if (places.getFalls() > 0) vkCmdDraw(cbh, SHEET_VERTICES + PUFF_VERTICES, places.getFalls(), 0, places.getFirst());
         if (places.getSurf() > 0) vkCmdDraw(cbh, PUFF_VERTICES, places.getSurf(), SHEET_VERTICES, places.getFirst() + places.getFalls());
+        if (places.getSnowFalls() > 0) vkCmdDraw(cbh, SNOW_VERTICES, places.getSnowFalls(), SHEET_VERTICES, places.getFirst() + FallingWater::MAX_PLACES);
     }
 
     void GPCAnimals::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {

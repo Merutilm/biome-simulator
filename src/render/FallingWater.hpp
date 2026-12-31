@@ -5,6 +5,7 @@
 #pragma once
 #include <future>
 #include <glm/glm.hpp>
+#include <span>
 #include <vector>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/BufferContext.hpp>
@@ -23,15 +24,20 @@ namespace merutilm::biome {
         static constexpr uint32_t MAX_PLACES = 48;
         static constexpr uint32_t MAX_FALLS = 16;
 
+        // SnowFalls::MOST
+        static constexpr uint32_t MAX_SNOW = 16;
+
         // the frames in flight still read the lists before the newest one
         static constexpr uint32_t LISTS = 4;
 
         /** FallingPlace in falling_water.glsl. */
         struct Place {
             // x, upper water level, z of the middle of the lip; w: half the width (m)
+            // snow: the bough, relative to the camera, and half its width
             glm::vec4 lip;
 
             // xy: horizontal, into the rock; z: lower water level; w: 1 surf, 0 waterfall, -1 .. 0 waterfall, frozen by that share
+            // snow: xy: drift (m/s), z: ground below the bough (m, negative), w: 2 + its age (s)
             glm::vec4 direction;
         };
 
@@ -42,11 +48,12 @@ namespace merutilm::biome {
             uint32_t falls = 0;
         };
 
-        /** One list: the first element is the header. */
-        static constexpr uint32_t STRIDE = MAX_PLACES + 1;
+        /** One list: the first element is the header, the snow from the boughs follows behind the places with water. */
+        static constexpr uint32_t STRIDE = 1 + MAX_PLACES + MAX_SNOW;
         vkh::Core &core;
         vkh::BufferContext buffer{};
         uint32_t list = 0;
+        uint32_t snowFalls = 0;
         Found found = {};
 
         // up to 20 ms near cliffs: not on the thread of the frames
@@ -76,11 +83,14 @@ namespace merutilm::biome {
 
         [[nodiscard]] uint32_t getSurf() const { return static_cast<uint32_t>(found.places.size()) - found.falls; }
 
+        /** Snow falling from boughs: from getFirst() + MAX_PLACES on. */
+        [[nodiscard]] uint32_t getSnowFalls() const { return snowFalls; }
+
         /** The newest list, for the shaders that get it with their instance. */
         [[nodiscard]] uint32_t getList() const { return list; }
 
-        /** Writes the list of this frame, before its draws are recorded. sea: WeatherCycle::getSea */
-        void update(uint32_t seed, glm::vec2 camera, float sea);
+        /** Writes the list of this frame, before its draws are recorded. sea: WeatherCycle::getSea, snow: what falls from the boughs */
+        void update(uint32_t seed, glm::vec2 camera, float sea, std::span<const Place> snow);
 
         static FallingWater &get();
 

@@ -27,6 +27,12 @@ void main() {
     if (inKind > 0.5) {
         float r2 = dot(inCorner, inCorner);
         if (r2 > 1.0) discard;
+        if (inKind > 2.5) {
+            // a ragged lump
+            float torn = gradientNoise(vec3(inCorner * 1.9 + inSheet.xy, 1.5), 111u);
+            outColor = vec4(inLight * (1.0 + 0.25 * inCorner.y), inSheet.w * smoothstep(0.05, 0.25, 0.75 - r2 + 0.7 * torn));
+            return;
+        }
         if (inKind > 1.5) {
             // single drops: spots of a noise, denser in the middle
             vec2 at = inCorner * 6.5 + inSheet.xy;

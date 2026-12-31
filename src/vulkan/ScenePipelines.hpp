@@ -695,6 +695,7 @@ namespace merutilm::biome {
         // falling_water.vert: the sheet as a grid, behind it the puffs
         static constexpr uint32_t SHEET_VERTICES = 48 * 28 * 6;
         static constexpr uint32_t PUFF_VERTICES = 480 * 6;
+        static constexpr uint32_t SNOW_VERTICES = 64 * 6;
 
         explicit GPCFallingWater(vkh::Engine &engine, vkh::WindowContext &wc) :
             GPCSceneBase(engine, wc, "falling_water.vert", "falling_water.frag") {}

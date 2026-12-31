@@ -9,14 +9,18 @@
 struct FallingPlace {
     vec4 lip;       // x, upper water level, z of the middle of the lip; w: half the width (m)
     vec4 direction; // xy: horizontal, into the rock; z: lower water level; w: 1 surf, 0 waterfall, -1 .. 0 waterfall, frozen by that share
+                    // from 2 on snow from a bough (lip: relative to the camera): xy: drift (m/s), z: ground below it (m, negative), w: 2 + age (s)
 };
 
 const int MAX_FALLING_PLACES = 48;
 
+// FallingWater::STRIDE: a header, the places with water, the snow from the boughs
+const int FALLING_STRIDE = 1 + MAX_FALLING_PLACES + 16;
+
 layout (std430, set = 0, binding = FALLING_BINDING) readonly buffer FallingPlaces { FallingPlace fallingPlaces[]; };
 
 /** Index of the header of a list, lip.x: number of falls, lip.y: of surf, lip.z: state of the sea (0 .. 1); the falls follow, then the surf. */
-int fallingHeader(int list) { return list * (MAX_FALLING_PLACES + 1); }
+int fallingHeader(int list) { return list * FALLING_STRIDE; }
 
 /** How much of a waterfall is ice, 0 .. 1. */
 float frozenShare(FallingPlace fall) { return clamp(-fall.direction.w, 0.0, 1.0); }

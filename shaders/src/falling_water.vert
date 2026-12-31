@@ -23,7 +23,7 @@ layout (set = 0, binding = 1) uniform accelerationStructureEXT tlas;
 layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec4 outSheet;       // sheet: x: across (m), y: s since the lip, z: 0 lip .. 1 foot, w: how solid; puffs: xy: random, z: water level, w: alpha
 layout (location = 2) out vec3 outLight;
-layout (location = 3) flat out float outKind;  // 0 sheet, 1 mist, 2 drops
+layout (location = 3) flat out float outKind;  // 0 sheet, 1 mist, 2 drops, 3 clumps of snow
 
 // sheet: x: how much water passes, y: m above the lip
 layout (location = 4) out vec2 outCorner;
@@ -71,9 +71,70 @@ vec3 waterLight(vec3 rel) {
     return KEY_COLOR * 0.45 * lit + ambient;
 }
 
+/**
+ * Snow that a bough has let go: clumps that fall straight, the powder that they leave behind and that drifts away, and what they
+ * throw up on the ground.
+ */
+void snowPuff(int id, FallingPlace place, vec2 corner) {
+    const int CLUMPS = 14;
+    const int POWDER = 50;
+    float age = place.direction.w - 2.0, below = -place.direction.z;
+    uint h = uint(id) * 0x9E3779B9u ^ floatBitsToUint(place.direction.x) ^ floatBitsToUint(place.direction.z);
+    float a = hash1(h), b = hash1(h ^ 0x68E31DA4u), c = hash1(h ^ 0xB5297A4Du), e = hash1(h ^ 0x1B56C4E9u);
+    vec2 around = (0.4 + 1.8 * sqrt(e)) * place.lip.w * vec2(cos(6.2832 * a), sin(6.2832 * a));
+    vec3 offset;
+    float radius, alpha;
+    bool clump = id < CLUMPS;
+    if (clump) {
+        // one after the other
+        float since = age - 0.35 * b * b;
+        if (since < 0.0) return;
+        offset = vec3(around.x, -4.4 * since * since, around.y);
+        if (offset.y < -below) return;
+        radius = 0.05 + 0.11 * c * c;
+        alpha = 0.95;
+    } else if (id < POWDER) {
+        // torn off the clumps on their way: the air stops it at once
+        float way = below * b, since = age - sqrt(way / 4.4) - 0.2 * c;
+        if (since < 0.0) return;
+        float life = since / (2.2 + 3.0 * c);
+        if (life > 1.0) return;
+        offset = vec3(around.x, -way, around.y) * vec3(1.0 + 1.6 * since, 1.0, 1.0 + 1.6 * since);
+        offset.y -= (0.35 + 0.5 * a) * since;
+        offset.xz += place.direction.xy * since * smoothstep(0.0, 1.2, since);
+        if (offset.y < -below) return;
+        radius = 0.20 + 0.75 * sqrt(life);
+        alpha = 0.60 * (1.0 - life) * (1.0 - life) * smoothstep(0.0, 0.1, since);
+    } else {
+        // from the ground
+        float since = age - sqrt(below / 4.4) - 0.1 * b, life = since / (0.9 + 0.8 * c);
+        if (life < 0.0 || life > 1.0) return;
+        float out1 = 1.1 * (1.0 - exp(-3.0 * since));
+        offset = vec3(around.x, -below, around.y) + vec3(cos(6.2832 * a), 0.0, sin(6.2832 * a)) * out1;
+        offset.y += 0.05 + (0.5 + 0.5 * c) * out1 - 0.3 * since * since;
+        offset.xz += place.direction.xy * 0.5 * since;
+        radius = 0.18 + 0.45 * sqrt(life);
+        alpha = 0.55 * (1.0 - life);
+    }
+    vec3 rel = place.lip.xyz + offset;
+    alpha *= smoothstep(0.5, 2.0, length(rel));
+    if (alpha <= 0.002) return;
+    vec3 right = normalize(vec3(scene.viewProj[0][0], scene.viewProj[1][0], scene.viewProj[2][0]));
+    vec3 up = normalize(vec3(scene.viewProj[0][1], scene.viewProj[1][1], scene.viewProj[2][1]));
+    outLight = sceneFog(waterLight(rel) * vec3(0.82, 0.89, 1.0), rel, scene);
+    rel += (right * corner.x + up * corner.y) * radius;
+    outRelPos = rel;
+    outKind = clump ? 3.0 : 1.0;
+    outCorner = corner;
+
+    // no water below that would end it
+    outSheet = vec4(a * 40.0, b * 40.0, rel.y - 10.0, alpha);
+    gl_Position = scene.viewProj * vec4(rel, 1.0);
+}
+
 void puff(int id, FallingPlace place, vec2 corner) {
     float t = scene.cameraFrac.w;
-    float sea = seaState(gl_InstanceIndex / (MAX_FALLING_PLACES + 1));
+    float sea = seaState(gl_InstanceIndex / FALLING_STRIDE);
     uint h = uint(id) * 0x9E3779B9u ^ floatBitsToUint(place.lip.x);
     vec2 into = place.direction.xy, side = vec2(-into.y, into.x);
     float a = hash1(h), b = hash1(h ^ 0x68E31DA4u), c = hash1(h ^ 0xB5297A4Du), e = hash1(h ^ 0x1B56C4E9u);
@@ -161,7 +222,8 @@ void main() {
     vec2 corner = CORNERS[gl_VertexIndex % 6];
     int quad = gl_VertexIndex / 6;
     if (quad >= ACROSS * DOWN) {
-        puff(quad - ACROSS * DOWN, place, corner * 2.0 - 1.0);
+        if (place.direction.w >= 2.0) snowPuff(quad - ACROSS * DOWN, place, corner * 2.0 - 1.0);
+        else puff(quad - ACROSS * DOWN, place, corner * 2.0 - 1.0);
         return;
     }
     if (place.direction.w > 0.5) return;

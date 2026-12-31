@@ -6,6 +6,7 @@
 #pragma once
 #include <vulkan-helper/engine/internal/RendererImGui.hpp>
 #include <vulkan-helper/engine/sync/TimestampQueryPool.hpp>
+#include "SnowFalls.hpp"
 #include "../terrain/ChunkStreamer.hpp"
 #include "../vegetation/VegetationLibrary.hpp"
 #include "../vegetation/GrassSystem.hpp"
@@ -124,6 +125,7 @@ namespace merutilm::biome {
         std::unique_ptr<GiVolume> giVolume = nullptr;
         std::unique_ptr<SurfaceCache> surfaceCache = nullptr;
         std::unique_ptr<FallingWater> fallingWater = nullptr;
+        SnowFalls snowFalls = {};
         std::unique_ptr<VolcanicSmoke> volcanicSmoke = nullptr;
         std::unique_ptr<Footprints> footprints = nullptr;
         std::unique_ptr<AnimalBuffer> animalBuffer = nullptr;
