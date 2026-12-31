@@ -23,46 +23,70 @@ namespace merutilm::biome {
          */
         void buildStub(MeshBuilder &mb, Rng &rng, const uint32_t variant, const uint32_t lod) {
             const bool thin = variant < 2;
-            const uint32_t sides = lod == 0 ? 7 : lod == 1 ? 4 : 3, rings = lod == 0 ? 5 : lod == 1 ? 3 : 2;
+            const uint32_t sides = lod == 0 ? 10 : lod == 1 ? 5 : 3, rings = lod == 0 ? 4 : lod == 1 ? 2 : 1;
             const float length = thin ? rng.uniform(9.0f, 17.0f) : rng.uniform(2.0f, 4.4f);
             const float rise = thin ? rng.uniform(-0.25f, 0.15f) : rng.uniform(0.15f, 0.7f), turn = rng.uniform(-0.25f, 0.25f);
-            constexpr float SKIRT = 2.2f;
+            const float phase = rng.uniform(0, 2 * PI);
             const auto axis = [&](const float u) {
                 const float z = u * length;
                 return glm::vec3(turn * z * (0.4f + 0.6f * u), rise * z * (thin ? 0.5f + 0.5f * u : 1.0f), z);
             };
+
+            // the foot lies in the wood, from there the collar rises out of the bark, flat at first and lit like the bark around it
+            struct Collar {
+                float z, radius, flat;
+            };
+            static constexpr std::array<Collar, 4> FULL = {{{-2.2f, 1.75f, 3.0f}, {-0.12f, 1.70f, 3.0f}, {0.10f, 1.32f, 1.6f}, {0.45f, 1.08f, 0.5f}}};
+            static constexpr std::array<Collar, 2> COARSE = {{{-2.2f, 1.35f, 1.5f}, {0.0f, 1.35f, 1.5f}}};
+            const std::span<const Collar> collar = lod == 0 ? std::span<const Collar>(FULL) : std::span<const Collar>(COARSE);
+            const auto grown = [phase](const float a) { return 1.0f + 0.09f * std::sin(2.0f * a + phase) + 0.06f * std::sin(3.0f * a + 2.0f * phase); };
+            const auto connect = [&](const uint32_t low, const uint32_t high) {
+                for (uint32_t j = 0; j < sides; ++j) {
+                    const uint32_t next = (j + 1) % sides;
+                    mb.triangle(low + j, low + next, high + next);
+                    mb.triangle(low + j, high + next, high + j);
+                }
+            };
             uint32_t previous = 0;
-            for (uint32_t r = 0; r <= rings; ++r) {
-                // the first ring lies in the wood, the second is the collar on the bark
-                const float u = r == 0 ? 0.0f : static_cast<float>(r - 1) / static_cast<float>(rings - 1);
-                const glm::vec3 centre = r == 0 ? glm::vec3(0, 0, -SKIRT) : axis(u);
-                const float radius = r <= 1 ? 1.35f : (1.0f - (thin ? 0.55f : 0.35f) * u) * rng.uniform(0.92f, 1.08f);
+            const auto count = static_cast<uint32_t>(collar.size());
+            for (uint32_t r = 0; r < count + rings; ++r) {
+                const bool foot = r < count, last = r + 1 == count + rings;
+                const float from = collar.back().z / length, u = foot ? 0.0f : glm::mix(from, 1.0f, static_cast<float>(r + 1 - count) / static_cast<float>(rings));
+                const glm::vec3 centre = foot ? glm::vec3(0, rise * std::max(collar[r].z, 0.0f), collar[r].z) : axis(u);
+                const float radius = foot ? collar[r].radius : (1.0f - (thin ? 0.55f : 0.35f) * u) * rng.uniform(0.92f, 1.08f);
                 const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
                 for (uint32_t j = 0; j < sides; ++j) {
                     const float a = 2.0f * PI * static_cast<float>(j) / static_cast<float>(sides);
                     const glm::vec3 n = {std::cos(a), std::sin(a), 0};
 
                     // the end is torn, not cut
-                    const float torn = r == rings ? rng.uniform(-0.25f, thin ? 1.6f : 0.55f) : 0.0f;
-                    mb.vertex(centre + radius * n + glm::vec3(0, 0.3f * torn, torn), n, glm::vec3(thin ? 0.62f : 0.72f) * rng.uniform(0.9f, 1.1f), VegetationMaterial::BARK);
+                    const float torn = last ? rng.uniform(-0.45f, thin ? 1.6f : 0.75f) : 0.0f;
+                    const float tone = (thin ? 0.62f : foot ? 0.85f : 0.72f) * rng.uniform(0.9f, 1.1f);
+                    mb.vertex(centre + radius * grown(a) * n + glm::vec3(0, 0.3f * torn, torn), n + glm::vec3(0, 0, foot ? collar[r].flat : 0.0f), glm::vec3(tone), VegetationMaterial::BARK);
                 }
-                for (uint32_t j = 0; r > 0 && j < sides; ++j) {
-                    const uint32_t next = (j + 1) % sides;
-                    mb.triangle(previous + j, previous + next, first + next);
-                    mb.triangle(previous + j, first + next, first + j);
-                }
+                if (r > 0) connect(previous, first);
                 previous = first;
             }
 
-            // weathered wood inside
-            const auto rim = static_cast<uint32_t>(mb.mesh.vertices.size());
+            // weathered wood inside: a dark rim, brown rings and a heart that has rotted out
             const glm::vec3 end = axis(1.0f), way = glm::normalize(end - axis(0.9f));
-            const uint32_t heart = mb.vertex(end - 0.25f * way, way, glm::vec3(0.55f), VegetationMaterial::BARK);
-            for (uint32_t j = 0; j < sides; ++j) {
-                const VegetationVertex v = mb.mesh.vertices[previous + j];
-                mb.vertex(v.position, way, glm::vec3(0.95f, 0.92f, 0.88f), VegetationMaterial::BARK);
-                mb.triangle(heart, rim + 1 + j, rim + 1 + (j + 1) % sides);
+            const auto ring = [&](const float share, const float depth, const glm::vec3 color) {
+                const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
+                for (uint32_t j = 0; j < sides; ++j) {
+                    const glm::vec3 rim = mb.mesh.vertices[previous + j].position;
+                    const float rough = share < 1.0f ? rng.uniform(-0.18f, 0.18f) : 0.0f;
+                    mb.vertex(glm::mix(end, rim, share) - way * (depth + rough), way + 0.4f * glm::normalize(end - rim), color * rng.uniform(0.85f, 1.15f), VegetationMaterial::BARK);
+                }
+                return first;
+            };
+            uint32_t inner = ring(1.0f, 0.0f, {0.52f, 0.49f, 0.46f});
+            if (lod == 0) {
+                const uint32_t sapwood = ring(0.66f, 0.12f, {0.74f, 0.66f, 0.56f});
+                connect(inner, sapwood);
+                inner = sapwood;
             }
+            const uint32_t heart = mb.vertex(end - 0.5f * way, way, glm::vec3(0.26f, 0.23f, 0.21f), VegetationMaterial::BARK);
+            for (uint32_t j = 0; j < sides; ++j) mb.triangle(heart, inner + j, inner + (j + 1) % sides);
         }
 
         /** The scar of a branch the tree has lost, about 1 in radius: bark has grown around it as a lip, the wood in the middle has rotted. */
@@ -118,21 +142,25 @@ namespace merutilm::biome {
                 float reach, height;
                 glm::vec3 color;
             };
-            static constexpr std::array<Zone, 5> ZONES = {{{0.0f, 0.46f, {0.088f, 0.078f, 0.070f}}, {0.45f, 0.38f, {0.125f, 0.108f, 0.092f}}, {0.70f, 0.27f, {0.092f, 0.078f, 0.066f}},
-                                                           {0.90f, 0.13f, {0.175f, 0.140f, 0.105f}}, {1.0f, 0.0f, {0.34f, 0.31f, 0.265f}}}};
-            const std::array<uint32_t, 5> used = lod == 0 ? std::array<uint32_t, 5>{0, 1, 2, 3, 4} : std::array<uint32_t, 5>{0, 2, 4, 4, 4};
-            const uint32_t count = lod == 0 ? 5 : lod == 1 ? 3 : 2;
+            static constexpr std::array<Zone, 8> ZONES = {{{0.0f, 0.46f, {0.050f, 0.044f, 0.040f}}, {0.38f, 0.43f, {0.090f, 0.078f, 0.066f}}, {0.52f, 0.36f, {0.042f, 0.034f, 0.028f}},
+                                                           {0.64f, 0.34f, {0.125f, 0.100f, 0.078f}}, {0.76f, 0.24f, {0.052f, 0.037f, 0.027f}}, {0.86f, 0.20f, {0.165f, 0.100f, 0.055f}},
+                                                           {0.95f, 0.10f, {0.210f, 0.140f, 0.080f}}, {1.0f, 0.02f, {0.400f, 0.360f, 0.300f}}}};
+            constexpr uint32_t LAST = 7;
+
+            // how far the rim goes down: the ends are blunt
+            constexpr float RIM = 0.13f;
+            const uint32_t count = lod == 0 ? LAST + 1 : lod == 1 ? 3 : 2;
             const float deep = size * rng.uniform(0.75f, 1.05f), light = rng.uniform(0.8f, 1.15f), phase = rng.uniform(0, 2 * PI);
             const auto place = [&](const Zone &zone, const float a, const float height) {
                 const float wave = 1.0f + 0.12f * std::sin(2.0f * a + phase) + 0.07f * std::sin(5.0f * a + 2.0f * phase);
                 const float reach = zone.reach * wave;
 
-                // the foot of the shelf lies in the wood
-                return at + across * (size * std::max(reach, 0.25f) * std::cos(a)) + out * (deep * reach * std::sin(a) - 0.06f) + up * (size * height);
+                // the foot of the shelf lies in the wood and is nearly as broad as the shelf
+                return at + across * (size * std::max(reach, 0.65f * wave) * std::cos(a)) + out * (deep * reach * std::sin(a) - 0.06f) + up * (size * height);
             };
             uint32_t previous = 0;
             for (uint32_t z = 0; z < count; ++z) {
-                const Zone &zone = ZONES[lod == 2 && z == 1 ? 4 : used[z]];
+                const Zone &zone = ZONES[z * LAST / (count - 1)];
                 const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
                 for (uint32_t j = 0; j <= turns; ++j) {
                     const float a = PI * static_cast<float>(j) / static_cast<float>(turns);
@@ -146,13 +174,17 @@ namespace merutilm::biome {
                 previous = first;
             }
 
-            // the pale underside runs back to the wood
+            // the rim, then the pale underside runs back to the wood
             const auto under = static_cast<uint32_t>(mb.mesh.vertices.size());
             for (uint32_t j = 0; j <= turns; ++j) {
                 const float a = PI * static_cast<float>(j) / static_cast<float>(turns);
                 const glm::vec3 n = -up + 0.3f * (across * std::cos(a) + out * std::sin(a));
-                mb.vertex(place(ZONES[4], a, 0.0f), n, glm::vec3(0.29f, 0.265f, 0.225f) * light, VegetationMaterial::FLESH);
-                mb.vertex(place(ZONES[0], a, -0.34f), n, glm::vec3(0.165f, 0.145f, 0.12f) * light, VegetationMaterial::FLESH);
+                mb.vertex(place(ZONES[LAST], a, -RIM), n, glm::vec3(0.29f, 0.265f, 0.225f) * light, VegetationMaterial::FLESH);
+                mb.vertex(place(ZONES[0], a, -0.40f), n, glm::vec3(0.12f, 0.105f, 0.085f) * light, VegetationMaterial::FLESH);
+            }
+            for (uint32_t j = 0; j < turns; ++j) {
+                mb.triangle(previous + j, under + 2 * j, under + 2 * j + 2);
+                mb.triangle(previous + j, under + 2 * j + 2, previous + j + 1);
             }
             for (uint32_t j = 0; j < turns; ++j) {
                 mb.triangle(under + 2 * j, under + 2 * j + 1, under + 2 * j + 3);
