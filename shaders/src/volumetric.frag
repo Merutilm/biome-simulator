@@ -114,6 +114,19 @@ void main() {
     vec3 rel = hp.xyz / hp.w;
     float dist = length(rel);
     vec3 dir = rel / max(dist, 1e-4);
+    bool surface = depth < 0.999999;
+
+    // the air ends at the sea. The depth is that of its bed, whose edges would be seen in the haze over the water
+    vec3 cam = cameraWorld(scene);
+    float toSea = dir.y < 0.0 && cam.y > SEA_LEVEL ? (cam.y - SEA_LEVEL) / -dir.y : 1e9;
+    if (toSea < dist) {
+        vec2 at = cam.xz + dir.xz * toSea;
+        if (surfaceHeight(at, surfaceLevel(at)) < SEA_LEVEL) {
+            dist = toSea;
+            rel = dir * dist;
+            surface = true;
+        }
+    }
     float len = min(dist, MAX_DISTANCE);
     if ((cameraFlags(scene) & CAMERA_IN_WATER) != 0u) {
         float jitter = interleavedGradientNoise(gl_FragCoord.xy + 5.588238 * mod(floor(scene.cameraFrac.w * 60.0), 64.0));
@@ -121,19 +134,22 @@ void main() {
         return;
     }
     // the halo matters toward the sun only, in front of surfaces (the sky keeps its own), and not in cave air
-    float haloWeight = depth < 0.999999 ? smoothstep(0.5, 0.8, dot(dir, sunDir)) * smoothstep(-0.18, 0.0, sunDir.y) *
-                                          (1.0 - smoothstep(4.0, 20.0, scene.params.y)) : 0.0;
+    float haloWeight = surface ? smoothstep(0.5, 0.8, dot(dir, sunDir)) * smoothstep(-0.18, 0.0, sunDir.y) *
+                                         (1.0 - smoothstep(4.0, 20.0, scene.params.y)) : 0.0;
+
+    // under the deck of a storm no sun reaches the air
+    float clearSky = 1.0 - skyLight(scene).overcast;
+    haloWeight *= clearSky;
     vec3 bow = rainbow(dir, dist, cameraWorld(scene), sunDir);
     if (strength == 0.0 && haloWeight == 0.0 && inBlizzard == 0.0) {
         outScatter = vec4(bow, 1.0);
         return;
     }
 
-    vec3 cam = cameraWorld(scene);
     float jitter = interleavedGradientNoise(gl_FragCoord.xy + 5.588238 * mod(floor(scene.cameraFrac.w * 60.0), 64.0));
     float phase = mix(1.0 / (4.0 * PI), phaseHG(dot(dir, sunDir), G), 0.8);
     vec3 ambient = SKY_AMBIENT;
-    bool sunUp = scene.sunDir.w > 0.0;
+    bool sunUp = scene.sunDir.w > 0.0 && clearSky > 0.0;
 
     vec3 sunScatter = vec3(0.0);
     vec3 ambientScatter = vec3(0.0);
@@ -187,7 +203,7 @@ void main() {
         outScatter = vec4(vec3(visibleSteps / float(total)) * -strength, 1.0);
         return;
     }
-    vec3 light = SUN_COLOR * scene.sunDir.w * phase * sunScatter * strength * 0.6 +
+    vec3 light = SUN_COLOR * scene.sunDir.w * phase * sunScatter * strength * clearSky * 0.6 +
                  (strength == 0.0 ? vec3(0.0) : ambient * ambientScatter * 0.5);
     if (haloWeight > 0.0) {
         light -= sunHalo(rel, sunDir, sightRange(scene), cam.y) * haloWeight * shadowedLength / max(len, 1e-3);
