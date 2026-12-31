@@ -438,7 +438,7 @@ void main() {
     if (!grass && !inCave && !mound) {
         float load = float(inKind >> 23 & 63u) / 63.0;
         if (load > 0.0 || powder > 0.0) {
-            float snow, relief = 1.0;
+            float snow = 0.0, relief = 1.0;
             vec3 bank = geomN;
             float across = 0.0;
             if (leaf) {
@@ -452,21 +452,21 @@ void main() {
                     across = needlePlace(inUv);
                     rim = 1.4 * smoothstep(0.25, 0.90, abs(across));
                 }
-
-                // near the eye: lumps with gaps between them
-                float lumps = distance < 40.0 ? chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(512), 231u) * (1.0 - smoothstep(25.0, 40.0, distance)) : 0.0;
-                float torn = 0.30 - rim + 0.45 * needles + 0.7 * gradientNoise(pw * 0.9, 204u) + 0.9 * lumps;
-                snow = snowOpacity(load) * snowOnLeaves(load, face, torn, distance);
-
-                // few flakes stay, they lie in spots along the twigs
-                if (powder > 0.0) snow = max(snow, 0.55 * powder * smoothstep(0.55, 0.85, face.y + torn - 0.85));
+                float torn = 0.30 - rim + 0.45 * needles;
+                if (load > 0.0) {
+                    snow = snowOpacity(load) * snowOnLeaves(load, face, torn + 0.7 * gradientNoise(pw * 0.9, 204u), distance);
+                } else {
+                    // few flakes stay, they lie in spots along the twigs
+                    float spots = distance < 40.0 ? chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(512), 231u) * (1.0 - smoothstep(25.0, 40.0, distance)) : 0.0;
+                    snow = 0.55 * powder * smoothstep(0.55, 0.85, face.y + torn - 0.85 + spots);
+                }
 
                 // the needles beneath shape it: hollows between them, near the eye
                 relief = 1.0 + near * clamp(0.55 * needles, -0.40, 0.08);
 
                 // and it lies on the twig as a rounded bank, not as a flat sheet
-                if (near > 0.0 && across != 0.0) bank = perturbNormal(geomN, inRelPos, inUv, vec3(0.9 * near * clamp(across, -1.0, 1.0), 0.0, 1.0));
-            } else {
+                if (load > 0.0 && near > 0.0 && across != 0.0) bank = perturbNormal(geomN, inRelPos, inUv, vec3(0.9 * near * clamp(across, -1.0, 1.0), 0.0, 1.0));
+            } else if (load > 0.0) {
                 snow = snowOpacity(load) * snowOnSolid(load, chunkPos, scene.cameraChunk.xyz, geomN, rock, distance);
             }
             albedo = mix(albedo, SNOW_ALBEDO * relief, snow);
