@@ -677,6 +677,10 @@ namespace {
         check(audio::isCall(audio::SoundEvent::Kind::TRUMPET) && audio::isCall(audio::SoundEvent::Kind::SONG) && !audio::isCall(audio::SoundEvent::Kind::HOOF) &&
                       !audio::isCall(audio::SoundEvent::Kind::PAD) && !audio::isCall(audio::SoundEvent::Kind::STEP) && !audio::isCall(audio::SoundEvent::Kind::THUNDER),
               "calls are told from steps and thunder");
+        check(audio::isFootstep(audio::SoundEvent::Kind::STEP) && audio::isFootstep(audio::SoundEvent::Kind::HOOF) && audio::isFootstep(audio::SoundEvent::Kind::PAD) &&
+                      audio::isFootstep(audio::SoundEvent::Kind::CLICK) && !audio::isFootstep(audio::SoundEvent::Kind::SPLASH) &&
+                      !audio::isFootstep(audio::SoundEvent::Kind::TRUMPET),
+              "steps are told from splashes and calls");
     }
 
     /** Feet reach the ground and stay on it, no knee touches it, and the mouth reaches the grass. */

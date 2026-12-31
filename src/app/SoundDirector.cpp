@@ -211,7 +211,7 @@ namespace merutilm::biome {
     }
 
     void SoundDirector::play(const audio::SoundEvent &event) {
-        if (CALLS || !audio::isCall(event.kind)) scape.play(event);
+        if ((CALLS || !audio::isCall(event.kind)) && (FOOTSTEPS || !audio::isFootstep(event.kind))) scape.play(event);
     }
 
     void SoundDirector::somewhere(const Listener &listener, const Kind kind, const float nearest, const float farthest) {

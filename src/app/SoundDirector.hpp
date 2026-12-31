@@ -74,8 +74,11 @@ namespace merutilm::biome {
             double due;
             audio::SoundEvent event;
         };
-        // the voices of the animals stay silent until there are recordings of them: the computed ones did not sound real
+
+        // the voices of the animals and all the steps stay silent until there are recordings of them: the computed ones did not
+        // sound real
         static constexpr bool CALLS = false;
+        static constexpr bool FOOTSTEPS = false;
         audio::SoundScape scape = {};
         audio::AudioOutput output{[this](const std::span<float> samples) { scape.render(samples); }};
         std::minstd_rand random{31u};

@@ -93,6 +93,12 @@ namespace merutilm::biome::audio {
         return (kind >= SONG && kind <= WOODPECKER) || (kind >= DEER_ROAR && kind <= CAMEL);
     }
 
+    /** Whether it is the sound of a foot, of the player or of an animal. */
+    constexpr bool isFootstep(const SoundEvent::Kind kind) {
+        using enum SoundEvent::Kind;
+        return kind == STEP || kind == HOOF || kind == PAD || kind == CLICK;
+    }
+
     /**
      * All the sounds of the world, computed from noise and sines; nothing is recorded. set and play may be called from another
      * thread than render.
