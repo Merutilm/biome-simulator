@@ -42,6 +42,21 @@ namespace merutilm::biome {
 
         // s that one may be busy with drinking
         constexpr float PATIENCE = 70.0f;
+
+        /** The mouth of a standing one that drinks, for scale 1. stretched: as deep as the neck reaches, otherwise at the height of the feet. */
+        glm::vec3 mouthDown(const Mammal mammal, const bool stretched) {
+            const auto poseAll = [](const float level) {
+                std::array<glm::vec3, MAMMALS> all = {};
+                for (size_t i = 0; i < MAMMALS; ++i) {
+                    const MammalPlan &plan = planOf(static_cast<Mammal>(i));
+                    const MammalRig::Pose pose = MammalRig::of(static_cast<Mammal>(i)).pose({.head = 1.0f, .drinks = 1.0f, .water = level});
+                    all[i] = pose[static_cast<size_t>(plan.trunk.empty() ? Bone::HEAD : Bone::TRUNK_TIP)](plan.trunk.empty() ? plan.muzzle() : plan.trunk.back());
+                }
+                return all;
+            };
+            static const std::array<glm::vec3, MAMMALS> LEVEL = poseAll(0.0f), LOWEST = poseAll(-1.0f);
+            return (stretched ? LOWEST : LEVEL)[static_cast<size_t>(mammal)];
+        }
     } // namespace
 
     MammalRig::State Beast::stateAt(const float time) const {
@@ -321,7 +336,14 @@ namespace merutilm::biome {
             if (aboveAt(guess + 3.0 * up) > 0.0f && aboveAt(guess - 3.0 * up) < 0.0f) {
                 const glm::dvec2 edge = edgeBetween(guess + 3.0 * up, guess - 3.0 * up);
                 const float reached = columnAt(edge).water.level;
-                if (std::abs(reached - level) < 0.1f) herd.banks.push_back({.edge = edge, .yaw = toward(-up), .level = reached});
+                if (std::abs(reached - level) < 0.1f) {
+                    // where the bank is steep one steps closer, until the neck is long enough
+                    const double back = mouthDown(herd.mammal, false).z - 0.10f;
+                    const float lowest = mouthDown(herd.mammal, true).y;
+                    float closer = 0.0f;
+                    while (closer < 0.6f && reached - heightAt(edge + (back - closer) * up, seed) < lowest - 0.07f) closer += 0.1f;
+                    if (closer < 0.6f) herd.banks.push_back({.edge = edge, .yaw = toward(-up), .level = reached, .closer = closer});
+                }
             }
         }
     }
@@ -502,18 +524,8 @@ namespace merutilm::biome {
         const Bank &bank = herd.banks[member.bank];
         const glm::dvec2 forward = {std::sin(bank.yaw), std::cos(bank.yaw)};
 
-        // so far in front of its middle the mouth goes down
-        static const std::array<float, MAMMALS> REACHES = [] {
-            std::array<float, MAMMALS> all = {};
-            for (size_t i = 0; i < MAMMALS; ++i) {
-                const auto mammal = static_cast<Mammal>(i);
-                const MammalRig::Pose pose = MammalRig::of(mammal).pose({.head = 1.0f, .drinks = 1.0f});
-                const glm::vec3 mouth = planOf(mammal).trunk.empty() ? planOf(mammal).muzzle() : planOf(mammal).trunk.back();
-                all[i] = pose[static_cast<size_t>(planOf(mammal).trunk.empty() ? Bone::HEAD : Bone::TRUNK_TIP)](mouth).z;
-            }
-            return all;
-        }();
-        const glm::dvec2 place = bank.edge - forward * static_cast<double>(REACHES[static_cast<size_t>(herd.mammal)] * member.scale - 0.10f);
+        // the mouth goes down so far in front of its middle
+        const glm::dvec2 place = bank.edge - forward * static_cast<double>(mouthDown(herd.mammal, false).z * member.scale - 0.10f - bank.closer);
         const glm::dvec2 rest = place - member.at;
         const double before = glm::dot(rest, forward), aside = glm::length(rest - before * forward);
         const float stroll = strolling(herd.mammal);
@@ -556,7 +568,7 @@ namespace merutilm::biome {
             return;
         }
         if (member.wantedHead > 0.5f && member.head > 0.95f && std::floor(member.renew / 0.7f) != std::floor((member.renew + dt) / 0.7f)) {
-            ripples.push_back({.at = bank.edge + 0.10 * forward, .level = bank.level, .strength = std::min(0.15f * member.scale, 0.3f)});
+            ripples.push_back({.at = bank.edge + (0.10 + bank.closer) * forward, .level = bank.level, .strength = std::min(0.15f * member.scale, 0.3f)});
         }
     }
 

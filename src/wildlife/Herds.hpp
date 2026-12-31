@@ -199,6 +199,9 @@ namespace merutilm::biome {
             // rad, toward the water, and its level (m)
             float yaw;
             float level;
+
+            // m that one stands nearer to the water, or in it, because the bank is steep
+            float closer = 0;
         };
 
         using Ground = NearGround::Point;
