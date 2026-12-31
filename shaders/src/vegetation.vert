@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-26.
@@ -11,6 +12,10 @@
 #include "vegetation_common.glsl"
 #include "flowers.glsl"
 #include "wind.glsl"
+#include "density.glsl"
+#include "climate.glsl"
+#include "ground_pieces.glsl"
+#include "ground_soil.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
 layout (std430, set = 0, binding = 0) readonly buffer Vertices { VegetationVertex vertices[]; };
@@ -74,7 +79,25 @@ void main() {
     vec3 rest = inst.positionYaw.xyz - scene.cameraFrac.xyz + rotation * (v.position * inst.params.x * stretch);
     outRestPos = rest;
 
-    // [ground] mounds and roots follow the slope: rest, outRestPos
+    // mounds and roots follow the ground, a surface of second degree, and sink into it far away: foot.z = m to the camera + 64 cm
+    bool lying = kind == KIND_GROUND || kind == KIND_ROOT;
+    vec3 base = inst.positionYaw.xyz - scene.cameraFrac.xyz;
+    vec2 from = rest.xz - base.xz;
+    vec2 groundSlope = inst.foot.xy;
+    float foot = inst.foot.w < 0.0 || lying || length(base) > 45.0 ? 100.0 : rest.y - base.y - inst.foot.z - dot(inst.foot.xy, from) + 3.0 * smoothstep(33.0, 45.0, length(base));
+    if (lying) {
+        // thin things: the soil only on their lowest parts
+        if (kind == KIND_ROOT) foot = 7.0 * (rest.y - base.y) + 0.10;
+
+        // what slides down is held up above the trunk or the rock and missing below it
+        if (kind == KIND_GROUND) rest.y += (rest.y - base.y) * clamp(1.2 * dot(from, inst.foot.xy) / max(length(from), 0.01), -0.7, 0.8);
+        rest.y += dot(inst.foot.xy, from) + inst.lean.x * from.x * from.x + inst.lean.y * from.y * from.y + inst.twist * from.x * from.y;
+        groundSlope += 2.0 * inst.lean * from + inst.twist * from.yx;
+        float gone = smoothstep(0.0, 8.0, length(base) - mod(inst.foot.z, 64.0));
+
+        rest.y -= 0.01 * floor(inst.foot.z / 64.0) * gone;
+        outRestPos = rest;
+    }
 
     // the instance of the TLAS leans and turns with the wind: the rays start from there
     if (inst.twist != 0.0) {
@@ -105,10 +128,11 @@ void main() {
 
     outRelPos = rel;
     outNormal = rotation * normalize(unpackVegetationNormal(v.packed) / stretch);
+    if (lying) outNormal = normalize(outNormal - vec3(groundSlope.x, 0.0, groundSlope.y) * outNormal.y);
     vec3 albedo = unpackVegetationAlbedo(v.packed);
     outMaterial = v.packed >> 30;
     outKind = 3u;
-    outUv = vec2(0.0);
+    outUv = vec2(outMaterial == 1u ? 0.0 : 100.0, 0.0);
     if (outMaterial == 1u) {
         // leaves: the 4 blue bits hold the card corner (0-1) and variant (2-3); blue follows green
         uint bits = (v.packed >> 26) & 15u;
@@ -138,7 +162,22 @@ void main() {
         outKind |= (inst.snow >> 1 & 63u) << 23 | (inst.snow >> 7 & 1u) << 29;
     }
 
-    // [ground] outKind bit 30, the soil
+    // the soil at the foot; a mound is of the ground around it, the brightness of its vertices is 0.5 where it is plain
+    if (kind == KIND_GROUND) {
+        uint soil = uint(inst.foot.w), material = uint(inst.params.y / 4.0);
+        outKind |= 1u << 30;
+
+        // leaves: the shading takes LEAF_REFLECTANCE off again; blades have the corner 1
+        vec3 there = outMaterial == 1u ? leafLitterColor(soil, ((v.packed >> 26) & 3u) == 1u, fract(albedo.g * 31.0 * 0.618)) / LEAF_REFLECTANCE : soilColor(soil, material, rest + cameraWorld(scene), length(base));
+        albedo = sqrt(there * 2.0) * albedo.g;
+    } else if (outMaterial == 0u) {
+        // what is no leaf has no texture coordinates: m above the ground instead, and its colour (packSoil)
+        outUv.x = foot;
+        if (foot < 90.0) {
+            uint soil = uint(inst.foot.w);
+            outUv.y = packSoil(soilColor(soil, 0u, base + cameraWorld(scene), length(base)), float(soil >> 18) / 63.0);
+        }
+    }
 
     // per-instance tint (albedo is sqrt-stored); cushions: the place on the host (m), their lumps sway with it
     outAlbedo = cushion ? v.position * inst.params.x : albedo * sqrt(mod(inst.params.y, 4.0));

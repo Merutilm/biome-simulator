@@ -3,6 +3,7 @@
 //
 
 #include "RuinPlacement.hpp"
+#include "GroundPlacement.hpp"
 #include "TreeGenerator.hpp"
 #include "terrain/Climate.hpp"
 
@@ -87,6 +88,7 @@ namespace merutilm::biome {
                                .variant = static_cast<uint8_t>(std::min(next() * 4.0f, 3.0f)),
                                .snow = snow,
                                .frozen = frozen});
+                touchGround(out.back());
             }
 
             /** A stone that reaches up to the common height, its foot in the ground. */
@@ -104,6 +106,18 @@ namespace merutilm::biome {
             /** A lintel across the tops of two standing stones. */
             void bridge(const glm::vec2 a, const glm::vec2 b) {
                 add(stones().lintel, (a + b) * 0.5f, site.top - 0.05, std::atan2(a.y - b.y, b.x - a.x));
+            }
+
+        private:
+            /** The soil at the foot of a stone, unless it lies on others. */
+            void touchGround(Plant &stone) const {
+                const glm::vec2 xz = {static_cast<float>(stone.position.x), static_cast<float>(stone.position.z)};
+                const calc::TerrainColumn column = calc::terrain_column(xz, seed);
+                const float ground = calc::surface_height(column, seed);
+                if (stone.position.y > ground + 0.3f) return;
+                stone.slope = glm::vec2(calc::surface_height(xz.x + 1.5f, xz.y, seed) - ground, calc::surface_height(xz.x, xz.y + 1.5f, seed) - ground) / 1.5f;
+                stone.ground = static_cast<float>(ground - stone.position.y);
+                stone.soil = groundSoil(climate::sample(climate::climate_column(xz, seed), column.height, 1.0f / std::sqrt(1.0f + glm::dot(stone.slope, stone.slope)), column.water));
             }
         };
 

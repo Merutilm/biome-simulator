@@ -139,7 +139,9 @@ namespace merutilm::biome {
         // grows out of a wall, toward +x
         bool sideways = false;
 
-        // [ground] fields
+        // MOUND: MoundKind and which of the three sizes. MUD_PLATES: footprint = radius and size of a plate (m)
+        uint32_t moundKind = 0;
+        uint32_t moundSize = 0;
 
         // [trees] fields
 
@@ -176,6 +178,12 @@ namespace merutilm::biome {
 
     /** The archetypes shown in the lineup (the full ~40-species pool is data for M8). */
     const std::vector<TreeSpecies> &defaultSpecies();
+
+    /**
+     * Roots at the foot of the tree that generateTree makes of the same species and variant, y = 0: the ground. Empty for what
+     * has no thick trunk. lod: 0 or 1
+     */
+    VegetationMesh generateRoots(const TreeSpecies &species, uint32_t worldSeed, uint32_t speciesIndex, uint32_t variant, uint32_t lod);
 
     /**
      * Deterministic: same (worldSeed, species index, variant) -> same skeleton for every LOD. LOD 1 .. 4 drop thin

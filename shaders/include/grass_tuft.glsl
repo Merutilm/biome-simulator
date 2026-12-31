@@ -28,6 +28,9 @@ const uint KIND_WEED = 15u;
 
 const float GRASS_FULL_DENSITY = 18.0;
 
+// m up to which the pieces on the ground are seen
+const float PIECES_RADIUS = 16.0;
+
 Tuft packTuft(vec3 local, uint yaw8, uint height8, uint variant, uint tint4, uint rank8, vec2 rise, uint temperature8, uint moisture8) {
     uvec2 at = uvec2(clamp((local.xz + 1.0) / 66.0, 0.0, 1.0) * 65535.0 + 0.5);
     uvec2 slope = uvec2(clamp(rise / 2.6 + 0.5, 0.0, 1.0) * 255.0 + 0.5);
@@ -100,9 +103,8 @@ SeenTuft unpackSeenTuft(uvec3 words) {
 
 /** Share of the tufts left at a distance (m). */
 float tuftKeep(uint variant, float d) {
-
-    // [ground] pieces: other distances
-
+    // pieces: small, far fewer of them, none far away (grass.vert shrinks the last ones)
+    if (variant == GRASS_SPECIAL) return d < PIECES_RADIUS ? mix(1.0, 0.35, smoothstep(5.0, 12.0, d)) : 0.0;
     return d < GRASS_FULL_DENSITY ? 1.0 : pow(GRASS_FULL_DENSITY / d, 1.7);
 }
 

@@ -7,6 +7,7 @@
 // through its EQUAL depth test.
 
 #include "flowers.glsl"
+#include "ground_pieces.glsl"
 
 // x: across the blade (-1 .. 1), y: along it (0 root, 1 tip); of a flower see flowers.glsl
 layout (location = 5) in vec2 inUv;
@@ -18,9 +19,11 @@ const uint KIND_FERN = 32u;
 const float LEAFLETS = 13.0; // per side
 
 void main() {
-
-    // [ground] outlines of the pieces
-
+    // bits 12-15 without a flower: the outline of a piece on the ground
+    uint outline = (inKind >> 12) & 15u;
+    if (((inKind >> 9) & 7u) == FLOWER_NONE && outline > 0u && outline < OUTLINE_SOLID) {
+        if (!leafCovers(outline, inUv, max(length(dFdx(inUv)), length(dFdy(inUv))))) discard;
+    }
     uint flower = (inKind >> 9) & 7u;
     if (flower != FLOWER_NONE) {
         float pixel = max(length(dFdx(inUv)), length(dFdy(inUv)));

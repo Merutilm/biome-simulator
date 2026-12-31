@@ -13,6 +13,7 @@
 #include <vulkan-helper/engine/Engine.hpp>
 #include "../terrain/BlasBuilder.hpp"
 #include "SnowHost.hpp"
+#include "GroundPlacement.hpp"
 #include "TreeGenerator.hpp"
 
 namespace merutilm::biome {
@@ -56,6 +57,12 @@ namespace merutilm::biome {
         static constexpr float IMPOSTORS_ONLY = 700.0f;
         static constexpr double SHRUB_RADIUS = 240.0;
         static constexpr double CAVE_RADIUS = 100.0;
+
+        // what lies on the ground (placeGroundThings): m to the camera, m that it lies below the open ground at most, m over which it sinks
+        static constexpr double GROUND_RADIUS = 48.0;
+        static constexpr double GROUND_MAX_DEPTH = 40.0;
+        static constexpr float GROUND_SINKS_OVER = 8.0f;
+        static constexpr float GROUND_LOD0_DISTANCE = 9.0f;
         static constexpr double CAVE_MAX_ALTITUDE = 5.0; // m above the ground where they are still placed
 
         // depth of the camera (m) from which on the caves are placed before the plants
@@ -79,8 +86,8 @@ namespace merutilm::biome {
         static constexpr uint32_t VERTEX_CAPACITY = 6u << 20; // 96 MiB
         static constexpr uint32_t INDEX_CAPACITY = 18u << 20; // 72 MiB
 
-        enum class Layer : uint8_t { TREES, SHRUBS, CAVES };
-        static constexpr size_t LAYERS = 3;
+        enum class Layer : uint8_t { TREES, SHRUBS, CAVES, GROUND };
+        static constexpr size_t LAYERS = 4;
 
         // meshes of a species and variant: the LODs, the snow on it, its roots (two LODs)
         static constexpr uint32_t SNOW_SLOT = TREE_LODS;
@@ -136,7 +143,10 @@ namespace merutilm::biome {
 
             // [trees] damp, temperature
 
-            // [ground] slope, ground, soil
+            // Plant: the ground around it
+            glm::vec2 slope = {0, 0};
+            float ground = 0;
+            uint32_t soil = UINT32_MAX;
 
             // Plant::snow, Plant::frozen
             uint8_t snow = 0;
@@ -171,6 +181,9 @@ namespace merutilm::biome {
     private:
         struct Cell {
             std::vector<Instance> instances;
+
+            // Layer::GROUND
+            std::vector<GroundThing> things = {};
 
             // [trees] parts
 
@@ -222,6 +235,7 @@ namespace merutilm::biome {
         struct Finished {
             Job job;
             std::vector<Instance> instances;
+            std::vector<GroundThing> things = {};
         };
         std::vector<Finished> finished = {};
         std::condition_variable meshWake;

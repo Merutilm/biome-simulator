@@ -7,6 +7,7 @@
 // parallel-transport frames along branch chains. Leaves: small opaque polygons (no alpha test: RT shadows stay opaque).
 
 #include "TreeGenerator.hpp"
+#include "GroundMeshes.hpp"
 #include "MeshBuilder.hpp"
 #include "SnowMesh.hpp"
 #include "TrunkForm.hpp"
@@ -1997,7 +1998,26 @@ namespace merutilm::biome {
 
             // from here on only additions: the numbers of the species are seeds
 
-            // [ground] species
+            // what lies at the foot of things
+            TreeSpecies lying;
+            lying.archetype = TreeArchetype::MOUND;
+            lying.height = {1.0f, 1.0f};
+            lying.structure = true;
+            lying.kind = InstanceKind::GROUND;
+            lying.material = MaterialLayer::SOIL;
+            for (const auto &[name, kind]: {std::pair{"낙엽 더미", MoundKind::LITTER}, std::pair{"밑동 풀", MoundKind::GRASS}, std::pair{"돌 부스러기", MoundKind::SCREE},
+                                            std::pair{"이끼 두둑", MoundKind::MOSS}, std::pair{"바람 더미", MoundKind::DRIFT}}) {
+                for (uint32_t size = 0; size < 3; ++size) {
+                    lying.name = std::string(name) + " " + std::to_string(size + 1);
+                    lying.moundKind = static_cast<uint32_t>(kind);
+                    lying.moundSize = size;
+                    v.push_back(lying);
+                }
+            }
+            lying.name = "마른 웅덩이";
+            lying.archetype = TreeArchetype::MUD_PLATES;
+            lying.footprint = {1.7f, 0.25f};
+            v.push_back(lying);
 
             // [trees] species
 
@@ -2072,7 +2092,7 @@ namespace merutilm::biome {
         if (variant >= GRASS_SPECIAL) {
             [[maybe_unused]] const uint32_t kind = (variant - GRASS_SPECIAL) / 4;
 
-            // [ground] if (kind < 15) return ...
+            if (kind < static_cast<uint32_t>(GroundPiece::COUNT)) return generateGroundPiece(worldSeed, static_cast<GroundPiece>(kind), (variant - GRASS_SPECIAL) % 4);
 
             // [water] if (kind == 15) return ...
 
@@ -2236,7 +2256,40 @@ namespace merutilm::biome {
 
             return sk;
         }
+
+        // wide trunks on a slope: the downhill side of the roots must reach the ground (plants stand on slopes up to 0.75)
+        void sinkRoot(Skeleton &sk) { sk.nodes[0].position.y -= 1.5f * sk.nodes[0].radius; }
+
+        /** The foot of the trunk in the frame that buildWood gives it. */
+        RootPlate rootPlate(const Skeleton &sk) {
+            const Node &root = sk.nodes[0];
+            const Node &next = sk.nodes[*std::ranges::max_element(root.children, {}, [&sk](const int32_t c) { return sk.nodes[c].radius; })];
+            const glm::vec3 dir = glm::normalize(next.position - root.position), side = anyPerpendicular(dir);
+            return {{next.radius, 40.0f * next.radius, true}, side, glm::cross(dir, side)};
+        }
     } // namespace
+
+    VegetationMesh generateRoots(const TreeSpecies &species, const uint32_t worldSeed, const uint32_t speciesIndex, const uint32_t variant, const uint32_t lod) {
+        MeshBuilder mb;
+        mb.mesh.castsShadow = false;
+        mb.mesh.flexibility = 0.0f;
+        const bool branching = species.archetype == TreeArchetype::SPACE_COLONIZATION || species.archetype == TreeArchetype::CONIFER;
+        if (branching && species.stems == 1) {
+            // the same draws as in generateTree
+            Rng rng(seedOf(worldSeed, speciesIndex, variant));
+            const float height = rng.uniform(species.height.x, species.height.y);
+            Skeleton sk = growSkeleton(species, rng, height);
+
+            // thin trunks hold on below the ground
+            constexpr float THICK = 0.18f;
+            if (sk.nodes[0].radius >= THICK && !sk.nodes[0].children.empty()) {
+                sinkRoot(sk);
+                Rng own(seedOf(worldSeed, speciesIndex + 0x5000u, variant));
+                buildRoots(mb, rootPlate(sk), species, own, lod);
+            }
+        }
+        return std::move(mb.mesh);
+    }
 
     VegetationMesh generateTree(const TreeSpecies &species, const uint32_t worldSeed, const uint32_t speciesIndex,
                                 const uint32_t variant, const uint32_t lod) {
@@ -2252,9 +2305,7 @@ namespace merutilm::biome {
                 Skeleton sk = growSkeleton(species, rng, height);
                 if (species.stems == 1) {
                     mb.mesh.flexibility = trunkFlexibility(height, sk.nodes[0].radius);
-
-                    // wide trunks on a slope: the downhill side of the roots must reach the ground (plants stand on slopes up to 0.75)
-                    sk.nodes[0].position.y -= 1.5f * sk.nodes[0].radius;
+                    sinkRoot(sk);
                 }
                 buildWood(mb, sk, species, rng, lod);
                 buildLeaves(mb, sk, species, rng, species.archetype == TreeArchetype::CONIFER, lod);
@@ -2294,7 +2345,8 @@ namespace merutilm::biome {
                 mb.mesh.flexibility = 1.8f;
                 break;
 
-            // [ground] cases
+            case TreeArchetype::MOUND: buildMound(mb, species, rng, step); break;
+            case TreeArchetype::MUD_PLATES: buildMudPlates(mb, species, rng, step); break;
 
             // [trees] cases
 
@@ -2304,7 +2356,12 @@ namespace merutilm::biome {
             default: break;
         }
 
-        // [ground] mesh.form.foot of rocks, logs and hewn stones
+        // positions of plants lie 0.25 m below the ground
+        mb.mesh.form.foot = footRadius(mb.mesh, 0.25f);
+        if (species.kind == InstanceKind::GROUND) {
+            mb.mesh.flexibility = 0.0f;
+            mb.mesh.castsShadow = false;
+        }
 
         // [trees] mesh.form of trees
 

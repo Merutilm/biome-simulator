@@ -168,7 +168,9 @@ namespace merutilm::biome {
 
                            // [trees] damp, temperature
 
-                           // [ground] slope, ground, soil
+                           .slope = p.slope,
+                           .ground = p.ground,
+                           .soil = p.soil,
 
                            .snow = p.snow,
                            .frozen = p.frozen,
@@ -189,10 +191,12 @@ namespace merutilm::biome {
                 jobs.pop_front();
                 ++busy;
             }
-            std::vector<Instance> result = placeCell(seed, job.key, job.layer);
+            Finished result = {.job = job};
+            if (job.layer == Layer::GROUND) result.things = placeGroundThings(seed, {job.key.x, job.key.z});
+            else result.instances = placeCell(seed, job.key, job.layer);
             {
                 std::lock_guard lock(mutex);
-                finished.push_back({job, std::move(result)});
+                finished.push_back(std::move(result));
                 --busy;
             }
         }
@@ -235,7 +239,7 @@ namespace merutilm::biome {
         // merge finished cells
         {
             std::lock_guard lock(mutex);
-            for (auto &[job, instances]: finished) {
+            for (auto &[job, instances, things]: finished) {
                 const auto layer = static_cast<size_t>(job.layer);
                 if (!requested[layer].contains(job.key)) continue;
                 // prefetch: every LOD of the (species, variant) pairs of the cell (generated before they are drawn)
@@ -245,7 +249,9 @@ namespace merutilm::biome {
                         if (!meshes[index].generated) wantedMeshes.insert(index);
                     }
                 }
-                cells[layer][job.key].instances = std::move(instances);
+                Cell &cell = cells[layer][job.key];
+                cell.instances = std::move(instances);
+                cell.things = std::move(things);
             }
             finished.clear();
         }
@@ -260,8 +266,11 @@ namespace merutilm::biome {
                 keep[static_cast<size_t>(layer)].insert(key);
                 if (d <= radius && !requested[static_cast<size_t>(layer)].contains(key)) wanted.push_back({d, {key, layer}});
             };
-            for (const Layer layer: {Layer::TREES, Layer::SHRUBS}) {
-                const double radius = layer == Layer::SHRUBS ? SHRUB_RADIUS : TREE_RADIUS;
+            for (const Layer layer: {Layer::TREES, Layer::SHRUBS, Layer::GROUND}) {
+                const double radius = layer == Layer::GROUND ? GROUND_RADIUS : layer == Layer::SHRUBS ? SHRUB_RADIUS : TREE_RADIUS;
+
+                // out of sight from the caves and from high above
+                if (layer == Layer::GROUND && std::abs(cameraDepth) > GROUND_MAX_DEPTH) continue;
                 const int32_t r = static_cast<int32_t>(std::ceil(radius / CELL_SIZE)) + 1;
                 for (int32_t dz = -r; dz <= r; ++dz) {
                     for (int32_t dx = -r; dx <= r; ++dx) {
@@ -338,7 +347,7 @@ namespace merutilm::biome {
 
         if (lod == SNOW_SLOT) return generateSnow(defaultSpecies()[species], seed, species, variant);
 
-        // [ground] ROOT_SLOT
+        if (lod == ROOT_SLOT || lod == ROOT_SLOT + 1) return generateRoots(defaultSpecies()[species], seed, species, variant, lod - ROOT_SLOT);
 
         // nothing on it
         if (lod >= TREE_LODS) return {};
@@ -499,7 +508,10 @@ namespace merutilm::biome {
             static constexpr Range RANGES[LAYERS] = {
                     {LOD0_DISTANCE, LOD1_DISTANCE, LOD2_DISTANCE, LOD3_DISTANCE, 1e9f, 1e9f},
                     {SHRUB_LOD0_DISTANCE, SHRUB_LOD1_DISTANCE, SHRUB_LOD1_DISTANCE, 1e9f, SHRUB_SHADOW_DISTANCE, static_cast<float>(SHRUB_RADIUS)},
-                    {CAVE_LOD0_DISTANCE, CAVE_LOD1_DISTANCE, CAVE_LOD1_DISTANCE, 1e9f, CAVE_SHADOW_DISTANCE, 1e9f}};
+                    {CAVE_LOD0_DISTANCE, CAVE_LOD1_DISTANCE, CAVE_LOD1_DISTANCE, 1e9f, CAVE_SHADOW_DISTANCE, 1e9f},
+
+                    // GROUND: processGround
+                    {}};
             const auto &[lod0, lod1, lod2, lod3, shadowDistance, drawDistance] = RANGES[static_cast<size_t>(in.layer)];
             if (distance > drawDistance) return;
             if (in.layer == Layer::TREES && explicitInstances.empty()) {
@@ -573,7 +585,7 @@ namespace merutilm::biome {
 
             // [trees] gpu.params: leaf shape, moss, reach of the twigs
 
-            // [ground] gpu.foot
+            if (in.soil != UINT32_MAX) gpu.foot = glm::vec4(in.slope, in.ground, static_cast<float>(in.soil));
 
             gpu.lean = sway.lean;
             gpu.twist = sway.twist;
@@ -582,8 +594,6 @@ namespace merutilm::biome {
             visible.push_back({distance, index, gpu});
 
             // [trees] twigs and parts
-
-            // [ground] mounds and roots
 
             if (in.snow >= CUSHION_LOAD && distance < SNOW_HOSTS) {
                 const uint32_t cushions = meshIndex(in.species, in.variant, SNOW_SLOT);
@@ -608,6 +618,56 @@ namespace merutilm::biome {
 
         };
 
+        // m, the foot of a plant without its scale, 0: not known yet
+        const auto footOf = [this](const uint32_t species, const uint32_t variant) {
+            for (const uint32_t lod: {0u, 1u, 2u, 3u, 4u}) {
+                const Mesh &host = meshes[meshIndex(species, variant, lod)];
+                if (host.generated && host.form.foot > 0.0f) return host.form.foot;
+            }
+            return 0.0f;
+        };
+        const auto processGround = [&](const GroundThing &thing) {
+            const glm::vec3 rel = glm::vec3(thing.position - camera);
+            const float distance = glm::length(rel);
+            if (distance > thing.seen + GROUND_SINKS_OVER || (clearRadius > 0 && glm::length(glm::vec2(rel.x, rel.z)) < clearRadius)) return;
+            uint32_t species = thing.host, variant = thing.variant, first = 0;
+            float scale = thing.scale, stretch = 1.0f;
+
+            // m, how far it goes down until nothing of it is left
+            float depth = 0.07f;
+            if (thing.part == GroundPart::MOUND) {
+                if (thing.host != UINT16_MAX) scale *= footOf(thing.host, thing.hostVariant);
+                if (scale <= 0.0f) return;
+                const float height = thing.height * std::clamp(scale / 0.35f, 0.65f, 1.5f);
+                species = moundSpecies(thing.mound, scale);
+                stretch = height / scale;
+                depth = 1.7f * height;
+            } else if (thing.part == GroundPart::ROOTS) {
+                variant = thing.hostVariant;
+                first = ROOT_SLOT;
+                depth = 0.25f;
+            } else {
+                species = mudPlatesSpecies();
+            }
+            const uint32_t lod = distance < GROUND_LOD0_DISTANCE ? 0 : 1;
+            uint32_t index = meshIndex(species, variant, first + lod);
+            if (!meshes[index].generated) {
+                wantedMeshes.insert(index);
+                index = meshIndex(species, variant, first + 1 - lod);
+            }
+            const Mesh &m = meshes[index];
+            if (m.indexCount == 0 || !sphereVisible(planes, rel, m.radius * scale + 0.5f)) return;
+            const InstanceKind kind = thing.part == GroundPart::ROOTS ? InstanceKind::ROOT : InstanceKind::GROUND;
+            const float tint = 0.92f + 0.16f * std::abs(std::sin(40.0f * thing.yaw));
+            const glm::vec3 relChunk = glm::vec3(thing.position - chunkOrigin);
+            visible.push_back({distance, index,
+                               {.positionYaw = glm::vec4(relChunk, thing.yaw),
+                                .params = glm::vec4(scale, 4.0f * static_cast<float>(thing.material) + tint, static_cast<float>(kind), stretch),
+                                .foot = glm::vec4(thing.ground.slope, thing.seen + 64.0f * std::round(100.0f * depth), static_cast<float>(thing.soil)),
+                                .lean = glm::vec2(thing.ground.bend),
+                                .twist = thing.ground.bend.z}});
+        };
+
         if (!explicitInstances.empty()) {
             for (const Instance &in: explicitInstances) process(in);
         } else {
@@ -622,6 +682,7 @@ namespace merutilm::biome {
                     if (!sphereVisible(planes, c, static_cast<float>(CELL_SIZE) * 0.71f + CASTER_MARGIN)) continue;
                 }
                 for (const Instance &in: instances) process(in);
+                for (const GroundThing &thing: cell.things) processGround(thing);
             }
         }
         stats.shadowCasters = tlasCount;

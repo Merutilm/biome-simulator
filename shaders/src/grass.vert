@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-28.
@@ -16,6 +17,8 @@
 #include "flowers.glsl"
 #include "grass_tuft.glsl"
 #include "trodden.glsl"
+#include "biome_table.glsl"
+#include "ground_pieces.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
 
@@ -115,7 +118,19 @@ void main() {
 
     // [water] weed: now, before
 
-    // [ground] pieces: local, now, before
+    // pieces lie on the ground, whose slope they follow: no wind; the last ones shrink
+    bool piece = variant == GRASS_SPECIAL && tuftTint(t) != KIND_WEED;
+    vec2 rise = tuftRise(t);
+    if (piece) {
+        height *= 1.0 - smoothstep(PIECES_RADIUS - 3.5, PIECES_RADIUS, d);
+        local = rotation * (v.position * height);
+
+        // 0.02: how far grass_generate.comp has sunk them along the normal
+        local.y += dot(rise, local.xz) + 0.02 * length(vec3(rise, 1.0));
+        outRestPos = root + local;
+        now = vec3(0.0);
+        before = vec3(0.0);
+    }
 
     // no wind among what lies on the ground
     float standing = 1.0 - 0.85 * seen.lying;
@@ -141,7 +156,24 @@ void main() {
     outKind = 3u | 8u | (blade && (card & 8u) != 0u ? 32u : 0u) | flower << 9 | (flower != FLOWER_NONE ? ((t.packed >> 20) & 15u) << 12 : 0u);
     outHeight = v.position.y * 12.0; // vegetation.frag canopy term: dark at the root, full at the tip
 
-    // [ground] pieces: outNormal, outAlbedo, outUv, outKind, outHeight
+    if (piece) {
+        uint kind = tuftTint(t), biome = (t.ground >> 26) & 63u, lot = (t.packed ^ t.place) * 0x9E3779B1u;
+        outNormal = normalize(outNormal - vec3(rise.x, 0.0, rise.y) * outNormal.y);
+
+        // every leaf of a cluster has a colour of its own: its brightness in the mesh is the number
+        vec3 own = unpackVegetationAlbedo(v.packed);
+        float shade = fract(float(lot >> 16) / 65536.0 + (blade ? 7.31 * float(uint(gl_VertexIndex) / 12u) : 0.0));
+        outAlbedo = sqrt(pieceColor(kind, biome, blade, own * own, shade) * (0.8 + 0.4 * float((lot >> 8) & 255u) / 255.0));
+
+        // corners of a leaf: base, side, tip, side, middle
+        uint corner = card & 7u;
+        outUv = !blade ? vec2(0.0) : vec2(corner == 1u ? 1.0 : corner == 3u ? -1.0 : 0.0, corner == 0u ? 0.0 : corner == 2u ? 1.0 : 0.5);
+        outKind = 3u | 8u | (blade ? pieceOutline(kind, biome, (t.ground >> 24) & 3u) : OUTLINE_SOLID) << 12;
+        if ((kind >= PIECE_PEBBLES && kind <= PIECE_SNAILS) || kind == PIECE_CONES || kind == PIECE_BARK) outKind |= 4u;
+
+        // as open to the sky as the lower half of the grass
+        outHeight = 4.0 + 40.0 * v.position.y;
+    }
 
     // [water] weed: outKind
 

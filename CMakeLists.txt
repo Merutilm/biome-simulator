@@ -126,7 +126,8 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/vegetation/RuinPlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/TreeGenerator.cpp
 
-        # [ground]
+        ${CMAKE_SOURCE_DIR}/src/vegetation/GroundMeshes.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/GroundPlacement.cpp
 
         ${CMAKE_SOURCE_DIR}/src/vegetation/TroddenMap.cpp
 

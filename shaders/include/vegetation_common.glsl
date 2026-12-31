@@ -97,6 +97,17 @@ const float SNOW_THICKEST = 0.16;
 
 // outKind of the cushions: neither a card nor blossom
 const uint SNOW_CUSHION = 3u | 1u << 5;
+/** Colour of the soil at the foot and the share of moss there, as a number that stays exact when it is interpolated between equal values. */
+float packSoil(vec3 color, float moss) {
+    uvec4 q = uvec4(clamp(vec4(sqrt(color), moss), 0.0, 1.0) * vec4(31.0, 31.0, 15.0, 7.0) + 0.5);
+    return float(q.r | q.g << 5 | q.b << 10 | q.a << 14);
+}
+
+/** Its square root, moss. */
+vec4 unpackSoil(float number) {
+    uint q = uint(number + 0.5);
+    return vec4(uvec4(q, q >> 5, q >> 10, q >> 14) & uvec4(31u, 31u, 15u, 7u)) / vec4(31.0, 31.0, 15.0, 7.0);
+}
 
 mat3 yawRotation(float yaw) {
     float c = cos(yaw), s = sin(yaw);

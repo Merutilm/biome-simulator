@@ -22,7 +22,10 @@ namespace merutilm::biome {
 
         // [trees] damp, temperature
 
-        // [ground] slope, ground, soil
+        // the ground around it: its slope, its height above the position (m), groundSoil; without soil it floats, lies on others or stands in the sea
+        glm::vec2 slope = {0, 0};
+        float ground = 0;
+        uint32_t soil = UINT32_MAX;
 
         // 0 .. 127, climate::snow_load
         uint8_t snow = 0;

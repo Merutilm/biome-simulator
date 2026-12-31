@@ -19,6 +19,7 @@ layout (local_size_x = 64) in;
 #include "density.glsl"
 #include "climate.glsl"
 
+#include "ground_pieces.glsl"
 #include "grass_tuft.glsl"
 
 layout (std430, set = 0, binding = 0) readonly buffer Pool { PackedVertex vertices[]; };
@@ -68,7 +69,7 @@ void main() {
     vec3 triCentre = (a + b + c) / 3.0;
     vec3 world = vec3(pc.chunk.xyz) * CHUNK_SIZE0 + triCentre;
     bool sea = world.y < -1.5;
-    if (world.y < (sea ? -25.0 : 0.6)) return; // too dark for seagrass / wet beach
+    if (world.y < (sea ? -25.0 : 0.25)) return; // too dark for seagrass / wet beach
 
     // swamp water: none in deeper water, only reeds in the shallow margin
     float baseMountain;
@@ -117,10 +118,31 @@ void main() {
         density = 8.0 * smoothstep(0.50, 0.62, meadow) * smoothstep(0.8, 0.92, n.y) * smoothstep(-25.0, -12.0, world.y) *
                   smoothstep(-1.5, -2.5, world.y);
     }
+    if (!sea && world.y < 0.6) density = 0.0;
+
+    // pieces on the ground: none where the grass hides them, under water or under snow, more stones along the water
+    float pieces = sea ? 0.0 : mix(pieceDensity(bs.primary), pieceDensity(bs.secondary), bs.blend);
+    float cover = mix(GRASS_DENSITY[bs.primary], GRASS_DENSITY[bs.secondary], bs.blend);
+    pieces *= 1.0 - smoothstep(26.0, 31.0, cover);
+    bool bank = !sea && inland.kind != WATER_NONE && inland.weight > 0.0 && world.y < inland.level + 1.2;
+    if (bank) pieces = max(pieces, 6.0);
+    if (reedsOnly && (!bank || world.y < inland.level + 0.04)) pieces = 0.0;
+
+    // most of them are under the snow, single ones have fallen on it
+    float taiga = (bs.primary == BIOME_SNOWY_TAIGA ? 1.0 - bs.blend : 0.0) + (bs.secondary == BIOME_SNOWY_TAIGA ? bs.blend : 0.0);
+    pieces *= 1.0 - 0.85 * max(1.0 - smoothstep(-11.0, -6.0, bs.temperature), taiga);
     uint h = hashU(tri * 0x9E3779B1u ^ hashU(uint(pc.chunk.x) * 73856093u ^ uint(pc.chunk.y) * 19349663u ^
                                              uint(pc.chunk.z) * 83492791u ^ seed));
     uint count = min(uint(floor(area * density + unitHash(h))), MAX_TUFTS_PER_TRIANGLE);
-    if (count == 0u) return;
+
+    // they gather in some spots and leave others bare
+    if (pieces > 0.0) {
+        vec2 spot = world.xz;
+        float gathered = gradientNoise(vec3(spot / 1.1, 0.5), 226u) + 0.6 * gradientNoise(vec3(spot / 4.3, 0.5), 226u);
+        pieces *= smoothstep(-0.30, 0.45, gathered) * 1.3;
+    }
+    uint pieceCount = min(uint(floor(area * pieces + unitHash(hashU(h ^ 0x5F356495u)))), 64u);
+    if (count + pieceCount == 0u) return;
 
     // covered ground (cave floor, overhang): no grass
     vec3 origin = vec3(pc.chunk.xyz - pc.cameraChunk.xyz) * CHUNK_SIZE0 + triCentre + n * 0.3;
@@ -131,6 +153,8 @@ void main() {
     }
     if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT) return;
 
+    uint grassCount = count;
+    count += pieceCount;
     uint first = atomicAdd(counters[pc.slot.x], count);
     if (first >= pc.slot.z) return;
     count = min(count, pc.slot.z - first);
@@ -183,7 +207,18 @@ void main() {
 
         // [water] weed: variant, tint4, yaw8, height8, temperature8, moisture8
 
-        // [ground] pieces take the places behind the grass
+        // pieces take the places behind the grass
+        if (k >= grassCount) {
+
+            // what lies side by side is often of the same kind
+            uint origin = unitHash(hashU(hb ^ 0x2545F491u)) < 0.55 ? h : hb;
+            float lot = unitHash(hashU(origin ^ 0x71D67FFFu));
+            uint kind = bank && unitHash(hashU(hb ^ 0x3C6EF372u)) < 0.75 ? PIECE_PEBBLES : groundPieceKind(biome, lot);
+            variant = GRASS_SPECIAL;
+            tint4 = kind;
+            height8 = uint(255.0 / 2.0 * mix(0.80, 1.55, unitHash(hashU(hb ^ 0x9E3779B9u))));
+            moisture8 = (hashU(hb ^ 0x52DCE729u) & 3u) | biome << 2;
+        }
 
         tufts[dst + k] = packTuft(p - n * 0.02, yaw8, height8, variant, tint4, rank8, -n.xz / n.y, temperature8, moisture8);
     }

@@ -3,6 +3,7 @@
 //
 
 #include "PlantPlacement.hpp"
+#include "GroundPlacement.hpp"
 #include "RuinPlacement.hpp"
 
 #include <algorithm>
@@ -136,7 +137,9 @@ namespace merutilm::biome {
 
             // [trees] damp, temperature
 
-            // [ground] slope, ground, soil
+            plant.slope = glm::vec2(sx, sz) / 1.5f;
+            plant.ground = 0.25f;
+            if (!marine && !species.afloat) plant.soil = groundSoil(climate);
 
             // what stands in the sea or floats there stays wet
             if (!marine && !species.afloat) {
