@@ -576,38 +576,58 @@ namespace merutilm::biome {
         void buildRoots(MeshBuilder &mb, const RootPlate &plate, const TreeSpecies &species, Rng &rng, const uint32_t lod) {
             const RootFlare &flare = plate.flare;
             const auto noise = static_cast<uint32_t>(rng.uniform(0, 1e6f));
-            const uint32_t steps = lod == 0 ? 15 : 7, sides = lod == 0 ? 6 : 4;
+            const uint32_t steps = lod == 0 ? 15 : 7, sides = lod == 0 ? 7 : 4;
 
             // m above the root of the trunk: the ground (Plant::position is 0.25 m below it)
             constexpr float GROUND = 0.25f;
 
-            // a root from a place in a direction. thick: radius (m), level: of its middle above the ground at the start,
-            // swell: how much thicker it leaves the trunk
-            const auto grow = [&](const glm::vec2 start, const float heading, const float length, const float thick, const float level, const float swell, const bool forks, const auto &fork) -> void {
-                const float id = rng.uniform(0, 50.0f);
-                const glm::vec3 color = species.barkColor * rng.uniform(0.60f, 0.80f);
-                glm::vec2 at = start;
+            // where a root begins (level: height of its middle, m) and where it comes out of the trunk or of a thicker root (m from there)
+            struct Start {
+                glm::vec2 at;
+                float heading, inside, level;
+            };
+
+            // a root of a length outside (m). thick: radius (m), shoulder: how much higher it leaves the trunk (m), 0: a fork
+            const auto grow = [&](const Start &start, const float length, const float thick, const float shoulder, const bool forks, const auto &fork) -> void {
+                const float id = rng.uniform(0, 50.0f), shade = rng.uniform(0.46f, 0.58f), whole = start.inside + length;
+
+                // the curve of the foot of the trunk goes on in it: high and wide at first, m until a third of that is left
+                const float fade = 0.12f + 0.8f * shoulder;
+                glm::vec2 at = start.at;
+                float walked = 0;
                 int32_t previous = -1;
                 for (uint32_t i = 0; i <= steps; ++i) {
-                    const float t = static_cast<float>(i) / static_cast<float>(steps);
-                    const float turn = heading + 1.9f * t * calc::gradient_noise({2.3f * t, id, 0.5f}, noise) + 1.1f * t * calc::gradient_noise({7.0f * t, id, 3.5f}, noise);
-                    const glm::vec2 way = {std::cos(turn), std::sin(turn)};
-                    if (i > 0) at += way * (length / static_cast<float>(steps));
-                    const float radius = thick * std::pow(1.0f - 0.97f * t, 0.75f) * (1.0f + 0.7f * swell * (1.0f - glm::smoothstep(0.0f, 0.22f, t))) + 0.006f;
+                    // short steps near the trunk
+                    const float u = static_cast<float>(i) / static_cast<float>(steps), step = whole * std::pow(u, 1.35f) - walked;
+                    walked += step;
+                    const float s = std::max(walked - start.inside, 0.0f), t = s / length, high = std::exp(-s / fade);
 
-                    // how much of it stands out of the ground: less and less, here and there it dives and comes up again
+                    // inside it climbs on and gets narrow, so that it runs out on the bark as a ridge
+                    const float climb = std::min(std::exp((start.inside - walked) / fade), 2.1f), narrow = std::pow(std::max(climb, 1.0f), -0.9f);
+                    const float turn = start.heading + 1.9f * t * calc::gradient_noise({2.3f * t, id, 0.5f}, noise) + 1.1f * t * calc::gradient_noise({7.0f * t, id, 3.5f}, noise);
+                    const glm::vec2 way = {std::cos(turn), std::sin(turn)};
+                    at += way * step;
+
+                    // how much of it stands out of the ground: slowly less, thin where hardly anything of it is left
                     const float wave = calc::gradient_noise({3.6f * t, id, 6.5f}, noise);
-                    const float out = glm::mix(1.05f, 0.45f, std::min(1.6f * t, 1.0f)) + 1.5f * wave * glm::smoothstep(0.1f, 0.35f, t);
-                    const float middle = glm::mix(level, (out - 1.0f) * radius, glm::smoothstep(0.0f, 0.25f, t)) - 0.10f * glm::smoothstep(0.80f, 1.0f, t);
-                    const glm::vec3 side = {-way.y, 0, way.x};
+                    const float out = glm::mix(1.05f, 0.40f, std::min(1.4f * t, 1.0f)) + 0.6f * wave * glm::smoothstep(0.1f, 0.35f, t);
+                    const float seen = glm::mix(0.45f, 1.0f, glm::smoothstep(-0.10f, 0.45f, out));
+                    const float radius = thick * std::pow(1.0f - 0.97f * t, 0.75f) * (shoulder > 0.0f ? 1.0f + 0.7f * high : 1.0f) * seen + 0.006f;
+                    const float rise = shoulder * climb, settled = (out - 1.0f) * radius + 0.5f * rise - 0.17f * glm::smoothstep(0.6f, 1.0f, t);
+                    const float middle = shoulder > 0.0f ? settled : glm::mix(start.level, settled, glm::smoothstep(0.0f, 0.3f, walked));
+                    const glm::vec3 side = {-way.y, 0, way.x}, along = {way.x, 0, way.y};
+
+                    // the bark of the trunk, outside it is worn and earthy
+                    const glm::vec3 color = species.barkColor * glm::mix(shade, 0.85f, shoulder > 0.0f ? high : 0.0f);
                     const auto ring = static_cast<int32_t>(mb.mesh.vertices.size());
                     for (uint32_t k = 0; k < sides; ++k) {
                         const float a = 2 * PI * (static_cast<float>(k) + 0.5f) / static_cast<float>(sides);
                         const glm::vec3 n = side * std::cos(a) + UP * std::sin(a);
 
-                        // knotty, flatter than wide
-                        const float knot = 1.0f + 0.75f * calc::gradient_noise({11.0f * t, id + 1.6f * std::cos(a), 1.6f * std::sin(a)}, noise);
-                        mb.vertex(glm::vec3(at.x, middle, at.y) + (side * (std::cos(a) * 1.1f) + UP * (std::sin(a) * 0.9f)) * (radius * knot), n, color * (0.93f + 0.14f * n.y), VegetationMaterial::BARK);
+                        // knotty, flatter than wide except at the trunk
+                        const float knot = 1.0f + 0.7f * calc::gradient_noise({11.0f * t, id + 1.6f * std::cos(a), 1.6f * std::sin(a)}, noise);
+                        const glm::vec3 around = side * (std::cos(a) * 1.1f * radius * narrow) + UP * (std::sin(a) * (0.9f * radius + 0.5f * rise));
+                        mb.vertex(glm::vec3(at.x, middle, at.y) + around * knot, n + along * (rise / fade * std::max(n.y, 0.0f)), color * (0.88f + 0.12f * n.y), VegetationMaterial::BARK);
                     }
                     for (uint32_t k = 0; previous >= 0 && k < sides; ++k) {
                         const uint32_t a0 = previous + k, a1 = previous + (k + 1) % sides, b0 = ring + k, b1 = ring + (k + 1) % sides;
@@ -615,9 +635,10 @@ namespace merutilm::biome {
                         mb.triangle(a0, b1, a1);
                     }
                     previous = ring;
-                    if (forks && i == steps / 3 + static_cast<uint32_t>(id) % 3) {
+                    if (forks && i == steps / 2 + static_cast<uint32_t>(id) % 3) {
                         const float side2 = wave < 0 ? -1.0f : 1.0f;
-                        fork(at - way * 0.03f, turn + side2 * rng.uniform(0.45f, 0.85f), length * (1.0f - t) * rng.uniform(0.6f, 1.0f), radius * rng.uniform(0.55f, 0.75f), middle, 0.0f, false, fork);
+                        const Start branch = {at - way * 0.03f, turn + side2 * rng.uniform(0.45f, 0.85f), 0.0f, middle};
+                        fork(branch, length * (1.0f - t) * rng.uniform(0.6f, 1.0f), radius * rng.uniform(0.55f, 0.75f), 0.0f, false, fork);
                     }
                 }
             };
@@ -632,14 +653,18 @@ namespace merutilm::biome {
             const auto leader = static_cast<size_t>(rng.uniform(0, static_cast<float>(crests.size()) - 0.01f)), second = static_cast<size_t>(rng.uniform(0, static_cast<float>(crests.size()) - 0.01f));
             const auto root = [&](const float a, const float share) {
                 const glm::vec3 way = plate.side * std::cos(a) + plate.up * std::sin(a);
-                const float ground = flare.root * flare.factor(GROUND, a), thick = std::min(flare.root * 0.36f, 0.16f) * std::sqrt(share);
+                const float ground = flare.root * flare.factor(GROUND, a), thick = std::min(flare.root * 0.32f, 0.15f) * std::sqrt(share);
                 const float length = std::clamp(9.0f * flare.root, 0.6f, 2.7f) * share;
-                grow(glm::normalize(glm::vec2(way.x, way.z)) * (0.4f * ground), std::atan2(way.z, way.x), length + 0.6f * ground, thick, 0.7f * thick, 0.6f, share > 0.45f, grow);
+
+                // too short: nothing but a stump beside the trunk
+                if (length < 0.5f) return;
+                const Start start = {glm::normalize(glm::vec2(way.x, way.z)) * (0.3f * ground), std::atan2(way.z, way.x), 0.7f * ground, 0.0f};
+                grow(start, length, thick, std::min(0.9f * flare.root, 0.30f) * std::sqrt(share), share > 0.45f, grow);
             };
             for (size_t i = 0; i < crests.size(); ++i) {
                 const float share = i == leader ? rng.uniform(0.85f, 1.0f) : i == second ? rng.uniform(0.6f, 0.9f) : rng.uniform(0.25f, 0.6f);
                 if (i == leader || rng.uniform() < 0.8f) root(crests[i] + rng.uniform(-0.12f, 0.12f), share);
-                if (rng.uniform() < 0.6f) root(crests[i] + rng.uniform(0.45f, 0.75f), rng.uniform(0.18f, 0.35f));
+                if (rng.uniform() < 0.6f) root(crests[i] + rng.uniform(0.45f, 0.75f), rng.uniform(0.20f, 0.38f));
             }
         }
 

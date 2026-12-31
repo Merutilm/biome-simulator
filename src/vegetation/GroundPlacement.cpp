@@ -148,7 +148,8 @@ namespace merutilm::biome {
                 const auto heapAt = [&](const glm::dvec2 at) { return heapOn(there, snow, lot, leavesLie(at)); };
                 const Heap heap = heapAt(xz);
                 const GroundThing mound = {.position = p.position, .part = GroundPart::MOUND, .yaw = lots.next() * 6.2831853f, .mound = heap.kind,
-                                           .material = heap.material, .soil = groundSoil(there), .variant = static_cast<uint8_t>(lots.next() * 3.999f), .snow = snow, .seen = MOUND_SEEN};
+                                           .material = heap.material, .soil = groundSoil(there), .variant = static_cast<uint8_t>(lots.next() * 3.999f), .seen = MOUND_SEEN,
+                                           .snow = static_cast<uint8_t>(heap.material == MaterialLayer::SNOW ? 127.0f * std::clamp(snow, 0.0f, 1.0f) + 0.5f : 0.0f)};
 
                 // snow and sand gather against everything
                 const bool drift = heap.kind == MoundKind::DRIFT, hidden = !drift && deepGrass(there.blend > 0.5f ? there.secondary : there.primary);
@@ -160,7 +161,10 @@ namespace merutilm::biome {
                     around.hostVariant = p.variant;
                     add(around, xz, {1, 0}, 1.3f, 1.3f, drift ? 0.04f : 0.05f);
                 }
-                if (tree && lots.next() < 0.78f) {
+
+                // closed snow buries them
+                const bool buried = p.snow > 63;
+                if (tree && lots.next() < 0.78f && !buried) {
                     GroundThing roots = mound;
                     roots.part = GroundPart::ROOTS;
                     roots.yaw = p.yaw;
@@ -169,6 +173,10 @@ namespace merutilm::biome {
                     roots.hostVariant = p.variant;
                     roots.seen = ROOTS_SEEN;
                     roots.material = species.material;
+                    roots.tint = p.tint;
+                    roots.damp = p.damp;
+                    roots.snow = p.snow;
+                    roots.frozen = p.frozen;
                     add(roots, xz, {1, 0}, 2.1f, 2.1f, 0.10f);
                 }
 

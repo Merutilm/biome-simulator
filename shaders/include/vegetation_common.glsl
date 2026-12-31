@@ -46,14 +46,14 @@ struct VegetationInstance {
 
 uint instanceKind(VegetationInstance inst) { return uint(inst.params.z + 0.5); }
 
-/** Vertical / horizontal scale: other things stand in params.w of a plant. */
+/** Vertical / horizontal scale: other things stand in params.w of a plant, the moss in that of its roots. */
 float verticalScale(VegetationInstance inst) {
     uint kind = instanceKind(inst);
 
     // parts and twigs: number of their tree
     if (kind == KIND_PART || kind == KIND_TWIG) return 1.0;
 
-    return kind == KIND_PLANT ? 1.0 : inst.params.w;
+    return kind == KIND_PLANT || kind == KIND_ROOT ? 1.0 : inst.params.w;
 }
 
 vec3 unpackVegetationNormal(uint packed) {

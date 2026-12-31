@@ -62,6 +62,13 @@ namespace merutilm::biome {
             return h ^ h >> 29;
         }
 
+        /** The moss on the bark of a tree and of its roots, 0 .. 15. */
+        float mossOf(const VegetationLibrary::Instance &tree) {
+            const float lot = static_cast<float>(numberOf(tree) & 255u) / 255.0f;
+            const float least = defaultSpecies()[tree.species].name == "이끼 낀 참나무" ? 0.7f * std::min(4.0f * tree.damp, 1.0f) : 0.0f;
+            return std::round(15.0f * std::clamp(std::max(tree.damp * (0.35f + 0.65f * lot), least), 0.0f, 1.0f));
+        }
+
         constexpr VkMemoryPropertyFlags HOST = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
 
@@ -875,7 +882,7 @@ namespace merutilm::biome {
             if (distance > thing.seen + GROUND_SINKS_OVER || (clearRadius > 0 && glm::length(glm::vec2(rel.x, rel.z)) < clearRadius)) return;
             uint32_t species = thing.host, variant = thing.variant, first = 0;
             float scale = thing.scale, stretch = 1.0f, tint = 0.92f + 0.16f * std::abs(std::sin(40.0f * thing.yaw));
-            uint32_t covering = thing.material, snow = 0;
+            uint32_t covering = thing.material, snow = thing.snow | (thing.frozen ? 128u : 0u);
 
             // m, how far it goes down until nothing of it is left
             float depth = 0.07f;
@@ -892,11 +899,12 @@ namespace merutilm::biome {
                 tint = 1.0f;
                 const bool covers = thing.material == MaterialLayer::LITTER || thing.material == MaterialLayer::SNOW;
                 covering += 64u * ((covers ? groundLayer(static_cast<Biome>(thing.soil >> ((thing.soil >> 12 & 63u) > 31u ? 6 : 0) & 63u)) : thing.material) + 1u);
-                if (thing.material == MaterialLayer::SNOW) snow = static_cast<uint32_t>(63.0f * std::clamp(thing.snow, 0.0f, 1.0f) + 0.5f) << 1;
             } else if (thing.part == GroundPart::ROOTS) {
                 variant = thing.hostVariant;
                 first = ROOT_SLOT;
                 depth = 0.25f;
+                tint = thing.tint;
+                stretch = mossOf({.position = thing.position, .species = thing.host, .damp = thing.damp});
             } else {
                 species = mudPlatesSpecies();
             }

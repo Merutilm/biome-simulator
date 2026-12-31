@@ -79,11 +79,16 @@ namespace merutilm::biome {
         uint8_t hostVariant = 0;
         uint8_t variant = 0;
 
-        // MOUND: climate::snow_load of the ground there
-        float snow = 0;
-
         // m: from there on it sinks into the ground
         float seen = 0;
+
+        // ROOTS: Plant::tint, Plant::damp, Plant::frozen of the tree
+        float tint = 1;
+        float damp = 0;
+
+        // like Plant::snow. ROOTS: of the tree, MOUND: of the ground there, 0 unless the mound is snow
+        uint8_t snow = 0;
+        bool frozen = false;
         GroundPatch ground = {};
     };
 

@@ -195,7 +195,7 @@ void main() {
     outKind |= (uint(inst.params.y / 4.0) & 63u) << 9;
 
     uint shape = (uint(inst.params.y / 4.0) >> 6) & 7u;
-    if (kind == KIND_PLANT || attached) outKind |= shape << LEAF_SHAPE_SHIFT | (uint(host) & 15u) << MOSS_SHIFT;
+    if (kind == KIND_PLANT || kind == KIND_ROOT || attached) outKind |= shape << LEAF_SHAPE_SHIFT | (uint(host) & 15u) << MOSS_SHIFT;
 
     // of a twig: place on its card from the base to the tip
     float along = v.position.y;
