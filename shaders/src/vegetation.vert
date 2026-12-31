@@ -82,7 +82,17 @@ void main() {
         outRestPos = inst.positionYaw.xyz - scene.cameraFrac.xyz + yawRotation(inst.positionYaw.w + inst.twist) * local + vec3(inst.lean.x, 0.0, inst.lean.y) * local.y;
     }
 
-    // [sky] cushions sink: rest
+    // cushions of snow sink into their host by their thickness, and a little farther
+    bool cushion = (inst.snow & 1u << 24) != 0u;
+    bool fallen = false;
+    if (cushion) {
+        uint bough = v.packed >> 16 & 31u;
+        fallen = bough < 16u && (inst.snow >> (8u + bough) & 1u) != 0u;
+        float thickness = float(v.packed >> 21 & 31u) / 31.0 * SNOW_THICKEST;
+        float sunk = (thickness + 0.03) * inst.params.x * (1.0 - float(inst.snow >> 25) / 127.0);
+        rest.y -= sunk;
+        outRestPos.y -= sunk;
+    }
 
     vec3 rel = rest;
     outFlow = vec2(0.0);
@@ -119,11 +129,18 @@ void main() {
 
     // [trees] outKind bits 15-22
 
-    outKind |= (inst.snow >> 1 & 63u) << 23 | (inst.snow >> 7 & 1u) << 29;
+    if (cushion) {
+        // lit like the needles around it
+        outMaterial = 1u;
+        outKind = SNOW_CUSHION;
+        albedo = sqrt(SNOW_ALBEDO);
+    } else {
+        outKind |= (inst.snow >> 1 & 63u) << 23 | (inst.snow >> 7 & 1u) << 29;
+    }
 
     // [ground] outKind bit 30, the soil
 
     outAlbedo = albedo * sqrt(mod(inst.params.y, 4.0)); // per-instance tint (albedo is sqrt-stored)
     outHeight = v.position.y;
-    gl_Position = scene.viewProj * vec4(rel, 1.0);
+    gl_Position = fallen ? vec4(0.0, 0.0, -2.0, 1.0) : scene.viewProj * vec4(rel, 1.0);
 }

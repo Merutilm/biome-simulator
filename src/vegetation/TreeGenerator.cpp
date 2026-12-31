@@ -8,6 +8,7 @@
 
 #include "TreeGenerator.hpp"
 #include "MeshBuilder.hpp"
+#include "SnowMesh.hpp"
 #include "TrunkForm.hpp"
 #include "terrain/Density.hpp"
 
@@ -2310,6 +2311,31 @@ namespace merutilm::biome {
 
         // corals: no wind down there
         if (species.seaFloor) mb.mesh.flexibility = 0.0f;
+        return std::move(mb.mesh);
+    }
+
+    VegetationMesh generateSnow(const TreeSpecies &species, const uint32_t worldSeed, const uint32_t speciesIndex, const uint32_t variant) {
+        // the same first draw and the same branches as in generateTree
+        Rng rng(seedOf(worldSeed, speciesIndex, variant));
+        const float height = rng.uniform(species.height.x, species.height.y);
+        MeshBuilder mb;
+        SnowBuilder snow(mb, rng);
+        switch (species.archetype) {
+            case TreeArchetype::CONIFER:
+                snow.addBoughs(growSkeleton(species, rng, height), mb.mesh.boughs);
+                break;
+            case TreeArchetype::SPACE_COLONIZATION:
+                snow.addBranches(growSkeleton(species, rng, height), 0.015f);
+                break;
+            case TreeArchetype::ROCK:
+            case TreeArchetype::HEWN_STONE:
+            case TreeArchetype::LOG:
+                if (species.cave || species.afloat || species.seaFloor) break;
+                snow.addTops(generateTree(species, worldSeed, speciesIndex, variant), std::min(0.10f, 0.22f * height));
+                break;
+            default: break;
+        }
+        mb.mesh.castsShadow = false;
         return std::move(mb.mesh);
     }
 } // namespace merutilm::biome

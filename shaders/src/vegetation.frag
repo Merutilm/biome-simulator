@@ -256,6 +256,15 @@ void main() {
 
     // [water] stones at the waterline
 
+    if (!grass && leaf && inKind == SNOW_CUSHION) {
+        // grains and small hollows near the eye
+        albedo = SNOW_ALBEDO;
+        roughness = 0.9;
+        cavity = 1.0;
+        n = snowBumps(geomN, chunkPos, scene.cameraChunk.xyz, distance);
+        leafTex.a = 0.4;
+    }
+
     // the last layer: snow. Not on what the ground lays against the foot of a plant, that has its own
     if (!grass && !inCave && (inKind & 1u << 30) == 0u) {
         float load = float(inKind >> 23 & 63u) / 63.0;

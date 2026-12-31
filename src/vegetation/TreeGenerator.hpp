@@ -39,7 +39,8 @@ namespace merutilm::biome {
         bool castsShadow = true;
         TrunkForm form = {};
 
-        // [sky] ends of the boughs with snow
+        // xyz: where a bough can let its snow fall, w: m wide; generateSnow of the conifers only
+        std::vector<glm::vec4> boughs = {};
 
         [[nodiscard]] uint32_t triangles() const { return static_cast<uint32_t>(indices.size() / 3); }
     };
@@ -182,6 +183,12 @@ namespace merutilm::biome {
      */
     VegetationMesh generateTree(const TreeSpecies &species, uint32_t worldSeed, uint32_t speciesIndex, uint32_t variant,
                                 uint32_t lod = 0);
+
+    /**
+     * The cushions of snow on the LOD 0 of generateTree; empty for a species that never stands in snow. The colour of a vertex: red
+     * the bough it lies on (0 .. 15, 31: none), green its thickness (31: 0.16 m).
+     */
+    VegetationMesh generateSnow(const TreeSpecies &species, uint32_t worldSeed, uint32_t speciesIndex, uint32_t variant);
 
     // 0-3 meadow, 4 savanna, 5 tundra, 6 reed, 7 fern, 8-10 flowering, 11 seagrass, 12 lavender, 13 heather, 14 cotton grass
     static constexpr uint32_t GRASS_SPECIAL = 15;

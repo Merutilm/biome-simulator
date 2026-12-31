@@ -12,7 +12,10 @@
 #include "scene_common.glsl"
 #include "materials.glsl"
 #include "flowers.glsl"
+#include "vegetation_common.glsl"
 
+layout (location = 0) in vec3 inRelPos;
+layout (location = 1) in vec3 inNormal;
 layout (location = 3) flat in uint inMaterial;
 layout (location = 5) in vec2 inUv;
 layout (location = 6) flat in uint inKind; // bits 0-1: leaf card variant (3 none), 5: LEAF_BLOSSOM
@@ -28,5 +31,8 @@ void main() {
         float alpha = texture(matAlbedo, vec3(inUv, float(MAT_LEAF_BROAD + int(card)))).a;
         float lod = textureQueryLod(matAlbedo, inUv).x;
         if (alpha * (1.0 + 0.3 * max(lod, 0.0)) < 0.5) discard;
+    } else if (inMaterial == MATERIAL_LEAF && inKind == SNOW_CUSHION) {
+        // from below one sees the needles, not the hollow side of the snow
+        if (dot(inNormal, inRelPos) > 0.0) discard;
     }
 }

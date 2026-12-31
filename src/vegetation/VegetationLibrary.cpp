@@ -336,7 +336,7 @@ namespace merutilm::biome {
         const uint32_t variant = index / MESH_SLOTS % 4;
         const uint32_t species = index / MESH_SLOTS / 4;
 
-        // [sky] SNOW_SLOT
+        if (lod == SNOW_SLOT) return generateSnow(defaultSpecies()[species], seed, species, variant);
 
         // [ground] ROOT_SLOT
 
@@ -368,7 +368,7 @@ namespace merutilm::biome {
 
         // [trees] cards near the eye
 
-        // [sky] ends of the boughs
+        m.boughs = generated.boughs;
 
         if (generated.triangles() > 0) uploadMesh(generated);
         verticesUsed += static_cast<uint32_t>(generated.vertices.size());
@@ -485,6 +485,7 @@ namespace merutilm::biome {
         };
         static thread_local std::vector<Visible> visible;
         visible.clear();
+        snowHosts.clear();
         uint32_t tlasCount = 0;
         stats.shadowCasters = 0;
 
@@ -584,7 +585,24 @@ namespace merutilm::biome {
 
             // [ground] mounds and roots
 
-            // [sky] cushions
+            if (in.snow >= CUSHION_LOAD && distance < SNOW_HOSTS) {
+                const uint32_t cushions = meshIndex(in.species, in.variant, SNOW_SLOT);
+                if (!meshes[cushions].generated) {
+                    wantedMeshes.insert(cushions);
+                } else if (meshes[cushions].indexCount > 0) {
+                    const std::vector<glm::vec4> &boughs = meshes[cushions].boughs;
+                    if (!boughs.empty()) snowHosts.push_back({.position = in.position, .yaw = in.yaw, .scale = in.scale, .boughs = boughs});
+                }
+                if (meshes[cushions].indexCount > 0 && distance < CUSHIONS_GONE) {
+                    if (const auto bare = bareBoughs.find(SnowHost::keyOf(in.position)); bare != bareBoughs.end()) gpu.snow |= bare->second << 8;
+
+                    // the host bends them with it
+                    const float stands = static_cast<float>(in.snow) * (1.0f - glm::smoothstep(CUSHIONS_FROM, CUSHIONS_GONE, distance));
+                    gpu.params.y = 1.0f;
+                    gpu.snow |= 1u << 24 | static_cast<uint32_t>(stands) << 25;
+                    visible.push_back({distance, cushions, gpu});
+                }
+            }
 
             // [life] nests
 

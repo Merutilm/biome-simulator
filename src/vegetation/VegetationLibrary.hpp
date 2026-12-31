@@ -12,6 +12,7 @@
 #include <unordered_set>
 #include <vulkan-helper/engine/Engine.hpp>
 #include "../terrain/BlasBuilder.hpp"
+#include "SnowHost.hpp"
 #include "TreeGenerator.hpp"
 
 namespace merutilm::biome {
@@ -28,7 +29,7 @@ namespace merutilm::biome {
         glm::vec2 lean = {0, 0};
         float twist = 0;
 
-        // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion
+        // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion, 25-31 how high it stands
         uint32_t snow = 0;
     };
     static_assert(sizeof(VegetationInstanceGpu) == 64);
@@ -86,6 +87,16 @@ namespace merutilm::biome {
         static constexpr uint32_t ROOT_SLOT = SNOW_SLOT + 1;
         static constexpr uint32_t MESH_SLOTS = ROOT_SLOT + 2;
 
+        // m: the cushions of snow sink into what they lie on
+        static constexpr float CUSHIONS_FROM = 18.0f;
+        static constexpr float CUSHIONS_GONE = 27.0f;
+
+        // m: trees that can let their snow fall
+        static constexpr float SNOW_HOSTS = 40.0f;
+
+        // a load (0 .. 127) that makes cushions
+        static constexpr uint8_t CUSHION_LOAD = 24;
+
         /** Placement cell: columns (y = 0) for the plants, cubes for the caves. */
         struct CellKey {
             int32_t x = 0, y = 0, z = 0;
@@ -106,7 +117,8 @@ namespace merutilm::biome {
 
             // [trees] cards near the eye
 
-            // [sky] ends of the boughs
+            // VegetationMesh::boughs
+            std::vector<glm::vec4> boughs = {};
 
             vkh::AccelerationStructureContext blas = {};
             bool generated = false;
@@ -216,6 +228,8 @@ namespace merutilm::biome {
         bool stopping = false;
 
         std::vector<Draw> frameDraws = {};
+        std::vector<SnowHost> snowHosts = {};
+        BareBoughs bareBoughs = {};
         Stats stats = {};
 
         /** slot: LOD, SNOW_SLOT or ROOT_SLOT. */
@@ -277,6 +291,12 @@ namespace merutilm::biome {
                             VkAccelerationStructureInstanceKHR *tlasInstances, uint32_t tlasCapacity);
 
         [[nodiscard]] const std::vector<Draw> &getFrameDraws() const { return frameDraws; }
+
+        /** The trees of the last writeFrame whose boughs can let their snow fall. */
+        [[nodiscard]] const std::vector<SnowHost> &getSnowHosts() const { return snowHosts; }
+
+        /** Boughs without cushions, from the next writeFrame on. */
+        void setBareBoughs(const BareBoughs &boughs) { bareBoughs = boughs; }
 
         [[nodiscard]] const vkh::BufferContext &getVertexBuffer() const { return vertexBuffer; }
 

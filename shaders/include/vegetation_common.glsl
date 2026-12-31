@@ -36,7 +36,7 @@ struct VegetationInstance {
     vec2 lean;
     float twist;
 
-    // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion
+    // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion, 25-31 how high it stands
     uint snow;
 };
 
@@ -91,6 +91,12 @@ float blossomShare(vec3 albedo) { return smoothstep(0.75, 1.0, albedo.b / max(al
 // snow on plants and stones: like the one on the ground; a crown full of it shows this share of it from afar, the rest is needles
 const vec3 SNOW_ALBEDO = vec3(0.88, 0.90, 0.94);
 const float SNOW_CROWN_SHARE = 0.55;
+
+// m: SnowMesh.hpp
+const float SNOW_THICKEST = 0.16;
+
+// outKind of the cushions: neither a card nor blossom
+const uint SNOW_CUSHION = 3u | 1u << 5;
 
 mat3 yawRotation(float yaw) {
     float c = cos(yaw), s = sin(yaw);

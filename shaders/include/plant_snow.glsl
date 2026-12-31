@@ -38,4 +38,13 @@ float snowOnSolid(float load, vec3 chunkPos, ivec3 chunk, vec3 n, bool rock, flo
     return covered;
 }
 
+/** Normal of a cushion of snow with small hollows and lumps, up to 14 m away. chunkPos: p in the frame of chunk */
+vec3 snowBumps(vec3 n, vec3 chunkPos, ivec3 chunk, float distance) {
+    float strength = 1.0 - smoothstep(6.0, 14.0, distance);
+    if (strength <= 0.0) return n;
+    const ivec3 CELLS = ivec3(832);
+    vec3 bumps = vec3(chunkNoise(chunkPos, chunk, CELLS, 229u), 0.0, chunkNoise(chunkPos.zyx, chunk.zyx, CELLS, 230u));
+    return normalize(n + 0.75 * strength * bumps);
+}
+
 #endif
