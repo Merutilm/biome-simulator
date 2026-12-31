@@ -13,7 +13,7 @@ namespace merutilm::biome {
 
     void RenderGraphScene::setScene(const ScenePush &push) const {
         for (const GPCSceneBase *pipeline: std::initializer_list<const GPCSceneBase *>{
-                     terrainDepth, vegetationDepth, grassDepth, terrain, vegetation, vegetationOpaque, farTrees, farTerrain, grass, lava, sky,
+                     terrainDepth, vegetationDepth, cushionDepth, grassDepth, terrain, vegetation, vegetationOpaque, farTrees, farTerrain, grass, lava, sky,
                      water, fallingWater, fallingLeaves, animals, mammals, lightning, particles}) {
             pipeline->setScene(push);
         }
@@ -30,6 +30,7 @@ namespace merutilm::biome {
                                           const vkh::BufferContext &instances,
                                           const std::vector<VkAccelerationStructureKHR> &tlas) const {
         vegetationDepth->bindBuffers(vertices, indices, instances, tlas);
+        cushionDepth->bindBuffers(vertices, indices, instances, tlas);
         vegetation->bindBuffers(vertices, indices, instances, tlas);
         vegetationOpaque->bindBuffers(vertices, indices, instances, tlas);
     }
@@ -49,8 +50,11 @@ namespace merutilm::biome {
     }
 
     void RenderGraphScene::setVegetationDraws(std::vector<GPCVegetation::Draw> draws,
-                                              std::vector<GPCVegetation::Draw> opaqueDraws) const {
+                                              std::vector<GPCVegetation::Draw> opaqueDraws,
+                                              std::vector<GPCVegetation::Draw> cushions) const {
         vegetationDepth->setDraws(draws);
+        draws.insert(draws.end(), cushions.begin(), cushions.end());
+        cushionDepth->setDraws(std::move(cushions));
         vegetation->setDraws(std::move(draws));
         vegetationOpaque->setDraws(std::move(opaqueDraws));
     }
@@ -113,6 +117,7 @@ namespace merutilm::biome {
         // same subpass, drawn in registration order: no references of their own, otherwise the subpass would get
         // the attachments twice
         registerPipeline(&vegetationDepth, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
+        registerPipeline(&cushionDepth, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         registerPipeline(&grassDepth, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);
         // from here on only the nearest opaque surface is shaded
         registerPipeline(&terrain, {}, std::vector<vkh::RenderPassAttachmentReferenceDetail>{}, defaultPicker);

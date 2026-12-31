@@ -21,6 +21,7 @@ namespace merutilm::biome {
         vkh::RenderPassAttachment *depthAttachment = nullptr;
         GPCTerrainDepth *terrainDepth = nullptr;
         GPCVegetationDepth *vegetationDepth = nullptr;
+        GPCCushionDepth *cushionDepth = nullptr;
         GPCGrassDepth *grassDepth = nullptr;
         GPCTerrain *terrain = nullptr;
         GPCSky *sky = nullptr;
@@ -64,7 +65,9 @@ namespace merutilm::biome {
 
         void setTerrainDraws(const vkh::BufferContext &buffer, VkDeviceSize offset, uint32_t count) const;
 
-        void setVegetationDraws(std::vector<GPCVegetation::Draw> draws, std::vector<GPCVegetation::Draw> opaqueDraws) const;
+        /** cushions: of snow, they have a depth pass of their own. */
+        void setVegetationDraws(std::vector<GPCVegetation::Draw> draws, std::vector<GPCVegetation::Draw> opaqueDraws,
+                                std::vector<GPCVegetation::Draw> cushions) const;
 
         void setGrassCommandOffset(VkDeviceSize offset) const;
 

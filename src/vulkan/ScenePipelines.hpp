@@ -271,8 +271,8 @@ namespace merutilm::biome {
         static constexpr uint32_t SET_VEGETATION = 0;
 
         explicit GPCVegetation(vkh::Engine &engine, vkh::WindowContext &wc,
-                               const ScenePass pass = ScenePass::SHADING) :
-            GPCPrepassed(engine, wc, "vegetation.vert", "vegetation.frag", "leaf_depth.frag", pass) {}
+                               const ScenePass pass = ScenePass::SHADING, const std::string &depthFragName = "leaf_depth.frag") :
+            GPCPrepassed(engine, wc, "vegetation.vert", "vegetation.frag", depthFragName, pass) {}
 
         void bindBuffers(const vkh::BufferContext &vertices, const vkh::BufferContext &indices,
                          const vkh::BufferContext &instances, const std::vector<VkAccelerationStructureKHR> &tlas);
@@ -299,6 +299,13 @@ namespace merutilm::biome {
     public:
         explicit GPCVegetationDepth(vkh::Engine &engine, vkh::WindowContext &wc) :
             GPCVegetation(engine, wc, ScenePass::DEPTH) {}
+    };
+
+    /** Depth pass of the cushions of snow on them: tears their rims. */
+    class GPCCushionDepth final : public GPCVegetation {
+    public:
+        explicit GPCCushionDepth(vkh::Engine &engine, vkh::WindowContext &wc) :
+            GPCVegetation(engine, wc, ScenePass::DEPTH, "cushion_depth.frag") {}
     };
 
     /**

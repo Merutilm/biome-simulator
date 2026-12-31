@@ -153,6 +153,9 @@ namespace merutilm::biome {
 
             // no leaf cards to cut out (OPAQUE_LOD)
             bool opaque;
+
+            // SNOW_SLOT
+            bool cushion;
         };
 
         struct Stats {

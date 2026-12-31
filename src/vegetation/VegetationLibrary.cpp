@@ -649,7 +649,7 @@ namespace merutilm::biome {
             const Mesh &m = meshes[mIndex];
             frameDraws.push_back({m.indexCount, m.firstIndex, static_cast<int32_t>(m.vertexOffset), count,
                                   frameIndex * Constants::MAX_VEGETATION_DRAWS + counts[mIndex],
-                                  slot >= OPAQUE_LOD && slot < TREE_LODS});
+                                  slot >= OPAQUE_LOD && slot < TREE_LODS, slot == SNOW_SLOT});
             stats.drawnTriangles += static_cast<uint64_t>(m.indexCount / 3) * count;
         }
         static thread_local std::vector<uint32_t> cursor;

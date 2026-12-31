@@ -408,11 +408,11 @@ namespace merutilm::biome {
                         calc::gale_share(stormOf(scene)),
                         streamer->getAccel().instances(frameIndex) + instanceCount,
                         std::min(Constants::MAX_TLAS_INSTANCES - instanceCount, Constants::MAX_VEGETATION_INSTANCES));
-                std::vector<GPCVegetation::Draw> draws, opaqueDraws;
+                std::vector<GPCVegetation::Draw> draws, opaqueDraws, cushions;
                 for (const auto &d: vegetation->getFrameDraws()) {
-                    (d.opaque ? opaqueDraws : draws).push_back({d.indexCount, d.firstIndex, d.vertexOffset, d.instanceCount, d.firstInstance});
+                    (d.opaque ? opaqueDraws : d.cushion ? cushions : draws).push_back({d.indexCount, d.firstIndex, d.vertexOffset, d.instanceCount, d.firstInstance});
                 }
-                sceneGraph->setVegetationDraws(std::move(draws), std::move(opaqueDraws));
+                sceneGraph->setVegetationDraws(std::move(draws), std::move(opaqueDraws), std::move(cushions));
             }
             streamer->getAccel().cmdBuildTlas(cbh, frameIndex, instanceCount);
             if (grass != nullptr) {
