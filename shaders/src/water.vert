@@ -124,7 +124,12 @@ void main() {
         // on the shallow ground the waves of the shore take over (water.frag computes their normals)
         float sea = seaState(gl_InstanceIndex >> 1);
         float near = 1.0 - smoothstep(mix(35.0, 100.0, sea), mix(100.0, 400.0, sea), dist);
-        float depth = dist < 600.0 + 2400.0 * step(0.001, sea) ? SEA_LEVEL - surfaceAt(xz).height : 100.0;
+        float depth = 100.0;
+        if (dist < 600.0 + 2400.0 * step(0.001, sea)) {
+            SurfaceSample column = surfaceAt(xz);
+            depth = SEA_LEVEL - column.height;
+            near *= shoreAtRiver(column.water);
+        }
 
         // at a cliff the water keeps its waves up to the wall and into it
         if (depth < shoreDepth(sea) && dist < 500.0) {

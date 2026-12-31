@@ -118,6 +118,9 @@ ShoreWave shoreWave(vec2 xz, float depth, float t, float sea) {
     wave.foam = breaking * mix(0.30, 1.0, smoothstep(-0.05, 0.5, depth)) * max(smoothstep(1.0 - 0.8 * front, 1.0 - 0.2 * front, psi), exp(-3.2 * psi));
     return wave;
 }
+
+/** Share of the waves of the shore that is left at a river: where it reaches the sea its own surface lies on the same level. */
+float shoreAtRiver(InlandWater water) { return water.kind == WATER_RIVER ? 1.0 - smoothstep(0.2, 0.6, water.weight) : 1.0; }
 #endif
 
 #endif

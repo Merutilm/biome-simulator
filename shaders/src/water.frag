@@ -139,6 +139,9 @@ void main() {
     // the caves below the land are dry; only where the open sea is near does it reach below the rock
     if (!inland && column.height > SEA_LEVEL + 4.0 && lowestAround(p.xz, column.height) > SEA_LEVEL + 4.0) discard;
 
+    // the river is drawn from a weight of 0.5 on (above): the sea does not cross it, they only overlap a little
+    if (!inland && column.water.kind == WATER_RIVER && column.water.weight > 0.6 && column.water.level > SEA_LEVEL) discard;
+
     // at a waterfall: no surface where the water falls (falling_water.vert draws it), foam around its foot
     float white = 0.0;
     float stirred = 0.0, broken = 0.0;
@@ -240,7 +243,9 @@ void main() {
         float depthX = SEA_LEVEL - surfaceAt(p.xz + vec2(E, 0.0)).height, depthZ = SEA_LEVEL - surfaceAt(p.xz + vec2(0.0, E)).height;
         shore = shoreWave(p.xz, still, t, sea);
         vec2 slope = vec2(shoreWave(p.xz + vec2(E, 0.0), depthX, t, sea).height, shoreWave(p.xz + vec2(0.0, E), depthZ, t, sea).height) - shore.height;
-        n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
+        float left = shoreAtRiver(column.water);
+        shore.foam *= left;
+        n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * left * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
     }
 
     if (length(inRelPos) < 40.0 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
