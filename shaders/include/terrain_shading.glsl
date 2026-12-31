@@ -65,7 +65,7 @@ int biomeGroundLayer(uint biome) {
         case BIOME_SNOW: return MAT_SNOW;
         case BIOME_SALT_FLAT:
         case BIOME_HOT_SPRINGS: return MAT_SALT;
-        case BIOME_VOLCANIC: return MAT_ASH;
+        case BIOME_VOLCANIC: return MAT_CINDERS;
         case BIOME_MOSS_TUNDRA:
         case BIOME_MOSS_FOREST:
         case BIOME_TEMPERATE_RAINFOREST:

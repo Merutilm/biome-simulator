@@ -499,6 +499,32 @@ namespace merutilm::biome {
                 }
             }
         }
+
+        float unormAt(const std::byte *texels, const size_t at) { return static_cast<float>(std::to_integer<uint8_t>(texels[at])) / 255.0f; }
+
+        /** How far the ground rises per m along u and v, from the two stored parts of its normal. */
+        glm::vec2 riseOf(const std::byte *texel) {
+            const glm::vec2 n = 2.0f * glm::vec2(unormAt(texel, 0), unormAt(texel, 1)) - 1.0f;
+            return -n / std::sqrt(std::max(1.0f - glm::dot(n, n), 0.04f));
+        }
+
+        void storeRise(const glm::vec2 rise, std::byte *texel) {
+            const glm::vec3 n = glm::normalize(glm::vec3(-rise, 1.0f));
+            texel[0] = std::byte(toUnorm8(0.5f + 0.5f * n.x));
+            texel[1] = std::byte(toUnorm8(0.5f + 0.5f * n.y));
+        }
+
+        /** Ripples of the sand, 0 .. 1: their crests run along u. */
+        float ripples(const float u, const float v) {
+            // 15 cm from one crest to the next
+            constexpr float COUNT = 15;
+            const float bend = 0.75f * gnoise(u, v, 3, 301u) + 0.30f * gnoise(u, v, 8, 302u);
+            const float phase = 2.0f * PI * (COUNT * v + bend);
+
+            // the side away from the wind is steeper
+            const float wave = 0.5f + 0.5f * std::sin(phase + 0.45f * std::sin(phase));
+            return wave * (0.72f + 0.28f * gnoise(u, v, 4, 303u));
+        }
     } // namespace
 
     void bakeMaterial(const uint32_t layer, const uint32_t size, std::byte *albedo, std::byte *surface) {
@@ -515,4 +541,73 @@ namespace merutilm::biome {
         encode(c, strength * static_cast<float>(size) / 512.0f, albedo, surface, leaf);
     }
 
+    void rippleSand(const uint32_t size, std::byte *albedo, std::byte *surface) {
+        // m: side of the picture and depth of its relief (materials.glsl), height of the ripples
+        constexpr float SIDE = 64.0f / 28.0f, DEPTH = 0.03f, HIGH = 0.016f;
+
+        // what is left of the relief and of the shine of the scan
+        constexpr float RELIEF = 0.45f, SHINE = 0.3f;
+        const float texel = 1.0f / static_cast<float>(size);
+        for (uint32_t y = 0; y < size; ++y) {
+            for (uint32_t x = 0; x < size; ++x) {
+                const size_t at = (static_cast<size_t>(y) * size + x) * 4;
+                const float u = (static_cast<float>(x) + 0.5f) * texel, v = (static_cast<float>(y) + 0.5f) * texel;
+                const glm::vec2 rise = glm::vec2(ripples(u + texel, v) - ripples(u - texel, v), ripples(u, v + texel) - ripples(u, v - texel)) *
+                                       (HIGH / (2.0f * texel * SIDE));
+                storeRise(RELIEF * riseOf(surface + at) + rise, surface + at);
+                surface[at + 2] = std::byte(toUnorm8(1.0f - SHINE * (1.0f - unormAt(surface, at + 2))));
+                albedo[at + 3] = std::byte(toUnorm8(RELIEF * unormAt(albedo, at + 3) + HIGH / DEPTH * ripples(u, v)));
+            }
+        }
+    }
+
+    void mixCinders(const uint32_t size, std::byte *albedo, std::byte *surface, const std::byte *gravel, const std::byte *gravelSurface) {
+        // m: depth of the mixture and of the two scans, the stones being smaller here than where they were taken
+        constexpr float DEPTH = 0.09f, LAVA_DEPTH = 0.075f, GRAVEL_DEPTH = 0.034f;
+        const size_t texels = static_cast<size_t>(size) * size;
+
+        // both equally bright on average: the tint of the ground gives the colour
+        std::array<float, 2> light = {};
+        for (size_t i = 0; i < texels; ++i) {
+            for (size_t c = 0; c < 3; ++c) {
+                light[0] += unormAt(albedo, i * 4 + c) / static_cast<float>(texels);
+                light[1] += unormAt(gravel, i * 4 + c) / static_cast<float>(texels);
+            }
+        }
+        constexpr float MEAN = 0.40f;
+        for (uint32_t y = 0; y < size; ++y) {
+            for (uint32_t x = 0; x < size; ++x) {
+                const size_t at = (static_cast<size_t>(y) * size + x) * 4;
+
+                // mean of the 2 x 2 texels of the stones that fall on this one
+                std::array<float, 4> stone = {}, stoneSurface = {};
+                for (uint32_t k = 0; k < 4; ++k) {
+                    const size_t from = (static_cast<size_t>((y * 2 + k / 2) % size) * size + (x * 2 + k % 2) % size) * 4;
+                    for (size_t c = 0; c < 4; ++c) {
+                        stone[c] += 0.25f * unormAt(gravel, from + c);
+                        stoneSurface[c] += 0.25f * unormAt(gravelSurface, from + c);
+                    }
+                }
+                std::array<std::byte, 4> stoneTexel = {};
+                for (size_t c = 0; c < 4; ++c) stoneTexel[c] = std::byte(toUnorm8(stoneSurface[c]));
+
+                // m: the pockets are filled up to a level, the lava stands out of it
+                const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(size), v = (static_cast<float>(y) + 0.5f) / static_cast<float>(size);
+                const float lava = LAVA_DEPTH * unormAt(albedo, at + 3);
+                const float filled = 0.018f + 0.075f * fbm(u, v, 3, 3, 311u) + GRAVEL_DEPTH * stone[3];
+                const float share = smooth(-0.004f, 0.004f, filled - lava);
+                for (size_t c = 0; c < 3; ++c) {
+                    const float rock = unormAt(albedo, at + c) * 3.0f * MEAN / light[0], pebble = stone[c] * 3.0f * MEAN / light[1];
+                    albedo[at + c] = std::byte(toUnorm8(rock + (pebble - rock) * share));
+                }
+                albedo[at + 3] = std::byte(toUnorm8((lava + (filled - lava) * share) / DEPTH));
+                const glm::vec2 rise = riseOf(surface + at);
+                storeRise(rise + (riseOf(stoneTexel.data()) - rise) * share, surface + at);
+                for (size_t c = 2; c < 4; ++c) {
+                    const float own = unormAt(surface, at + c);
+                    surface[at + c] = std::byte(toUnorm8(own + (stoneSurface[c] - own) * share));
+                }
+            }
+        }
+    }
 } // namespace merutilm::biome

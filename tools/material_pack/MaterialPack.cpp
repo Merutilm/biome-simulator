@@ -83,6 +83,12 @@ namespace merutilm::biome {
             std::vector<std::byte> albedo(static_cast<size_t>(size) * size * 4), surface(albedo.size());
             if (const char *name = scannedMaterialName(layer); name != nullptr) {
                 loadScannedMaterial(directory, name, size, albedo.data(), surface.data());
+                if (layer == MaterialLayer::SAND) rippleSand(size, albedo.data(), surface.data());
+            } else if (layer == MaterialLayer::CINDERS) {
+                std::vector<std::byte> gravel(albedo.size()), gravelSurface(albedo.size());
+                loadScannedMaterial(directory, scannedMaterialName(MaterialLayer::LAVA_ROCK), size, albedo.data(), surface.data());
+                loadScannedMaterial(directory, scannedMaterialName(MaterialLayer::GRAVEL), size, gravel.data(), gravelSurface.data());
+                mixCinders(size, albedo.data(), surface.data(), gravel.data(), gravelSurface.data());
             } else {
                 bakeMaterial(layer, size, albedo.data(), surface.data());
             }

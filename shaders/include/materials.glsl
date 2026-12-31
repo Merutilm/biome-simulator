@@ -42,7 +42,7 @@ const int MAT_MOSSY_ROCK = 18;
 const int MAT_FOREST_FLOOR = 19;
 const int MAT_MUD = 20;
 const int MAT_LATERITE = 21;
-const int MAT_ASH = 22;
+const int MAT_CINDERS = 22;
 const int MAT_RED_SAND = 23;
 const int MAT_SCREE = 24;
 const int MAT_PEBBLES = 25;
@@ -69,6 +69,7 @@ vec2 materialTilesPerChunk(int layer) {
         case MAT_RED_SAND:
         case MAT_SALT: return vec2(20.0);
         case MAT_SNOW:
+        case MAT_CINDERS:
         case MAT_LAVA_ROCK: return vec2(24.0);
         case MAT_SAND:
         case MAT_SANDSTONE:
@@ -79,8 +80,7 @@ vec2 materialTilesPerChunk(int layer) {
         case MAT_CRACKED:
         case MAT_PLANE_BARK:
         case MAT_CHERRY_BARK: return vec2(40.0);
-        case MAT_MUD:
-        case MAT_ASH: return vec2(48.0);
+        case MAT_MUD: return vec2(48.0);
         default: return vec2(32.0);
     }
 }
@@ -89,6 +89,7 @@ vec2 materialTilesPerChunk(int layer) {
 float materialDepth(int layer) {
     switch (layer) {
         case MAT_SCREE: return 0.12;
+        case MAT_CINDERS: return 0.09;
         case MAT_ROCK:
         case MAT_MOSSY_ROCK: return 0.085;
         case MAT_LAVA_ROCK: return 0.075;

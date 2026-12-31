@@ -75,7 +75,6 @@ namespace merutilm::biome {
             case MaterialLayer::FOREST_FLOOR: return "forest_ground_04";
             case MaterialLayer::MUD: return "brown_mud_03";
             case MaterialLayer::LATERITE: return "red_laterite_soil_stones";
-            case MaterialLayer::ASH: return "burned_ground_01";
             case MaterialLayer::RED_SAND: return "red_sand";
             case MaterialLayer::SCREE: return "rocks_ground_06";
             case MaterialLayer::PEBBLES: return "ganges_river_pebbles";

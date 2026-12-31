@@ -9,7 +9,7 @@ namespace merutilm::biome {
 
     /**
      * Layers of the two material arrays (MaterialSet), equal to MAT_* in shaders/include/materials.glsl. BARK, the leaf
-     * cards, SALT, MOSS and BIRCH_BARK are computed, the others are scans (tools/material_pack).
+     * cards, SALT, MOSS and BIRCH_BARK are computed, CINDERS is mixed of two scans, the others are scans (tools/material_pack).
      */
     namespace MaterialLayer {
         constexpr uint32_t ROCK = 0;
@@ -34,7 +34,7 @@ namespace merutilm::biome {
         constexpr uint32_t FOREST_FLOOR = 19;
         constexpr uint32_t MUD = 20;
         constexpr uint32_t LATERITE = 21;
-        constexpr uint32_t ASH = 22;
+        constexpr uint32_t CINDERS = 22;
         constexpr uint32_t RED_SAND = 23;
         constexpr uint32_t SCREE = 24;
         constexpr uint32_t PEBBLES = 25;

@@ -68,7 +68,7 @@ vec3 rockColor(vec3 p, float slope, BiomeSample bs, float pixel) {
 
     // black lava, pale limestone
     float lava = groundShare(bs, BIOME_VOLCANIC), limestone = groundShare(bs, BIOME_KARST);
-    rockTint = mix(rockTint, mix(vec3(0.085, 0.078, 0.078), vec3(0.17, 0.12, 0.10), detail * 0.5 + outcrop * 0.5), lava);
+    rockTint = mix(rockTint, mix(vec3(0.080, 0.075, 0.076), vec3(0.135, 0.108, 0.098), detail * 0.5 + outcrop * 0.5), lava);
     rockTint = mix(rockTint, mix(vec3(0.42, 0.42, 0.39), vec3(0.62, 0.60, 0.55), detail * 0.4 + bands * 0.6), limestone);
     return rockTint;
 }
