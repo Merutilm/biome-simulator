@@ -58,7 +58,7 @@ namespace merutilm::biome {
                       .place = {glm::vec3(animal.at - chunk * static_cast<double>(Constants::CHUNK_SIZE0)), animal.scale},
                       .velocity = {animal.velocity, animal.phase},
                       .pose = {animal.yaw, animal.pitch, animal.roll, animal.effort},
-                      .colour = {animal.colour, 0.0f}};
+                      .colour = {animal.colour, 2.0f * static_cast<float>(animal.pattern) + animal.folded}};
             Draw &draw = draws[kind];
             if (draw.count == 0) draw = {.vertices = ranges[kind], .first = list * CAPACITY + i, .count = 0};
             ++draw.count;

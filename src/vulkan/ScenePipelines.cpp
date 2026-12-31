@@ -12,6 +12,7 @@
 #include <vulkan-helper/engine/repo/GlobalSamplerRepo.hpp>
 #include <vulkan-helper/engine/img/StorageImage.hpp>
 #include "render/AnimalBuffer.hpp"
+#include "render/WispBuffer.hpp"
 #include "render/FallingWater.hpp"
 #include "render/Footprints.hpp"
 #include "render/MammalBuffer.hpp"
@@ -717,6 +718,29 @@ namespace merutilm::biome {
         if (places.getFalls() > 0) vkCmdDraw(cbh, SHEET_VERTICES + PUFF_VERTICES, places.getFalls(), 0, places.getFirst());
         if (places.getSurf() > 0) vkCmdDraw(cbh, PUFF_VERTICES, places.getSurf(), SHEET_VERTICES, places.getFirst() + places.getFalls());
         if (places.getSnowFalls() > 0) vkCmdDraw(cbh, SNOW_VERTICES, places.getSnowFalls(), SHEET_VERTICES, places.getFirst() + FallingWater::MAX_PLACES);
+    }
+
+    void GPCWisps::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        vkh::DescriptorManager manager;
+        manager.appendExternSSBO(0, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternShaderStorage>(WispBuffer::get().getBuffer()));
+        manager.appendAccelerationStructure(1, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternAccelerationStructure>());
+        appendUniqueDescriptor(SET_WISPS, descriptors, std::move(manager));
+    }
+
+    void GPCWisps::bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas) {
+        vkh::Descriptor &descriptor = getDescriptor(SET_WISPS);
+        descriptor.get<vkh::ExternAccelerationStructure>(0, 1).handles = tlas;
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void GPCWisps::cmdRender(const VkCommandBuffer cbh, const uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) {
+        const WispBuffer &wisps = WispBuffer::get();
+        if (wisps.getCount() == 0) return;
+        pipeline->cmdBindAll(cbh, specializationIndex, frameIndex, std::move(descIndices));
+        cmdPushAll(cbh);
+        vkCmdDraw(cbh, 6, wisps.getCount(), 0, wisps.getFirst());
     }
 
     void GPCAnimals::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {

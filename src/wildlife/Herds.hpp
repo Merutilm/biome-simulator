@@ -4,10 +4,12 @@
 
 #pragma once
 #include <glm/glm.hpp>
+#include <optional>
 #include <random>
 #include <span>
 #include <vector>
 #include "MammalPlan.hpp"
+#include "MammalRig.hpp"
 #include "SettledCells.hpp"
 #include "terrain/BiomeTable.hpp"
 
@@ -48,6 +50,12 @@ namespace merutilm::biome {
         float look = 0;
         float slope = 0;
         float luck = 0;
+        float flies = 0;
+        float alert = 0;
+        float drinks = 0;
+        float water = 0;
+        float breath = 0;
+        float effort = 0;
         float scale = 1;
 
         // its own share of the colours, and 0 .. 1 how white it is in winter
@@ -56,6 +64,8 @@ namespace merutilm::biome {
 
         // white spots on its back and flanks, as of a fawn
         bool spotted = false;
+
+        [[nodiscard]] MammalRig::State stateAt(float time) const;
     };
 
     /** The mammals around the camera: herds that graze, look at whoever comes and run away, each kind in its own way. */
@@ -83,7 +93,38 @@ namespace merutilm::biome {
             bool alarm;
         };
 
+        /** Where a mouth touches the water. */
+        struct Ripple {
+            glm::dvec2 at;
+
+            // m, of the water, and how strong it is (0 .. 1)
+            float level;
+            float strength;
+        };
+
+        /** Warm breath in the cold air. */
+        struct Puff {
+            glm::dvec3 at;
+
+            // m/s when it came out
+            glm::vec3 velocity;
+
+            // s
+            float age;
+
+            // m, of the mouth it comes from, and 0 .. 1 how cold it is
+            float size;
+            float strength;
+
+            // 0 .. 1, its own form
+            float dice;
+        };
+
         static constexpr size_t MAX_BEASTS = 240;
+        static constexpr size_t MAX_PUFFS = 40;
+
+        // s, that a puff is seen
+        static constexpr float PUFF_LIFE = 1.6f;
 
         // m, edge of the cells of the small herds and of those that are seen from afar, and how far from the camera they live
         static constexpr double NEAR_CELL = 62.0;
@@ -144,6 +185,27 @@ namespace merutilm::biome {
             bool spotted = false;
         };
 
+        /** What it is about to do, instead of what comes to its mind. */
+        enum class Errand : uint32_t { NONE, DRINK, TRAIL };
+
+        /** Where one can drink. */
+        struct Bank {
+            // where the body stands, for scale 1: moved back along the way to the water for a large one
+            glm::dvec2 edge;
+
+            // rad, toward the water, and its level (m)
+            float yaw;
+            float level;
+        };
+
+        /** The ground under an animal. */
+        struct Ground {
+            float height;
+
+            // m, of rivers and lakes there
+            float water;
+        };
+
         struct Member {
             glm::dvec2 at;
 
@@ -162,9 +224,26 @@ namespace merutilm::biome {
             float wantedHead = 0;
             float look = 0;
             float wantedLook = 0;
+            float alert = 0;
 
             // s until it does something else
             float pause = 0;
+
+            Errand errand = Errand::NONE;
+
+            // DRINK: which of the banks, how far it has come, s since it set out, and 0 .. 1 whether its mouth goes to the water
+            uint32_t bank = 0;
+            uint32_t stage = 0;
+            float busy = 0;
+            float drinks = 0;
+
+            // s until it looks at the path again, or while it goes around something
+            float renew = 0;
+            float detour = 0;
+
+            // cycles, and 0 .. 1 after a run
+            float breath = 0;
+            float effort = 0;
 
             // m walked since the ground was looked at
             float walked = 1e9f;
@@ -193,6 +272,16 @@ namespace merutilm::biome {
             float quiet = 0;
             bool watching = false;
             float pale = 0;
+
+            // degrees C, where it was born
+            float temperature = 0;
+
+            // places at the next water, and s until they go there
+            std::vector<Bank> banks = {};
+            float thirst = 0;
+
+            // a point of a trodden path nearby
+            std::optional<glm::dvec2> path = {};
         };
 
         std::minstd_rand random{771u};
@@ -201,6 +290,8 @@ namespace merutilm::biome {
         std::vector<Beast> beasts = {};
         std::vector<Footfall> footfalls = {};
         std::vector<Cry> cries = {};
+        std::vector<Ripple> ripples = {};
+        std::vector<Puff> puffs = {};
         std::vector<glm::dvec2> wolves = {};
 
     public:
@@ -217,6 +308,11 @@ namespace merutilm::biome {
 
         /** Of the last update. */
         [[nodiscard]] const std::vector<Cry> &getCries() const { return cries; }
+
+        /** Of the last update, where one drinks. */
+        [[nodiscard]] const std::vector<Ripple> &getRipples() const { return ripples; }
+
+        [[nodiscard]] const std::vector<Puff> &getPuffs() const { return puffs; }
 
         /** The mammals of a biome, in small herds or in those that are seen from afar. */
         static std::vector<Mammal> livingIn(Biome biome, bool far);
@@ -239,12 +335,25 @@ namespace merutilm::biome {
         /** The herd of a cell; without members when nothing lives there. */
         [[nodiscard]] static Herd born(glm::ivec2 cell, bool far, uint32_t seed);
 
+        [[nodiscard]] static Ground groundAt(const glm::dvec2 &at, uint32_t seed);
+
+        /** Finds the banks and the path near a new herd. */
+        static void explore(Herd &herd, const glm::dvec2 &home, uint32_t seed);
+
         void live(Herd &herd, float dt, uint32_t seed, const WildlifeSurroundings &around);
 
         void cry(const Herd &herd, bool alarm);
 
         /** Decides what a member does next. middle: of the herd; nearest: m to whoever is there */
-        void decide(Member &member, const Herd &herd, glm::dvec2 middle, float dt, const WildlifeSurroundings &around);
+        void decide(Member &member, const Herd &herd, glm::dvec2 middle, float dt, uint32_t seed, const WildlifeSurroundings &around);
+
+        /** One step of DRINK: goes to the bank, looks around, drinks with a pause or two. */
+        void drink(Member &member, const Herd &herd, float dt);
+
+        /** Follows the path under it, a little faster than it strolls. */
+        void followPath(Member &member, float dt, uint32_t seed);
+
+        void breathe(Member &member, const Herd &herd, float dt, double away);
 
         void walk(Member &member, const Herd &herd, float dt, uint32_t seed, glm::dvec2 eye);
 

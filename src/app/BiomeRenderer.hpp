@@ -19,6 +19,7 @@
 #include "../render/FarTreeBuffer.hpp"
 #include "../render/FallingWater.hpp"
 #include "../render/AnimalBuffer.hpp"
+#include "../render/WispBuffer.hpp"
 #include "../render/MammalBuffer.hpp"
 #include "../render/Footprints.hpp"
 #include "../render/VolcanicSmoke.hpp"
@@ -131,6 +132,7 @@ namespace merutilm::biome {
         std::unique_ptr<VolcanicSmoke> volcanicSmoke = nullptr;
         std::unique_ptr<Footprints> footprints = nullptr;
         std::unique_ptr<AnimalBuffer> animalBuffer = nullptr;
+        std::unique_ptr<WispBuffer> wispBuffer = nullptr;
         std::unique_ptr<MammalBuffer> mammalBuffer = nullptr;
         std::unique_ptr<DrainageBuffer> waterNet = nullptr;
         std::unique_ptr<FarTreeBuffer> farTreeBuffer = nullptr;
@@ -194,6 +196,9 @@ namespace merutilm::biome {
             animalBuffer->write(wildlife.getAnimals());
             mammalBuffer->write(wildlife.getHerds().getBeasts(), camera, forward, time);
         }
+
+        /** The breath of the animals and the webs of the next frame. temperature: C, humidity: of the land at the camera, storm: WeatherCycle::getLevel */
+        void setWisps(const Wildlife &wildlife, const glm::dvec3 &camera, float temperature, float humidity, glm::vec3 sun, float storm) const;
 
         void setSea(const float state) { sea = state; }
 

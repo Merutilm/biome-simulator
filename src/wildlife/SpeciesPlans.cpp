@@ -64,6 +64,7 @@ namespace merutilm::biome {
                                     {{0.0f, 1.2f, 1.1f}, {0.05f, 0.045f, 0.1f}, {0.3f, 0.25f, 0.2f}, 0.6f}},
                          .hooves = {0.02f, 0.017f, 0.015f}, .pattern = 0u};
             plan.reach = {.face = 1.3963f, .down = 1.9062f, .top = 0.2269f, .alert = 0.12f, .walking = 0.3f, .running = 0.45f, .tail = 0.9f};
+            plan.fidgets = {.tail = 0.5f, .flag = 0.7f};
             plan.gaits = {
                     // walk
                     {.speed = 1.3f, .stride = 1.38f, .duty = 0.62f, .lift = 0.12f, .starts = {0.24f, 0.74f, 0.0f, 0.5f}, .bounce = 0.012f, .bounces = 2.0f, .highest = 0.0f, .bend = 0.0f, .rock = 0.0f},
@@ -142,6 +143,7 @@ namespace merutilm::biome {
                                     {{0.0f, 0.9255f, 0.9916f}, {0.12f, 0.1f, 0.13f}, {0.085f, 0.064f, 0.048f}, 0.7f}},
                          .hooves = {0.02f, 0.017f, 0.015f}, .pattern = 0u};
             plan.reach = {.face = 1.3572f, .down = 1.3542f, .top = 0.2878f, .alert = 0.22f, .walking = 0.02f, .running = 0.1f, .tail = 1.0f};
+            plan.fidgets = {.tail = 0.5f, .flag = 0.5f};
             plan.gaits = {
                     // walk
                     {.speed = 1.3f, .stride = 1.22f, .duty = 0.62f, .lift = 0.11f, .starts = {0.22f, 0.72f, 0.0f, 0.5f}, .bounce = 0.01f, .bounces = 2.0f, .highest = 0.0f, .bend = 0.0f, .rock = 0.0f},
@@ -208,6 +210,7 @@ namespace merutilm::biome {
                                     {{0.08f, 0.6138f, 0.3204f}, {0.11f, 0.13f, 0.1f}, {0.27f, 0.115f, 0.048f}, 0.75f}},
                          .hooves = {0.02f, 0.017f, 0.015f}, .pattern = 0u};
             plan.reach = {.face = 1.3963f, .down = 1.9163f, .top = 0.2205f, .alert = 0.1f, .walking = 0.18f, .running = 0.4f, .tail = 0.3f};
+            plan.fidgets = {.tail = 0.9f};
             plan.gaits = {
                     // walk
                     {.speed = 1.1f, .stride = 1.0f, .duty = 0.62f, .lift = 0.09f, .starts = {0.23f, 0.73f, 0.0f, 0.5f}, .bounce = 0.009f, .bounces = 2.0f, .highest = 0.0f, .bend = 0.0f, .rock = 0.0f},
@@ -273,6 +276,7 @@ namespace merutilm::biome {
                                     {{0.02f, 0.252f, 0.233f}, {0.014f, 0.013f, 0.017f}, {0.42f, 0.3f, 0.19f}, 0.6f}},
                          .hooves = {0.3f, 0.2f, 0.11f}, .pattern = 0u};
             plan.reach = {.face = 1.05f, .down = 1.0497f, .top = 0.2067f, .alert = 0.24f, .walking = 0.0f, .running = 0.1f, .tail = 0.3f};
+            plan.fidgets = {.ears = 0.7f, .shake = 0.6f};
             plan.gaits = {
                     // walk
                     {.speed = 0.35f, .stride = 0.26f, .duty = 0.68f, .lift = 0.03f, .starts = {0.45f, 0.58f, 0.0f, 0.05f}, .bounce = 0.006f, .bounces = 1.0f, .highest = 0.35f, .bend = 0.1f, .rock = 0.0f},
@@ -337,6 +341,7 @@ namespace merutilm::biome {
                                     {{0.0f, 0.83f, 0.1f}, {0.05f, 0.1f, 0.6f}, {0.025f, 0.019f, 0.015f}, 0.8f}},
                          .hooves = {0.02f, 0.017f, 0.015f}, .pattern = 3u};
             plan.reach = {.face = 1.0472f, .down = 0.9427f, .top = 0.0369f, .alert = 0.0f, .walking = 0.12f, .running = 0.05f, .tail = 1.35f};
+            plan.fidgets = {.tail = 0.9f, .shake = 0.7f};
             plan.gaits = {
                     // walk
                     {.speed = 1.0f, .stride = 0.8f, .duty = 0.64f, .lift = 0.06f, .starts = {0.23f, 0.73f, 0.0f, 0.5f}, .bounce = 0.007f, .bounces = 2.0f, .highest = 0.0f, .bend = 0.0f, .rock = 0.0f},
@@ -416,6 +421,7 @@ namespace merutilm::biome {
                                     {{0.0f, 0.6808f, 0.8592f}, {0.036f, 0.028f, 0.028f}, {0.004f, 0.0035f, 0.003f}, 1.0f}},
                          .hooves = {0.3f, 0.22f, 0.14f}, .pattern = 0u};
             plan.reach = {.face = 1.0472f, .down = 1.3435f, .top = 0.2729f, .alert = 0.28f, .walking = 0.05f, .running = 0.12f, .tail = 0.75f};
+            plan.fidgets = {.ears = 0.8f, .shake = 0.8f};
             plan.gaits = {
                     // walk
                     {.speed = 1.3f, .stride = 0.9f, .duty = 0.6f, .lift = 0.07f, .starts = {0.22f, 0.72f, 0.0f, 0.5f}, .bounce = 0.007f, .bounces = 2.0f, .highest = 0.0f, .bend = 0.0f, .rock = 0.0f},
@@ -491,6 +497,7 @@ namespace merutilm::biome {
                                     {{0.124f, 0.952f, 0.99f}, {0.026f, 0.026f, 0.012f}, {0.035f, 0.021f, 0.013f}, 0.9f}},
                          .hooves = {0.022f, 0.015f, 0.011f}, .pattern = 4u};
             plan.reach = {.face = 1.0821f, .down = 0.9423f, .top = 0.2228f, .alert = 0.1f, .walking = 0.12f, .running = 0.02f, .tail = 0.0f};
+            plan.fidgets = {.ears = 0.6f, .shake = 0.8f};
             plan.gaits = {
                     // walk
                     {.speed = 1.0f, .stride = 0.8976f, .duty = 0.66f, .lift = 0.09f, .starts = {0.17f, 0.67f, 0.0f, 0.5f}, .bounce = 0.012f, .bounces = 2.0f, .highest = 0.0f, .bend = 0.0f, .rock = 0.0f, .sway = 0.025f},
@@ -556,6 +563,7 @@ namespace merutilm::biome {
                                     {{0.0f, 0.7f, -0.575f}, {0.07f, 0.12f, 0.05f}, {0.45f, 0.4f, 0.33f}, 0.7f}},
                          .hooves = {0.02f, 0.017f, 0.015f}, .pattern = 0u};
             plan.reach = {.face = 1.3963f, .down = 1.7795f, .top = 0.2364f, .alert = 0.08f, .walking = 0.16f, .running = 0.32f, .tail = 0.6f};
+            plan.fidgets = {.tail = 0.5f};
             plan.gaits = {
                     // walk
                     {.speed = 0.9f, .stride = 0.92f, .duty = 0.66f, .lift = 0.08f, .starts = {0.24f, 0.74f, 0.0f, 0.5f}, .bounce = 0.009f, .bounces = 2.0f, .highest = 0.0f, .bend = 0.0f, .rock = 0.0f},
@@ -624,6 +632,7 @@ namespace merutilm::biome {
                                     {{0.51f, 0.05f, -0.8187f}, {0.045f, 0.045f, 0.07f}, {0.3f, 0.265f, 0.22f}, 0.8f}},
                          .hooves = {0.22f, 0.19f, 0.16f}, .pattern = 2u};
             plan.reach = {.alert = 0.05f, .walking = 0.03f, .running = -0.05f, .tail = 0.5f, .browse = 0.0f};
+            plan.fidgets = {.tail = 0.6f, .shake = 0.0f};
             plan.gaits = {
                     // walk
                     {.speed = 1.3f, .stride = 2.1f, .duty = 0.68f, .lift = 0.16f, .starts = {0.2f, 0.7f, 0.0f, 0.5f}, .bounce = 0.015f, .bounces = 2.0f, .highest = 0.0f, .bend = 0.0f, .rock = 0.0f, .sway = 0.03f},
@@ -687,6 +696,7 @@ namespace merutilm::biome {
                                     {{0.0f, 4.12f, 2.2f}, {0.14f, 0.14f, 0.16f}, {0.4f, 0.3f, 0.21f}, 0.7f}},
                          .hooves = {0.02f, 0.017f, 0.015f}, .pattern = 1u};
             plan.reach = {.face = 1.3963f, .down = 1.722f, .top = 0.18f, .alert = 0.05f, .walking = 0.12f, .running = 0.3f, .tail = 0.6f, .browse = 0.18f};
+            plan.fidgets = {.tail = 0.8f, .shake = 0.4f};
             plan.gaits = {
                     // walk
                     {.speed = 1.1f, .stride = 2.25f, .duty = 0.68f, .lift = 0.18f, .starts = {0.14f, 0.64f, 0.0f, 0.5f}, .bounce = 0.02f, .bounces = 2.0f, .highest = 0.0f, .bend = 0.0f, .rock = 0.0f},
@@ -754,6 +764,7 @@ namespace merutilm::biome {
                                     {{0.0f, 0.98f, -1.02f}, {0.08f, 0.17f, 0.08f}, {0.075f, 0.045f, 0.026f}, 0.95f}},
                          .hooves = {0.3f, 0.21f, 0.13f}, .pattern = 4u};
             plan.reach = {.face = 1.1205f, .down = 1.1359f, .top = 0.7308f, .alert = 0.06f, .walking = 0.06f, .running = 0.18f, .tail = 0.4f};
+            plan.fidgets = {.tail = 0.6f, .shake = 0.6f};
             plan.gaits = {
                     // walk
                     {.speed = 1.25f, .stride = 1.85f, .duty = 0.66f, .lift = 0.14f, .starts = {0.12f, 0.62f, 0.0f, 0.5f}, .bounce = 0.02f, .bounces = 2.0f, .highest = 0.0f, .bend = 0.0f, .rock = 0.0f},

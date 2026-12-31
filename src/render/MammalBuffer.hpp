@@ -39,7 +39,7 @@ namespace merutilm::biome {
     private:
         /** Mirrors MammalInstance in mammals.vert. */
         struct Instance {
-            // chunk of 64 m, w: 1 male + 2 spotted
+            // chunk of 64 m, w: 1 male + 2 spotted + 256 * how far the lids are closed (0 .. 255)
             glm::ivec4 chunk;
 
             // m from its corner, w: scale
@@ -77,7 +77,6 @@ namespace merutilm::biome {
         static constexpr uint32_t LISTS = 4;
         vkh::Core &core;
         MammalMeshes meshes;
-        std::vector<MammalRig> rigs = {};
         vkh::BufferContext vertices{};
         vkh::BufferContext indices{};
         vkh::BufferContext instances{};

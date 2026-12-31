@@ -10,6 +10,7 @@
 #include "density.glsl"
 #include "climate.glsl"
 #include "surface_cache.glsl"
+#include "trails.glsl"
 
 layout (local_size_x = 8, local_size_y = 8) in;
 
@@ -66,4 +67,13 @@ void main() {
     imageStore(outClimate, ivec3(slot, 2 * SURFACE_LEVELS + level), vec4(water.flow, lake ? 0.0 : riverShare(xz, float(1 << level)), lake ? 1.0 : 0.0));
     BiomeZone zone = zoneAt(xz, landLevel, seed);
     imageStore(outClimate, ivec3(slot, SURFACE_LEVELS + level), vec4(float(zone.first + (water.kind == WATER_CRATER ? CRATER_TEXEL : 0u)), float(zone.second), zone.blend, zone.level));
+    if (level > 0) return;
+
+    // the paths of the animals and their warrens; whether they show, the ground decides (trailShare)
+    vec3 trail = vec3(TRAIL_EDGE, 0.0, 0.0);
+    if (water.kind != WATER_LAVA && swampWeight(height, swampShare(zone)) < 0.5) {
+        TrailPoint path = trailAt(xz, seed);
+        trail = vec3(path.distance, path.wear, warrenAt(xz, seed));
+    }
+    imageStore(outClimate, ivec3(slot, TRAIL_LAYER), vec4(trail, 0.0));
 }

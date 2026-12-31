@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <span>
+#include "WildlifeMath.hpp"
 
 namespace merutilm::biome {
 
@@ -39,37 +40,57 @@ namespace merutilm::biome {
 
         glm::vec2 along(const float lean) { return {std::sin(lean), -std::cos(lean)}; }
 
-        float wrapped(const float a) { return a - TWO_PI * std::floor(a / TWO_PI + 0.5f); }
-
         Bone boneOf(const Bone left, const bool right) { return right ? mirroredBone(left) : left; }
 
         float wave(const float cycles) { return std::sin(TWO_PI * cycles); }
     } // namespace
 
     MammalRig::MammalRig(const MammalPlan &plan) : plan(plan) {
-        // how far down the neck has to go for the mouth to reach the ground
-        const auto mouthAt = [&](const float down) {
-            const glm::vec3 a = neckAngles(down);
-            const Move neck = Move::about(plan.neck, pitched(a.x)), top = neck * Move::about(plan.neckTop, pitched(a.y));
-            return (top * Move::about(plan.poll, pitched(a.z)))(plan.muzzle()).y;
-        };
         const float lips = plan.head.back().high;
-        float low = 0.0f, high = plan.reach.down;
-        for (int32_t i = 0; i < 20; ++i) {
-            const float middle = 0.5f * (low + high);
-            (mouthAt(middle) > lips ? low : high) = middle;
-        }
-        eating = plan.trunk.empty() ? high : 0.0f;
+        eating = plan.trunk.empty() ? neckDown({}, lips) : 0.0f;
         limbs = {limbOf(plan.fore, false), limbOf(plan.hind, true)};
+        reaches = !plan.trunk.empty();
         if (!plan.trunk.empty() || plan.reach.browse > 0.0f) return;
 
         // the chest sinks for the rest of the way
-        low = 0.0f;
-        high = 0.6f * plan.pelvis.y;
+        float low = 0.0f, high = 0.6f * plan.pelvis.y;
         for (int32_t i = 0; i < 16; ++i) {
             kneeling = 0.5f * (low + high);
             (pose({.head = 1.0f})[static_cast<size_t>(Bone::HEAD)](plan.muzzle()).y > lips ? low : high) = kneeling;
         }
+        reaches = true;
+    }
+
+    float MammalRig::neckDown(const Move &chest, const float height) const {
+        float low = 0.0f, high = plan.reach.down;
+        for (int32_t i = 0; i < 14; ++i) {
+            const float middle = 0.5f * (low + high);
+            const glm::vec3 a = neckAngles(middle);
+            const Move neck = chest * Move::about(plan.neck, pitched(a.x)), top = neck * Move::about(plan.neckTop, pitched(a.y));
+            ((top * Move::about(plan.poll, pitched(a.z)))(plan.muzzle()).y > height ? low : high) = middle;
+        }
+        return high;
+    }
+
+    const MammalRig &MammalRig::of(const Mammal mammal) {
+        static const std::vector<MammalRig> RIGS = [] {
+            std::vector<MammalRig> rigs;
+            for (size_t i = 0; i < MAMMALS; ++i) rigs.emplace_back(planOf(static_cast<Mammal>(i)));
+            return rigs;
+        }();
+        return RIGS[static_cast<size_t>(mammal)];
+    }
+
+    float MammalRig::lidsOf(const State &state) {
+        // they close faster than they open, now and then twice
+        const auto blink = [&](const int32_t key, const float every) {
+            const float x = fidget(state.time, state.luck, key, every, 0.20f);
+            return std::min(x / 0.35f, (1.0f - x) / 0.65f) * (x > 0.0f ? 1.0f : 0.0f);
+        };
+
+        // half closed while it looks down into the grass
+        const float rests = 0.32f * glm::smoothstep(0.5f, 1.0f, state.head) * (1.0f - state.alert);
+        return std::clamp(std::max({rests, blink(11, 4.7f), blink(12, 13.0f)}), 0.0f, 1.0f);
     }
 
     glm::vec3 MammalRig::neckAngles(const float down) const {
@@ -316,28 +337,48 @@ namespace merutilm::biome {
     void MammalRig::bendNeck(const State &state, const float moving, const float running, Pose &pose) const {
         const ReachPlan &reach = plan.reach;
         const float eats = glm::smoothstep(0.25f, 1.0f, state.head) * (1.0f - running), calm = glm::smoothstep(0.0f, 0.25f, state.head) * (1.0f - eats);
-        glm::vec3 angles = eats * neckAngles(reach.browse > 0.0f ? 0.0f : eating);
+        float down = reach.browse > 0.0f ? 0.0f : eating;
+
+        // the lips just under the water, wherever that is
+        if (state.drinks > 0.0f && plan.trunk.empty()) down = glm::mix(down, neckDown(pose[static_cast<size_t>(Bone::CHEST)], state.water + 0.4f * plan.head.back().high), state.drinks);
+        glm::vec3 angles = eats * neckAngles(down);
         const float up = reach.alert * (1.0f - calm - eats) * (1.0f - running) - reach.walking * calm - reach.running * running + reach.browse * eats;
         angles += glm::vec3(0.8f * up, 0.2f * up, -0.85f * up);
 
         // it nods with the steps, and tears at the grass
         const float nod = 0.035f * moving * (1.0f - running) * wave(2.0f * state.phase + 0.1f) + 0.012f * wave(0.21f * state.time + state.luck);
-        const float chews = eats * 0.05f * wave(0.9f * state.time + 3.0f * state.luck) * std::max(wave(0.13f * state.time + state.luck), 0.0f);
+        const float chews = eats * (1.0f - state.drinks) * 0.05f * wave(0.9f * state.time + 3.0f * state.luck) * std::max(wave(0.13f * state.time + state.luck), 0.0f);
         angles += glm::vec3(nod, 0.5f * nod, chews - 0.6f * nod);
         const float look = state.look * (1.0f - 0.7f * running);
         const auto on = [&](const Bone parent, const Bone bone, const glm::vec3 &pivot, const glm::mat3 &turn) {
             pose[static_cast<size_t>(bone)] = pose[static_cast<size_t>(parent)] * Move::about(pivot, turn);
         };
         on(Bone::CHEST, Bone::NECK, plan.neck, yawed(0.35f * look) * pitched(angles.x));
-        on(Bone::NECK, Bone::NECK_TOP, plan.neckTop, yawed(0.35f * look) * pitched(angles.y));
-        on(Bone::NECK_TOP, Bone::HEAD, plan.poll, yawed(0.3f * look) * pitched(angles.z));
 
-        // each ear turns for itself, back at a run
+        // now and then it shakes its head
+        const float calmly = 1.0f - glm::smoothstep(0.0f, 0.3f, running), shaken = fidget(state.time, state.luck, 3, 32.0f, 0.9f);
+        const float shake = 0.24f * plan.fidgets.shake * calmly * std::sin(0.5f * TWO_PI * shaken) * wave(4.5f * shaken);
+        on(Bone::NECK, Bone::NECK_TOP, plan.neckTop, yawed(0.35f * look) * pitched(angles.y) * rolled(0.35f * shake));
+        on(Bone::NECK_TOP, Bone::HEAD, plan.poll, yawed(0.3f * look) * pitched(angles.z) * rolled(shake));
+
+        // each ear turns for itself, back at a run, toward whoever it has noticed
         for (const float side: {1.0f, -1.0f}) {
             const glm::vec3 root = plan.ear.root * glm::vec3(side, 1.0f, 1.0f);
-            const float flick = std::max(wave(0.37f * state.time + 0.6f * state.luck + 0.3f * side), 0.0f);
-            const float turn = 0.30f * wave(0.11f * state.time + state.luck + 0.2f * side) + 0.25f * flick * flick * flick * wave(5.0f * state.time);
-            on(Bone::HEAD, side > 0.0f ? Bone::EAR_LEFT : Bone::EAR_RIGHT, root, plan.trunk.empty() ? yawed(side * (turn - 0.6f * running)) * pitched(0.5f * running) : yawed(-side * (0.06f + 0.5f * std::abs(turn))));
+            const float slow = 0.30f * wave(0.11f * state.time + state.luck + 0.2f * side);
+            if (!plan.trunk.empty()) {
+                // it fans itself with both of them when it is warm
+                const float fans = fidget(state.time, state.luck, 4, 9.0f, 4.5f);
+                const float open = 0.06f + 0.5f * std::abs(slow) + 0.40f * state.flies * calmly * std::sin(0.5f * TWO_PI * fans) * (0.5f - 0.5f * std::cos(TWO_PI * 4.0f * fans));
+                on(Bone::HEAD, side > 0.0f ? Bone::EAR_LEFT : Bone::EAR_RIGHT, root, yawed(-side * open));
+                continue;
+            }
+
+            // a flick is over in a quarter of a second: more often when there are flies
+            const int32_t own = side > 0.0f ? 0 : 1;
+            const float often = fidget(state.time, state.luck, 5 + own, 2.7f, 0.26f), seldom = fidget(state.time, state.luck, 7 + own, 6.5f, 0.24f);
+            const auto flick = [](const float x) { return std::sin(0.5f * TWO_PI * x) * wave(1.5f * x); };
+            const float turn = glm::mix(slow, -0.35f, state.alert) + 0.60f * plan.fidgets.ears * calmly * (flick(seldom) + state.flies * flick(often)) + 0.5f * shake;
+            on(Bone::HEAD, side > 0.0f ? Bone::EAR_LEFT : Bone::EAR_RIGHT, root, yawed(side * (turn - 0.6f * running)) * pitched(0.5f * running - 0.12f * state.alert * calmly));
         }
         if (plan.trunk.empty()) {
             for (size_t i = static_cast<size_t>(Bone::TRUNK); i <= static_cast<size_t>(Bone::TRUNK_TIP); ++i) pose[i] = pose[static_cast<size_t>(Bone::HEAD)];
@@ -396,7 +437,7 @@ namespace merutilm::biome {
         const float bend = moving * gait.bend * std::cos(TWO_PI * (state.phase - 0.5f * (gait.starts[2] + gait.starts[3]) - 0.04f));
         const float tucked = std::max(0.6f * bend, 0.0f) * (plan.loin.z - plan.hind.joints.front().at.z);
 
-        const float breath = 0.003f * height * wave(0.27f * state.time + state.luck);
+        const float breath = 0.003f * height * (1.0f + 2.0f * state.effort) * wave(state.breath);
         const glm::vec3 centre = plan.loin;
         // over the hind foot that stands
         const float sway = moving * gait.sway * wave(state.phase - gait.starts[2] - 0.5f * gait.duty + 0.25f);
@@ -420,10 +461,17 @@ namespace merutilm::biome {
         bendNeck(state, moving, running, pose);
 
         const float swish = 0.25f * wave(0.33f * state.time + state.luck) * std::max(wave(0.07f * state.time + 0.4f * state.luck), 0.0f);
+
+        // a blow at the flies: over to one side, a little back to the other, and the tip comes after
+        const auto swat = [&](const float later) {
+            const float x = fidget(state.time - later, state.luck, 9, 4.3f, 0.8f), way = wave(state.luck + 0.37f * std::floor((state.time - later) / 4.3f)) > 0.0f ? 1.0f : -1.0f;
+            return way * plan.fidgets.tail * state.flies * (1.0f - running) * std::sin(0.5f * TWO_PI * x) * wave(x + 0.04f);
+        };
+        const float flagged = std::max(plan.reach.tail * running, plan.fidgets.flag * state.alert);
         const glm::vec3 root = plan.tail.front().at, middle = plan.tail[plan.tail.size() / 2].at;
-        const Move tail = pelvis * Move::about(root, yawed(swish) * rolled(swish) * pitched(-plan.reach.tail * running + 0.05f * moving * wave(state.phase)));
+        const Move tail = pelvis * Move::about(root, yawed(swish + 0.4f * swat(0.0f)) * rolled(swish + 0.9f * swat(0.0f)) * pitched(-flagged + 0.05f * moving * wave(state.phase)));
         pose[static_cast<size_t>(Bone::TAIL)] = tail;
-        pose[static_cast<size_t>(Bone::TAIL_TIP)] = tail * Move::about(middle, rolled(1.4f * swish) * pitched(-0.3f * plan.reach.tail * running));
+        pose[static_cast<size_t>(Bone::TAIL_TIP)] = tail * Move::about(middle, rolled(1.4f * swish + 0.9f * swat(0.09f)) * pitched(-0.3f * flagged));
         for (size_t leg = 0; leg < 4; ++leg) bendLeg(leg, leg >= 2 ? pelvis : chest, feet[leg], state.slope, pose, strain);
         return pose;
     }

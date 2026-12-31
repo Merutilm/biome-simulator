@@ -4,6 +4,7 @@
 //
 
 #pragma once
+#include "Webs.hpp"
 #include <condition_variable>
 #include <deque>
 #include <memory>
@@ -351,6 +352,9 @@ namespace merutilm::biome {
         uint32_t writeFrame(uint32_t frameIndex, const glm::dvec3 &camera, const glm::ivec3 &cameraChunk0,
                             const glm::mat4 &viewProjRelative, float time, float gale,
                             VkAccelerationStructureInstanceKHR *tlasInstances, uint32_t tlasCapacity);
+
+        /** The webs of spiders within reach (m) of the camera, the nearest first. */
+        [[nodiscard]] std::vector<Web> websNear(const glm::dvec3 &camera, double reach = DEW_WEB_REACH) const;
 
         [[nodiscard]] const std::vector<Draw> &getFrameDraws() const { return frameDraws; }
 

@@ -1,0 +1,25 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2026-12-31.
+//
+// The paths and warrens of the animals, for the comparison with the C++ mirror (tests/life_mirror.hpp).
+
+#include "terrain_common.glsl"
+#include "density.glsl"
+#include "trails.glsl"
+
+layout (local_size_x = 64) in;
+layout (std430, set = 0, binding = 0) readonly buffer Inputs { vec2 places[]; };
+
+// distance, half the width, wear, warren
+layout (std430, set = 0, binding = 1) writeonly buffer Outputs { vec4 trails[]; };
+layout (push_constant) uniform Push { uint count; uint seed; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    TrailPoint at = trailAt(places[i], seed);
+    trails[i] = vec4(at.distance, at.halfWidth, at.wear, warrenAt(places[i], seed));
+}

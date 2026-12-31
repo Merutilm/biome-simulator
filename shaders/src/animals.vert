@@ -4,7 +4,7 @@
 //
 // Created by Claude Opus 5.6 on 2026-12-28.
 //
-// Birds and fish: bodies of src/wildlife/AnimalMeshes.cpp, moved by their joints.
+// Birds, fish and insects: bodies of src/wildlife/AnimalMeshes.cpp, moved by their joints.
 
 #include "scene_common.glsl"
 #include "wind.glsl"
@@ -24,13 +24,19 @@ layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec3 outNormal;
 layout (location = 2) out vec3 outColor;
 
-// xyz: place on the body for the pattern of the feathers, w: kind
+// xyz: place on the body for the pattern of the feathers, w: kind; insects: y: 0 body, 1 .. 2 from the root of a wing to its
+// edge, w: kind + pattern / 8
 layout (location = 3) out vec4 outBody;
 layout (location = 4) out vec2 outFlow; // MF_FLOW
 
 // AnimalKind, AnimalMeshes::Part
 const uint BIRD = 0u;
+const uint FISH = 1u;
+const uint BEE = 3u;
+const uint DRAGONFLY = 4u;
+const uint MOTH = 5u;
 const uint WING = 1u;
+const uint HIND_WING = 3u;
 const float TWO_PI = 6.2831853;
 
 /** Turns about an axis along x through a pivot, a > 0: what lies in front goes down. */
@@ -68,6 +74,28 @@ void moveFish(inout vec3 p, inout vec3 n, AnimalInstance it) {
     n.z -= n.x * it.pose.w * grows * k * cos(a);
 }
 
+/** folded: 0 .. 1 how far the wings of one that sits are held up. */
+void moveInsect(inout vec3 p, inout vec3 n, uint kind, uint part, float folded, AnimalInstance it) {
+    float a = TWO_PI * it.velocity.w, flies = it.pose.w, up;
+    if (kind == DRAGONFLY) {
+        // the hind wings beat against the ones in front
+        up = 0.06 + 0.42 * sin(part == HIND_WING ? a + 2.2 : a);
+    } else if (kind == BEE) {
+        up = 0.0;
+    } else {
+        // down fast, up again slowly; the hind wings follow
+        float at = part == HIND_WING ? a - 0.35 : a;
+        float beat = 0.42 + 0.92 * cos(at + 0.35 * sin(at));
+        up = mix(mix(0.12, 1.42, folded), beat, flies);
+        p.y -= (part == WING || part == HIND_WING ? 1.0 : 0.6) * 0.05 * flies * cos(a);
+    }
+    if (part != WING && part != HIND_WING || kind == BEE) return;
+    float side = sign(p.x), x = abs(p.x), c = cos(up), s = sin(up);
+    p.x = side * c * x;
+    p.y += s * x;
+    n = vec3(-side * s, c, 0.0);
+}
+
 void main() {
     AnimalInstance it = animals[gl_InstanceIndex];
     Vertex v = vertices[gl_VertexIndex];
@@ -76,8 +104,12 @@ void main() {
     outBody = vec4(p + vec3(it.colour.r * 91.0, 0.0, it.place.w * 57.0), float(kind));
     if (kind == BIRD) {
         moveBird(p, n, part, it);
-    } else {
+    } else if (kind == FISH) {
         moveFish(p, n, it);
+    } else {
+        float pattern = floor(it.colour.w * 0.5);
+        outBody = vec4(p.x, part == WING || part == HIND_WING ? 1.0 + clamp(v.normal.w, 0.0, 1.0) : 0.0, p.z, float(kind) + pattern / 8.0 + 0.01);
+        moveInsect(p, n, kind, part, it.colour.w - 2.0 * pattern, it);
     }
     p *= it.place.w;
 

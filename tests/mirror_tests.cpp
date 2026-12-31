@@ -578,7 +578,7 @@ namespace {
 
 #include "sky_mirror.hpp"
 
-// [life] #include "life_mirror.hpp"
+#include "life_mirror.hpp"
 
 int main(const int32_t argc, const char *const *argv) {
     std::unique_ptr<Comparison> comparison;
@@ -622,7 +622,7 @@ int main(const int32_t argc, const char *const *argv) {
     compareSnowLoad(shaders);
     checkShootingStars(shaders);
 
-    // [life] rules
+    for (const uint32_t seed: {EVERY_BIOME_SEED, 3806370u, 42u}) compareTrails(std::filesystem::path(argv[0]).parent_path().parent_path() / "shaders" / "out", seed);
 
     for (const Place &place: places) comparison->compare(place);
     std::printf("%zu places\n", places.size());

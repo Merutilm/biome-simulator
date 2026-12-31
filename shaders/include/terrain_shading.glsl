@@ -29,6 +29,7 @@
 #include "rain.glsl"
 #include "glints.glsl"
 #include "near_water.glsl"
+#include "trails.glsl"
 
 int biomeGroundLayer(uint biome) {
     switch (biome) {
@@ -297,13 +298,42 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float litter = (layer0 != MAT_LITTER ? cover : 0.0) * (1.0 - siltW) * (1.0 - snowCover);
     if (litter > 0.0) litter *= smoothstep(0.0, 0.35, gradientNoise(vec3(p.xz / 7.0, 9.1), 107u));
 
+    // trodden paths and the earth at burrows: bare soil in the place of the litter, which feet carry away; not seen in mirrors
+    float bare = 0.0;
+#ifdef FOOTPRINT_BINDING
+    if (!deep && textured && relDistance < TRAIL_REACH) {
+        vec3 trail = trailOf(p.xz);
+        trail.yz *= trailShare(bs, geomN.y) * (1.0 - siltW) * (1.0 - snowCover) * (1.0 - smoothstep(0.75 * TRAIL_REACH, TRAIL_REACH, relDistance));
+        if (max(trail.y, trail.z) > 0.0) litter *= (1.0 - smoothstep(0.02, 0.10, trail.y) * smoothstep(1.4, 0.7, trail.x)) * (1.0 - smoothstep(0.1, 0.4, trail.z));
+
+        // nothing to do beside the middle of a path and away from the holes
+        float worn = trail.y * (1.0 - 5.0 * trail.x * trail.x), core = smoothstep(0.02, 0.12, max(worn, trail.z - 0.5));
+        if (core > 0.0) {
+            // grass comes in from the sides, in tufts of 0.7 m and of 15 cm: where fewer animals walk only patches are bare
+            vec3 local = vec3(relPos.x + scene.cameraFrac.x, 3.3, relPos.z + scene.cameraFrac.z);
+            ivec3 chunk = ivec3(scene.cameraChunk.x, 0, scene.cameraChunk.z);
+            float tufts = 0.0;
+            [[dont_unroll]] for (int i = 0; i < (relDistance < 60.0 ? 2 : 1); ++i) {
+                int cells = i == 0 ? 96 : 448;
+                vec3 place = local * vec3(float(cells) / 64.0, 1.0, float(cells) / 64.0), cell = floor(place);
+                float share = i == 0 ? 1.0 : 0.5 * (1.0 - smoothstep(25.0, 60.0, relDistance));
+                tufts += share * gradientNoise(ivec3(cell) + chunk * cells, place - cell, 236u + uint(i));
+            }
+            bare = core * max(smoothstep(0.12, 0.62, worn + 0.85 * tufts), smoothstep(0.55, 0.95, trail.z + 0.5 * tufts) * step(0.51, trail.z));
+        }
+    }
+#endif
+
     // where two biomes meet the rock of both lies side by side
     bool foreign = bs.blend > 0.0 && gradientNoise(p / 5.0, 210u) * 0.7 + 0.5 < bs.blend;
     int rockLayer = biomeRockLayer(foreign ? bs.secondary : bs.primary);
-    ivec4 layers = ivec4(layer0, layer1, rockLayer, snowCover > 0.0 ? MAT_SNOW : MAT_LITTER);
+    ivec4 layers = ivec4(layer0, layer1, rockLayer, snowCover > 0.0 ? MAT_SNOW : (bare > 0.0 ? MAT_SOIL : MAT_LITTER));
     float ground = (1.0 - rockW) * (1.0 - snowCover);
-    vec4 weights = vec4(ground * (1.0 - blend) * (1.0 - 0.8 * litter), ground * blend * (1.0 - 0.8 * litter), rockW,
-                        snowCover > 0.0 ? snowCover * (1.0 - rockW * 0.5) : ground * 0.8 * litter);
+
+    // the fourth material: leaves, or the earth of a path, never both
+    float lies = max(0.8 * litter, 0.92 * bare);
+    vec4 weights = vec4(ground * (1.0 - blend) * (1.0 - lies), ground * blend * (1.0 - lies), rockW,
+                        snowCover > 0.0 ? snowCover * (1.0 - rockW * 0.5) : ground * lies);
     float mossy = 0.0; // share of the moss in the caves
     if (deep && melt.cover > 0.99) {
         // nothing of the rock is left to see
@@ -323,7 +353,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         tint1 = molten ? vec3(0.085, 0.066, 0.060) : rockTint * 0.85;
     }
     // fallen leaves take on something of the ground they lie on
-    vec4 lying = snowCover > 0.0 ? vec4(0.88, 0.90, 0.94, 1.0) : vec4(mix(vec3(0.085, 0.060, 0.030), tint0, 0.45), 1.0);
+    vec4 lying = snowCover > 0.0 ? vec4(0.88, 0.90, 0.94, 1.0) : vec4(mix(bare > 0.0 ? vec3(0.150, 0.118, 0.084) : vec3(0.085, 0.060, 0.030), tint0, bare > 0.0 ? 0.25 : 0.45), 1.0);
     vec4 tints[4] = vec4[4](vec4(tint0, 1.0), vec4(tint1, 1.0), vec4(rockTint, 1.0), lying);
     float texDetail = textured && melt.cover <= 0.99 ? 1.0 - smoothstep(160.0, 260.0, relDistance) : 0.0;
     vec3 chunkPos = relPos + scene.cameraFrac.xyz;
@@ -498,8 +528,8 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         float mud = max(max(wet, rainWet) * (1.0 - sand), 0.0) * (1.0 - pool);
         float soil = (1.0 - rockW) * (1.0 - snowCover);
 
-        // m
-        float deep = 0.10 * snowCover * (1.0 - 0.9 * ice) * (1.0 - rockW) + soil * (0.030 * sand + 0.022 * mud);
+        // m, on a path the loose earth takes them, too
+        float deep = 0.10 * snowCover * (1.0 - 0.9 * ice) * (1.0 - rockW) + soil * (0.030 * sand + 0.022 * max(mud, 0.5 * bare));
         if (deep > 0.004) {
             // the sea washes them away, snow and rain fill them
             float reached = shoreReach(stormLevel(scene));

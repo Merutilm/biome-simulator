@@ -57,6 +57,7 @@ namespace merutilm::biome {
         volcanicSmoke = std::make_unique<VolcanicSmoke>(engine);
         footprints = std::make_unique<Footprints>(engine);
         animalBuffer = std::make_unique<AnimalBuffer>(engine);
+        wispBuffer = std::make_unique<WispBuffer>(engine);
         mammalBuffer = std::make_unique<MammalBuffer>(engine, wc);
         waterNet = std::make_unique<DrainageBuffer>(engine, wc, 5);
         farTreeBuffer = std::make_unique<FarTreeBuffer>(engine, wc);
@@ -242,6 +243,7 @@ namespace merutilm::biome {
         sceneGraph->animals->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->mammals->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->fallingWater->bindTlas(streamer->getAccel().tlasHandles());
+        sceneGraph->wisps->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->fallingLeaves->bindTlas(streamer->getAccel().tlasHandles());
         sceneGraph->farTerrain->bindSurface();
         sceneGraph->farTrees->bindBuffers(farTreeBuffer->getBuffer(), streamer->getAccel().tlasHandles());
@@ -249,6 +251,14 @@ namespace merutilm::biome {
                                        streamer->getAccel().tlasHandles());
         giPass->bindBuffers(streamer->getVertexBuffer(), streamer->getIndexBuffer(), streamer->getTableBuffer(),
                             streamer->getAccel().tlasHandles());
+    }
+
+    void BiomeRenderer::setWisps(const Wildlife &wildlife, const glm::dvec3 &camera, const float temperature, const float humidity, const glm::vec3 sun,
+                                 const float storm) const {
+        // spiders sleep where it freezes
+        const std::vector<Web> webs = vegetation != nullptr && temperature > 0.0f ? vegetation->websNear(camera) : std::vector<Web>();
+        const float dew = webs.empty() ? 0.0f : calc::rime_at(temperature, humidity, calc::rime_fall(sun), calc::rime_clouds(storm)).x;
+        wispBuffer->write(wildlife.getHerds().getPuffs(), webs, camera, dew, storm);
     }
 
     void BiomeRenderer::bindVegetation(VegetationLibrary &library) {

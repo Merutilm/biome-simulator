@@ -17,15 +17,18 @@
 
 namespace merutilm::biome::calc {
 
-    inline uint32_t hash_lattice(const glm::ivec3 c, const uint32_t seed) {
-        uint32_t h = static_cast<uint32_t>(c.x) * 0x8da6b343u ^ static_cast<uint32_t>(c.y) * 0xd8163841u ^
-                     static_cast<uint32_t>(c.z) * 0xcb1ab31fu ^ seed * 0x165667b1u;
+    inline uint32_t finish_hash(uint32_t h) {
         h ^= h >> 16;
         h *= 0x7feb352du;
         h ^= h >> 15;
         h *= 0x846ca68bu;
         h ^= h >> 16;
         return h;
+    }
+
+    inline uint32_t hash_lattice(const glm::ivec3 c, const uint32_t seed) {
+        return finish_hash(static_cast<uint32_t>(c.x) * 0x8da6b343u ^ static_cast<uint32_t>(c.y) * 0xd8163841u ^
+                           static_cast<uint32_t>(c.z) * 0xcb1ab31fu ^ seed * 0x165667b1u);
     }
 
     /** The edge direction of a hash: grad_dot(h, f) == dot(grad_direction(h), f). */

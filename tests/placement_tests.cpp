@@ -589,7 +589,7 @@ namespace {
                         const float ground = calc::surface_height(static_cast<float>(animal.at.x), static_cast<float>(animal.at.z), SEED);
                         const auto above = static_cast<float>(animal.at.y - ground);
                         bounded = bounded && std::isfinite(animal.at.x + animal.yaw + animal.roll + animal.phase) && animal.effort >= 0.0f && animal.effort <= 1.0f;
-                        const bool swims = animal.kind == AnimalKind::BIRD ? above > 3.0f : above > -0.5f && animal.at.y < -0.5;
+                        const bool swims = animal.kind == AnimalKind::BIRD ? above > 3.0f : animal.kind != AnimalKind::FISH ? above > 0.0f && above < 6.0f : above > -0.5f && animal.at.y < -0.5;
                         if (!swims) std::printf("       kind %u is %.2f m above the ground at %.2f m\n", static_cast<uint32_t>(animal.kind), above, animal.at.y);
                         placed = placed && swims;
                     }
@@ -1515,7 +1515,7 @@ namespace {
 
 #include "water_tests.hpp"
 
-// [life] #include "life_tests.hpp"
+#include "life_tests.hpp"
 
 #include "sky_tests.hpp"
 
@@ -1531,7 +1531,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   testWaterStones, testWaterLevel, testWaterWeed, testRippleWaves,
 
-                                  // [life]
+                                  testInsects, testFidgets, testDrinking, testTrails, testBurrows, testNests, testWebs,
 
                                   testWind, testTreeSway, testSnowLoad, testSnowMesh, testSnowFalls,
     };

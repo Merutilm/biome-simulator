@@ -15,6 +15,12 @@ const float SURFACE_REACH = 240.0; // texels around the camera that are always f
 
 // the finest levels, where the water is seen to flow (flowAt)
 const int FLOW_LEVELS = 4;
+
+// the last layer of the climate, only with texels of level 0: the paths of the animals (trailOf)
+const int TRAIL_LAYER = 3 * SURFACE_LEVELS;
+
+// m, how far the paths are seen
+const float TRAIL_REACH = 230.0;
 const int CLOUD_SHADOW_LEVELS = 2;
 const float CLOUD_SHADOW_TEXEL[2] = float[](16.0, 128.0); // m, SurfaceCache::CLOUD_TEXEL
 const float CLOUD_SHADOW_REACH = 200.0;
@@ -142,6 +148,15 @@ vec2 flowAt(vec2 xz) {
     if (level >= FLOW_LEVELS) return vec2(0.0);
     vec2 uv = fract((xz / float(1 << level) + 0.5) / float(SURFACE_SIZE));
     return textureLod(surfaceClimate, vec3(uv, float(2 * SURFACE_LEVELS + level)), 0.0).xy;
+}
+
+/**
+ * The paths of the animals. x: m to the middle of one, y: 0 .. 1 how bare it is there, z: 0 .. 0.5 short lawn of a warren, up to 1
+ * the earth at its holes. Only within SURFACE_REACH.
+ */
+vec3 trailOf(vec2 xz) {
+    vec3 at = textureLod(surfaceClimate, vec3(surfaceUV(xz, 0), float(TRAIL_LAYER)), 0.0).xyz;
+    return vec3(abs(at.x), at.yz);
 }
 
 /** The lowest ground around xz as far as a cliff may hang over it (height: the ground at xz itself). */

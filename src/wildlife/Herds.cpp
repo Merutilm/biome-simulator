@@ -11,6 +11,7 @@
 #include "MammalRig.hpp"
 #include "WildlifeMath.hpp"
 #include "terrain/Climate.hpp"
+#include "terrain/Trails.hpp"
 
 namespace merutilm::biome {
 
@@ -27,11 +28,41 @@ namespace merutilm::biome {
 
         /** m/s for scale 1 of its usual way of going: a hare hops. */
         float strolling(const Mammal mammal) { return planOf(mammal).gaits[mammal == Mammal::HARE ? 1 : 0].speed; }
+
+        // m, farther away nobody sees their breath, and degrees C below which it can be seen at all and fully
+        constexpr double BREATH_REACH = 30.0;
+        constexpr float COLD = 6.0f, FROST = -2.0f;
+
+        // s that one may be busy with drinking
+        constexpr float PATIENCE = 70.0f;
     } // namespace
+
+    MammalRig::State Beast::stateAt(const float time) const {
+        return {.phase = phase,
+                .speed = speed,
+                .head = head,
+                .look = look,
+                .slope = slope,
+                .time = time,
+                .luck = luck,
+                .flies = flies,
+                .alert = alert,
+                .drinks = drinks,
+                .water = water,
+                .breath = breath,
+                .effort = effort};
+    }
+
+    Herds::Ground Herds::groundAt(const glm::dvec2 &at, const uint32_t seed) {
+        const calc::TerrainColumn column = calc::terrain_column({static_cast<float>(at.x), static_cast<float>(at.y)}, seed);
+        const bool wet = column.water.kind != calc::InlandWater::NONE && column.water.kind != calc::InlandWater::LAVA && column.water.weight > 0.0f;
+        return {.height = calc::surface_height(column, seed), .water = wet ? column.water.level : -1e9f};
+    }
 
     float Herds::share() { return std::uniform_real_distribution(0.0f, 1.0f)(random); }
 
     void Herds::clear() {
+        puffs.clear();
         close.clear();
         wide.clear();
     }
@@ -197,19 +228,22 @@ namespace merutilm::biome {
         const float height = planOf(herd.mammal).spine.back().at.y;
         const auto count = habits.least + static_cast<uint32_t>(static_cast<float>(habits.most - habits.least + 1) * 0.999f * part(dice, 3));
         herd.quiet = habits.quiet * (0.2f + 0.8f * part(dice, 5));
+        herd.temperature = sample.temperature;
         herd.pale = herd.mammal == Mammal::HARE ? 1.0f - glm::smoothstep(-6.0f, 1.0f, sample.temperature) : 0.0f;
         for (uint32_t i = 0; i < count; ++i) {
             const uint32_t own = calc::hash_lattice({static_cast<int32_t>(i), 5, 9}, dice);
             const double angle = TWO_PI * part(own, 10), distance = habits.spacing + 0.6 * habits.roam * std::sqrt(part(own, 11)) * (count > 1 ? 1.0 : 0.0);
             const glm::dvec2 at = xz + distance * glm::dvec2(std::sin(angle), std::cos(angle));
 
-            // none of them stands in the water
-            if (heightAt(at, seed) > 1.0f) {
+            // none of them stands in the water, nor in a river or lake
+            const Ground here = groundAt(at, seed);
+            if (here.height > 1.0f && here.water < here.height) {
                 const bool young = height > 0.6f && i > 0 && part(own, 12) < 0.2f, male = !young && part(own, 13) < (i == 0 ? 0.8f : 0.3f);
                 herd.members.push_back({.at = at,
                                         .yaw = 6.2831853f * part(own, 14),
                                         .head = part(own, 15) < habits.eats ? 1.0f : 0.0f,
                                         .pause = 6.0f * part(own, 16),
+                                        .breath = 8.0f * part(own, 18),
                                         .scale = scaleOf(herd.mammal, male, young, part(own, 17)),
                                         .dice = own,
                                         .male = male,
@@ -220,13 +254,80 @@ namespace merutilm::biome {
             member.wantedYaw = member.yaw;
             member.wantedHead = member.head;
         }
+        if (!herd.members.empty()) explore(herd, xz, seed);
         return herd;
+    }
+
+    void Herds::explore(Herd &herd, const glm::dvec2 &home, const uint32_t seed) {
+        const Habits &habits = habitsOf(herd.mammal);
+        const auto columnAt = [&](const glm::dvec2 &at) { return calc::terrain_column({static_cast<float>(at.x), static_cast<float>(at.y)}, seed); };
+        for (int32_t i = 0; i < 48 && !herd.path; ++i) {
+            const double angle = 2.4 * i, distance = habits.roam * std::sqrt((i + 0.5) / 48.0);
+            const glm::dvec2 at = home + distance * glm::dvec2(std::sin(angle), std::cos(angle));
+            const calc::TrailPoint trail = calc::trail_at({static_cast<float>(at.x), static_cast<float>(at.y)}, seed);
+            if (trail.wear > 0.3f) herd.path = at;
+        }
+
+        // first come first served
+        herd.thirst = 20.0f + 200.0f * part(herd.dice, 8);
+        if (!MammalRig::of(herd.mammal).drinksStanding()) return;
+
+        // m that the ground lies above still or slow water, > 0 far away from it
+        const auto aboveAt = [&](const glm::dvec2 &at) {
+            const calc::TerrainColumn column = columnAt(at);
+            const bool good = (column.water.kind == calc::InlandWater::RIVER || column.water.kind == calc::InlandWater::LAKE) && column.water.weight > 0.0f &&
+                              glm::length(column.water.flow) < 1.5f;
+            return good ? calc::surface_height(column, seed) - column.water.level : 9.0f;
+        };
+
+        // the edge of the water between a dry and a wet place
+        const auto edgeBetween = [&](glm::dvec2 dry, glm::dvec2 wet) {
+            for (int32_t i = 0; i < 7; ++i) {
+                const glm::dvec2 middle = 0.5 * (dry + wet);
+                (aboveAt(middle) > 0.0f ? dry : wet) = middle;
+            }
+            return dry;
+        };
+        std::optional<glm::dvec2> water;
+        for (const double distance: {8.0, 16.0, 25.0, 35.0, 45.0}) {
+            for (int32_t i = 0; i < 16 && !water; ++i) {
+                const double angle = TWO_PI * i / 16.0;
+                const glm::dvec2 way = {std::sin(angle), std::cos(angle)}, at = home + distance * way;
+                if (aboveAt(at) < -0.05f) water = edgeBetween(at - 10.0 * way, at);
+            }
+        }
+        if (!water) return;
+
+        // more of them beside it, each turned to the water
+        const double apart = std::max(1.2, 0.9 * habits.spacing);
+        glm::dvec2 along = {};
+        for (int32_t i = 0; i < 7; ++i) {
+            const int32_t side = i % 2 == 0 ? i / 2 : -(i / 2 + 1);
+            const glm::dvec2 guess = *water + along * (apart * side);
+            const float level = columnAt(guess).water.level;
+            const auto slopeAt = [&](const glm::dvec2 &at) {
+                constexpr double STEP = 0.7;
+                return glm::dvec2(heightAt(at + glm::dvec2(STEP, 0), seed) - heightAt(at - glm::dvec2(STEP, 0), seed),
+                                  heightAt(at + glm::dvec2(0, STEP), seed) - heightAt(at - glm::dvec2(0, STEP), seed)) / (2.0 * STEP);
+            };
+            const glm::dvec2 rise = slopeAt(guess);
+            const double steep = glm::length(rise);
+            if (steep < 0.02 || steep > 0.5 * habits.steep) continue;
+            const glm::dvec2 up = rise / steep;
+            if (i == 0) along = {up.y, -up.x};
+            if (aboveAt(guess + 3.0 * up) <= 0.0f || aboveAt(guess - 3.0 * up) >= 0.0f) continue;
+            const glm::dvec2 edge = edgeBetween(guess + 3.0 * up, guess - 3.0 * up);
+            if (std::abs(columnAt(edge).water.level - level) < 0.1f) herd.banks.push_back({.edge = edge, .yaw = toward(-up), .level = columnAt(edge).water.level});
+        }
     }
 
     void Herds::update(const float dt, const uint32_t seed, const WildlifeSurroundings &around) {
         beasts.clear();
         footfalls.clear();
         cries.clear();
+        ripples.clear();
+        for (Puff &puff: puffs) puff.age += dt;
+        std::erase_if(puffs, [](const Puff &puff) { return puff.age > PUFF_LIFE; });
         const glm::dvec2 eye = {around.camera.x, around.camera.z};
         close.settle(eye, [seed](const glm::ivec2 cell) { return born(cell, false, seed); });
         wide.settle(eye, [seed](const glm::ivec2 cell) { return born(cell, true, seed); });
@@ -286,21 +387,42 @@ namespace merutilm::biome {
             herd.quiet = habits.quiet * (0.6f + 0.8f * share());
             if (herd.alarm <= 0.0f && around.storm < 0.6f) cry(herd, false);
         }
+
+        // by day they go to drink, those that are more careful than the others stay on guard
+        herd.thirst -= around.sun > 0.0f ? dt * (0.6f + 0.8f * glm::smoothstep(5.0f, 25.0f, herd.temperature)) : 0.0f;
+        if (herd.thirst <= 0.0f && herd.alarm <= 0.0f && !herd.watching) {
+            herd.thirst = 120.0f + 180.0f * share();
+            uint32_t next = 0;
+            for (Member &member: herd.members) {
+                if (part(member.dice, 1) >= 0.25f && next < herd.banks.size() && herd.temperature > -3.0f) {
+                    member.errand = Errand::DRINK;
+                    member.bank = next++;
+                    member.stage = 0;
+                    member.busy = 0;
+                }
+            }
+        }
         for (Member &member: herd.members) {
-            decide(member, herd, middle, dt, around);
+            decide(member, herd, middle, dt, seed, around);
             walk(member, herd, dt, seed, eye);
+            breathe(member, herd, dt, glm::distance(member.at, eye));
         }
         show(herd);
     }
 
-    void Herds::decide(Member &member, const Herd &herd, const glm::dvec2 middle, const float dt, const WildlifeSurroundings &around) {
+    void Herds::decide(Member &member, const Herd &herd, const glm::dvec2 middle, const float dt, const uint32_t seed,
+                       const WildlifeSurroundings &around) {
         using enum Habits::Flight;
         const Habits &habits = habitsOf(herd.mammal);
         const glm::dvec2 eye = {around.camera.x, around.camera.z};
         const float stroll = strolling(herd.mammal), own = part(member.dice, 1);
         const float person = wrapped(toward(eye - member.at) - member.yaw);
         member.pause -= dt;
+        member.detour = std::max(member.detour - dt, 0.0f);
+        const float going = member.wantedYaw;
+        bool drinking = false;
         if (herd.alarm > 0.0f) {
+            member.errand = Errand::NONE;
             // away from the danger, each its own way, but together
             const double distance = glm::distance(member.at, herd.danger);
             const glm::dvec2 away = (member.at - herd.danger + 1e-6) / std::max(distance, 1e-3);
@@ -324,7 +446,13 @@ namespace merutilm::biome {
             member.wantedHead = 0.0f;
             member.wantedLook = person;
             member.pause = 0.5f + 1.5f * own;
+        } else if (member.errand == Errand::DRINK) {
+            drink(member, herd, dt);
+            drinking = member.stage == 3 && member.wantedHead > 0.5f;
+        } else if (member.errand == Errand::TRAIL && member.pause > 0.0f) {
+            followPath(member, dt, seed);
         } else if (member.pause <= 0.0f) {
+            member.errand = Errand::NONE;
             const float drawn = share();
             const bool strayed = glm::distance(member.at, middle) > habits.roam;
             member.wantedLook = 0.0f;
@@ -343,10 +471,134 @@ namespace merutilm::biome {
                 member.wantedSpeed = stroll * (0.8f + 0.4f * share());
                 member.wantedHead = 0.25f;
                 member.pause = 4.0f + 6.0f * share();
+
+                // where a path is, they like to walk on it
+                if (herd.path && !strayed && share() < 0.5f) {
+                    member.wantedYaw = toward(*herd.path - member.at);
+                    member.errand = Errand::TRAIL;
+                    member.renew = 0.0f;
+                    member.pause += static_cast<float>(glm::distance(*herd.path, member.at)) / std::max(member.wantedSpeed * member.scale, 0.1f);
+                }
             }
         }
+
+        // around water that is too deep and walls first
+        if (member.detour > 0.0f) member.wantedYaw = going;
+        member.drinks = follow(member.drinks, drinking ? 1.0f : 0.0f, dt, 0.5f);
         member.head = follow(member.head, member.wantedHead, dt, 0.5f + 0.15f * planOf(herd.mammal).spine.back().at.y);
+        member.alert = follow(member.alert, herd.alarm > 0.0f || (herd.watching && own < 0.75f) ? 1.0f : 0.0f, dt, herd.alarm > 0.0f ? 0.1f : 0.35f);
         member.look = follow(member.look, std::clamp(member.wantedLook, -1.3f, 1.3f), dt, 0.45f);
+    }
+
+    void Herds::drink(Member &member, const Herd &herd, const float dt) {
+        const Bank &bank = herd.banks[member.bank];
+        const glm::dvec2 forward = {std::sin(bank.yaw), std::cos(bank.yaw)};
+
+        // so far in front of its middle the mouth goes down
+        static const std::array<float, MAMMALS> REACHES = [] {
+            std::array<float, MAMMALS> all = {};
+            for (size_t i = 0; i < MAMMALS; ++i) {
+                const auto mammal = static_cast<Mammal>(i);
+                const MammalRig::Pose pose = MammalRig::of(mammal).pose({.head = 1.0f, .drinks = 1.0f});
+                const glm::vec3 mouth = planOf(mammal).trunk.empty() ? planOf(mammal).muzzle() : planOf(mammal).trunk.back();
+                all[i] = pose[static_cast<size_t>(planOf(mammal).trunk.empty() ? Bone::HEAD : Bone::TRUNK_TIP)](mouth).z;
+            }
+            return all;
+        }();
+        const glm::dvec2 place = bank.edge - forward * static_cast<double>(REACHES[static_cast<size_t>(herd.mammal)] * member.scale - 0.10f);
+        const glm::dvec2 rest = place - member.at;
+        const double before = glm::dot(rest, forward), aside = glm::length(rest - before * forward);
+        const float stroll = strolling(herd.mammal);
+        member.busy += dt;
+        member.pause = 0.0f;
+        member.wantedLook = 0.0f;
+        if (member.busy > PATIENCE) {
+            member.errand = Errand::NONE;
+            return;
+        }
+        if (member.stage < 2) {
+            // to a point a few metres behind the place, then straight on
+            const double lead = member.stage == 0 ? 2.5 + 1.5 * member.scale : std::min(0.6 * aside, 1.5);
+            const glm::dvec2 aim = place - lead * forward - member.at;
+            member.wantedHead = 0.25f;
+            member.wantedYaw = member.stage == 0 ? toward(aim) : wrapped(bank.yaw + std::clamp(static_cast<float>(glm::dot(rest, glm::dvec2(forward.y, -forward.x))), -0.8f, 0.8f));
+            member.wantedSpeed = stroll * (member.stage == 0 ? 1.0f : std::clamp(static_cast<float>(before), 0.35f, 0.8f));
+            if (member.stage == 0 && glm::length(aim) < 0.8 + 0.5 * member.scale) member.stage = 1;
+            if (member.stage == 1 && before < 0.12) member.stage = 2;
+            member.renew = 1.5f;
+            return;
+        }
+        member.wantedSpeed = 0.0f;
+        member.renew -= dt;
+        if (member.stage == 2) {
+            // looks around before it lowers its head
+            member.wantedHead = 0.0f;
+            if (member.renew <= 0.0f) {
+                member.stage = 3;
+                member.renew = 14.0f + 10.0f * part(member.dice, 19);
+            }
+            return;
+        }
+
+        // now and then the head comes up
+        const float often = std::fmod(member.renew, 9.0f);
+        member.wantedHead = often < 1.8f && member.renew > 4.0f ? 0.0f : 1.0f;
+        if (member.renew <= 0.0f || std::abs(before) > 0.6 || aside > 0.8) {
+            member.errand = Errand::NONE;
+            return;
+        }
+        if (member.wantedHead > 0.5f && member.head > 0.95f && std::floor(member.renew / 0.7f) != std::floor((member.renew + dt) / 0.7f)) {
+            ripples.push_back({.at = bank.edge + 0.10 * forward, .level = bank.level, .strength = std::min(0.15f * member.scale, 0.3f)});
+        }
+    }
+
+    void Herds::followPath(Member &member, const float dt, const uint32_t seed) {
+        member.renew -= dt;
+        if (member.renew > 0.0f) return;
+        member.renew = 0.5f;
+        const auto trailAt = [&](const double x, const double z) { return calc::trail_at({static_cast<float>(member.at.x + x), static_cast<float>(member.at.y + z)}, seed); };
+        constexpr double STEP = 0.6;
+        const calc::TrailPoint here = trailAt(0, 0);
+        if (std::abs(here.distance) > 3.0f || here.wear <= 0.05f) return;
+        const glm::dvec2 across = {trailAt(STEP, 0).distance - trailAt(-STEP, 0).distance, trailAt(0, STEP).distance - trailAt(0, -STEP).distance};
+
+        // where two paths meet the distance jumps
+        if (glm::length(across) < 0.3 || glm::length(across) > 3.0) return;
+        const glm::dvec2 out = glm::normalize(across), heading = {std::sin(member.yaw), std::cos(member.yaw)};
+        glm::dvec2 along = {out.y, -out.x};
+        if (glm::dot(along, heading) < 0.0) along = -along;
+        member.wantedYaw = toward(along - out * std::clamp(0.5 * here.distance, -0.8, 0.8));
+    }
+
+    void Herds::breathe(Member &member, const Herd &herd, const float dt, const double away) {
+        const MammalPlan &plan = planOf(herd.mammal);
+        const float runs = std::clamp(member.speed / (member.scale * plan.gaits.back().speed), 0.0f, 1.0f);
+
+        // it still pants for a while after it has stopped
+        member.effort = follow(member.effort, runs, dt, runs > member.effort ? 4.0f : 25.0f);
+        const float shoulder = statureOf(herd.mammal).body * member.scale;
+        const float before = member.breath;
+        member.breath += dt * glm::mix(0.27f, 1.1f, member.effort) * std::pow(0.8f / shoulder, 0.25f);
+        if (member.breath > 1024.0f) member.breath -= 1024.0f;
+        const float cold = glm::smoothstep(COLD, FROST, herd.temperature);
+        if (cold <= 0.0f || away > BREATH_REACH || member.drinks > 0.3f) return;
+
+        // three puffs while the chest falls
+        const auto passed = [&](const float at) { return std::floor(member.breath - at) != std::floor(before - at); };
+        if ((!passed(0.33f) && !passed(0.41f) && !passed(0.49f)) || puffs.size() >= MAX_PUFFS) return;
+        const Beast beast = {.speed = member.speed / member.scale, .phase = member.phase, .head = member.head, .look = member.look, .slope = member.slope, .breath = member.breath};
+        const MammalRig::Pose pose = MammalRig::of(herd.mammal).pose(beast.stateAt(0.0f));
+        const MammalRig::Move &head = pose[static_cast<size_t>(Bone::HEAD)];
+        const glm::vec3 muzzle = head(plan.muzzle()) * member.scale, blown = glm::normalize(head.turn * glm::normalize(plan.muzzle() - plan.poll) + glm::vec3(0, -0.25f, 0));
+        const float c = std::cos(member.yaw), s = std::sin(member.yaw);
+        const auto turned = [&](const glm::vec3 &v) { return glm::vec3(v.z * s + v.x * c, v.y, v.z * c - v.x * s); };
+        const float force = 0.6f + 0.7f * member.effort;
+        puffs.push_back({.at = glm::dvec3(member.at.x, member.height, member.at.y) + glm::dvec3(turned(muzzle)),
+                         .velocity = force * turned(blown) + member.speed * glm::vec3(s, member.slope, c),
+                         .age = 0.0f,
+                         .size = std::clamp(2.3f * plan.head.back().wide * member.scale, 0.04f, 0.24f),
+                         .strength = cold * (0.8f + 0.4f * member.effort),
+                         .dice = share()});
     }
 
     void Herds::walk(Member &member, const Herd &herd, const float dt, const uint32_t seed, const glm::dvec2 eye) {
@@ -382,19 +634,33 @@ namespace merutilm::biome {
             const bool first = member.walked > 1e8f;
             member.walked = 0.0f;
             const double half = 0.5 * length;
-            const float front = heightAt(member.at + forward * half, seed), behind = heightAt(member.at - forward * half, seed);
+            const Ground toFront = groundAt(member.at + forward * half, seed), toBehind = groundAt(member.at - forward * half, seed);
+            const float front = toFront.height, behind = toBehind.height;
             const float rise = (front - behind) / length;
 
+            // it wades as far as its legs allow, and always out of the water
+            const float deep = toFront.water - front, deepBehind = toBehind.water - behind, wades = 0.35f * plan.pelvis.y * member.scale;
+            const bool swims = deep > wades && deep >= deepBehind;
+
             // no way through water and up a cliff: it turns
-            if (front < 0.6f || std::abs(rise) > habits.steep) {
+            if (front < 0.6f || swims || std::abs(rise) > habits.steep) {
                 member.at = before;
                 member.ground = heightAt(before, seed);
-                member.wantedYaw = wrapped(member.yaw + 1.9f);
+                member.wantedYaw = wrapped(member.yaw + (part(member.dice, 24) < 0.5f ? 1.9f : -1.9f));
                 member.pause = 1.5f;
+                member.detour = 1.0f;
             } else {
                 // where the feet are, not the bump between them
                 member.ground = 0.5f * (front + behind);
                 member.slope = first ? rise : glm::mix(member.slope, rise, 0.6f);
+            }
+
+            // it does not stay where the others have pushed it into the water
+            if (std::max(deep, deepBehind) > wades && herd.alarm <= 0.0f && member.errand != Errand::DRINK) {
+                if (swims) member.wantedYaw = wrapped(member.yaw + 2.6f);
+                member.wantedSpeed = std::max(member.wantedSpeed, strolling(herd.mammal));
+                member.wantedHead = 0.0f;
+                member.pause = 1.5f;
             }
             if (first) member.height = member.ground;
         }
@@ -470,6 +736,12 @@ namespace merutilm::biome {
                                   .look = member.look,
                                   .slope = member.slope,
                                   .luck = 40.0f * part(member.dice, 22),
+                                  .flies = glm::smoothstep(8.0f, 20.0f, herd.temperature),
+                                  .alert = member.alert,
+                                  .drinks = member.drinks,
+                                  .water = member.drinks > 0.0f && member.bank < herd.banks.size() ? (herd.banks[member.bank].level - member.height) / member.scale : 0.0f,
+                                  .breath = member.breath,
+                                  .effort = member.effort,
                                   .scale = member.scale,
                                   .tint = bright * coat.tint * glm::vec3(1.0f + warm, 1.0f, 1.0f - warm),
                                   .pale = herd.pale,

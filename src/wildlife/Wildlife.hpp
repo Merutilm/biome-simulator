@@ -6,38 +6,12 @@
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <vector>
+#include "Animal.hpp"
 #include "Herds.hpp"
+#include "Insects.hpp"
 #include "SettledCells.hpp"
 
 namespace merutilm::biome {
-
-    enum class AnimalKind : uint32_t { BIRD, FISH };
-
-    enum class BirdCall : uint32_t { NONE, SONG, HONK, GULL, EAGLE };
-
-    /** A bird or a fish as it is drawn. */
-    struct Animal {
-        // its middle
-        glm::dvec3 at = {};
-
-        // m/s
-        glm::vec3 velocity = {};
-
-        // rad; yaw: direction of the head as FlyCamera::yaw, pitch: up, roll: to the right
-        float yaw = 0;
-        float pitch = 0;
-        float roll = 0;
-
-        // cycles of the wings or the tail
-        float phase = 0;
-
-        // 0 .. 1: gliding .. flapping, drifting .. swimming
-        float effort = 0;
-        float scale = 1;
-        glm::vec3 colour = {};
-        AnimalKind kind = AnimalKind::BIRD;
-        BirdCall call = BirdCall::NONE;
-    };
 
     /**
      * Herds, flocks and schools around the camera. Each lives in a cell of a grid of its kind; the seed decides where there is
@@ -70,12 +44,16 @@ namespace merutilm::biome {
         Herds herds = {};
         SettledCells<Group> flocks{95.0, BIRD_REACH};
         SettledCells<Group> schools{34.0, FISH_REACH};
+        Insects insects = {};
         std::vector<Animal> animals = {};
         uint32_t seed = 0;
 
     public:
         /** Once per frame. time: s, scene time. */
         void update(float dt, double time, uint32_t worldSeed, const WildlifeSurroundings &around);
+
+        /** Once per frame before update: what only the insects need to know. */
+        void notice(const Insects::Notice &now) { insects.notice(now); }
 
         /** Sorted by kind in the order of AnimalKind. */
         [[nodiscard]] const std::vector<Animal> &getAnimals() const { return animals; }

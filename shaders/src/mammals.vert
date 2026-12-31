@@ -13,7 +13,7 @@ layout (push_constant) uniform Push { ScenePush scene; };
 
 /** MammalBuffer::Instance */
 struct MammalInstance {
-    ivec4 chunk;    // chunk of 64 m, w: 1 male + 2 spotted
+    ivec4 chunk;    // chunk of 64 m, w: 1 male + 2 spotted + 256 * how far the lids are closed (0 .. 255)
     vec4 place;     // m from its corner, w: scale
     vec4 velocity;  // m/s, w: how white in winter
     vec4 tint;      // w: yaw
@@ -51,6 +51,7 @@ layout (location = 5) flat out uvec2 outKind;
 const uint BONES = 32u;
 const uint MALES_ONLY = 1u << 16;
 const uint FEMALES_ONLY = 1u << 17;
+const uint LID = 1u << 18;
 
 // mammals.frag
 const uint SPOTS = 5u;
@@ -78,11 +79,19 @@ void main() {
 
     // the bytes do not add up to exactly 1
     float whole = max(shares.x + shares.y + shares.z + shares.w, 1e-3);
-    vec4 rest = vec4(v.position, 1.0);
-    vec3 p = vec3(dot(row0, rest), dot(row1, rest), dot(row2, rest)) / whole * it.place.w;
     vec2 flat2 = unpackSnorm2x16(v.normal);
     vec3 n = vec3(flat2, 1.0 - abs(flat2.x) - abs(flat2.y));
     if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x < 0.0 ? -1.0 : 1.0, n.y < 0.0 ? -1.0 : 1.0);
+    vec4 rest = vec4(v.position, 1.0);
+    if ((v.looks & LID) != 0u) {
+        // a cap on the eye: it slides down over the ball
+        float radius = float(v.looks >> 19) * 1e-5, closed = float((it.chunk.w >> 8) & 255) / 255.0;
+        vec3 out0 = normalize(n);
+        float open = acos(clamp(out0.y, -1.0, 1.0)), turned = open * mix(1.0, 2.4, closed), across = length(out0.xz);
+        n = vec3(across > 1e-3 ? out0.xz / across * sin(turned) : vec2(0.0), cos(turned)).xzy;
+        rest.xyz += radius * (n - out0);
+    }
+    vec3 p = vec3(dot(row0, rest), dot(row1, rest), dot(row2, rest)) / whole * it.place.w;
     n = normalize(vec3(dot(row0.xyz, n), dot(row1.xyz, n), dot(row2.xyz, n)));
 
     // +x is its left

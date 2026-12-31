@@ -10,6 +10,7 @@
 #include "GroundMeshes.hpp"
 #include "MeshBuilder.hpp"
 #include "SnowMesh.hpp"
+#include "TraceMeshes.hpp"
 #include "WaterWeed.hpp"
 #include "TrunkForm.hpp"
 #include "TrunkParts.hpp"
@@ -2192,7 +2193,28 @@ namespace merutilm::biome {
             }
             for (TreeSpecies &t: v) if (t.archetype == TreeArchetype::CONIFER || t.needleLeaves) t.leafShape = LeafShape::NEEDLES;
 
-            // [life] species
+            // the mounds that placeBurrows places
+            TreeSpecies burrow;
+            burrow.name = "굴";
+            burrow.archetype = TreeArchetype::BURROW;
+            burrow.height = {1.0f, 1.0f};
+            burrow.structure = true;
+            burrow.understory = true;
+            burrow.rock = true;
+            burrow.kind = InstanceKind::GROUND;
+            burrow.barkColor = {0.150f, 0.118f, 0.084f};
+            burrow.material = MaterialLayer::SOIL;
+            v.push_back(burrow);
+
+            // hangs in the forks of trees (VegetationLibrary)
+            TreeSpecies nest = burrow;
+            nest.name = "둥지";
+            nest.archetype = TreeArchetype::NEST;
+            nest.rock = false;
+            nest.kind = InstanceKind::PLANT;
+            nest.barkColor = {0.135f, 0.105f, 0.075f};
+            nest.material = MaterialLayer::BARK;
+            v.push_back(nest);
 
             return v;
         }();
@@ -2553,7 +2575,8 @@ namespace merutilm::biome {
                 if (lod < 3) mb.mesh = generatePart(species.trunkPart, variant, seedOf(worldSeed, static_cast<uint32_t>(species.trunkPart), 500u + variant), lod);
                 break;
 
-            // [life] case
+            case TreeArchetype::BURROW: buildBurrow(mb, rng, species.barkColor, variant, step); break;
+            case TreeArchetype::NEST: buildNest(mb, rng, species.barkColor); break;
 
             // the meshes of the archetypes above
             default: break;

@@ -28,7 +28,6 @@ namespace merutilm::biome {
 
     MammalBuffer::MammalBuffer(vkh::Engine &engine, vkh::WindowContext &wc) :
         core(engine.getCore()), meshes(MammalMeshes::load(vkh::ExecutableUtils::getExecutableDirectory() / ".." / "res" / "mammals.bin")) {
-        for (size_t i = 0; i < MAMMALS; ++i) rigs.emplace_back(planOf(static_cast<Mammal>(i)));
         vertices = uploaded(wc.getCommandPool(), std::as_bytes(std::span(meshes.getVertices())), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         indices = uploaded(wc.getCommandPool(), std::as_bytes(std::span(meshes.getIndices())), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
         instances = mapped(sizeof(Instance) * CAPACITY * LISTS);
@@ -131,16 +130,14 @@ namespace merutilm::biome {
         Shade *shadow = static_cast<Shade *>(static_cast<void *>(header + 1)) + static_cast<size_t>(list) * SHADED;
         for (size_t i = 0; i < seen.size(); ++i) {
             const Beast &beast = *seen[i].beast;
-            const MammalRig &rig = rigs[static_cast<size_t>(beast.mammal)];
-            const MammalRig::Pose pose = rig.pose({.phase = beast.phase,
-                                                   .speed = beast.speed,
-                                                   .head = beast.head,
-                                                   .look = beast.look,
-                                                   .slope = beast.slope,
-                                                   .time = static_cast<float>(std::fmod(time, 10000.0)),
-                                                   .luck = beast.luck});
+            const MammalRig &rig = MammalRig::of(beast.mammal);
+            const MammalRig::State state = beast.stateAt(static_cast<float>(std::fmod(time, 10000.0)));
+            const MammalRig::Pose pose = rig.pose(state);
+
+            // from farther away nobody sees an eye
+            const auto lids = seen[i].away < 25.0 ? static_cast<int32_t>(255.0f * MammalRig::lidsOf(state)) : 0;
             const glm::dvec3 chunk = glm::floor(beast.at / static_cast<double>(Constants::CHUNK_SIZE0));
-            out[i] = {.chunk = {glm::ivec3(chunk), (beast.male ? 1 : 0) + (beast.spotted ? 2 : 0)},
+            out[i] = {.chunk = {glm::ivec3(chunk), (beast.male ? 1 : 0) + (beast.spotted ? 2 : 0) + (lids << 8)},
                       .place = {glm::vec3(beast.at - chunk * static_cast<double>(Constants::CHUNK_SIZE0)), beast.scale},
                       .velocity = {beast.velocity, beast.pale},
                       .tint = {beast.tint, beast.yaw}};

@@ -21,6 +21,7 @@
 #include "../terrain/Wind.hpp"
 #include "CavePlacement.hpp"
 #include "PlantPlacement.hpp"
+#include "BurrowPlacement.hpp"
 #include "RuinPlacement.hpp"
 #include "WaterStonePlacement.hpp"
 
@@ -164,7 +165,13 @@ namespace merutilm::biome {
             for (const WaterStone &stone: placeWaterStones(seed, {key.x, key.z})) plants.push_back(stone.plant);
         }
 
-        // [life] burrows: SHRUBS
+        if (layer == Layer::SHRUBS) {
+            const std::vector<Plant> burrows = placeBurrows(seed, {key.x, key.z});
+            std::erase_if(plants, [&burrows](const Plant &p) {
+                return std::ranges::any_of(burrows, [&p](const Plant &b) { return glm::distance(p.position, b.position) < BURROW_CLEARING; });
+            });
+            plants.insert(plants.end(), burrows.begin(), burrows.end());
+        }
 
         for (const Plant &p: plants) {
             out.push_back({.position = p.position,
@@ -528,6 +535,62 @@ namespace merutilm::biome {
     }
 
     // ---------------- per frame ----------------
+
+    std::vector<Web> VegetationLibrary::websNear(const glm::dvec3 &camera, const double reach) const {
+        // m, from the middle of a stone or a shrub to its web
+        constexpr double LONG = 3.0;
+        const auto &species = defaultSpecies();
+        std::vector<Web> webs;
+        const auto near = [&](const Layer layer, const auto &use) {
+            const double wide = reach + LONG;
+            const glm::ivec3 low = glm::floor((camera - wide) / CELL_SIZE), high = glm::floor((camera + wide) / CELL_SIZE);
+            const auto &placed = cells[static_cast<size_t>(layer)];
+            const bool deep = layer == Layer::CAVES;
+            for (int32_t z = low.z; z <= high.z; ++z) {
+                for (int32_t y = deep ? low.y : 0; y <= (deep ? high.y : 0); ++y) {
+                    for (int32_t x = low.x; x <= high.x; ++x) {
+                        const auto cell = placed.find({x, y, z});
+                        if (cell == placed.end()) continue;
+                        for (const Instance &in: cell->second.instances) {
+                            const glm::dvec3 way = glm::abs(in.position - camera);
+                            if (std::max({way.x, way.y, way.z}) < wide) use(in, cell->second.instances);
+                        }
+                    }
+                }
+            }
+        };
+
+        // a number that stays with the thing, wherever the camera is
+        const auto diceOf = [](const Instance &in) { return calc::hash_lattice(glm::ivec3(glm::floor(in.position * 16.0)), 940u + 109u); };
+        const auto add = [&](const std::optional<Web> &web) {
+            if (web && glm::distance(web->at, camera) < reach) webs.push_back(*web);
+        };
+        near(Layer::SHRUBS, [&](const Instance &in, const std::vector<Instance> &) {
+            const TreeSpecies &kind = species[in.species];
+            const Mesh &m = meshes[meshIndex(in.species, in.variant, 0)];
+            if (kind.archetype != TreeArchetype::SPACE_COLONIZATION || kind.rock || !m.generated) return;
+            add(webInShrub(in.position, in.yaw, m.height * in.scale * in.stretch, m.radius * in.scale, diceOf(in)));
+        });
+        near(Layer::CAVES, [&](const Instance &in, const std::vector<Instance> &) {
+            if (in.species == caveSpecies(CaveSpecies::TIMBER_FRAME)) add(webInFrame(in.position, in.yaw, diceOf(in)));
+        });
+        near(Layer::TREES, [&](const Instance &in, const std::vector<Instance> &others) {
+            const TreeSpecies &kind = species[in.species];
+
+            // stones that lie across others are broader than high
+            if (kind.archetype != TreeArchetype::HEWN_STONE || kind.footprint.x < 2.0f * kind.height.y) return;
+            float gap = 0;
+            for (const Instance &other: others) {
+                const TreeSpecies &post = species[other.species];
+                const auto away = static_cast<float>(glm::distance(glm::dvec2(other.position.x, other.position.z), glm::dvec2(in.position.x, in.position.z)));
+                const bool holds = post.archetype == TreeArchetype::HEWN_STONE && post.height.x > 5.0f && away < 0.5f * kind.footprint.x;
+                if (holds) gap = away - 0.5f * post.footprint.x;
+            }
+            add(webUnderLintel(in.position, in.yaw, gap, diceOf(in)));
+        });
+        std::ranges::sort(webs, {}, [&camera](const Web &web) { return glm::distance(web.at, camera); });
+        return webs;
+    }
 
     uint32_t VegetationLibrary::writeFrame(const uint32_t frameIndex, const glm::dvec3 &camera,
                                            const glm::ivec3 &cameraChunk0, const glm::mat4 &viewProjRelative,

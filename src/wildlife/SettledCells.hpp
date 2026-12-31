@@ -30,6 +30,8 @@ namespace merutilm::biome {
 
         [[nodiscard]] std::vector<Group> &getGroups() { return groups; }
 
+        [[nodiscard]] const std::vector<Group> &getGroups() const { return groups; }
+
         /** Forgets all of them, as in another world. */
         void clear() {
             if (birth.valid()) birth.wait();

@@ -10,7 +10,7 @@ struct AnimalInstance {
     vec4 place;     // m from its corner, w: scale
     vec4 velocity;  // m/s, w: cycles of the wings or the tail
     vec4 pose;      // yaw, pitch, roll, w: 0 .. 1 how much it moves
-    vec4 colour;
+    vec4 colour;    // w: 2 * pattern + 0 .. 1 how far a sitting insect holds its wings up
 };
 
 layout (std430, set = 0, binding = ANIMAL_BINDING) readonly buffer Animals {

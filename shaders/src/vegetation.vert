@@ -87,7 +87,8 @@ void main() {
     outRestPos = rest;
 
     // mounds and roots follow the ground, a surface of second degree, and sink into it far away: foot.z = m to the camera + 64 cm
-    bool lying = kind == KIND_GROUND || kind == KIND_ROOT;
+    // burrows have no soil, they stand like a rock
+    bool lying = (kind == KIND_GROUND || kind == KIND_ROOT) && inst.foot.w >= 0.0;
     vec3 base = inst.positionYaw.xyz - scene.cameraFrac.xyz;
     vec2 from = rest.xz - base.xz;
     vec2 groundSlope = inst.foot.xy;
@@ -229,9 +230,9 @@ void main() {
     }
 
     // the soil at the foot; a mound is of the ground around it, the brightness of its vertices is 0.5 where it is plain
-    if (kind == KIND_GROUND) {
+    if (kind == KIND_GROUND) outKind |= 1u << 30;
+    if (kind == KIND_GROUND && lying) {
         uint soil = uint(inst.foot.w), material = uint(inst.params.y / 4.0);
-        outKind |= 1u << 30;
 
         // leaves: the shading takes LEAF_REFLECTANCE off again; blades have the corner 1
         vec3 there = outMaterial == 1u ? leafLitterColor(soil, ((v.packed >> 26) & 3u) == 1u, fract(albedo.g * 31.0 * 0.618)) / LEAF_REFLECTANCE : soilColor(soil, material, rest + cameraWorld(scene), length(base));

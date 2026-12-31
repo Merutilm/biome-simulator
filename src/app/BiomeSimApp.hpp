@@ -116,6 +116,10 @@ namespace merutilm::biome {
         // what is added to the camera while a frame is drawn
         WalkMotion::Sway sway = {};
         Wildlife wildlife = {};
+
+        // of the land at the camera, and where that was
+        BiomeSample climateThere = {};
+        glm::vec2 climateAt = {1e9f, 0.0f};
         SoundDirector sounds = {};
 
         // m/s, how fast the camera walks or flies

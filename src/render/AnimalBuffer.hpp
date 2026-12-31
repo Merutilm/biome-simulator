@@ -21,7 +21,7 @@ namespace merutilm::biome {
     class AnimalBuffer {
     public:
         // animals.glsl
-        static constexpr uint32_t CAPACITY = Wildlife::MAX_BIRDS + Wildlife::MAX_FISH;
+        static constexpr uint32_t CAPACITY = Wildlife::MAX_BIRDS + Wildlife::MAX_FISH + Insects::MAX_INSECTS;
 
         /** The animals of one kind in the list, as first instance and count. */
         struct Draw {
@@ -50,7 +50,7 @@ namespace merutilm::biome {
             // yaw, pitch, roll, effort
             glm::vec4 pose;
 
-            // rgb
+            // rgb, w: 2 * pattern + how far the wings are held up
             glm::vec4 colour;
         };
         static_assert(sizeof(Instance) == 80 && sizeof(AnimalVertex) == 32, "strides of animals.glsl and animals.vert");
@@ -58,8 +58,8 @@ namespace merutilm::biome {
         vkh::Core &core;
         vkh::BufferContext instances{};
         vkh::BufferContext vertices{};
-        std::array<AnimalMeshes::Range, 2> ranges = {};
-        std::array<Draw, 2> draws = {};
+        std::array<AnimalMeshes::Range, ANIMAL_KINDS> ranges = {};
+        std::array<Draw, ANIMAL_KINDS> draws = {};
         uint32_t list = 0;
         static AnimalBuffer *current;
 
@@ -77,7 +77,7 @@ namespace merutilm::biome {
 
         [[nodiscard]] const vkh::BufferContext &getVertices() const { return vertices; }
 
-        [[nodiscard]] const std::array<Draw, 2> &getDraws() const { return draws; }
+        [[nodiscard]] const std::array<Draw, ANIMAL_KINDS> &getDraws() const { return draws; }
 
         /** Once per frame. animals: sorted by kind, see Wildlife::getAnimals. */
         void write(const std::vector<Animal> &animals);

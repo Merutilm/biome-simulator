@@ -16,12 +16,6 @@ namespace merutilm::biome {
     namespace {
         constexpr double TWO_PI = 6.283185307179586;
 
-        /** Smooth wandering between -1 and 1 with a rhythm of its own for each key. */
-        double wander(const double time, const uint32_t dice, const int32_t key) {
-            const double a = part(dice, key), b = part(dice, key + 1), c = part(dice, key + 2);
-            return 0.6 * std::sin(time * (0.35 + 0.5 * a) + TWO_PI * b) + 0.4 * std::sin(time * (0.9 + 0.8 * c) + TWO_PI * a);
-        }
-
         /** Direction of a movement as FlyCamera::yaw. */
         float yawOf(const glm::vec3 &v) { return std::atan2(v.x, v.z); }
     } // namespace
@@ -31,6 +25,7 @@ namespace merutilm::biome {
             herds.clear();
             flocks.clear();
             schools.clear();
+            insects.clear();
             seed = worldSeed;
         }
         herds.update(dt, seed, around);
@@ -44,6 +39,8 @@ namespace merutilm::biome {
         for (const Group &group: schools.getGroups()) {
             if (group.species != Species::NONE) addFish(group, time, around);
         }
+        insects.update(dt, time, seed, around);
+        insects.addTo(animals);
     }
 
     Wildlife::Group Wildlife::bornSchool(const glm::ivec2 cell, const uint32_t seed) {

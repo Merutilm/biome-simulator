@@ -32,6 +32,18 @@ namespace merutilm::biome {
             // s, and what tells the animals apart
             float time = 0;
             float luck = 0;
+
+            // 0 .. 1: how many flies there are, and calm .. it has noticed someone
+            float flies = 0;
+            float alert = 0;
+
+            // 0 .. 1: eats .. drinks, and the height of the water at its mouth over the ground under it (m for scale 1)
+            float drinks = 0;
+            float water = 0;
+
+            // breaths so far, and 0 .. 1 how much it is out of breath
+            float breath = 0;
+            float effort = 0;
         };
 
         /** Turns and moves the points of a bone from their place at rest. */
@@ -96,6 +108,7 @@ namespace merutilm::biome {
         // rad, that brings the mouth to the ground, and how far the chest sinks for it (m)
         float eating = 0;
         float kneeling = 0;
+        bool reaches = false;
 
         /** Where a foot is. */
         struct Foot {
@@ -110,6 +123,15 @@ namespace merutilm::biome {
         explicit MammalRig(const MammalPlan &plan);
 
         [[nodiscard]] Pose pose(const State &state, Strain *strain = nullptr) const;
+
+        /** The one of a kind, for everybody. */
+        [[nodiscard]] static const MammalRig &of(Mammal mammal);
+
+        /** How far the eyes are closed, 0 .. 1. */
+        [[nodiscard]] static float lidsOf(const State &state);
+
+        /** Whether the mouth reaches water beside the feet. */
+        [[nodiscard]] bool drinksStanding() const { return reaches; }
 
         /** Between two of the gaits of the plan. */
         [[nodiscard]] static GaitPlan gaitAt(const MammalPlan &plan, float speed);
@@ -141,6 +163,9 @@ namespace merutilm::biome {
         void bendLeg(size_t leg, const Move &body, const Foot &foot, float slope, Pose &pose, Strain *strain) const;
 
         void bendNeck(const State &state, float moving, float running, Pose &pose) const;
+
+        /** How far down the neck goes for the mouth to be at a height (m). chest: its bone as it stands */
+        [[nodiscard]] float neckDown(const Move &chest, float height) const;
 
         /** Angles of the neck, its upper half and the head for a head that is so far down. */
         [[nodiscard]] glm::vec3 neckAngles(float down) const;

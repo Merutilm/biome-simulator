@@ -27,6 +27,7 @@ namespace merutilm::biome {
         GPCSky *sky = nullptr;
         GPCWater *water = nullptr;
         GPCFallingWater *fallingWater = nullptr;
+        GPCWisps *wisps = nullptr;
         GPCLava *lava = nullptr;
         GPCVegetation *vegetation = nullptr;
         GPCVegetationOpaque *vegetationOpaque = nullptr;

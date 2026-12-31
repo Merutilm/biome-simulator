@@ -27,7 +27,7 @@ namespace merutilm::biome {
         uint32_t bones;
         uint32_t shares;
 
-        // 8 bits: open sky, 8 bits: CoatPlan::pattern, 1 bit: only males have it
+        // 8 bits: open sky, 8 bits: CoatPlan::pattern, 1 bit each: only males have it, only females, an eyelid; 13 bits: radius of the eyelid (1e-5 m)
         uint32_t looks;
     };
 

@@ -117,6 +117,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/audio/Throat.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/MammalRig.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Herds.cpp
+        ${CMAKE_SOURCE_DIR}/src/wildlife/Insects.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Wildlife.cpp
         ${BIOME_SIM_MAMMAL_SOURCES}
         ${CMAKE_SOURCE_DIR}/src/terrain/Waterfalls.cpp
@@ -139,7 +140,9 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/vegetation/WaterStonePlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/WaterWeed.cpp
 
-        # [life]
+        ${CMAKE_SOURCE_DIR}/src/vegetation/BurrowPlacement.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/TraceMeshes.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/Webs.cpp
 
         ${CMAKE_SOURCE_DIR}/src/app/SnowFalls.cpp
 
@@ -165,7 +168,7 @@ foreach(SHADER terrain_columns.comp biome_rules.comp
 
         wind_force.comp shooting_stars.comp snow_load.comp
 
-        # [life]
+        trails.comp
 
         )
     set(SPIRV ${BIOME_SIM_RUN_DIR}/shaders/out/${SHADER}.spv)

@@ -169,6 +169,19 @@ namespace merutilm::biome {
         float browse = 0;
     };
 
+    /** Its small movements when nothing happens; 0: it has none. */
+    struct FidgetPlan {
+        // flicks of the ears and blows with the tail at flies: how strong
+        float ears = 1;
+        float tail = 0;
+
+        // how strongly it shakes its head now and then
+        float shake = 1;
+
+        // rad the tail goes up as soon as something alarms it
+        float flag = 0;
+    };
+
     /** Everything about the body of a mammal, in m for scale 1. x: to its left, y: up from the ground, z: toward the head. */
     struct MammalPlan {
         std::string_view name;
@@ -204,6 +217,7 @@ namespace merutilm::biome {
         float mouth = 0.62f;
         CoatPlan coat;
         ReachPlan reach;
+        FidgetPlan fidgets = {};
         std::vector<GaitPlan> gaits;
 
         // m, the points of the skin lie apart before it is simplified

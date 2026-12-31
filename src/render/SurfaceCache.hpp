@@ -48,8 +48,8 @@ namespace merutilm::biome {
         vkh::Engine &engine;
         vkh::ImageContext heights{};
 
-        // LEVELS layers of the climate, as many of the biome zones and of the rivers
-        static constexpr uint32_t CLIMATE_LAYERS = 3 * LEVELS;
+        // LEVELS layers of the climate, as many of the biome zones and of the rivers, and the paths of the animals
+        static constexpr uint32_t CLIMATE_LAYERS = 3 * LEVELS + 1;
         vkh::ImageContext climate{};
         vkh::ImageContext cloudShadow{};
         std::array<glm::ivec2, LEVELS> origins = {}; // world texel of the corner of each level

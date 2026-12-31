@@ -18,6 +18,7 @@ layout (local_size_x = 64) in;
 #define WATER_NET_BINDING 5
 #include "density.glsl"
 #include "climate.glsl"
+#include "trails.glsl"
 
 #include "ground_pieces.glsl"
 #include "grass_tuft.glsl"
@@ -167,6 +168,11 @@ void main() {
 
     uint grassCount = count;
     count += pieceCount;
+    // paths of the animals nearby
+    float share = sea || reedsOnly ? 0.0 : trailShare(bs, normalize(nv).y);
+    float shorn = share > 0.0 ? share * warrenAt(world.xz, seed) : 0.0;
+    bool trodden = share > 0.0 && abs(trailAt(world.xz, seed).distance) < 3.5;
+
     uint first = atomicAdd(counters[pc.slot.x], count);
     if (first >= pc.slot.z) return;
     count = min(count, pc.slot.z - first);
@@ -215,7 +221,17 @@ void main() {
             moisture8 = uint(clamp(bs.humidity * (1.0 - 0.5 * shelter) * (0.85 + 0.3 * meadow), 0.0, 1.0) * 255.0 + 0.5);
         }
 
-        // [life] paths and warrens: height8
+        // 0 .. 1, on a path or at a burrow: there the blades are eaten and trodden down, few are left in its middle
+        float path = 0.0;
+        if (trodden) {
+            TrailPoint trail = trailAt(vec3(pc.chunk.xyz).xz * CHUNK_SIZE0 + p.xz, seed);
+            path = share * smoothstep(0.05, 0.3, trail.wear) * smoothstep(trail.halfWidth + 0.55, 0.6 * trail.halfWidth, abs(trail.distance));
+        }
+        path = max(path, smoothstep(0.6, 0.9, shorn));
+        if (max(path, shorn) > 0.0) {
+            height8 = uint(float(height8) * mix(1.0, 0.35, path) * mix(1.0, 0.30, min(2.0 * shorn, 1.0)));
+            if (unitHash(hashU(hk ^ 0x3C6EF372u)) < 0.92 * path * path) height8 = 0u;
+        }
 
         if (weed) {
             // the way the water runs and its speed instead of the climate (grass.vert), in still water any way
@@ -237,7 +253,10 @@ void main() {
             uint kind = bank && unitHash(hashU(hb ^ 0x3C6EF372u)) < 0.75 ? PIECE_PEBBLES : groundPieceKind(biome, lot);
             variant = GRASS_SPECIAL;
             tint4 = kind;
-            height8 = uint(255.0 / 2.0 * mix(0.80, 1.55, unitHash(hashU(hb ^ 0x9E3779B9u))));
+
+            // animals sweep their paths clean
+            bool swept = unitHash(hashU(hk ^ 0x510E527Fu)) < 0.85 * path;
+            height8 = swept ? 0u : uint(255.0 / 2.0 * mix(0.80, 1.55, unitHash(hashU(hb ^ 0x9E3779B9u))));
             moisture8 = (hashU(hb ^ 0x52DCE729u) & 3u) | biome << 2;
         }
 

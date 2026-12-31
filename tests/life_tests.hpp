@@ -1,0 +1,323 @@
+//
+// Created by Claude Opus 5.6 on 2026-12-31.
+//
+// Tests of the group "life": insects, small movements of the mammals, and the traces that animals leave.
+
+#pragma once
+#include <array>
+#include <cinttypes>
+#include "terrain/Trails.hpp"
+#include "vegetation/BurrowPlacement.hpp"
+#include "vegetation/TraceMeshes.hpp"
+#include "vegetation/Webs.hpp"
+#include "wildlife/Insects.hpp"
+#include "wildlife/WildlifeMath.hpp"
+
+namespace {
+    /** Insects live where flowers or still water are, at the right time and in good weather, and fly by finite steps. */
+    void testInsects() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 30.0f;
+
+        // a flower meadow, the reeds beside a lake, a desert
+        struct Place {
+            const char *name;
+            glm::vec2 at;
+            bool flowers;
+        };
+        constexpr std::array PLACES = {Place{"flower meadow", {-76876.0f, -45690.0f}, true}, Place{"oasis", {-49325.0f, -184071.0f}, false}, Place{"sea", {300.0f, 90000.0f}, false}};
+        bool finite = true, few = true, sorted = true, above = true, quiet = true;
+        size_t butterflies = 0, elsewhere = 0, dragonflies = 0, moths = 0;
+        std::vector<double> spent;
+        float fastest = 0;
+        for (Place place: PLACES) {
+            Insects insects;
+            for (int32_t i = 0; i < 400 && std::string_view(place.name) == "oasis"; ++i) {
+                // beside the water
+                const Insects::Patch patch = Insects::born(glm::ivec2(place.at / 14.0f) + glm::ivec2(i % 20 - 10, i / 20 - 10), SEED);
+                if (patch.waters.size() > 3) place.at = (glm::vec2(patch.cell) + 0.5f) * 14.0f;
+            }
+            const glm::dvec3 camera = {place.at.x, calc::surface_height(place.at.x, place.at.y, SEED) + 1.7, place.at.y};
+            std::vector<Animal> animals;
+            const auto live = [&](const uint32_t frames, const float sun, const float storm, const float rain, const bool lamp, const double from) {
+                insects.notice({.forward = {0, 0, 1}, .rain = rain, .lamp = lamp});
+                for (uint32_t i = 0; i < frames; ++i) {
+                    if (from == 0.0 && i < 40) std::this_thread::sleep_for(std::chrono::milliseconds(15));
+                    const auto start = std::chrono::steady_clock::now();
+                    animals.clear();
+                    insects.update(FRAME, from + FRAME * i, SEED, {.camera = camera, .sun = sun, .storm = storm});
+                    insects.addTo(animals);
+                    spent.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+                    sorted = sorted && std::ranges::is_sorted(animals, {}, &Animal::kind);
+                    few = few && animals.size() <= Insects::MAX_INSECTS;
+                    for (const Animal &one: animals) {
+                        fastest = std::max(fastest, glm::length(one.velocity));
+                        finite = finite && std::isfinite(one.at.x + one.at.y + one.at.z + one.yaw + one.pitch + one.roll + one.phase + one.scale + one.folded) && glm::length(one.velocity) < 9.0f;
+                    }
+                }
+            };
+            const auto count = [&](const AnimalKind kind) { return static_cast<size_t>(std::ranges::count(animals, kind, &Animal::kind)); };
+            live(1800, 0.7f, 0.0f, 0.0f, false, 0.0);
+            (place.flowers ? butterflies : elsewhere) += count(AnimalKind::BUTTERFLY);
+            dragonflies += count(AnimalKind::DRAGONFLY);
+            for (const Animal &one: animals) {
+                const glm::vec2 xz = {static_cast<float>(one.at.x), static_cast<float>(one.at.z)};
+                const float ground = calc::surface_height(xz.x, xz.y, SEED);
+                above = above && one.at.y > ground - 0.1 && one.at.y < ground + 6.0;
+            }
+
+            // rain, a gale, then night with a lamp
+            live(600, 0.7f, 0.0f, 0.6f, false, 60.0);
+            quiet = quiet && animals.empty();
+            live(600, 0.7f, 0.9f, 0.0f, false, 80.0);
+            quiet = quiet && animals.empty();
+            live(900, -0.4f, 0.0f, 0.0f, true, 100.0);
+            quiet = quiet && count(AnimalKind::BUTTERFLY) + count(AnimalKind::BEE) + count(AnimalKind::DRAGONFLY) == 0;
+            moths += count(AnimalKind::MOTH);
+        }
+
+        // the median: other programs take the processor away now and then
+        std::ranges::nth_element(spent, spent.begin() + static_cast<ptrdiff_t>(spent.size() / 2));
+        const double median = spent[spent.size() / 2];
+        std::printf("       %zu butterflies in flowers, %zu elsewhere, %zu dragonflies, %zu moths, at most %.1f m/s; an update takes %.3f ms\n", butterflies, elsewhere, dragonflies, moths, fastest, median);
+        check(butterflies > 0 && butterflies <= 14 && elsewhere == 0, "butterflies live where flowers are, a few of them");
+        check(dragonflies > 0, "dragonflies fly over still water");
+        check(moths >= 2, "moths come to the lamp at night");
+        check(quiet, "no insect flies in the rain, in a gale or at the wrong time of the day");
+        check(finite, "insects move by finite steps");
+        check(few && sorted, "insects are few enough and sorted by kind");
+        check(above, "insects fly above the ground");
+        check(median < 0.1, "insects take less than 0.1 ms");
+    }
+
+    /** The small movements are rare, short and smooth, and the lids close. */
+    void testFidgets() {
+        bool shares = true, smooth = true, shuts = true;
+        constexpr std::array<glm::vec2, 5> RHYTHMS = {{{2.7f, 0.26f}, {6.5f, 0.24f}, {4.3f, 0.8f}, {32.0f, 0.9f}, {4.7f, 0.20f}}};
+        for (const glm::vec2 rhythm: RHYTHMS) {
+            uint32_t moving = 0;
+            constexpr uint32_t STEPS = 200000;
+            for (uint32_t i = 0; i < STEPS; ++i) moving += fidget(0.05f * static_cast<float>(i), 7.3f, 5, rhythm.x, rhythm.y) > 0.0f ? 1 : 0;
+            const float share = static_cast<float>(moving) / STEPS;
+            shares = shares && std::abs(share * rhythm.x / rhythm.y - 1.0f) < 0.2f;
+        }
+        for (size_t kind = 0; kind < MAMMALS; ++kind) {
+            const MammalRig &rig = MammalRig::of(static_cast<Mammal>(kind));
+            MammalRig::Pose last = rig.pose({.time = 100.0f, .luck = 3.0f, .flies = 1.0f});
+            float farthest = 0, closed = 0;
+            for (uint32_t i = 1; i < 3600; ++i) {
+                const MammalRig::State state = {.time = 100.0f + static_cast<float>(i) / 60.0f, .luck = 3.0f, .flies = 1.0f};
+                const MammalRig::Pose pose = rig.pose(state);
+                for (size_t bone = 0; bone < BONES; ++bone) {
+                    const glm::mat3 turned = glm::transpose(last[bone].turn) * pose[bone].turn;
+                    farthest = std::max(farthest, std::acos(std::clamp(0.5f * (turned[0][0] + turned[1][1] + turned[2][2] - 1.0f), -1.0f, 1.0f)));
+                }
+                closed = std::max(closed, MammalRig::lidsOf(state));
+                last = pose;
+            }
+            smooth = smooth && std::isfinite(farthest) && farthest < 0.45f;
+            shuts = shuts && closed > 0.85f;
+            if (farthest >= 0.45f) std::printf("       %s turns a bone by %.2f rad in a frame\n", planOf(static_cast<Mammal>(kind)).name.data(), farthest);
+        }
+        check(shares, "small movements take the share of the time that they should");
+        check(smooth, "small movements are smooth");
+        check(shuts, "every mammal blinks within a minute");
+    }
+
+    /** A herd beside a lake goes to the bank, its lips reach the water, and nobody walks on the bed under it. */
+    void testDrinking() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 20.0f;
+
+        // beside rivers and lakes, found by their reeds, meadows and oases
+        constexpr std::array PLACES = {glm::vec2(-67160.0f, -220350.0f), glm::vec2(-71537.0f, -38919.0f), glm::vec2(-49325.0f, -184071.0f)};
+        uint32_t drinks = 0, wrong = 0, seen = 0, sunk = 0;
+        float worst = 0;
+        for (const glm::vec2 place: PLACES) {
+            Herds herds;
+            glm::dvec3 camera = {place.x, calc::surface_height(place.x, place.y, SEED) + 60.0, place.y};
+            for (uint32_t i = 0; i < 9000; ++i) {
+                if (i < 260) std::this_thread::sleep_for(std::chrono::milliseconds(12));
+                herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f});
+                if (i % 20 != 0) continue;
+                for (const Beast &beast: herds.getBeasts()) {
+                    const calc::TerrainColumn column = calc::terrain_column({static_cast<float>(beast.at.x), static_cast<float>(beast.at.z)}, SEED);
+                    const bool wet = column.water.kind != calc::InlandWater::NONE && column.water.kind != calc::InlandWater::LAVA && column.water.weight > 0.0f;
+                    ++seen;
+                    if (wet && column.water.level - calc::surface_height(column, SEED) > 0.5f * planOf(beast.mammal).pelvis.y * beast.scale + 0.15f) ++sunk;
+                    if (beast.drinks < 0.95f || beast.head < 0.97f || !planOf(beast.mammal).trunk.empty()) continue;
+                    const MammalRig::Pose pose = MammalRig::of(beast.mammal).pose(beast.stateAt(0.0f));
+                    const float mouth = pose[static_cast<size_t>(Bone::HEAD)](planOf(beast.mammal).muzzle()).y * beast.scale, off = mouth - beast.water * beast.scale;
+                    worst = std::max(worst, std::abs(off));
+                    ++drinks;
+                    wrong += off > 0.09f || off < -0.05f ? 1 : 0;
+                }
+            }
+        }
+        std::printf("       %u of %u looks at drinking animals, mouth at most %.2f m off the water; %u stood too deep\n", drinks, seen, worst, sunk);
+        check(drinks > 0, "animals drink");
+        check(wrong * 20 <= drinks, "their lips touch the water");
+        check(sunk * 200 <= seen, "nobody walks on the bed of a river");
+    }
+
+    /** The paths of the animals are few, thin, in no preferred direction, and the same from everywhere. */
+    void testTrails() {
+        constexpr uint32_t SEED = 1337;
+        std::mt19937 random(5);
+        const auto coordinate = [&random] { return static_cast<float>(random() % 4000000) * 0.01f - 20000.0f; };
+        uint32_t bare = 0, warrens = 0, empty = 0;
+        bool steady = true, bounded = true;
+        std::array<uint32_t, 8> directions = {};
+        constexpr uint32_t POINTS = 200000;
+        for (uint32_t i = 0; i < POINTS; ++i) {
+            const glm::vec2 xz = {coordinate(), coordinate()};
+            const calc::TrailPoint at = calc::trail_at(xz, SEED);
+            empty += calc::trail_region(xz, SEED) <= 0.0f ? 1 : 0;
+            bounded = bounded && std::abs(at.distance) <= calc::TRAIL_EDGE && at.wear >= 0.0f && at.wear <= 1.0f && (at.wear == 0.0f || (at.half_width >= 0.17f && at.half_width <= 0.31f));
+            const bool inside = at.wear > 0.2f && std::abs(at.distance) < at.half_width;
+            bare += inside ? 1 : 0;
+            warrens += calc::warren_at(xz, SEED) > 0.0f ? 1 : 0;
+            if (at.wear > 0.2f && std::abs(at.distance) < 2.0f) {
+                constexpr float STEP = 0.05f;
+                const glm::vec2 slope = glm::vec2(calc::trail_at(xz + glm::vec2(STEP, 0), SEED).distance - at.distance, calc::trail_at(xz + glm::vec2(0, STEP), SEED).distance - at.distance) / STEP;
+
+                // where another path becomes the nearest one it may jump
+                if (glm::length(slope) < 3.0f) {
+                    const float angle = std::atan2(slope.y, slope.x) / 3.14159265f + 1.0f;
+                    ++directions[static_cast<size_t>(angle * 8.0f) % 8];
+                    steady = steady && glm::length(slope) > 0.2f;
+                }
+            }
+        }
+        const float share = static_cast<float>(bare) / POINTS;
+        const auto [least, most] = std::ranges::minmax(directions);
+        std::printf("       %.2f %% of the land is trodden, %.2f %% belongs to warrens, %.0f %% has no paths; %u to %u in eight directions\n", 100.0 * share, 100.0 * warrens / POINTS, 100.0 * empty / POINTS, least, most);
+        check(bounded && steady, "the distance to a path is bounded and has a slope");
+        check(share > 0.0005f && share < 0.015f && empty * 10 > POINTS * 3, "paths cover little of the land and a third of it has none");
+        check(most < 2 * least, "paths run in every direction");
+    }
+
+    /** The holes lie on dry, level ground in the cells they belong to, and the mesh is a hole. */
+    void testBurrows() {
+        constexpr uint32_t SEED = 1337;
+        uint32_t count = 0;
+        bool own = true, dry = true, level = true, known = true;
+        for (const glm::vec2 place: {glm::vec2(-76876.0f, -45690.0f), glm::vec2(132214.0f, 64475.0f)}) {
+            const glm::ivec2 middle = glm::ivec2(glm::floor(place / static_cast<float>(PLANT_CELL)));
+            for (int32_t i = 0; i < 900; ++i) {
+                const glm::ivec2 cell = middle + glm::ivec2(i % 30 - 15, i / 30 - 15);
+                for (const Plant &burrow: placeBurrows(SEED, cell)) {
+                    ++count;
+                    own = own && glm::ivec2(glm::floor(glm::dvec2(burrow.position.x, burrow.position.z) / PLANT_CELL)) == cell;
+                    known = known && defaultSpecies()[burrow.species].archetype == TreeArchetype::BURROW;
+                    const glm::vec2 xz = {static_cast<float>(burrow.position.x), static_cast<float>(burrow.position.z)};
+                    const calc::TerrainColumn column = calc::terrain_column(xz, SEED);
+                    const float ground = calc::surface_height(column, SEED);
+                    dry = dry && ground > 1.5f && (column.water.kind == calc::InlandWater::NONE || ground > column.water.level + 1.0f);
+                    for (const glm::vec2 way: {glm::vec2(1, 0), glm::vec2(0, 1)}) level = level && std::abs(calc::surface_height(xz.x + way.x, xz.y + way.y, SEED) - ground) < 0.32f;
+                }
+            }
+        }
+        std::printf("       %u holes in %.1f km2\n", count, 2.0 * 900 * PLANT_CELL * PLANT_CELL * 1e-6);
+        check(count > 0, "there are burrows");
+        check(own && known, "burrows belong to the cell they lie in");
+        check(dry && level, "burrows lie on dry and level ground");
+
+        // from the front one looks into the tube, not onto the mound
+        const auto &species = defaultSpecies();
+        const auto index = static_cast<uint32_t>(std::ranges::find(species, TreeArchetype::BURROW, &TreeSpecies::archetype) - species.begin());
+        bool hole = true, small = true, lit = true;
+        for (uint32_t variant = 0; variant < mesh::OLD_BURROW; ++variant) {
+            const VegetationMesh mesh = generateTree(species[index], SEED, index, variant, 0);
+            const mesh::BurrowShape shape = mesh::burrowShape(variant);
+            float nearest = 1e9f, up = 0, down = 0;
+            for (size_t t = 0; t < mesh.indices.size(); t += 3) {
+                const glm::vec3 a = mesh.vertices[mesh.indices[t]].position, b = mesh.vertices[mesh.indices[t + 1]].position, c = mesh.vertices[mesh.indices[t + 2]].position;
+                const glm::vec3 from = {0, shape.middle + 0.4f, 1.6f}, way = glm::normalize(glm::vec3(0, shape.middle, 0) - from), e1 = b - a, e2 = c - a, h = glm::cross(way, e2);
+                const float det = glm::dot(e1, h);
+                if (std::abs(det) > 1e-9f) {
+                    const glm::vec3 s = from - a, q = glm::cross(s, e1);
+                    const float u = glm::dot(s, h) / det, v = glm::dot(way, q) / det, d = glm::dot(e2, q) / det;
+                    if (u >= 0 && v >= 0 && u + v <= 1 && d > 0) nearest = std::min(nearest, d);
+                }
+            }
+            hole = hole && nearest > 1.65f + 0.3f * shape.depth && nearest < 4.0f;
+
+            // the light falls on the earth of the mound from above
+            for (size_t t = 0; t < mesh.indices.size(); t += 3) {
+                const VegetationVertex &a = mesh.vertices[mesh.indices[t]], &b = mesh.vertices[mesh.indices[t + 1]], &c = mesh.vertices[mesh.indices[t + 2]];
+                const glm::vec3 face = glm::cross(b.position - a.position, c.position - a.position);
+                const bool top = std::min({a.position.y, b.position.y, c.position.y}) > 0.7f * shape.height;
+                (face.y > 0.0f ? up : down) += top ? glm::length(face) : 0.0f;
+            }
+            lit = lit && up > 4.0f * down;
+            std::printf("       variant %u: the hole is %.2f m deep, faces up %.2f, down %.2f\n", variant, nearest - 1.65f, up, down);
+            small = small && mesh.triangles() < 900 && generateTree(species[index], SEED, index, variant, 3).triangles() < 150;
+        }
+        check(hole, "a burrow is a hole that leads into the earth");
+        check(small, "burrows are small meshes");
+        check(lit, "the skin of a mound looks outward");
+    }
+
+    /** A nest is a small cup whose skin looks outward, and hollow on top. */
+    void testNests() {
+        constexpr uint32_t SEED = 1337;
+        const auto &species = defaultSpecies();
+        const auto index = static_cast<uint32_t>(std::ranges::find(species, TreeArchetype::NEST, &TreeSpecies::archetype) - species.begin());
+        bool small = true, outward = true, hollow = true, different = true;
+        size_t last = 0;
+        float lastHeight = 0;
+        for (uint32_t variant = 0; variant < 4; ++variant) {
+            const VegetationMesh mesh = generateTree(species[index], SEED, index, variant, 0);
+            small = small && mesh.triangles() < 600 && !mesh.castsShadow;
+            float out = 0, in = 0, middle = 0, rim = 0;
+            for (size_t t = 0; t < mesh.indices.size(); t += 3) {
+                const glm::vec3 a = mesh.vertices[mesh.indices[t]].position, b = mesh.vertices[mesh.indices[t + 1]].position, c = mesh.vertices[mesh.indices[t + 2]].position;
+                const glm::vec3 face = glm::cross(b - a, c - a), centre = (a + b + c) / 3.0f;
+
+                // the underside
+                if (centre.y < 0.03f && std::hypot(centre.x, centre.z) < 0.1f) (face.y < 0.0f ? out : in) += glm::length(face);
+                rim = std::max(rim, centre.y);
+                if (std::hypot(centre.x, centre.z) < 0.04f) middle = std::max(middle, centre.y);
+            }
+            outward = outward && out > 3.0f * in;
+            hollow = hollow && middle < 0.6f * rim && rim < 0.25f;
+            different = different && (variant == 0 || std::abs(rim - lastHeight) > 1e-5f);
+            lastHeight = rim;
+            last = mesh.triangles();
+        }
+        std::printf("       a nest has %zu triangles\n", last);
+        check(small, "nests are small meshes without a shadow of their own");
+        check(outward && hollow, "a nest is a cup");
+        check(different, "no two nests are alike");
+    }
+
+    /** Webs hang where something holds them, few of them. */
+    void testWebs() {
+        uint32_t shrubs = 0, frames = 0, lintels = 0;
+        bool inside = true, unit = true, tiny = true;
+        constexpr uint32_t COUNT = 40000;
+        for (uint32_t i = 0; i < COUNT; ++i) {
+            const uint32_t dice = calc::hash_lattice({static_cast<int32_t>(i), 3, 4}, 7u);
+            const glm::dvec3 foot = {1000.0 + i, 20.0, -500.0};
+            const float yaw = 0.01f * static_cast<float>(i % 628), height = 0.8f + 0.0001f * static_cast<float>(i % 20000), radius = 0.6f * height;
+            if (const auto web = webInShrub(foot, yaw, height, radius, dice)) {
+                ++shrubs;
+                const glm::vec3 way = web->at - foot;
+                inside = inside && std::hypot(way.x, way.z) < radius && way.y - web->radius > 0.05f && way.y + web->radius < 1.02f * height && web->radius < 0.24f;
+                unit = unit && std::abs(glm::length(web->across) - 1.0f) < 1e-3f && std::abs(glm::length(web->up) - 1.0f) < 1e-3f && std::abs(glm::dot(web->across, web->up)) < 0.02f;
+            }
+            if (const auto web = webInFrame(foot, yaw, dice)) {
+                ++frames;
+                const glm::vec3 way = web->at - foot;
+                inside = inside && std::hypot(way.x, way.z) + 0.9f * web->radius < 1.0f && way.y + web->radius < 2.42f && !web->outside;
+            }
+            if (webUnderLintel(foot, yaw, 1.2f, dice)) ++lintels;
+            tiny = tiny && !webInShrub(foot, yaw, 0.4f, 0.4f, dice);
+        }
+        std::printf("       webs in %.1f %% of the shrubs, %.1f %% of the frames, %.1f %% of the lintels\n", 100.0 * shrubs / COUNT, 100.0 * frames / COUNT, 100.0 * lintels / COUNT);
+        check(shrubs > COUNT / 40 && shrubs < COUNT / 20 && frames > COUNT / 9 && frames < COUNT / 5, "few shrubs and some frames carry webs");
+        check(inside && tiny, "webs hang between what holds them");
+        check(unit, "webs are flat");
+    }
+} // namespace

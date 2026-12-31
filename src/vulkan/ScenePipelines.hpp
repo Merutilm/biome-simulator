@@ -725,6 +725,28 @@ namespace merutilm::biome {
         }
     };
 
+    /** The breath of the animals and the webs of spiders (WispBuffer), over the water. */
+    class GPCWisps final : public GPCSceneBase {
+    public:
+        static constexpr uint32_t SET_WISPS = 0;
+
+        explicit GPCWisps(vkh::Engine &engine, vkh::WindowContext &wc) : GPCSceneBase(engine, wc, "wisps.vert", "wisps.frag") {}
+
+        void bindTlas(const std::vector<VkAccelerationStructureKHR> &tlas);
+
+        void cmdRender(VkCommandBuffer cbh, uint32_t frameIndex, vkh::DescIndexPicker &&descIndices) override;
+
+    protected:
+        void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+
+        [[nodiscard]] RasterOptions getRasterOptions() const override {
+            RasterOptions options;
+            options.depthWrite = false;
+            options.blend = true;
+            return options;
+        }
+    };
+
     /** Birds and fish (animals.vert), instances of AnimalBuffer. */
     class GPCAnimals final : public GPCSceneBase {
     public:

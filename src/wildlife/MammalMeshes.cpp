@@ -18,10 +18,10 @@ namespace merutilm::biome {
         constexpr float TWO_PI = 6.2831853f;
 
         // MammalVertex::looks
-        constexpr uint32_t MALES_ONLY = 1u << 16, FEMALES_ONLY = 1u << 17;
+        constexpr uint32_t MALES_ONLY = 1u << 16, FEMALES_ONLY = 1u << 17, LID = 1u << 18;
 
         /** First word of the file; its last byte counts the changes of the format. */
-        constexpr uint32_t MAGIC = 0x314D4D42;
+        constexpr uint32_t MAGIC = 0x324D4D42;
 
         uint32_t packUnit(const glm::vec3 &n) {
             const float sum = std::abs(n.x) + std::abs(n.y) + std::abs(n.z);
@@ -288,6 +288,7 @@ namespace merutilm::biome {
                         add(middle + out * size, out, own, lid ? 0.7f : 0.0f, Bone::HEAD);
                         body.vertices.back().bones = skin.bones;
                         body.vertices.back().shares = skin.shares;
+                        if (lid) body.vertices.back().looks |= LID | static_cast<uint32_t>(std::lround(size * 1e5f)) << 19;
                     }
                 }
                 weave(first, rows, columns, true);

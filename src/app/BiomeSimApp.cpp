@@ -1141,7 +1141,17 @@ namespace merutilm::biome {
         updateCameraMedium();
         updateMist(dt);
 
-        // [life] what the insects need to know
+        // what the insects need to know
+        const glm::vec2 eyeXz = {camera.position.x, camera.position.z};
+        const float raining = weather.getLevel() > 0.0f ? WeatherCycle::rainAt(eyeXz, calc::climate_humidity(eyeXz, streamer->getSeed()), static_cast<float>(sceneTime), streamer->getSeed(), weather.getLevel()) : 0.0f;
+        wildlife.notice({.forward = camera.forward(), .rain = raining, .lamp = settings.graphics.headlamp && cameraDepth < 3.0});
+
+        // the climate for the webs and the dew on them, from time to time
+        if (glm::distance(eyeXz, climateAt) > 20.0f) {
+            climateAt = eyeXz;
+            climateThere = climate::sample(eyeXz, static_cast<float>(camera.position.y), 1.0f, streamer->getSeed());
+        }
+        renderer->setWisps(visibleWildlife(), camera.position, climateThere.temperature, climateThere.humidity, sunDirection(), weather.getLevel());
 
         updateFootsteps(dt);
         updateWildlife(dt);
