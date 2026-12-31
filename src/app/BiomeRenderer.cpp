@@ -4,6 +4,7 @@
 //
 
 #include "BiomeRenderer.hpp"
+#include "../terrain/Rime.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -417,7 +418,8 @@ namespace merutilm::biome {
             streamer->getAccel().cmdBuildTlas(cbh, frameIndex, instanceCount);
             if (grass != nullptr) {
                 grass->cmdFrame(cbh, frameIndex, streamer->getSeed(), glm::ivec3(scene.cameraChunk),
-                                glm::vec3(scene.cameraFrac), scene.viewProj);
+                                glm::vec3(scene.cameraFrac), scene.viewProj,
+                                {.time = scene.cameraFrac.w, .storm = stormOf(scene), .rime = calc::rime_fall(glm::normalize(glm::vec3(scene.sunDir)))});
                 sceneGraph->setGrassCommandOffset(static_cast<VkDeviceSize>(frameIndex) * GrassSystem::COMMAND_STRIDE);
             }
         }

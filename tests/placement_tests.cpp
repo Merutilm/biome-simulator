@@ -1509,7 +1509,7 @@ namespace {
 
 // [ground] #include "ground_tests.hpp"
 
-// [grass] #include "grass_tests.hpp"
+#include "grass_tests.hpp"
 
 // [trees] #include "trees_tests.hpp"
 
@@ -1525,7 +1525,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   // [ground]
 
-                                  // [grass]
+                                  testTrodden, testRime,
 
                                   // [trees]
 

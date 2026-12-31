@@ -1,0 +1,60 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2026-12-31.
+//
+// Trodden grass, dew and frost, for the comparison with the C++ mirror (tests/grass_mirror.hpp).
+
+#include "wind.glsl"
+#define TRODDEN_BINDING 2
+#include "trodden.glsl"
+#include "rime.glsl"
+
+layout (local_size_x = 64) in;
+
+// GrassInput in grass_mirror.hpp
+struct GrassInput {
+    float before;
+    float depth;
+    float duration;
+    float age;
+    float dice;
+    float sunX;
+    float sunY;
+    float sunZ;
+    float temperature;
+    float moisture;
+    float fall;
+    float cloudy;
+    int chunkX;
+    int chunkZ;
+    float localX;
+    float localZ;
+};
+
+// GrassOutput in grass_mirror.hpp
+struct GrassOutput {
+    float share;
+    float fall;
+    float dew;
+    float frost;
+    float there;
+    float wayX;
+    float wayZ;
+    float unused;
+};
+
+layout (std430, set = 0, binding = 0) readonly buffer Inputs { GrassInput inputs[]; };
+layout (std430, set = 0, binding = 1) writeonly buffer Outputs { GrassOutput outputs[]; };
+layout (push_constant) uniform Push { uint count; float time; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    GrassInput r = inputs[i];
+    vec2 rime = rimeAt(r.temperature, r.moisture, r.fall, r.cloudy);
+    Trodden there = troddenAt(ivec2(r.chunkX, r.chunkZ), vec2(r.localX, r.localZ), time, r.dice);
+    outputs[i] = GrassOutput(troddenShare(r.before, r.depth, r.duration, r.age, r.dice), rimeFall(vec3(r.sunX, r.sunY, r.sunZ)), rime.x, rime.y,
+                             there.share, there.way.x, there.way.y, 0.0);
+}

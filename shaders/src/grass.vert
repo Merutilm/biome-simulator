@@ -7,6 +7,7 @@
 // Grass: instanced indirect draw of the tufts the cull pass kept (gl_InstanceIndex -> visible list -> tuft).
 // 45 vertices per tuft (15 triangles), unit height, scaled per tuft. Far tufts (thinned by the cull pass) are widened
 // so the coverage stays; tufts shrink to nothing at the grass radius. Wind: travelling gusts, tips only.
+// What changes per frame comes from the cull pass (SeenTuft), the same for the depth pass and the shading pass.
 
 #include "terrain_common.glsl"
 #include "scene_common.glsl"
@@ -14,6 +15,7 @@
 #include "wind.glsl"
 #include "flowers.glsl"
 #include "grass_tuft.glsl"
+#include "trodden.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
 
@@ -28,7 +30,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight;
 layout (location = 5) out vec2 outUv;
-layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 5 fern, 9-11 FLOWER_*, 12-15 seed of the flower
+layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 5 fern, 9-11 FLOWER_*, 12-15 seed of the flower, 16-23 dew, 24-31 frost
 layout (location = 7) out vec3 outRestPos; // before the wind (steady shadow rays)
 
 const uint VERTICES_PER_TUFT = 45u; // GRASS_TUFT_TRIANGLES * 3
@@ -71,9 +73,10 @@ vec3 tuftSway(vec2 worldXZ, float up, float across, float height, bool seagrass,
 }
 
 void main() {
-    uint index = visible[gl_InstanceIndex];
-    Tuft t = tufts[index];
-    uint slot = index / TUFTS_PER_SLOT;
+    uint first = 3u * uint(gl_InstanceIndex);
+    SeenTuft seen = unpackSeenTuft(uvec3(visible[first], visible[first + 1u], visible[first + 2u]));
+    Tuft t = tufts[seen.index];
+    uint slot = seen.index / TUFTS_PER_SLOT;
     uint variant = tuftVariant(t);
     VegetationVertex v = vertices[tuftMesh(t) * VERTICES_PER_TUFT + uint(gl_VertexIndex)];
 
@@ -86,13 +89,27 @@ void main() {
     mat3 rotation = yawRotation(float(t.packed & 255u) / 255.0 * 6.2831853);
     vec3 local = rotation * vec3(v.position.x * height * widen, v.position.y * height, v.position.z * height * widen);
 
+    // m, where the tuft stands or lies, and FLOW_STEP ago
+    vec3 upright = local, earlier = local;
+    if (seen.lying > 0.0) {
+        // three vertices of a triangle, three triangles of a blade; behind them the flowers of the stems
+        uint k = uint(gl_VertexIndex), stem = k < FIRST_FLOWER_VERTEX || (v.packed >> 30) == 1u ? k / 9u : (k - FIRST_FLOWER_VERTEX) / 6u;
+        vec3 end = vertices[tuftMesh(t) * VERTICES_PER_TUFT + stem * 9u + 8u].position;
+        vec3 tip = rotation * vec3(end.x * widen, end.y, end.z * widen) * height;
+        float dice = fract(float(t.packed & 255u) * 0.317 + float(stem) * 0.618);
+
+        // matted: every blade has given way in its own direction
+        float astray = (fract(dice * 7.13) - 0.5) * 1.1, c = cos(astray), s = sin(astray);
+        vec2 way = vec2(c * seen.way.x + s * seen.way.y, c * seen.way.y - s * seen.way.x);
+        local = layDown(upright, tip, v.position.y, height, way, seen.lying, dice, tuftRise(t));
+        earlier = seen.change > 0.0 ? layDown(upright, tip, v.position.y, height, way, seen.lying - seen.change, dice, tuftRise(t)) : local;
+    }
     outRestPos = root + local;
 
     float time = scene.cameraFrac.w;
     vec2 worldXZ = root.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0;
     bool seagrass = variant == GRASS_SEA;
-    float gale = galeShare(stormLevel(scene));
-    vec2 gusts = seagrass ? vec2(0.0) : vec2(windForce(worldXZ, time, gale), windForce(worldXZ, time - FLOW_STEP, gale));
+    vec2 gusts = seen.gust;
     vec3 now = tuftSway(worldXZ, v.position.y, v.position.x, height, seagrass, gusts.x, time);
     vec3 before = tuftSway(worldXZ, v.position.y, v.position.x, height, seagrass, gusts.y, time - FLOW_STEP);
 
@@ -100,8 +117,10 @@ void main() {
 
     // [ground] pieces: local, now, before
 
-    local += now;
-    outFlow = windFlow(scene.viewProj, outRestPos + before, root + local);
+    // no wind among what lies on the ground
+    float standing = 1.0 - 0.85 * seen.lying;
+    local += now * standing;
+    outFlow = windFlow(scene.viewProj, root + earlier + before * standing, root + local);
 
     vec3 rel = root + local;
     outRelPos = rel;
@@ -126,7 +145,19 @@ void main() {
 
     // [water] weed: outKind
 
-    // [grass] outKind bits 16-31
+    // bits 16-23 dew, 24-31 frost
+    outKind |= seen.rime << 16;
+
+    // lying blades show their flat side to the sky and to where they were pushed from
+    if (seen.lying > 0.0) {
+        vec2 rise = tuftRise(t);
+        vec3 ground = normalize(vec3(-rise.x, 1.0, -rise.y));
+        outNormal = mix(outNormal, normalize(ground + 0.35 * vec3(seen.way.x, 0.0, seen.way.y) + 0.25 * (outNormal - vec3(0.0, 1.0, 0.0))), seen.lying);
+
+        // nothing above shades them, and they show their paler undersides
+        outHeight = mix(outHeight, max(outHeight, 6.5), seen.lying);
+        if (blade) outAlbedo *= mix(vec3(1.0), vec3(1.32, 1.24, 1.40), seen.lying);
+    }
 
     gl_Position = scene.viewProj * vec4(rel, 1.0);
 }

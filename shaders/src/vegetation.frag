@@ -250,7 +250,13 @@ void main() {
 
         // [water] runs on the trunks
 
-        // [grass] dew and frost
+        if (grass && inKind >> 16 != 0u) {
+            // rime whitens the ends and the edges first, dew is a grey breath
+            float dew = float((inKind >> 16) & 255u) / 255.0 * (1.0 - wet), frost = float(inKind >> 24) / 255.0 * (1.0 - wet);
+            float share = leaf ? frost * (mix(0.35, 1.0, smoothstep(0.1, 0.9, inUv.y)) + 0.35 * smoothstep(0.55, 0.95, abs(inUv.x))) : 0.6 * frost;
+            albedo = mix(mix(albedo, vec3(0.40, 0.45, 0.44), 0.30 * dew * (leaf ? mix(0.5, 1.0, inUv.y) : 0.6)), vec3(0.70, 0.76, 0.84), min(share, 0.75));
+            roughness = mix(roughness, 0.8, share);
+        }
 
     }
 
@@ -372,6 +378,16 @@ void main() {
                  envBrdfApprox(vec3(0.04), roughness, max(dot(n, v), 1e-3)) * cavity * (1.0 - smoothstep(0.35, 0.6, roughness));
     }
     color += headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04), underground * exposed);
+    if (grass && inKind >> 16 != 0u && distance < 30.0) {
+        // drops hang at the blades, crystals of ice stand on them; the points stay on the blade in the wind
+        float dew = float((inKind >> 16) & 255u) / 255.0, frost = float(inKind >> 24) / 255.0;
+        vec3 at = inRestPos + scene.cameraFrac.xyz, halfway = normalize(v + sunDir);
+        bool drops = dew > frost;
+        float against = smoothstep(0.2, 0.95, dot(-v, sunDir));
+        Sparkle sparkle = drops ? Sparkle(0.3 * dew, 0.05 * (0.3 + 1.5 * against), 5.0) : Sparkle(0.5 * frost, 0.003, 4.0);
+        float reach = 1.0 - smoothstep(drops ? 8.0 : 18.0, drops ? 12.0 : 30.0, distance);
+        if (visibility > 0.0) color += sun * reach * glints(at, scene.cameraChunk.xyz, n, halfway, distance * PIXEL, sparkle);
+    }
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) color = vec3(0.5) * ambient;
     if (grass) color = submergedView(color, inRelPos, p, absorbed, scene);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);

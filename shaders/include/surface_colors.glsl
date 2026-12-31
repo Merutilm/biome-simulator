@@ -7,6 +7,8 @@
 #ifndef SURFACE_COLORS_GLSL
 #define SURFACE_COLORS_GLSL
 
+#include "rime.glsl"
+
 // m at a distance of 1 m that a pixel covers, roughly
 const float PIXEL = 0.0013;
 
@@ -147,5 +149,11 @@ float swampy(BiomeSample bs) {
 
 /** 0 .. 1, the film of water that stands in patches on level ground of the swamps. p: world, up: height of the normal */
 float swampFilm(vec3 p, float up) { return smoothstep(0.95, 0.99, up) * smoothstep(0.0, 0.3, gradientNoise(p / 6.0, 188u)); }
+
+/** Colour of ground with plants on it under dew or white rime. cover: TREE_COVER there, fall: rimeFall, less where rain has wetted it, cloudy: rimeClouds */
+vec3 rimed(vec3 tint, BiomeSample bs, float cover, float fall, float cloudy) {
+    vec2 rime = rimeAt(bs.temperature, bs.humidity * (1.0 - 0.5 * cover), fall, cloudy);
+    return mix(mix(tint, vec3(0.36, 0.40, 0.39), 0.20 * rime.x), vec3(0.62, 0.67, 0.74), 0.45 * rime.y);
+}
 
 #endif

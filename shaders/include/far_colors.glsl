@@ -26,6 +26,8 @@ vec3 farAlbedo(vec3 p, float slope, BiomeSample bs, float patches, float pixel, 
     bs = meltedGround(bs, melted);
     GroundNoise even = GroundNoise(0.5, smoothstep(-0.3, 0.6, patches), 1.0);
     vec3 albedo = mix(biomeGround(bs.primary, even, 1e6), biomeGround(bs.secondary, even, 1e6), bs.blend) * (1.0 + 0.22 * patches);
+    float fall = rimeFall(normalize(scene.sunDir.xyz)) * (1.0 - stormWetness(scene));
+    if (fall > 0.0) albedo = rimed(albedo, bs, mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend), fall, rimeClouds(stormLevel(scene)));
 
     float rock = smoothstep(0.35, 0.55, slope);
     rock = max(rock, (bs.primary == BIOME_ALPINE ? 0.35 : 0.0) * smoothstep(0.1, 0.3, slope));

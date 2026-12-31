@@ -8,6 +8,7 @@
 #include "../terrain/ChunkStreamer.hpp"
 #include "../vulkan/GrassComputePipelines.hpp"
 #include "TreeGenerator.hpp"
+#include "TroddenMap.hpp"
 
 namespace merutilm::biome {
 
@@ -27,6 +28,10 @@ namespace merutilm::biome {
         static constexpr uint32_t GENERATIONS_PER_FRAME = 8;
         static constexpr uint32_t VERTICES_PER_TUFT = GRASS_TUFT_TRIANGLES * 3;
         static constexpr uint32_t COMMAND_STRIDE = 32;       // 8 uints per frame
+
+        // grass_tuft.glsl packSeenTuft
+        static constexpr uint32_t WORDS_PER_VISIBLE = 3;
+        static_assert(SLOTS * SLOT_CAPACITY <= 1u << 23);
 
         struct Stats {
             uint32_t slotsUsed = 0;
@@ -56,12 +61,15 @@ namespace merutilm::biome {
         vkh::BufferContext slotChunkBuffer = {};// host: ivec4[SLOTS]
         vkh::BufferContext slotActiveBuffer = {};// host: uint[MAX_FRAMES_IN_FLIGHT][SLOTS]
         vkh::BufferContext counterBuffer = {};  // host: uint[SLOTS]
-        vkh::BufferContext visibleBuffer = {};  // device: uint[MAX_FRAMES_IN_FLIGHT][MAX_VISIBLE]
+        vkh::BufferContext visibleBuffer = {};  // device: uint[MAX_FRAMES_IN_FLIGHT][MAX_VISIBLE][WORDS_PER_VISIBLE]
         vkh::BufferContext commandBuffer = {};  // host: per frame 8 uints (VkDrawIndirectCommand + counter)
+
+        vkh::BufferContext troddenBuffer = {};  // device: Press[TroddenMap::SIDE][TroddenMap::SIDE]
 
         std::vector<SlotState> slots;
         std::unordered_map<uint64_t, uint32_t> slotByChunk = {};
         std::vector<ChunkStreamer::ResidentChunk> pending = {};
+        TroddenMap trodden = {};
         uint64_t frameNumber = 0;
         Stats stats = {};
 
@@ -85,10 +93,10 @@ namespace merutilm::biome {
 
         /**
          * Records this frame's generation dispatches (after the TLAS build) and the cull + finalize passes.
-         * cameraChunk / cameraFrac / viewProj: the scene's camera-relative frame.
+         * cameraChunk / cameraFrac / viewProj: the scene's camera-relative frame, moment: time and weather of the scene.
          */
         void cmdFrame(VkCommandBuffer cbh, uint32_t frameIndex, uint32_t seed, const glm::ivec3 &cameraChunk,
-                      const glm::vec3 &cameraFrac, const glm::mat4 &viewProjRelative);
+                      const glm::vec3 &cameraFrac, const glm::mat4 &viewProjRelative, GrassMoment moment);
 
         /** Nothing left to generate, or every slot holds a nearer chunk (the rest waits for slots). */
         [[nodiscard]] bool settled() const {
@@ -98,6 +106,9 @@ namespace merutilm::biome {
             }
             return true;
         }
+
+        /** Where steps lay the grass down. */
+        [[nodiscard]] TroddenMap &getTrodden() { return trodden; }
 
         [[nodiscard]] const Stats &getStats() const { return stats; }
 
@@ -110,5 +121,9 @@ namespace merutilm::biome {
         [[nodiscard]] const vkh::BufferContext &getVisibleBuffer() const { return visibleBuffer; }
 
         [[nodiscard]] const vkh::BufferContext &getCommandBuffer() const { return commandBuffer; }
+
+    private:
+        /** Copies what has changed in the map of the trodden grass. */
+        void cmdUploadTrodden(VkCommandBuffer cbh);
     };
 } // namespace merutilm::biome

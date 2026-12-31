@@ -211,6 +211,9 @@ namespace merutilm::biome {
         /** The print of a mammal in the ground. */
         void addPrint(const Herds::Footfall &step) const;
 
+        /** Size of its foot, as Footprints::add wants it. */
+        [[nodiscard]] static float printSize(const Herds::Footfall &step);
+
         /** Lets the animals around the camera live on; mammals leave prints, too. */
         void updateWildlife(float dt);
 

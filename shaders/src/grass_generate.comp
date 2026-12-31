@@ -173,7 +173,11 @@ void main() {
         // 0: no dew
         uint moisture8 = 0u;
 
-        // [grass] moisture8
+        // the meadows of humid land, less dew falls under trees
+        if (!sea) {
+            float shelter = mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend);
+            moisture8 = uint(clamp(bs.humidity * (1.0 - 0.5 * shelter) * (0.85 + 0.3 * meadow), 0.0, 1.0) * 255.0 + 0.5);
+        }
 
         // [life] paths and warrens: height8
 

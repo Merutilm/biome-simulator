@@ -18,14 +18,30 @@ namespace merutilm::biome {
     };
     static_assert(sizeof(GrassGenerateParams) == 48);
 
+    /** What of the moment the grass answers to. */
+    struct GrassMoment {
+        // s, of the scene
+        float time = 0;
+
+        // 0 .. 1, WeatherCycle::getLevel
+        float storm = 0;
+
+        // 1 where grass has been trodden down (TroddenMap)
+        float trodden = 0;
+
+        // 0 .. 1, dew and frost of the night (calc::rime_fall)
+        float rime = 0;
+    };
+
     /** grass_cull.comp push constants. */
     struct GrassCullParams {
         glm::mat4 viewProj;     // camera-relative
         glm::ivec4 cameraChunk; // xyz: camera LOD-0 chunk, w: frame index
         glm::vec4 cameraFrac;   // xyz: camera position inside its chunk, w: grass radius
         glm::uvec4 counts;      // x: slots, y: tufts per slot, z: max visible per frame, w: 1 = finalize pass
+        GrassMoment moment;
     };
-    static_assert(sizeof(GrassCullParams) == 112);
+    static_assert(sizeof(GrassCullParams) == 128);
 
     /**
      * Compute pass with one unique descriptor set of extern SSBOs (+ optionally a per-frame TLAS at the last binding)
@@ -92,8 +108,8 @@ namespace merutilm::biome {
             CPCGrassBase(engine, wc, "grass_generate.comp", 6, true) {}
     };
 
-    /** 0 tufts, 1 slot chunks, 2 slot active (per frame), 3 slot counters, 4 visible list (write), 5 draw commands */
+    /** 0 tufts, 1 slot chunks, 2 slot active (per frame), 3 slot counters, 4 visible list (write), 5 draw commands, 6 TroddenMap */
     struct CPCGrassCull final : CPCGrassBase<GrassCullParams> {
-        CPCGrassCull(vkh::Engine &engine, vkh::WindowContext &wc) : CPCGrassBase(engine, wc, "grass_cull.comp", 6, false) {}
+        CPCGrassCull(vkh::Engine &engine, vkh::WindowContext &wc) : CPCGrassBase(engine, wc, "grass_cull.comp", 7, false) {}
     };
 } // namespace merutilm::biome

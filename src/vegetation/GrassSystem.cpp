@@ -33,12 +33,16 @@ namespace merutilm::biome {
         counterBuffer = vkh::BufferContext::createContext(
                 core, {.size = sizeof(uint32_t) * SLOTS, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .properties = HOST});
         visibleBuffer = vkh::BufferContext::createContext(
-                core, {.size = sizeof(uint32_t) * MAX_VISIBLE * FRAMES, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                core, {.size = sizeof(uint32_t) * WORDS_PER_VISIBLE * MAX_VISIBLE * FRAMES, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                        .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
         commandBuffer = vkh::BufferContext::createContext(
                 core, {.size = COMMAND_STRIDE * FRAMES,
                        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
                        .properties = HOST});
+        troddenBuffer = vkh::BufferContext::createContext(
+                core, {.size = sizeof(Press) * TroddenMap::SIDE * TroddenMap::SIDE,
+                       .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                       .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
         for (auto *b: {&variantBuffer, &slotChunkBuffer, &slotActiveBuffer, &counterBuffer, &commandBuffer}) {
             vkh::BufferContext::mapMemory(core, *b);
             std::memset(b->mappedMemory, 0, b->bufferSize);
@@ -56,7 +60,7 @@ namespace merutilm::biome {
                                    &tuftBuffer, &counterBuffer, &streamer.getWaterNet()},
                                   streamer.getAccel().tlasHandles());
         cullPass->bindBuffers({&tuftBuffer, &slotChunkBuffer, &slotActiveBuffer, &counterBuffer, &visibleBuffer,
-                               &commandBuffer});
+                               &commandBuffer, &troddenBuffer});
     }
 
     GrassSystem::~GrassSystem() {
@@ -64,7 +68,7 @@ namespace merutilm::biome {
         core.getLogicalDevice().waitDeviceIdle();
         configurators.clear();
         for (auto *b: {&variantBuffer, &tuftBuffer, &slotChunkBuffer, &slotActiveBuffer, &counterBuffer, &visibleBuffer,
-                       &commandBuffer}) {
+                       &commandBuffer, &troddenBuffer}) {
             vkh::BufferContext::destroyContext(core, *b);
         }
     }
@@ -127,8 +131,11 @@ namespace merutilm::biome {
 
     void GrassSystem::cmdFrame(const VkCommandBuffer cbh, const uint32_t frameIndex, const uint32_t seed,
                                const glm::ivec3 &cameraChunk, const glm::vec3 &cameraFrac,
-                               const glm::mat4 &viewProjRelative) {
+                               const glm::mat4 &viewProjRelative, GrassMoment moment) {
         ++frameNumber;
+        trodden.forget(moment.time);
+        moment.trodden = trodden.empty() ? 0.0f : 1.0f;
+        cmdUploadTrodden(cbh);
         {
             // TLAS build -> ray queries in the generation pass
             vkh::ScopedPipelineBarrierRecorder barrier(cbh);
@@ -183,7 +190,7 @@ namespace merutilm::biome {
                                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         }
         GrassCullParams params = {viewProjRelative, glm::ivec4(cameraChunk, static_cast<int32_t>(frameIndex)),
-                                  glm::vec4(cameraFrac, RADIUS), glm::uvec4(SLOTS, SLOT_CAPACITY, MAX_VISIBLE, 0)};
+                                  glm::vec4(cameraFrac, RADIUS), glm::uvec4(SLOTS, SLOT_CAPACITY, MAX_VISIBLE, 0), moment};
         // groups in x: enough for the fullest slot (slots generated this frame: unknown yet, full capacity)
         uint32_t maxCount = generated > 0 ? SLOT_CAPACITY : 0;
         for (uint32_t s = 0; s < SLOTS; ++s) if (slots[s].active) maxCount = std::max(maxCount, std::min(counters[s], SLOT_CAPACITY));
@@ -208,5 +215,31 @@ namespace merutilm::biome {
         uint64_t total = 0;
         for (uint32_t s = 0; s < SLOTS; ++s) if (slots[s].active) total += std::min(counters[s], SLOT_CAPACITY);
         stats.generatedTufts = total; // counters of slots generated this frame read 0 until the GPU finishes
+    }
+
+    void GrassSystem::cmdUploadTrodden(const VkCommandBuffer cbh) {
+        const std::vector<TroddenMap::Span> changes = trodden.takeChanges();
+        constexpr VkDeviceSize ROW = sizeof(Press) * TroddenMap::SIDE;
+        const bool first = frameNumber == 1;
+        if (changes.empty() && !first) return;
+        {
+            vkh::ScopedPipelineBarrierRecorder barrier(cbh);
+            barrier.cmdMemoryBarrier(VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                     VK_PIPELINE_STAGE_TRANSFER_BIT);
+        }
+        if (first) {
+            // nothing of the memory is known yet: the whole map, which then holds the changes, too
+            for (uint32_t z = 0; z < TroddenMap::SIDE; ++z) {
+                vkCmdUpdateBuffer(cbh, troddenBuffer.buffer, z * ROW, ROW, trodden.row(z));
+            }
+        } else {
+            for (const TroddenMap::Span &span: changes) {
+                vkCmdUpdateBuffer(cbh, troddenBuffer.buffer, span.row * ROW + span.first * sizeof(Press), span.count * sizeof(Press),
+                                  trodden.row(span.row) + span.first);
+            }
+        }
+        vkh::ScopedPipelineBarrierRecorder barrier(cbh);
+        barrier.cmdMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
     }
 } // namespace merutilm::biome

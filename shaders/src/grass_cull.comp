@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
 // Modified by Claude Opus 5.6 on 2026-12-31.
@@ -7,10 +8,15 @@
 // Per frame: thins the resident tufts with distance (a tuft survives while its random rank < keep(d)), culls them
 // against the frustum and appends the survivors' indices to this frame's visible list. A second, single-thread
 // dispatch (finalize) clamps the count into the indirect draw command.
+// Everything about a tuft that changes from frame to frame is decided here (SeenTuft).
 
 layout (local_size_x = 256) in;
 
 #include "grass_tuft.glsl"
+#include "wind.glsl"
+#define TRODDEN_BINDING 6
+#include "trodden.glsl"
+#include "rime.glsl"
 
 layout (std430, set = 0, binding = 0) readonly buffer Tufts { Tuft tufts[]; };
 layout (std430, set = 0, binding = 1) readonly buffer SlotChunks { ivec4 slotChunks[]; };
@@ -25,9 +31,11 @@ layout (push_constant) uniform Push {
     ivec4 cameraChunk; // xyz, w frame index
     vec4 cameraFrac;   // xyz, w grass radius
     uvec4 counts;      // x slots, y tufts per slot, z max visible, w finalize
+    vec4 moment;       // GrassMoment: x time (s), y storm, z 1 where grass has been trodden down, w how much dew and frost has fallen (rimeFall)
 } pc;
 
 const float CHUNK_SIZE0 = 64.0;
+const uint GRASS_SEA = 11u; // climate.glsl
 
 void main() {
     uint frame = uint(pc.cameraChunk.w);
@@ -52,5 +60,39 @@ void main() {
     if (clip.w < -margin || abs(clip.x) > clip.w + margin * 2.0 || abs(clip.y) > clip.w + margin * 2.0) return;
     uint slotIndex = atomicAdd(commands[cmd + 4u], 1u);
     if (slotIndex >= pc.counts.z) return;
-    visible[frame * pc.counts.z + slotIndex] = index;
+
+    SeenTuft seen = SeenTuft(index, 0.0, 0.0, vec2(0.0, 1.0), 0u, vec2(0.0));
+    uint variant = tuftVariant(t);
+    vec2 local = tuftLocal(t).xz;
+    if (variant != GRASS_SEA) {
+        vec2 worldXZ = local + vec2(slotChunks[slot].xz) * CHUNK_SIZE0;
+        float gale = galeShare(pc.moment.y);
+        seen.gust = vec2(windForce(worldXZ, pc.moment.x, gale), windForce(worldXZ, pc.moment.x - FLOW_STEP, gale));
+    }
+    float dice = float((t.packed ^ t.place) * 0x9E3779B1u >> 16) / 65535.0;
+    float stiffness = pliancy(variant), knocked = 0.0;
+    if (pc.moment.z > 0.0 && d < TRODDEN_REACH.y && stiffness > 0.0) {
+        Trodden there = troddenAt(slotChunks[slot].xz, local, pc.moment.x, dice);
+        float seenThere = stiffness * (1.0 - smoothstep(TRODDEN_REACH.x, TRODDEN_REACH.y, d));
+        seen.lying = there.share * seenThere;
+        seen.change = max(there.share - there.before, 0.0) * seenThere;
+        knocked = 0.85 * min(1.5 * there.knocked, 1.0) * (1.0 - smoothstep(TRODDEN_REACH.x, TRODDEN_REACH.y, d));
+
+        // no two tufts the same way
+        float astray = dice * 1.2 - 0.6, c = cos(astray), s = sin(astray);
+        seen.way = vec2(c * there.way.x + s * there.way.y, c * there.way.y - s * there.way.x);
+        if (dot(seen.way, seen.way) < 1e-8) seen.way = vec2(0.0, 1.0);
+    }
+    if (pc.moment.w > 0.0 && variant < GRASS_SPECIAL) {
+        // tuft by tuft, as they dry one after the other
+        float moisture = float(t.ground >> 24) / 255.0;
+        vec2 rime = rimeAt(tuftTemperature(t), moisture, pc.moment.w, rimeClouds(pc.moment.y));
+        uvec2 there = uvec2(clamp(1.25 * rime - 0.35 * dice, 0.0, 1.0) * (1.0 - knocked) * 255.0 + 0.5);
+        seen.rime = there.x | there.y << 8;
+    }
+    uvec3 words = packSeenTuft(seen);
+    uint at = 3u * (frame * pc.counts.z + slotIndex);
+    visible[at] = words.x;
+    visible[at + 1u] = words.y;
+    visible[at + 2u] = words.z;
 }

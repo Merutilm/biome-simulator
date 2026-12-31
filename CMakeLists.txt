@@ -128,7 +128,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
 
         # [ground]
 
-        # [grass]
+        ${CMAKE_SOURCE_DIR}/src/vegetation/TroddenMap.cpp
 
         # [trees]
 
@@ -156,7 +156,7 @@ file(GLOB BIOME_SIM_SHADER_INCLUDES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shader
 set(BIOME_SIM_TEST_SHADERS)
 foreach(SHADER terrain_columns.comp biome_rules.comp
 
-        # [grass]
+        grass_rules.comp
 
         wind_force.comp shooting_stars.comp snow_load.comp
 
@@ -177,6 +177,7 @@ add_executable(BiomeSimMirrorTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/terrain/Drainage.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/WaterNet.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/Waterfalls.cpp
+        ${CMAKE_SOURCE_DIR}/src/vegetation/TroddenMap.cpp
         ${BIOME_SIM_TEST_SHADERS})
 add_dependencies(BiomeSimMirrorTests BiomeSimShaders)
 find_package(Vulkan REQUIRED)

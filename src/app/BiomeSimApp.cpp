@@ -692,7 +692,8 @@ namespace merutilm::biome {
         renderer->getFootprints().add(step->at.x, step->at.z, step->yaw, step->left ? Footprints::Kind::LEFT : Footprints::Kind::RIGHT,
                                       0.6f + 0.4f * step->strength, static_cast<float>(sceneTime));
 
-        // [grass] trodden by the walker
+        // above a cave grows the grass of the hill
+        if (!underground) grass->getTrodden().walk({step->at.x, step->at.z}, step->yaw, step->strength, sceneTime);
 
     }
 
@@ -727,7 +728,8 @@ namespace merutilm::biome {
                 // as far as footprints are drawn
                 if (away < 45.0) addPrint(step);
 
-                // [grass] trodden by animals
+                // the grass lies as far as it is seen to, and a little beyond for whoever comes nearer
+                if (away < 60.0) grass->getTrodden().press(Tread::ofAnimal(step.at, step.yaw, printSize(step), step.force, sceneTime));
 
                 // [water] rings of animals
 
@@ -738,13 +740,16 @@ namespace merutilm::biome {
 
     void BiomeSimApp::addPrint(const Herds::Footfall &step) const {
         const MammalPlan &plan = planOf(step.mammal);
+        const bool round = plan.toes == 0 || step.mammal == Mammal::CAMEL, hoof = plan.toes == 2 && !round;
+        renderer->getFootprints().add(step.at.x, step.at.y, step.yaw, round ? Footprints::Kind::ROUND : hoof ? Footprints::Kind::HOOF : Footprints::Kind::PAW,
+                                      0.6f + 0.4f * step.force, static_cast<float>(sceneTime), printSize(step));
+    }
+
+    float BiomeSimApp::printSize(const Herds::Footfall &step) {
+        const MammalPlan &plan = planOf(step.mammal);
         const glm::vec2 sole = (step.hind ? plan.hind : plan.fore).sole * step.scale;
         const bool round = plan.toes == 0 || step.mammal == Mammal::CAMEL, hoof = plan.toes == 2 && !round;
-
-        // in the sizes of Footprints::add
-        const float size = round ? sole.x / 0.075f : hoof ? sole.y / 0.072f : sole.y / 0.080f;
-        renderer->getFootprints().add(step.at.x, step.at.y, step.yaw, round ? Footprints::Kind::ROUND : hoof ? Footprints::Kind::HOOF : Footprints::Kind::PAW,
-                                      0.6f + 0.4f * step.force, static_cast<float>(sceneTime), size);
+        return round ? sole.x / 0.075f : hoof ? sole.y / 0.072f : sole.y / 0.080f;
     }
 
     void BiomeSimApp::updateSounds(const float dt) {

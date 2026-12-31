@@ -27,6 +27,7 @@
 #include "headlamp.glsl"
 #include "underwater.glsl"
 #include "rain.glsl"
+#include "glints.glsl"
 
 int biomeGroundLayer(uint biome) {
     switch (biome) {
@@ -200,16 +201,6 @@ vec3 mirroredWorld(vec3 relPos, vec3 n, vec3 dir) {
     return sceneFog(SHADE * (KEY_COLOR * 0.05 + SKY_AMBIENT), dir * t, scene);
 }
 
-/** Glints of single snow crystals near the camera: a few cells of 1.5 cm mirror the light toward the eye. */
-float snowGlints(vec3 chunkPos, ivec3 chunk, vec3 v, vec3 lightDir, float relDistance) {
-    float fade = 1.0 - smoothstep(8.0, 25.0, relDistance);
-    if (fade <= 0.0) return 0.0;
-    ivec3 cell = ivec3(floor(chunkPos * 64.0)) + chunk * 4096;
-    uint h = hashLattice(cell, 151u);
-    vec3 facet = normalize(vec3(h & 255u, (h >> 8) & 255u, (h >> 16) & 255u) / 127.5 - 1.0 + 1e-3);
-    return smoothstep(0.985, 0.998, abs(dot(facet, normalize(v + lightDir)))) * fade;
-}
-
 // Lit colour of a terrain point before fog. relPos: camera-relative position, n: unit normal.
 // dpdx / dpdy: screen derivatives of relPos (textures); textured = false for secondary rays (reflections): means only.
 // Also returns whether the camera-in-rock view applies (then the colour is final).
@@ -277,6 +268,13 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float siltW = 1.0 - smoothstep(-12.0, -4.0, p.y);
     tint0 = mix(tint0, silt, siltW);
     tint1 = mix(tint1, silt, siltW);
+
+    // dew or white rime of the night
+    float fall = deep ? 0.0 : rimeFall(normalize(scene.sunDir.xyz)) * (1.0 - siltW) * (1.0 - stormWetness(scene));
+    if (fall > 0.0) {
+        if (!sandy(bs.primary)) tint0 = rimed(tint0, bs, cover, fall, rimeClouds(stormLevel(scene)));
+        if (!sandy(bs.secondary)) tint1 = rimed(tint1, bs, cover, fall, rimeClouds(stormLevel(scene)));
+    }
     float strataW = smoothstep(4.0, 10.0, depth);
     float rockW = max(smoothstep(0.35, 0.55, slope) * smoothstep(-30.0, -10.0, p.y), strataW);
     // alpine: bare rock shows through the thin soil on any slope
@@ -567,8 +565,16 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     vec3 color = albedo * (sunLight * roughDiffuse(n, v, sunDir) * facing + ambient) + e;
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) return vec3(0.5) * ambient; // indirect light only
     color += sunLight * ggxSpecular(n, v, sunDir, roughness, vec3(f0), grazingReflectance(roughness)) * facing;
-    if (textured && snowCover > 0.5 && underground <= 0.0 && visibility > 0.0) {
-        color += sunLight * ndl * 6.0 * (1.0 - ice) * snowGlints(chunkPos, scene.cameraChunk.xyz, v, sunDir, relDistance);
+    if (textured && snowCover > 0.5 && underground <= 0.0) {
+        // of the sun, the moon or the lamp, whatever is brightest there
+        vec3 glint = sunLight * ndl, toward = sunDir, toLamp;
+        float lampDistance;
+        vec3 lamp = headlampBeam(inRelPos, toLamp, lampDistance) * max(dot(n, toLamp), 0.0);
+        if (lamp.g > glint.g) {
+            glint = lamp;
+            toward = toLamp;
+        }
+        if (glint.g > 0.0) color += glint * (1.0 - ice) * glints(chunkPos, scene.cameraChunk.xyz, n, normalize(v + toward), relDistance * PIXEL, SPARKLE_SNOW);
     }
     color += headlampLight(inRelPos, inRelPos, n, geomN, v, albedo, roughness, vec3(f0), underground * exposed) * waterAbsorb;
     // sky reflection on wet / smooth ground

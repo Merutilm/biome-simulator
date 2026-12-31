@@ -574,7 +574,7 @@ namespace {
     }
 } // namespace
 
-// [grass] #include "grass_mirror.hpp"
+#include "grass_mirror.hpp"
 
 #include "sky_mirror.hpp"
 
@@ -615,7 +615,7 @@ int main(const int32_t argc, const char *const *argv) {
     inParallel(static_cast<uint32_t>(all.size()), [&](const uint32_t i) { calc::water_tile({std::get<1>(all[i]), std::get<2>(all[i])}, std::get<0>(all[i])); });
     comparison->compareRules();
 
-    // [grass] rules
+    compareGrass(std::filesystem::path(argv[0]).parent_path().parent_path() / "shaders" / "out");
 
     const std::filesystem::path shaders = std::filesystem::path(argv[0]).parent_path().parent_path() / "shaders" / "out";
     compareWind(shaders);
