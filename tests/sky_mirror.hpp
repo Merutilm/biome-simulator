@@ -3,11 +3,13 @@
 //
 
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <random>
+#include <span>
 #include <vector>
 #include "HeadlessCompute.hpp"
 #include "terrain/Wind.hpp"
@@ -39,5 +41,28 @@ namespace {
             differences[far ? "wind far out" : "wind"].add(calc::wind_force({at.x, at.y}, at.z, at.w), result[i], place, {at.x, at.z, at.y}, far ? 0.05f : 2e-3f);
         }
         for (const char *name: {"wind", "wind far out"}) differences[name].finishPlace();
+    }
+
+    /** night_events.glsl: as many shooting stars as planned, high enough to be seen, and none cut off by the next one. */
+    void checkShootingStars(const std::filesystem::path &shaders) {
+        constexpr uint32_t COUNT = 1 << 13;
+        constexpr std::array<uint32_t, 1> BINDINGS = {0};
+        HeadlessCompute gpu;
+        const HeadlessCompute::Pipeline pass = gpu.createPipeline(shaders / "shooting_stars.comp.spv", BINDINGS, sizeof(uint32_t));
+        const HeadlessCompute::Buffer stars = gpu.createBuffer(sizeof(glm::vec4) * COUNT);
+        gpu.run(pass, BINDINGS, std::array{stars}, &COUNT, sizeof(COUNT), {COUNT / 64, 1, 1});
+        const std::span<const glm::vec4> all(static_cast<const glm::vec4 *>(stars.mapped), COUNT);
+        const auto seen = static_cast<float>(std::ranges::count_if(all, [](const glm::vec4 &s) { return s.x > 0.0f; }));
+        const auto bright = static_cast<float>(std::ranges::count_if(all, [](const glm::vec4 &s) { return s.x > 1.0f; }));
+        const Place place = {.name = "shooting stars"};
+        differences["shooting stars per epoch"].add(0.225f, seen / COUNT, place, {}, 0.02f);
+        differences["share of the bright ones"].add(0.045f, bright / std::max(seen, 1.0f), place, {}, 0.025f);
+        Difference &wrong = differences["shooting stars low, rising or cut off"];
+        for (const glm::vec4 &s: all) wrong.add(0.0f, s.y < 0.19f || s.z > 0.0f || s.w > 9.0f ? 1.0f : 0.0f, place, {s.y, s.z, s.w}, 0.0f);
+        for (const char *name: {"shooting stars per epoch", "share of the bright ones", "shooting stars low, rising or cut off"}) {
+            Difference &d = differences[name];
+            if (d.beyondHere > 0) d.failed.push_back(d.where);
+            d.finishPlace();
+        }
     }
 } // namespace

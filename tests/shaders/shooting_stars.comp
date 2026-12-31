@@ -1,0 +1,24 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+//
+// Created by Claude Opus 5.6 on 2026-12-31.
+//
+// The shooting stars of many epochs, for tests/sky_mirror.hpp.
+
+#include "scene_common.glsl"
+#include "wind.glsl"
+#include "night_events.glsl"
+
+layout (local_size_x = 64) in;
+
+// brightness, height it starts at and slope of its way (unit vectors), s after which nothing of it is left
+layout (std430, set = 0, binding = 0) writeonly buffer Outputs { vec4 outputs[]; };
+layout (push_constant) uniform Push { uint count; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    float begin = float(i) * METEOR_EPOCH;
+    Meteor m = meteorAt(begin + 0.01, 1337u);
+    outputs[i] = vec4(m.bright, m.from.y, m.along.y, 0.01 - m.since + m.duration + 3.0 * m.tail);
+}

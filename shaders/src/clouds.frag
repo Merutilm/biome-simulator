@@ -28,6 +28,7 @@ layout (set = 0, binding = 0) uniform sampler2D sceneDepth;
 
 #define SMOKE_BINDING 7
 #include "volcanic_smoke.glsl"
+#include "night_events.glsl"
 
 // the previous frame: its clouds (accumulated) and its scene depth
 layout (set = 0, binding = 4) uniform sampler2D previousClouds;
@@ -423,6 +424,11 @@ void main() {
         return;
     }
     Veil clouds = marchClouds(cam, dir, between, jitter, light);
+
+    // around the moon their thin edges glow in the colours of the drops
+    SkyLight night = SKY_LIGHT;
+    vec3 corona = nightFactor(night.sunDir) > 0.5 ? moonCorona(dir, night.moonDir) : vec3(0.0);
+    if (corona.r > 0.0) clouds.scatter += skyColorNoDiscAt(dir, night, cam.y) * corona * 4.0 * clouds.transmittance * (1.0 - clouds.transmittance);
     vec4 result = vec4(throughAir(clouds, dir, cam), clouds.transmittance);
 
     // under the clouds: behind them for a viewer above

@@ -7,9 +7,15 @@
 // Placeholder gradient sky until the Hillaire atmosphere LUTs (M5).
 
 #include "scene_common.glsl"
+#include "wind.glsl"
+#include "night_events.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
 layout (location = 0) in vec4 inFarPoint;
+layout (location = 1) flat in vec4 inMeteorFrom;
+layout (location = 2) flat in vec4 inMeteorAlong;
+layout (location = 3) flat in vec3 inMeteorLight;
+layout (location = 4) flat in float inVeil;
 layout (location = 0) out vec4 outColor;
 
 void main() {
@@ -20,7 +26,13 @@ void main() {
         return;
     }
     SkyLight sky = SKY_LIGHT;
-    vec3 color = skyColorAt(dir, sky, cameraWorld(scene).y) + nightSky(dir, sky, cameraWorld(scene).y, scene.cameraFrac.w);
+    vec3 color = skyColorAt(dir, sky, cameraWorld(scene).y);
+    if (inVeil > 0.0) color *= 1.0 + moonHalo(dir, sky.moonDir, inVeil, scene.cameraFrac.w);
+    color += nightSky(dir, sky, cameraWorld(scene).y, scene.cameraFrac.w);
+    if (inMeteorLight.y > 0.0) {
+        Meteor m = Meteor(inMeteorFrom.xyz, inMeteorAlong.xyz, inMeteorAlong.w, inMeteorFrom.w, inMeteorLight.x, inMeteorLight.y, inMeteorLight.z);
+        color += meteorLight(dir, m, length(dFdy(dir))) * smoothstep(0.03, 0.2, dir.y);
+    }
     if ((flags & CAMERA_IN_WATER) != 0u) {
         color = waterGlow(dir, cameraWorld(scene).y, sky); // the water column ends nowhere: fully fogged
     }

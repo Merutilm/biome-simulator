@@ -617,7 +617,9 @@ int main(const int32_t argc, const char *const *argv) {
 
     // [grass] rules
 
-    compareWind(std::filesystem::path(argv[0]).parent_path().parent_path() / "shaders" / "out");
+    const std::filesystem::path shaders = std::filesystem::path(argv[0]).parent_path().parent_path() / "shaders" / "out";
+    compareWind(shaders);
+    checkShootingStars(shaders);
 
     // [life] rules
 
