@@ -450,10 +450,7 @@ void main() {
             } else {
                 snow = snowOnSolid(load, chunkPos, scene.cameraChunk.xyz, geomN, rock, distance);
             }
-
-            // so much brighter than needles that a tenth of it is seen: thin snow has to be thinner still
-            float thick = min(load / 0.5, 1.0);
-            snow *= thick * thick;
+            snow *= snowOpacity(load);
             albedo = mix(albedo, SNOW_ALBEDO * relief, snow);
             roughness = mix(roughness, 0.9, snow);
             cavity = mix(cavity, 1.0, snow);
@@ -524,6 +521,11 @@ void main() {
     // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
     if (leaf && !grass) sky *= 1.0 + 0.35 * leafTex.a;
     if (!leaf && !grass) sky *= exposed;
+
+    // from afar: snow in a crown is lit mostly by other snow, not by the blue sky
+    if (!grass && leaf && (inKind >> 23 & 63u) != 0u) {
+        sky = mix(sky, vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), 0.6 * smoothstep(0.08, 0.35, albedo.b) * smoothstep(60.0, 160.0, distance));
+    }
     sky *= absorbed;
     vec3 ambient = sky;
 #ifndef GRASS_PASS

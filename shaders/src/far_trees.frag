@@ -20,6 +20,7 @@ layout (set = 0, binding = 0) uniform accelerationStructureEXT tlas;
 #define SURFACE_BINDING 1
 #include "clouds.glsl"
 #include "climate.glsl"
+#include "vegetation_common.glsl"
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec2 inUV;
@@ -27,6 +28,7 @@ layout (location = 2) flat in uvec3 inInfo;
 layout (location = 3) flat in vec3 inRight;
 layout (location = 4) flat in vec3 inToCam;
 layout (location = 5) flat in vec4 inCrown;
+layout (location = 6) flat in float inSnow;
 layout (location = 0) out vec4 outColor;
 
 // FarTrees::Form
@@ -114,7 +116,7 @@ void main() {
     // the card stands upright, the crown on it is a volume: from above one sees its sunlit top, not its side
     vec3 view = normalize(-inRelPos);
     vec3 worldN = isTrunk ? inToCam : normalize(inRight * n.x + cross(view, inRight) * n.y + view * n.z);
-    vec3 albedo = isTrunk ? vec3(0.06, 0.045, 0.03) : inCrown.rgb * (0.75 + 0.35 * rand(h, 7u));
+    vec3 albedo = isTrunk ? vec3(0.06, 0.045, 0.03) : mix(inCrown.rgb, SNOW_ALBEDO, SNOW_CROWN_SHARE * inSnow) * (0.75 + 0.35 * rand(h, 7u));
     if (!isTrunk) albedo *= 0.85 + 0.3 * leaf; // leaf clusters
 
     // sun: wrapped Lambert (foliage transmits), ray-traced terrain shadow, cloud shadow
@@ -137,6 +139,10 @@ void main() {
     float sunlit = mix(0.15, 1.65, mix(lit, 0.5, smoothstep(0.7, 1.6, spread)));
     float selfShade = mix(0.45, 1.0, clamp(inUV.y * 1.2 + 1.5 * max(view.y, 0.0), 0.0, 1.0)); // inner / lower canopy is darker
     vec3 ambient = skyAmbient(SKY_LIGHT, p.y) * (0.55 + 0.45 * worldN.y) * selfShade;
-    vec3 color = albedo * (KEY_COLOR * wrap * shadow * sunlit * mix(0.6, 1.0, selfShade) + ambient);
+
+    // snow in a crown is lit mostly by other snow, and nothing here tells of the shade of the trees around, which is seen on snow
+    ambient = mix(ambient, vec3(dot(ambient, vec3(0.2126, 0.7152, 0.0722))), 0.4 * inSnow);
+    float open = mix(1.0, 0.6, inSnow);
+    vec3 color = albedo * (KEY_COLOR * wrap * shadow * sunlit * open * mix(0.6, 1.0, selfShade) + ambient);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
 }

@@ -48,6 +48,9 @@ layout (location = 4) flat out vec3 outToCam;
 // rgb: albedo of the leaves, w: where the crown starts, 0 (ground) .. 1 (top)
 layout (location = 5) flat out vec4 outCrown;
 
+// share of it that is under snow
+layout (location = 6) flat out float outSnow;
+
 const int BANDS = 3;              // GPCFarTrees::BANDS
 const int SIDE = 272;             // GPCFarTrees::SIDE: cells per side of a band's square (2 * outer / cell)
 const int BLOCK = 16;             // GPCFarTrees::BLOCK: the instances follow one another in blocks of BLOCK^2 cells
@@ -75,6 +78,7 @@ void cull() {
     outRight = vec3(0.0);
     outToCam = vec3(0.0);
     outCrown = vec4(0.0);
+    outSnow = 0.0;
 }
 
 /** The species that a lot (0 .. 1) draws in a biome; the climates between those of the table mix by the other two random numbers. */
@@ -163,7 +167,8 @@ void main() {
     leaves.b = leafBlue(leaves);
     vec3 crown = leaves * leaves * mix(LEAF_REFLECTANCE, BLOSSOM_REFLECTANCE, blossomShare(leaves));
     float load = snowLoad(bs, ground, column.heat);
-    outCrown = vec4(mix(crown, SNOW_ALBEDO, SNOW_CROWN_SHARE * load), tree.size.w);
+    outCrown = vec4(crown, tree.size.w);
+    outSnow = load * snowOpacity(load);
     outRight = right;
     outToCam = toCam;
     gl_Position = scene.viewProj * vec4(rel, 1.0);

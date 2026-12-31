@@ -95,7 +95,13 @@ float blossomShare(vec3 albedo) { return smoothstep(0.75, 1.0, albedo.b / max(al
 
 // snow on plants and stones: like the one on the ground; a crown full of it shows this share of it from afar, the rest is needles
 const vec3 SNOW_ALBEDO = vec3(0.88, 0.90, 0.94);
-const float SNOW_CROWN_SHARE = 0.55;
+const float SNOW_CROWN_SHARE = 0.36;
+
+/** Snow is so much brighter than needles that a tenth of it is seen: thin snow has to be thinner still. */
+float snowOpacity(float load) {
+    float thick = min(load / 0.5, 1.0);
+    return thick * thick;
+}
 
 // m: SnowMesh.hpp
 const float SNOW_THICKEST = 0.16;
