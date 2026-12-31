@@ -78,15 +78,23 @@ vec3 tuftSway(vec2 worldXZ, float up, float across, float height, bool seagrass,
     return windLean(up * height, up * up * height * 0.35 * (gust + flutter));
 }
 
+/** Waves that run along a weed. x: along the current, y: across it; beat: rad */
+vec2 weedWave(float beat, float up) {
+    return vec2(sin(beat - 3.6 * up) + 0.4 * sin(1.7 * beat - 6.0 * up + 1.0), sin(0.83 * beat - 4.2 * up + 2.0));
+}
+
 /**
  * Weed in a river: pressed down by the water that runs over it, waves run along it to its tips. up, height: as tuftSway,
  * along: horizontal, down the river, speed: 0 .. 1
  */
 vec3 weedSway(vec2 worldXZ, float up, float height, vec2 along, float speed, float time) {
-    float beat = time * mix(0.7, 2.6, speed) + dot(worldXZ, vec2(1.7, 2.3));
-    float wave = sin(beat - 3.6 * up) + 0.4 * sin(1.7 * beat - 6.0 * up + 1.0);
-    float bend = up * (0.10 + 1.15 * smoothstep(0.0, 0.7, speed) + 0.10 * wave);
-    vec2 across = vec2(-along.y, along.x) * up * height * mix(0.05, 0.09, speed) * sin(0.83 * beat - 4.2 * up + 2.0);
+    // two beats for all of them, a slow and a quick one: with a beat of its own for every speed neighbours drift apart for ever
+    float at = dot(worldXZ, vec2(1.7, 2.3));
+    vec2 wave = mix(weedWave(0.7 * time + at, up), weedWave(2.6 * time + at, up), speed);
+
+    // most of it at the root: a blade has only one or two joints
+    float bend = (0.7 + 0.3 * up) * (0.10 + 1.15 * smoothstep(0.0, 0.7, speed)) + 0.10 * up * wave.x;
+    vec2 across = vec2(-along.y, along.x) * up * height * mix(0.05, 0.09, speed) * wave.y;
     return vec3(along * sin(bend) * up * height + across, (cos(bend) - 1.0) * up * height).xzy;
 }
 
