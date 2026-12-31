@@ -134,8 +134,7 @@ void main() {
     if (reedsOnly && (!bank || world.y < inland.level + 0.04)) pieces = 0.0;
 
     // most of them are under the snow, single ones have fallen on it
-    float taiga = (bs.primary == BIOME_SNOWY_TAIGA ? 1.0 - bs.blend : 0.0) + (bs.secondary == BIOME_SNOWY_TAIGA ? bs.blend : 0.0);
-    pieces *= 1.0 - 0.85 * max(1.0 - smoothstep(-11.0, -6.0, bs.temperature), taiga);
+    pieces *= 1.0 - 0.9 * snowLoad(bs, world.y, inland.heat);
     bool weed = weedDepth > 0.35;
     if (weed) {
         // in beds with open bottom between them, a hand below the surface

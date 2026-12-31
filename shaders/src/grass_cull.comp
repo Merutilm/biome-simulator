@@ -50,6 +50,9 @@ void main() {
     if (i >= min(counters[slot], pc.counts.y)) return;
     uint index = slot * pc.counts.y + i;
     Tuft t = tufts[index];
+
+    // eaten or swept away on the paths of the animals
+    if ((t.packed >> 8 & 255u) == 0u) return;
     vec3 rel = vec3(slotChunks[slot].xyz - pc.cameraChunk.xyz) * CHUNK_SIZE0 - pc.cameraFrac.xyz + tuftLocal(t);
     float d = length(rel);
     if (d > pc.cameraFrac.w) return;

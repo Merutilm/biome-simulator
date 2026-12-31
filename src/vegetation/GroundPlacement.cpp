@@ -46,13 +46,6 @@ namespace merutilm::biome {
                           hash32(static_cast<uint32_t>(static_cast<int64_t>(std::floor(p.z * 64.0)))));
         }
 
-        /** Snow on the ground, 0 .. 1: snowOnGround (surface_colors.glsl) without its noise and the heat of lava. */
-        float snowLoad(const BiomeSample &there) {
-            const auto share = [&there](const Biome biome) { return (there.primary == biome ? 1.0f - there.blend : 0.0f) + (there.secondary == biome ? there.blend : 0.0f); };
-            const float cold = 1.0f - glm::smoothstep(-11.0f, -6.0f, there.temperature);
-            return std::max(cold, 0.92f * share(Biome::SNOWY_TAIGA)) * (1.0f - 0.9f * share(Biome::VOLCANIC)) * (1.0f - 0.7f * share(Biome::POLAR_DESERT));
-        }
-
         // where the grass is so tall and dense that nobody sees what lies at a foot (GRASS_DENSITY, GRASS_HEIGHT in climate.glsl)
         bool deepGrass(const Biome biome) {
             switch (biome) {
@@ -88,9 +81,9 @@ namespace merutilm::biome {
             float height;
         };
 
-        /** What gathers at the foot of things on the ground of a biome. lot: 0 .. 1 */
-        Heap heapOn(const BiomeSample &there, const float lot) {
-            if (snowLoad(there) > 0.5f) return {MoundKind::DRIFT, MaterialLayer::SNOW, 0.20f};
+        /** What gathers at the foot of things on the ground of a biome. snow: climate::snow_load, lot: 0 .. 1 */
+        Heap heapOn(const BiomeSample &there, const float snow, const float lot) {
+            if (snow > 0.5f) return {MoundKind::DRIFT, MaterialLayer::SNOW, 0.20f};
             const uint32_t layer = groundLayer(there.primary);
             const float trees = BIOME_VEGETATION[static_cast<size_t>(there.primary)].trees;
             switch (layer) {
@@ -148,7 +141,7 @@ namespace merutilm::biome {
                 const calc::TerrainColumn column = calc::terrain_column(glm::vec2(xz), seed);
                 if (wet(column, calc::surface_height(column, seed))) return;
                 const BiomeSample there = climateAt(column, 1.0f / std::sqrt(1.0f + glm::dot(p.slope, p.slope)));
-                const Heap heap = heapOn(there, lots.next());
+                const Heap heap = heapOn(there, climate::snow_load(there, column.height, column.water.heat), lots.next());
                 const GroundThing mound = {.position = p.position, .part = GroundPart::MOUND, .yaw = lots.next() * 6.2831853f, .mound = heap.kind,
                                            .material = heap.material, .soil = p.soil, .variant = static_cast<uint8_t>(lots.next() * 3.999f), .seen = MOUND_SEEN};
 

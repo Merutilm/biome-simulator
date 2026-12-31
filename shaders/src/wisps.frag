@@ -26,7 +26,7 @@ layout (location = 0) out vec4 outColor;
 const float TWO_PI = 6.2831853;
 
 /** 0 .. 1 of a number and the dice of the web. */
-float lot(float n, float dice) { return windHash(vec2(n * 0.731 + 3.7, dice * 91.7 + 1.3)); }
+float lot(float n, float dice) { return windHash(floatBitsToInt(vec2(n * 0.731 + 3.7, dice * 91.7 + 1.3))); }
 
 /** Scattering of droplets and threads, most of it forward; 1 on average over all directions. */
 float forward(float mu, float g) { return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5); }

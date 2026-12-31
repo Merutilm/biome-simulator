@@ -756,7 +756,11 @@ namespace merutilm::biome {
                 if (away < 60.0) grass->getTrodden().press(Tread::ofAnimal(step.at, step.yaw, printSize(step), step.force, sceneTime));
 
                 if (away < 15.0) renderer->getNearWater().touch(step.at, 0.13f * std::sqrt(step.scale), 0.12f + 0.25f * step.force);
+            }
 
+            // muzzles that drink
+            for (const Herds::Ripple &ripple: wildlife.getHerds().getRipples()) {
+                if (glm::distance(ripple.at, eye) < 15.0) renderer->getNearWater().touch(ripple.at, 0.06f, ripple.strength);
             }
         }
         renderer->setAnimals(visibleWildlife(), camera.position, camera.forward(), sceneTime);

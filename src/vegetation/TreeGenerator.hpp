@@ -50,7 +50,7 @@ namespace merutilm::biome {
         SPACE_COLONIZATION, CONIFER, PALM, MUSHROOM, CACTUS, ROCK, LOG, DRIPSTONE, HEWN_STONE, BAMBOO, PRISMS, MINE_WORK,
 
         // ground
-        MOUND, RILL, MUD_PLATES,
+        MOUND, MUD_PLATES,
 
         // trees
         TWIG, TRUNK_PART,
