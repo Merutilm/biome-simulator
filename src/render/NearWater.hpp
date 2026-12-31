@@ -124,7 +124,7 @@ namespace merutilm::biome {
         bool besideSea(uint32_t seed, glm::dvec2 camera);
 
         /** Writes the stones that stand in the water around the camera, the nearest ones; returns how many. */
-        uint32_t writeStones(uint32_t frameIndex, const ScenePush &scene, glm::dvec2 camera, uint32_t seed);
+        uint32_t writeStones(uint32_t frameIndex, const ScenePush &scene, glm::dvec2 camera, double eye, uint32_t seed);
 
         /** Writes what moves the water in this frame and forgets what is over; returns how many. dt: s since the last frame */
         uint32_t writeTouches(uint32_t frameIndex, const ScenePush &scene, float dt);

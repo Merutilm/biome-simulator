@@ -7,10 +7,17 @@
 #define WISPS_GLSL
 
 struct Wisp {
-    ivec4 chunk; // w: 0 breath, 1 + 63 * how wet with dew web
-    vec4 place;  // m from the corner of its chunk, w: radius (m)
-    vec4 across; // web: unit vector in its plane; w: how much there is of it
-    vec4 up;     // web: unit vector in its plane; w: its dice, 0 .. 1
+    // w: 0 breath, 1 + 63 * how wet with dew web
+    ivec4 chunk;
+
+    // m from the corner of its chunk, w: radius (m)
+    vec4 place;
+
+    // web: unit vector in its plane; w: how much there is of it
+    vec4 across;
+
+    // web: unit vector in its plane; w: its dice, 0 .. 1
+    vec4 up;
 };
 layout (std430, set = 0, binding = WISP_BINDING) readonly buffer Wisps { Wisp wisps[]; };
 

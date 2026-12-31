@@ -1,8 +1,8 @@
-#ifndef TRAILS_GLSL
-#define TRAILS_GLSL
 //
 // Created by Claude Opus 5.6 on 2026-12-31.
 //
+#ifndef TRAILS_GLSL
+#define TRAILS_GLSL
 // The paths that animals tread into the grass, and the warrens some of them lead to. Mirrors src/terrain/Trails.hpp line by
 // line. Include density.glsl before, and climate.glsl for trailShare.
 

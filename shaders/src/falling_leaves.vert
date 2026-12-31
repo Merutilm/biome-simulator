@@ -48,7 +48,8 @@ float share(BiomeSample s, uint biome) {
     return s.primary == biome ? 1.0 - s.blend : s.secondary == biome ? s.blend : 0.0;
 }
 
-const uint RAFTS = 64u; // GPCFallingLeaves::FLOATING / LEAVES_PER_RAFT
+// GPCFallingLeaves::FLOATING / LEAVES_PER_RAFT
+const uint RAFTS = 64u;
 const uint LEAVES_PER_RAFT = 8u;
 const int RAFTS_PER_SIDE = 8;
 const float RAFT_CELL = 3.0;

@@ -155,9 +155,13 @@ void ripples(ivec2 slot) {
     const float GAIN = 2.0;
     slope *= GAIN;
 
+    // nothing of them is seen farther away
+    float seen = 1.0 - smoothstep(13.0, RIPPLE_REACH, distance(place, scene.cameraFrac.xz));
+    int felt = seen > 0.0 ? stones : 0;
+
     // stones: three heights for the slope
     float white = smoothstep(0.028, 0.05, abs(state.r)) * 0.8;
-    [[dont_unroll]] for (int i = 0; i < stones; ++i) {
+    [[dont_unroll]] for (int i = 0; i < felt; ++i) {
         vec4 at = sources[first + MAX_TOUCHES + 2 * i], form = sources[first + MAX_TOUCHES + 2 * i + 1];
         vec2 q = place - at.xy;
         const float E = 0.07;
@@ -168,7 +172,6 @@ void ripples(ivec2 slot) {
         float beside = stoneWaves(q + vec2(E, 0.0), at.z, form.xy, false, form.z, t, unused), before = stoneWaves(q + vec2(0.0, E), at.z, form.xy, false, form.z, t, unused);
         slope += mix(0.4, 1.0, form.w) * vec2(beside - height, before - height) / E;
     }
-    float seen = 1.0 - smoothstep(13.0, RIPPLE_REACH, distance(place, scene.cameraFrac.xz));
     imageStore(waterTraces, ivec3(slot, 1 - from), state);
     imageStore(waterTraces, ivec3(slot, RIPPLE_SLOPES), vec4(clamp(slope, -0.8, 0.8) * seen, clamp(white, 0.0, 1.0) * seen, clamp(curved, -6.0, 6.0) * seen));
 }

@@ -44,7 +44,7 @@ namespace merutilm::biome {
     }
 
     /** Rigid parts stand in the TLAS, too, up to this distance (m). */
-    static constexpr float PART_SHADOW_DISTANCE = 25.0f;
+    static constexpr float PART_SHADOW_DISTANCE = 22.5f;
 
     /** Pure: what grows on a tree. treeSeed: of this one tree, damp: 0 .. 1, temperature: of its place (deg C). */
     std::vector<TreePart> partsOf(const TreeSpecies &species, const TrunkForm &form, uint32_t treeSeed, float damp, float temperature);

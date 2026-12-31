@@ -166,7 +166,8 @@ void precipitationParticle(uint id, vec2 corner) {
     gl_Position = place;
 }
 
-const int DRIPS_PER_SIDE = 32; // GPCParticles::DRIPS
+// GPCParticles::DRIPS
+const int DRIPS_PER_SIDE = 32;
 const float DRIP_CELL = 0.5;
 
 /** m that a drop has fallen after a time (s): the air soon holds it. */

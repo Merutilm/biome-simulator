@@ -67,7 +67,7 @@ void main() {
     SeenTuft seen = SeenTuft(index, 0.0, 0.0, vec2(0.0, 1.0), 0u, vec2(0.0));
     uint variant = tuftVariant(t);
     vec2 local = tuftLocal(t).xz;
-    if (variant != GRASS_SEA) {
+    if (variant != GRASS_SEA && variant != GRASS_SPECIAL) {
         vec2 worldXZ = local + vec2(slotChunks[slot].xz) * CHUNK_SIZE0;
         float gale = galeShare(pc.moment.y);
         seen.gust = vec2(windForce(worldXZ, pc.moment.x, gale), windForce(worldXZ, pc.moment.x - FLOW_STEP, gale));

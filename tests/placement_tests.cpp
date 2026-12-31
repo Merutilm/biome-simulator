@@ -1523,7 +1523,7 @@ int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
                                   testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
 
-                                  testGroundPieces, testMounds, testRoots, testGroundSpots, testDrawnGround,
+                                  testGroundPieces, testMounds, testRoots, testTrunkFeet, testGroundSpots, testDrawnGround,
 
                                   testTrodden, testRime,
 
@@ -1531,7 +1531,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   testWaterStones, testWaterLevel, testWaterWeed, testRippleWaves,
 
-                                  testInsects, testFidgets, testDrinking, testTrails, testBurrows, testNests, testWebs,
+                                  testInsects, testFidgets, testDrinking, testTrails, testTrailLookup, testBurrows, testNests, testWebs,
 
                                   testWind, testTreeSway, testSnowLoad, testSnowMesh, testSnowFalls,
     };

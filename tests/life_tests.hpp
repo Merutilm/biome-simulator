@@ -161,6 +161,38 @@ namespace {
         check(sunk * 200 <= seen, "nobody walks on the bed of a river");
     }
 
+    /** trailOf in surface_cache.glsl reads the paths between texels of 1 m: it neither loses one nor sees one where the sign of the distance jumps. */
+    void testTrailLookup() {
+        constexpr uint32_t SEED = 1337;
+
+        // TRAIL_NEAREST
+        constexpr float NEAREST = 1.2f;
+        std::mt19937 random(6);
+        const auto coordinate = [&random] { return static_cast<float>(random() % 4000000) * 0.01f - 20000.0f; };
+        uint32_t real = 0, lost = 0, invented = 0;
+        for (uint32_t i = 0; i < 200000; ++i) {
+            const glm::vec2 xz = {coordinate(), coordinate()}, corner = glm::floor(xz), part = xz - corner;
+            float distance = 0, wear = 0, least = 1e9f;
+            for (uint32_t k = 0; k < 4; ++k) {
+                const glm::vec2 side = {static_cast<float>(k & 1u), static_cast<float>(k >> 1)};
+                const calc::TrailPoint at = calc::trail_at(corner + side, SEED);
+                const glm::vec2 near = glm::mix(1.0f - part, part, side);
+                distance += near.x * near.y * at.distance;
+                wear += near.x * near.y * at.wear;
+                least = std::min(least, std::abs(at.distance));
+            }
+            const bool seen = wear > 0.1f && (least > NEAREST ? least : std::abs(distance)) < 0.3f;
+            const calc::TrailPoint at = calc::trail_at(xz, SEED);
+            const bool there = at.wear > 0.1f && std::abs(at.distance) < 0.15f;
+            real += there ? 1 : 0;
+            lost += there && !seen ? 1 : 0;
+            invented += seen && std::abs(at.distance) > 1.0f ? 1 : 0;
+        }
+        std::printf("       %u points on paths, %u of them lost, %u seen where none is\n", real, lost, invented);
+        check(real > 200 && lost * 50 <= real, "the texture keeps the paths");
+        check(invented * 10 <= real, "and shows hardly any where none is");
+    }
+
     /** The paths of the animals are few, thin, in no preferred direction, and the same from everywhere. */
     void testTrails() {
         constexpr uint32_t SEED = 1337;

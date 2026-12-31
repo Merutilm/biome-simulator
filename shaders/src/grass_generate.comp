@@ -167,6 +167,7 @@ void main() {
 
     uint grassCount = count;
     count += pieceCount;
+
     // paths of the animals nearby
     float share = sea || reedsOnly ? 0.0 : trailShare(bs, normalize(nv).y);
     float shorn = share > 0.0 ? share * warrenAt(world.xz, seed) : 0.0;

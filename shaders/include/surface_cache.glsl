@@ -150,12 +150,21 @@ vec2 flowAt(vec2 xz) {
     return textureLod(surfaceClimate, vec3(uv, float(2 * SURFACE_LEVELS + level)), 0.0).xy;
 }
 
+// m, no point of a path is farther from the nearest texel
+const float TRAIL_NEAREST = 1.2;
+
 /**
  * The paths of the animals. x: m to the middle of one, y: 0 .. 1 how bare it is there, z: 0 .. 0.5 short lawn of a warren, up to 1
  * the earth at its holes. Only within SURFACE_REACH.
  */
 vec3 trailOf(vec2 xz) {
-    vec3 at = textureLod(surfaceClimate, vec3(surfaceUV(xz, 0), float(TRAIL_LAYER)), 0.0).xyz;
+    vec3 there = vec3(surfaceUV(xz, 0), float(TRAIL_LAYER));
+    vec3 at = textureLod(surfaceClimate, there, 0.0).xyz;
+
+    // the sign also jumps where no path is, at the edge of its reach and halfway to the next one: beside a path a texel is always near it
+    vec4 texels = abs(textureGather(surfaceClimate, there, 0));
+    float least = min(min(texels.x, texels.y), min(texels.z, texels.w));
+    if (least > TRAIL_NEAREST) at.x = least;
     return vec3(abs(at.x), at.yz);
 }
 

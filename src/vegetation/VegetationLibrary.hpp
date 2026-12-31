@@ -209,6 +209,9 @@ namespace merutilm::biome {
             LeafShape shape;
             glm::vec3 centre;
             float length;
+
+            // m above the root
+            float height;
         };
 
         struct Cell {

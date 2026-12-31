@@ -77,8 +77,8 @@ namespace merutilm::biome {
     }
 
     bool NearWater::besideSea(const uint32_t seed, const glm::dvec2 camera) {
-        // m
-        constexpr double JUMPED = 32.0;
+        // m, up to MOVED the answers of the last round still hold
+        constexpr double JUMPED = 32.0, MOVED = 2.0;
 
         // the noise of the ground moves the shore away from the line of the base height
         constexpr float REACHED = 9.0f, FARTHEST = 58.0f;
@@ -92,10 +92,10 @@ namespace merutilm::biome {
             for (uint32_t i = 0; i < PROBES; ++i) ask(i);
             probedAt = camera;
             probedSeed = seed;
-        } else {
+        } else if (probe != 0 || glm::distance(camera, probedAt) > MOVED) {
+            if (probe == 0) probedAt = camera;
             ask(probe);
             probe = (probe + 1) % PROBES;
-            if (probe == 0) probedAt = camera;
         }
         return std::ranges::find(beach, true) != beach.end();
     }
@@ -119,7 +119,7 @@ namespace merutilm::biome {
         return count;
     }
 
-    uint32_t NearWater::writeStones(const uint32_t frameIndex, const ScenePush &scene, const glm::dvec2 camera, const uint32_t seed) {
+    uint32_t NearWater::writeStones(const uint32_t frameIndex, const ScenePush &scene, const glm::dvec2 camera, const double eye, const uint32_t seed) {
         // m, and how far below the surface a stone still moves it
         constexpr double FARTHEST = 16.5;
         constexpr float FELT = -0.22f;
@@ -127,7 +127,7 @@ namespace merutilm::biome {
         std::vector<const WaterStone *> near;
         for (const StoneCell &cell: stoneCells.getGroups()) {
             for (const WaterStone &stone: cell.stones) {
-                if (stone.above > FELT && glm::distance(stone.at, camera) < FARTHEST) near.push_back(&stone);
+                if (stone.above > FELT && std::abs(stone.level - eye) < FARTHEST && glm::distance(stone.at, camera) < FARTHEST) near.push_back(&stone);
             }
         }
         std::ranges::sort(near, {}, [camera](const WaterStone *stone) { return glm::distance(stone->at, camera) - 2.0 * stone->radius; });
@@ -145,18 +145,25 @@ namespace merutilm::biome {
     void NearWater::cmdUpdate(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene, const float sea, CPCNearWater &pass) {
         // s until the rings have run out
         constexpr float CALMS = 9.0f;
+
+        // m: SAND_REACH and what lies above the sea of it
+        constexpr double SAND_SEEN = 66.0;
         const float time = scene.cameraFrac.w, dt = std::clamp(time - lastTime, 0.0f, 0.1f);
         lastTime = time;
         const glm::dvec2 camera = glm::dvec2(scene.cameraChunk.x, scene.cameraChunk.z) * static_cast<double>(Constants::CHUNK_SIZE0) +
                                   glm::dvec2(scene.cameraFrac.x, scene.cameraFrac.z);
+        const double eye = scene.cameraChunk.y * static_cast<double>(Constants::CHUNK_SIZE0) + scene.cameraFrac.y;
         const uint32_t seed = seedOf(scene);
         if (seed != probedSeed) stoneCells.clear();
-        const uint32_t stones = writeStones(frameIndex, scene, camera, seed);
+        const uint32_t stones = writeStones(frameIndex, scene, camera, eye, seed);
         const uint32_t moved = writeTouches(frameIndex, scene, std::min(dt, 0.04f));
         calmFor = moved > 0 ? 0.0f : calmFor + dt;
         const bool wasRippling = rippling, wasSandy = sandy;
         rippling = calmFor < CALMS || stones > 0;
-        sandy = besideSea(seed, camera);
+
+        // the beach is asked for in any case, so that it is known when the eye comes down
+        const bool beside = besideSea(seed, camera);
+        sandy = beside && std::abs(eye - Constants::SEA_LEVEL) < SAND_SEEN;
         const bool ripples = rippling || wasRippling || !initialized, sand = sandy || wasSandy || !initialized;
         if (!ripples && !sand) return;
         SurfaceCache::cmdTransition(cbh, image, LAYERS, true, initialized);

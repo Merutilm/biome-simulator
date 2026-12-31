@@ -107,6 +107,14 @@ vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow) {
     return lit + SUN_COLOR * sparkle + headlampLight(rel, rel, n, n, v, albedo, 0.4, vec3(0.02), 0.0);
 }
 
+/** Bubbles of two sizes, 6 and 15 per m. at: in the chunk of the camera, so fine a pattern needs it. */
+float foamBubbles(vec2 at, float t) {
+    const ivec3 LARGE = ivec3(384), SMALL = ivec3(960);
+    ivec3 chunk = ivec3(scene.cameraChunk.x, 0, scene.cameraChunk.z);
+    return chunkNoise(vec3(at.x, t * 0.5 * 64.0 / float(LARGE.y), at.y), chunk, LARGE, 221u) +
+           0.6 * chunkNoise(vec3(at.x, t * 0.7 * 64.0 / float(SMALL.y), at.y), chunk, SMALL, 222u);
+}
+
 void main() {
     bool inland = inSwamp >= 0.0;
     bool swamp = inland && inSwamp >= 0.5;
@@ -119,6 +127,10 @@ void main() {
     // the grid climbs a cliff beside a waterfall to the dry ground above it: no water stands so steep
     vec3 resting = vec3(inRelPos.x, inRelPos.y - inLift, inRelPos.z), up = cross(dFdx(resting), dFdy(resting));
     if (river && abs(up.y) < 0.75 * length(up)) discard;
+
+    // the rear slopes of the waves: whatever is drawn after them hides them. Not near the eye, a crest may roll over it
+    vec3 face = cross(dFdx(inRelPos), dFdy(inRelPos));
+    if (!inland && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u && length(inRelPos) > 40.0 && dot(face, inRelPos) * sign(face.y) > 0.0) discard;
     vec3 p = inWorldPos;
     float t = scene.cameraFrac.w;
 
@@ -345,8 +357,11 @@ void main() {
 
         // near the eye the foam of streams and around stones and legs is made of bubbles with the water between them
         if (away < 14.0 && (splashed > 0.02 || inland && foam > 0.02)) {
-            float bubbles = flowing ? flowValue(bent, 6.0, t * 0.5, phase, 221u) + 0.6 * flowValue(bent, 15.0, t * 0.7, phase, 222u)
-                                    : gradientNoise(vec3(bent * 6.0, t * 0.5), 221u) + 0.6 * gradientNoise(vec3(bent * 15.0, t * 0.7), 222u);
+            float bubbles = 0.0;
+            [[dont_unroll]] for (int i = 0; i < (flowing ? 2 : 1); ++i) {
+                vec2 drift = flowing ? phase.drift[i] : vec2(0.0);
+                bubbles += (flowing ? phase.share[i] : 1.0) * foamBubbles(inRelPos.xz + scene.cameraFrac.xz + 0.9 * broad - drift, t);
+            }
             foam *= mix(1.0, smoothstep(-0.45, 0.25, bubbles + 0.5 * foam - 0.35), 1.0 - smoothstep(6.0, 14.0, away));
             foam = max(foam, 0.7 * smoothstep(0.0, 0.55, splashed - 0.62 + 0.9 * bubbles));
         }

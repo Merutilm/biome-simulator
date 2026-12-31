@@ -1,5 +1,6 @@
 //
 // Created by Claude Opus 5.5 on 2026-12-23.
+// Modified by Claude Opus 5.6 on 2026-12-31.
 //
 
 #pragma once
@@ -64,7 +65,8 @@ namespace merutilm::biome {
         vkh::BufferContext visibleBuffer = {};  // device: uint[MAX_FRAMES_IN_FLIGHT][MAX_VISIBLE][WORDS_PER_VISIBLE]
         vkh::BufferContext commandBuffer = {};  // host: per frame 8 uints (VkDrawIndirectCommand + counter)
 
-        vkh::BufferContext troddenBuffer = {};  // device: Press[TroddenMap::SIDE][TroddenMap::SIDE]
+        // device: Press[TroddenMap::SIDE][TroddenMap::SIDE]
+        vkh::BufferContext troddenBuffer = {};
 
         std::vector<SlotState> slots;
         std::unordered_map<uint64_t, uint32_t> slotByChunk = {};

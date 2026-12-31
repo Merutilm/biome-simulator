@@ -95,7 +95,9 @@ void main() {
     float distance = length(inRelPos);
     vec3 v = -inRelPos / max(distance, 1e-3), p = inRelPos + cameraWorld(scene);
     vec3 n = normalize(inNormal);
-    uint kind = uint(inBody.w);
+
+    // a little more: it is interpolated
+    uint kind = uint(inBody.w + 0.005);
     bool fish = kind == 1u, insect = kind >= BUTTERFLY, wing = insect && inBody.y > 0.5, clear = wing && (kind == BEE || kind == DRAGONFLY);
     float reach = inBody.y - 1.0, spread = 0.0;
     if (clear) {

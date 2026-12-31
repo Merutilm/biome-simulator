@@ -46,11 +46,14 @@ struct Trodden {
 };
 
 #ifdef TRODDEN_BINDING
-layout (std430, set = 0, binding = TRODDEN_BINDING) readonly buffer TroddenGrass { uvec2 presses[]; }; // Press
+// Press
+layout (std430, set = 0, binding = TRODDEN_BINDING) readonly buffer TroddenGrass { uvec2 presses[]; };
 
 // TroddenMap
 const int TRODDEN_SIDE = 512;
-const float TRODDEN_TEXELS = 4.0; // per m
+
+// per m
+const float TRODDEN_TEXELS = 4.0;
 const float TRODDEN_FORGOTTEN = 1800.0;
 
 vec2 wayOf(float turn) { return vec2(sin(turn * 6.2831853), cos(turn * 6.2831853)); }

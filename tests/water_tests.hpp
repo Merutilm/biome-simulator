@@ -61,10 +61,8 @@ namespace {
             if (level == calc::NO_WATER) continue;
             ++wet;
             above &= level > ground;
-            if (level < ground + 0.2f || column.swamp >= 0.5f) continue;
-            const BiomeSample sample = climate::sample(xz, ground, 1.0f, seed);
-            if (calc::freezes(level, sample.temperature)) continue;
-            wrong += calc::water_underfoot({xz.x, ground, xz.y}, 0.0f, 0.0f, seed) < 0.5f;
+            const bool open = level >= ground + 0.2f && column.swamp < 0.5f && !calc::freezes(level, climate::sample(xz, ground, 1.0f, seed).temperature);
+            wrong += open && calc::water_underfoot({xz.x, ground, xz.y}, 0.0f, 0.0f, seed) < 0.5f;
         }
         check(wet > 100 && above, "water_level lies above the ground where there is water");
         std::printf("       water at %u places, dry for the feet at %u\n", wet, wrong);

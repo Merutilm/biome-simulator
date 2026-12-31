@@ -230,6 +230,7 @@ namespace merutilm::biome {
         const float b = (s - style.stalk) / (1.0f - style.stalk), side = across / (1.0f - style.stalk);
         const float ragged = 0.05f * noise(s * 9.0f, t * 9.0f, own + 7u);
         const float edge = bladeEdge(shape, cell, b, side) + (shape == LeafShape::LANCE ? 0.0f : ragged);
+
         // soft rim for the mips: a share of the way from the midrib, which is longer in broad leaves
         const bool broad = shape == LeafShape::MAPLE || shape == LeafShape::NEEDLES || shape == LeafShape::GINKGO;
         const float blade = 1.0f - smooth(broad ? 0.96f : 0.90f, 1.0f, edge);

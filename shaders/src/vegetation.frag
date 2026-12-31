@@ -99,6 +99,19 @@ float waterAround(vec2 xz) {
     return inland ? max(water.level, SEA_LEVEL) : SEA_LEVEL;
 }
 
+#ifndef GRASS_PASS
+/** The ground laid against a plant has the dew and the rime of the ground around it (shadeTerrainEx). share: how much of its colour follows. */
+vec3 rimedSoil(vec3 color, vec3 pw, float share) {
+    float fall = rimeFall(normalize(scene.sunDir.xyz)) * (1.0 - stormWetness(scene));
+    if (fall <= 0.0) return color;
+    SurfaceSample s = surfaceAt(pw.xz);
+    BiomeSample bs = biomeSample(pw.y, 1.0, s.temperature, s.humidity, s.zone, s.water);
+    if (sandy(bs.primary)) return color;
+    float cover = mix(TREE_COVER[bs.primary], TREE_COVER[bs.secondary], bs.blend);
+    return mix(color, rimed(color, bs, cover, fall, rimeClouds(stormLevel(scene))), share);
+}
+#endif
+
 void main() {
     outFlow = inFlow;
     vec3 n = normalize(inNormal);
@@ -109,6 +122,10 @@ void main() {
     bool ice = !grass && (inKind & 64u) != 0u;
     bool crystal = !grass && (inKind & 128u) != 0u;
     bool dry = !grass && (inKind & 256u) != 0u;
+    bool mound = !grass && (inKind & 1u << 30) != 0u;
+
+    // a leaf by itself: inUv lies in the atlas
+    bool single = !grass && (inKind & LEAF_SINGLE) != 0u;
     float underground = inCave ? 1.0 : 0.0;
     uint card = inKind & 3u;
     int material = int((inKind >> 9) & 63u); // MAT_* of the bark or the rock
@@ -171,12 +188,16 @@ void main() {
         bool basalt = dry && inAlbedo.g < 0.36;
         if (basalt) albedo = inAlbedo.g * inAlbedo.g * vec3(1.0, 0.98, 1.0);
 
+#ifndef GRASS_PASS
+        if (mound && material != MAT_SNOW) albedo = rimedSoil(albedo, pw, material == MAT_LITTER ? 0.45 : 1.0);
+#endif
+
         // boulders: triplanar rock layer tinted by the vertex colour
         vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(0.0), vec4(0.0), vec4(0.0));
         vec3 texturePos = chunkPos;
 
         // a mound has its shape already
-        float nearby = (inKind & 1u << 30) != 0u ? 1.0 - smoothstep(2.5, 4.0, distance) : 1.0 - smoothstep(6.0, 10.0, distance);
+        float nearby = mound ? 1.0 - smoothstep(2.5, 4.0, distance) : 1.0 - smoothstep(6.0, 10.0, distance);
         if (nearby > 0.0) {
             Relief relief = reliefOf(material, chunkPos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz, 0.7 * nearby, false);
             float height;
@@ -188,7 +209,7 @@ void main() {
         n = srf.normal;
         roughness = srf.roughness;
         cavity = srf.ao;
-        if (!inCave || dry) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, basalt || (inKind & 1u << 30) != 0u ? 0.18 : 0.45, 1.0, distance, cavity);
+        if (!inCave || dry) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, basalt || mound ? 0.18 : 0.45, 1.0, distance, cavity);
         if (basalt) {
             n = vesicles(chunkPos, scene.cameraChunk.xyz, n, 1.0, distance, albedo, cavity);
             roughness = 0.70;
@@ -203,7 +224,7 @@ void main() {
             else albedo *= flowstone(pw);
         }
         // none on ice
-        float moss = inCave || inAlbedo.b > 0.8 || (inKind & 1u << 30) != 0u ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
+        float moss = inCave || inAlbedo.b > 0.8 || mound ? 0.0 : smoothstep(0.55, 0.9, n.y) * smoothstep(-0.1, 0.4, gradientNoise(pw * 0.6, 208u));
 
         // nor in dry lands
         if (moss > 0.0) moss *= smoothstep(0.15, 0.40, surfaceAt(pw.xz).humidity);
@@ -287,7 +308,7 @@ void main() {
         albedo = mix(albedo, vec3(0.085, 0.125, 0.035) * (1.0 + 0.8 * torn), 0.75 * grown);
         float reach = max(0.34 + 0.36 * torn, 0.06);
         float splashed = 0.85 * (1.0 - smoothstep(0.35 * reach, 1.25 * reach + 0.03, inUv.x));
-        albedo = mix(albedo, soil.rgb * soil.rgb * (0.85 + 0.4 * torn), splashed);
+        albedo = mix(albedo, rimedSoil(soil.rgb * soil.rgb, pw, 1.0) * (0.85 + 0.4 * torn), splashed);
         roughness = max(roughness, mix(roughness, 0.92, max(splashed, grown)));
     }
 #endif
@@ -307,7 +328,7 @@ void main() {
         }
 
         // loose ground soaks it up
-        if ((inKind & 1u << 30) != 0u) roughness = max(roughness, 0.8);
+        if (mound) roughness = max(roughness, 0.8);
 
         if (grass && inKind >> 16 != 0u) {
             // rime whitens the ends and the edges first, dew is a grey breath
@@ -344,7 +365,7 @@ void main() {
     }
 
     // the last layer: snow. Not on what the ground lays against the foot of a plant, that has its own
-    if (!grass && !inCave && (inKind & 1u << 30) == 0u) {
+    if (!grass && !inCave && !mound) {
         float load = float(inKind >> 23 & 63u) / 63.0;
 
         // where the ground stays green, no more than a powder while it falls
@@ -356,8 +377,8 @@ void main() {
                 if (dot(face, inRelPos) > 0.0) face = -face;
 
                 // most along the twig in the middle of the card, the tips of the needles stick out of it
-                float needles = card < 3u ? leafTex.g / max(materialMean(MAT_LEAF_BROAD + int(card)).g, 0.02) - 1.0 : 0.0;
-                float torn = 0.30 - 0.75 * abs(2.0 * inUv.x - 1.0) + 0.45 * needles + 0.7 * gradientNoise(pw * 0.9, 204u);
+                float needles = card < 3u ? leafTex.g / max(materialMean(leafCardLayer(inKind)).g, 0.02) - 1.0 : 0.0;
+                float torn = 0.30 - 0.75 * (single || card == 3u ? 0.4 : abs(2.0 * inUv.x - 1.0)) + 0.45 * needles + 0.7 * gradientNoise(pw * 0.9, 204u);
                 snow = snowOnLeaves(load, face, torn, distance);
 
                 // the needles beneath shape it: hollows between them, near the eye
@@ -417,6 +438,12 @@ void main() {
     // the bumps of the bark still catch light where the trunk turns away from the sun: it fades out toward its own shadow
     if (!leaf && flower == FLOWER_NONE) visibility *= smoothstep(0.0, 0.25, dot(geomN, sunDir));
 
+    // the rays first: whatever is known before them has to be kept over them
+    vec3 v = -inRelPos / max(distance, 1e-3);
+    float canopy = leaf && !grass ? mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)) : (grass ? mix(0.18, 1.0, smoothstep(0.0, 9.0, inHeight)) : inCave ? 1.0 : 0.8);
+    float exposed = leaf || grass ? canopy : rtAmbientOcclusion(inRestPos, geomN, distance);
+    vec3 lamp = headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04), underground * exposed);
+
     // what stands in the water: seagrass, weed (grass.vert), stones
     bool weed = grass && flower == FLOWER_NONE && ((inKind >> 12) & 15u) == 15u;
     float waterLevel = weed || (rock && !inCave && distance < 160.0) ? waterAround(p.xz) : grass ? SEA_LEVEL : -1e9;
@@ -426,21 +453,18 @@ void main() {
     vec3 sun = KEY_COLOR * visibility * absorbed;
     // translucency: thin leaves / blades pass warm-green light through
     vec3 direct = sun * (max(ndl, 0.0) + back * (grass ? 0.3 : 0.45) * (flower != FLOWER_NONE ? vec3(1.2) : mix(vec3(0.9, 1.1, 0.6), vec3(1.1, 0.8, 0.9), blossom)) * (grass ? 1.0 : leafTex.a));
-    vec3 v = -inRelPos / max(distance, 1e-3);
     vec3 spec = sun * ggxSpecular(n, v, sunDir, roughness, vec3(leaf ? 0.05 : 0.04)) * (grass ? 0.35 : 1.0);
 
     // ambient: probe GI (or sky), canopy self-occlusion inside crowns, contact AO on wood / rock
-    float canopy = leaf && !grass ? mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)) : (grass ? mix(0.18, 1.0, smoothstep(0.0, 9.0, inHeight)) : inCave ? 1.0 : 0.8);
     vec3 sky = ambientIrradiance(inRelPos, n, geomN, underground) * canopy * cavity;
     // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
     if (leaf && !grass) sky *= 1.0 + 0.35 * leafTex.a;
-    float exposed = leaf || grass ? canopy : rtAmbientOcclusion(inRestPos, geomN, distance);
     if (!leaf && !grass) sky *= exposed;
     sky *= absorbed;
     vec3 ambient = sky;
 #ifndef GRASS_PASS
     // canopy above does not hold for mounds, they are ground. Where things go into it hardly any light comes from below
-    if ((inKind & 1u << 30) != 0u) ambient *= 1.25;
+    if (mound) ambient *= 1.25;
     if (inMaterial == MATERIAL_BARK && inUv.x < 0.3) ambient *= mix(0.8, 1.0, smoothstep(0.0, 0.3, inUv.x));
 #endif
     if (submerged) {
@@ -458,7 +482,7 @@ void main() {
         color += reflectedAmbient(inRelPos, reflect(-v, n), underground) * (inCave ? 1.0 : exposed) *
                  envBrdfApprox(vec3(0.04), roughness, max(dot(n, v), 1e-3)) * cavity * (1.0 - smoothstep(0.35, 0.6, roughness));
     }
-    color += headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04), underground * exposed);
+    color += lamp;
     if (grass && inKind >> 16 != 0u && distance < 30.0) {
         // drops hang at the blades, crystals of ice stand on them; the points stay on the blade in the wind
         float dew = float((inKind >> 16) & 255u) / 255.0, frost = float(inKind >> 24) / 255.0;
@@ -467,7 +491,7 @@ void main() {
         float against = smoothstep(0.2, 0.95, dot(-v, sunDir));
         Sparkle sparkle = drops ? Sparkle(0.3 * dew, 0.05 * (0.3 + 1.5 * against), 5.0) : Sparkle(0.5 * frost, 0.003, 4.0);
         float reach = 1.0 - smoothstep(drops ? 8.0 : 18.0, drops ? 12.0 : 30.0, distance);
-        if (visibility > 0.0) color += sun * reach * glints(at, scene.cameraChunk.xyz, n, halfway, distance * PIXEL, sparkle);
+        if (visibility > 0.0 && reach > 0.0) color += sun * reach * glints(at, scene.cameraChunk.xyz, n, halfway, distance * PIXEL, sparkle);
     }
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) color = vec3(0.5) * ambient;
     if (submerged) color = submergedView(color, inRelPos, p, absorbed, scene);

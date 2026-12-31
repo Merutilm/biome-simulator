@@ -92,20 +92,43 @@ namespace {
             }
             const VegetationMesh roots = generateRoots(all[s], 1337, s, 1, 1);
             vertices += static_cast<uint32_t>(roots.vertices.size());
-            if (roots.triangles() == 0) continue;
-            ++with;
-            float low = 0, inner = 1e9f;
-            for (const VegetationVertex &v: roots.vertices) {
-                low = std::min(low, v.position.y);
-                inner = std::min(inner, std::hypot(v.position.x, v.position.z));
+            if (roots.triangles() > 0) {
+                ++with;
+                float low = 0, inner = 1e9f;
+                for (const VegetationVertex &v: roots.vertices) {
+                    low = std::min(low, v.position.y);
+                    inner = std::min(inner, std::hypot(v.position.x, v.position.z));
+                }
+                reaching &= sound(roots) && !roots.castsShadow && roots.radius > 0.6f && roots.radius < 7.0f && inner < 0.8f;
+                ending &= low < -0.08f && roots.height < 0.8f;
             }
-            reaching &= sound(roots) && !roots.castsShadow && roots.radius > 0.6f && roots.radius < 7.0f && inner < 0.8f;
-            ending &= low < -0.08f && roots.height < 0.8f;
         }
         std::printf("       %u species with roots, %u vertices\n", with, vertices);
         check(with > 10 && reaching, "thick trunks have roots");
         check(ending, "roots end in the ground");
         check(none, "nothing else has roots");
+    }
+
+    /** The soil that splashes against a trunk is one colour per triangle: SOIL_CARRIED in vegetation_common.glsl lies above the longest one from its foot. */
+    void testTrunkFeet() {
+        constexpr float SEEN = 1.4f, CARRIED = 5.0f;
+        const auto &all = defaultSpecies();
+        float highest = 0;
+        for (uint32_t s = 0; s < all.size(); ++s) {
+            if (all[s].kind != InstanceKind::PLANT || all[s].cave) continue;
+            for (uint32_t lod = 0; lod < 3; ++lod) {
+                const VegetationMesh mesh = generateTree(all[s], 1337, s, 1, lod);
+                for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+                    const VegetationVertex &a = mesh.vertices[mesh.indices[i]], &b = mesh.vertices[mesh.indices[i + 1]], &c = mesh.vertices[mesh.indices[i + 2]];
+                    const auto [low, high] = std::minmax({a.position.y, b.position.y, c.position.y});
+                    if (a.packed >> 30 == 0 && low < SEEN) highest = std::max(highest, high);
+                }
+            }
+        }
+        std::printf("       triangles from the lowest %.1f m of a trunk end at %.1f m\n", SEEN, highest);
+
+        // plants are drawn up to 1.4 times as large
+        check(highest * 1.4f < CARRIED, "the soil reaches all corners of the triangles where it is seen");
     }
 
     /** The patches follow the surface that is drawn, and things lie only where they belong. */

@@ -69,9 +69,9 @@ void main() {
     imageStore(outClimate, ivec3(slot, SURFACE_LEVELS + level), vec4(float(zone.first + (water.kind == WATER_CRATER ? CRATER_TEXEL : 0u)), float(zone.second), zone.blend, zone.level));
     if (level > 0) return;
 
-    // the paths of the animals and their warrens; whether they show, the ground decides (trailShare)
+    // the paths of the animals and their warrens; whether they show, the ground decides (trailShare). None on the bed of the waters
     vec3 trail = vec3(TRAIL_EDGE, 0.0, 0.0);
-    if (water.kind != WATER_LAVA && swampWeight(height, swampShare(zone)) < 0.5) {
+    if (water.kind != WATER_LAVA && swampWeight(height, swampShare(zone)) < 0.5 && (water.weight <= 0.5 || height > water.level)) {
         TrailPoint path = trailAt(xz, seed);
         trail = vec3(path.distance, path.wear, warrenAt(xz, seed));
     }

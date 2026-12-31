@@ -2586,9 +2586,8 @@ namespace merutilm::biome {
         mb.mesh.form.foot = footRadius(mb.mesh, 0.25f);
         if (species.kind == InstanceKind::GROUND) {
             mb.mesh.flexibility = 0.0f;
-            mb.mesh.castsShadow = false;
+            mb.mesh.castsShadow = species.archetype == TreeArchetype::BURROW;
         }
-
 
         // corals: no wind down there
         if (species.seaFloor) mb.mesh.flexibility = 0.0f;

@@ -103,6 +103,9 @@ const float SNOW_THICKEST = 0.16;
 // outKind of the cushions: neither a card nor blossom
 const uint SNOW_CUSHION = 3u | 1u << 5;
 /** Colour of the soil at the foot and the share of moss there, as a number that stays exact when it is interpolated between equal values. */
+// m above the ground up to which the vertices of a trunk know the soil
+const float SOIL_CARRIED = 5.0;
+
 float packSoil(vec3 color, float moss) {
     uvec4 q = uvec4(clamp(vec4(sqrt(color), moss), 0.0, 1.0) * vec4(31.0, 31.0, 15.0, 7.0) + 0.5);
     return float(q.r | q.g << 5 | q.b << 10 | q.a << 14);

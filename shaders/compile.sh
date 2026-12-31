@@ -15,6 +15,9 @@ for f in src/*; do
     fi
 done
 
+# far plants need little of what the near ones do (FAR_PLANTS)
+glslangValidator --target-env vulkan1.2 -Iinclude -DFAR_PLANTS -o "$out/far_plants.vert.spv" src/vegetation.vert > /dev/null || fail=1
+
 # the grass shares the shading of the plants (GRASS_PASS)
 glslangValidator --target-env vulkan1.2 -Iinclude -DGRASS_PASS -o "$out/grass.frag.spv" src/vegetation.frag > /dev/null || fail=1
 exit $fail

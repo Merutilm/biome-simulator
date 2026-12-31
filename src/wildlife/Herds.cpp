@@ -315,9 +315,11 @@ namespace merutilm::biome {
             if (steep < 0.02 || steep > 0.5 * habits.steep) continue;
             const glm::dvec2 up = rise / steep;
             if (i == 0) along = {up.y, -up.x};
-            if (aboveAt(guess + 3.0 * up) <= 0.0f || aboveAt(guess - 3.0 * up) >= 0.0f) continue;
-            const glm::dvec2 edge = edgeBetween(guess + 3.0 * up, guess - 3.0 * up);
-            if (std::abs(columnAt(edge).water.level - level) < 0.1f) herd.banks.push_back({.edge = edge, .yaw = toward(-up), .level = columnAt(edge).water.level});
+            if (aboveAt(guess + 3.0 * up) > 0.0f && aboveAt(guess - 3.0 * up) < 0.0f) {
+                const glm::dvec2 edge = edgeBetween(guess + 3.0 * up, guess - 3.0 * up);
+                const float reached = columnAt(edge).water.level;
+                if (std::abs(reached - level) < 0.1f) herd.banks.push_back({.edge = edge, .yaw = toward(-up), .level = reached});
+            }
         }
     }
 
@@ -423,6 +425,7 @@ namespace merutilm::biome {
         bool drinking = false;
         if (herd.alarm > 0.0f) {
             member.errand = Errand::NONE;
+
             // away from the danger, each its own way, but together
             const double distance = glm::distance(member.at, herd.danger);
             const glm::dvec2 away = (member.at - herd.danger + 1e-6) / std::max(distance, 1e-3);

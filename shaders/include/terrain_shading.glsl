@@ -304,7 +304,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (!deep && textured && relDistance < TRAIL_REACH) {
         vec3 trail = trailOf(p.xz);
         trail.yz *= trailShare(bs, geomN.y) * (1.0 - siltW) * (1.0 - snowCover) * (1.0 - smoothstep(0.75 * TRAIL_REACH, TRAIL_REACH, relDistance));
-        if (max(trail.y, trail.z) > 0.0) litter *= (1.0 - smoothstep(0.02, 0.10, trail.y) * smoothstep(1.4, 0.7, trail.x)) * (1.0 - smoothstep(0.1, 0.4, trail.z));
+        if (max(trail.y, trail.z) > 0.0) litter *= (1.0 - smoothstep(0.004, 0.02, trail.y) * smoothstep(1.4, 0.7, trail.x)) * (1.0 - smoothstep(0.1, 0.4, trail.z));
 
         // nothing to do beside the middle of a path and away from the holes
         float worn = trail.y * (1.0 - 5.0 * trail.x * trail.x), core = smoothstep(0.02, 0.12, max(worn, trail.z - 0.5));

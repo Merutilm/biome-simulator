@@ -746,6 +746,10 @@ namespace merutilm::biome {
             wildlife.update(dt, sceneTime, streamer->getSeed(),
                             {.camera = camera.position, .speed = cameraSpeed, .sun = sunDirection().y, .storm = weather.getLevel()});
             const glm::dvec2 eye = {camera.position.x, camera.position.z};
+            const auto inWater = [seed = streamer->getSeed()](const glm::dvec2 at) {
+                const calc::TerrainColumn column = calc::terrain_column(glm::vec2(at), seed);
+                return calc::water_level(column, calc::surface_height(column, seed), seed) != calc::NO_WATER;
+            };
             for (const Herds::Footfall &step: wildlife.getHerds().getFootfalls()) {
                 const double away = glm::distance(step.at, eye);
 
@@ -755,12 +759,12 @@ namespace merutilm::biome {
                 // the grass lies as far as it is seen to, and a little beyond for whoever comes nearer
                 if (away < 60.0) grass->getTrodden().press(Tread::ofAnimal(step.at, step.yaw, printSize(step), step.force, sceneTime));
 
-                if (away < 15.0) renderer->getNearWater().touch(step.at, 0.13f * std::sqrt(step.scale), 0.12f + 0.25f * step.force);
+                if (!mapOpen && away < 15.0 && inWater(step.at)) renderer->getNearWater().touch(step.at, 0.13f * std::sqrt(step.scale), 0.12f + 0.25f * step.force);
             }
 
             // muzzles that drink
             for (const Herds::Ripple &ripple: wildlife.getHerds().getRipples()) {
-                if (glm::distance(ripple.at, eye) < 15.0) renderer->getNearWater().touch(ripple.at, 0.06f, ripple.strength);
+                if (!mapOpen && glm::distance(ripple.at, eye) < 15.0) renderer->getNearWater().touch(ripple.at, 0.06f, ripple.strength);
             }
         }
         renderer->setAnimals(visibleWildlife(), camera.position, camera.forward(), sceneTime);

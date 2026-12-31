@@ -75,6 +75,13 @@ vec3 plantSway(VegetationVertex v, VegetationInstance inst, vec2 worldXZ, float 
 
 #include "tree_details.glsl"
 
+// far_plants.vert is this file with FAR_PLANTS (compile.sh), for the coarse plants of GPCVegetationOpaque: nothing lies or hangs there
+#ifdef FAR_PLANTS
+const bool FAR = true;
+#else
+const bool FAR = false;
+#endif
+
 void main() {
     VegetationVertex v = vertices[gl_VertexIndex];
     VegetationInstance inst = instances[gl_InstanceIndex];
@@ -88,11 +95,11 @@ void main() {
 
     // mounds and roots follow the ground, a surface of second degree, and sink into it far away: foot.z = m to the camera + 64 cm
     // burrows have no soil, they stand like a rock
-    bool lying = (kind == KIND_GROUND || kind == KIND_ROOT) && inst.foot.w >= 0.0;
+    bool lying = !FAR && (kind == KIND_GROUND || kind == KIND_ROOT) && inst.foot.w >= 0.0;
     vec3 base = inst.positionYaw.xyz - scene.cameraFrac.xyz;
     vec2 from = rest.xz - base.xz;
     vec2 groundSlope = inst.foot.xy;
-    float foot = inst.foot.w < 0.0 || lying || length(base) > 45.0 ? 100.0 : rest.y - base.y - inst.foot.z - dot(inst.foot.xy, from) + 3.0 * smoothstep(33.0, 45.0, length(base));
+    float foot = FAR || inst.foot.w < 0.0 || lying || length(base) > 45.0 ? 100.0 : rest.y - base.y - inst.foot.z - dot(inst.foot.xy, from) + 3.0 * smoothstep(33.0, 45.0, length(base));
     if (lying) {
         // thin things: the soil only on their lowest parts
         if (kind == KIND_ROOT) foot = 7.0 * (rest.y - base.y) + 0.10;
@@ -114,7 +121,7 @@ void main() {
     }
 
     // cushions of snow sink into their host by their thickness, and a little farther
-    bool cushion = (inst.snow & 1u << 24) != 0u;
+    bool cushion = !FAR && (inst.snow & 1u << 24) != 0u;
     bool fallen = false;
     if (cushion) {
         uint bough = v.packed >> 16 & 31u;
@@ -135,15 +142,17 @@ void main() {
     }
 
     // parts and twigs take all from their tree
-    bool attached = kind == KIND_PART || kind == KIND_TWIG;
-    VegetationInstance tree = inst;
+    bool attached = !FAR && (kind == KIND_PART || kind == KIND_TWIG);
     uint cardFirst = uint(inst.positionYaw.x);
     Attached there;
 
     // a card is either flat or open: outside of the picture then
     bool hidden = false;
+    float host = inst.params.w, turned = inst.positionYaw.w;
     if (attached) {
-        tree = instances[uint(inst.params.w)];
+        VegetationInstance tree = instances[uint(inst.params.w)];
+        host = tree.params.w;
+        turned = tree.positionYaw.w;
         if (kind == KIND_TWIG) {
             float nearness = cardNearness(tree, cardFirst);
             hidden = nearness >= 1.0;
@@ -155,7 +164,7 @@ void main() {
         outRestPos = there.shadow;
         rel = there.now;
         outFlow = windFlow(scene.viewProj, there.before, there.now);
-    } else if (kind == KIND_PLANT && (v.packed >> 30) == 1u && fract(inst.params.w) > 0.0) {
+    } else if (!FAR && kind == KIND_PLANT && (v.packed >> 30) == 1u && fract(inst.params.w) > 0.0) {
         uint bits = (v.packed >> 26) & 15u;
         hidden = bits < 12u && cardNearness(inst, uint(gl_VertexIndex) - (bits & 3u)) < 1.0;
     }
@@ -186,7 +195,7 @@ void main() {
     outKind |= (uint(inst.params.y / 4.0) & 63u) << 9;
 
     uint shape = (uint(inst.params.y / 4.0) >> 6) & 7u;
-    if (kind == KIND_PLANT || attached) outKind |= shape << LEAF_SHAPE_SHIFT | (uint(tree.params.w) & 15u) << MOSS_SHIFT;
+    if (kind == KIND_PLANT || attached) outKind |= shape << LEAF_SHAPE_SHIFT | (uint(host) & 15u) << MOSS_SHIFT;
 
     // of a twig: place on its card from the base to the tip
     float along = v.position.y;
@@ -209,7 +218,10 @@ void main() {
         outKind = (outKind & ~(3u | LEAF_BLOSSOM)) | (shoot ? 3u : LEAF_SINGLE);
     } else if (kind == KIND_PART && outMaterial == 1u) {
         uint corner = (v.packed >> 26) & 3u;
-        outUv = atlasUv(shape, leafCell(uint(gl_VertexIndex) - corner + uint(gl_InstanceIndex) * 7u), outUv);
+
+        // its place on the tree, which does not depend on the order of the instances
+        uint own = floatBitsToUint(inst.positionYaw.y) ^ floatBitsToUint(inst.positionYaw.w);
+        outUv = atlasUv(shape, leafCell(uint(gl_VertexIndex) - corner + own * 7u), outUv);
         outKind |= LEAF_SINGLE;
     } else if (kind == KIND_PART && inst.foot.x > 0.0) {
         albedo *= sqrt(inst.foot.xyz);
@@ -217,7 +229,7 @@ void main() {
 
     // no two trees have quite the same green
     if (outMaterial == 1u && (kind == KIND_PLANT || kind == KIND_TWIG) && albedo.r < 0.95 * albedo.g) {
-        albedo.r *= 1.0 + 0.09 * (fract(tree.positionYaw.w * 7.13) - 0.5);
+        albedo.r *= 1.0 + 0.09 * (fract(turned * 7.13) - 0.5);
     }
 
     if (cushion) {
@@ -240,7 +252,9 @@ void main() {
     } else if (outMaterial == 0u) {
         // what is no leaf has no texture coordinates: m above the ground instead, and its colour (packSoil)
         outUv.x = foot;
-        if (foot < 90.0) {
+
+        // one colour for a whole triangle: the longest reach from the lowest 1.4 m, where it is seen, to here (ground_tests.hpp)
+        if (foot < SOIL_CARRIED) {
             uint soil = uint(inst.foot.w);
             outUv.y = packSoil(soilColor(soil, 0u, base + cameraWorld(scene), length(base)), float(soil >> 18) / 63.0);
         }

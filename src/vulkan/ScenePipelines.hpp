@@ -271,8 +271,9 @@ namespace merutilm::biome {
         static constexpr uint32_t SET_VEGETATION = 0;
 
         explicit GPCVegetation(vkh::Engine &engine, vkh::WindowContext &wc,
-                               const ScenePass pass = ScenePass::SHADING, const std::string &depthFragName = "leaf_depth.frag") :
-            GPCPrepassed(engine, wc, "vegetation.vert", "vegetation.frag", depthFragName, pass) {}
+                               const ScenePass pass = ScenePass::SHADING, const std::string &depthFragName = "leaf_depth.frag",
+                               const std::string &vertName = "vegetation.vert") :
+            GPCPrepassed(engine, wc, vertName, "vegetation.frag", depthFragName, pass) {}
 
         void bindBuffers(const vkh::BufferContext &vertices, const vkh::BufferContext &indices,
                          const vkh::BufferContext &instances, const std::vector<VkAccelerationStructureKHR> &tlas);
@@ -291,7 +292,7 @@ namespace merutilm::biome {
     class GPCVegetationOpaque final : public GPCVegetation {
     public:
         explicit GPCVegetationOpaque(vkh::Engine &engine, vkh::WindowContext &wc) :
-            GPCVegetation(engine, wc, ScenePass::SINGLE) {}
+            GPCVegetation(engine, wc, ScenePass::SINGLE, "leaf_depth.frag", "far_plants.vert") {}
     };
 
     /** Depth pass of the trees and shrubs: cuts the leaf cards out. */

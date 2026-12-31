@@ -11,8 +11,12 @@
 #include "density.glsl"
 
 layout (location = 0) in vec3 inRelPos;
-layout (location = 2) in vec3 inAlbedo; // the place on the host (m)
-layout (location = 5) in vec2 inUv;     // x: thickness (m)
+
+// the place on the host (m)
+layout (location = 2) in vec3 inAlbedo;
+
+// x: thickness (m)
+layout (location = 5) in vec2 inUv;
 
 void main() {
     float away = length(inRelPos);
