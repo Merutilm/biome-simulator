@@ -206,7 +206,11 @@ void drip(uint id, vec2 corner) {
     if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ||
         uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)) < VEGETATION_INSTANCE_BIT) return;
     float top = from.y + rayQueryGetIntersectionTEXT(query, true) - 0.03;
-    rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, vec3(from.x, top, from.z) + scene.cameraFrac.xyz, 0.0, vec3(0.0, -1.0, 0.0), 14.0);
+
+    // in a storm it is swept along, not as far as the rain: the wind is weaker under the crowns. m per m that it falls
+    vec3 lean = vec3(12.0, 0.0, 8.0) * smoothstep(0.65, 1.0, stormLevel(scene)) * 0.03 * (0.7 + 0.7 * g.z);
+    vec3 down = lean - vec3(0.0, 1.0, 0.0);
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, vec3(from.x, top, from.z) + scene.cameraFrac.xyz, 0.0, down, 14.0);
     while (rayQueryProceedEXT(query)) {
     }
     float deep = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 14.0 : rayQueryGetIntersectionTEXT(query, true);
@@ -216,7 +220,7 @@ void drip(uint id, vec2 corner) {
         // it bursts
         float gone = age - (deep < 2.4 ? sqrt(deep / 4.9) : 0.7 + (deep - 2.4) / 6.9);
         if (gone > 0.11 || deep >= 14.0) return;
-        vec3 rel = vec3(from.x, top - deep + 0.012, from.z);
+        vec3 rel = vec3(from.x, top + 0.012, from.z) + deep * down;
         vec4 clip = scene.viewProj * vec4(rel, 1.0);
         if (clip.w <= 0.1) return;
         float size = mix(0.006, 0.025, gone / 0.11) * abs(scene.viewProj[1][1]) / clip.w, seen = min(size / MIN_NDC, 1.0);
@@ -226,8 +230,8 @@ void drip(uint id, vec2 corner) {
         return;
     }
     float speed = min(9.8 * age, 6.9), coverage;
-    vec3 rel = vec3(from.x, top - way, from.z);
-    vec4 at = streakCorner(rel, rel + vec3(0.0, max(speed * 0.012, 0.008), 0.0), 0.002, MIN_NDC, corner, coverage);
+    vec3 rel = vec3(from.x, top, from.z) + way * down;
+    vec4 at = streakCorner(rel, rel - max(speed * 0.012, 0.008) * down, 0.002, MIN_NDC, corner, coverage);
     if (at.w <= 0.0) return;
     outCorner = vec2(corner.x, 0.0);
     outColor = light * 0.25 * fade * (0.7 + 0.6 * g.y) * max(coverage, 0.55);
