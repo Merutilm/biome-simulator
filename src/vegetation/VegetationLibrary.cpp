@@ -887,9 +887,11 @@ namespace merutilm::biome {
                 stretch = height / scale;
                 depth = 1.7f * height;
 
-                // its rim is the ground it lies on, in its colour: MaterialLayer + 1 of that behind the own one
+                // its rim is the ground it lies on, in its colour: MaterialLayer + 1 of that behind the own one. Only leaves and snow lie on
+                // something else: where two biomes meet the soil may name the other one
                 tint = 1.0f;
-                covering += 64u * (groundLayer(static_cast<Biome>(thing.soil >> ((thing.soil >> 12 & 63u) > 31u ? 6 : 0) & 63u)) + 1u);
+                const bool covers = thing.material == MaterialLayer::LITTER || thing.material == MaterialLayer::SNOW;
+                covering += 64u * ((covers ? groundLayer(static_cast<Biome>(thing.soil >> ((thing.soil >> 12 & 63u) > 31u ? 6 : 0) & 63u)) : thing.material) + 1u);
                 if (thing.material == MaterialLayer::SNOW) snow = static_cast<uint32_t>(63.0f * std::clamp(thing.snow, 0.0f, 1.0f) + 0.5f) << 1;
             } else if (thing.part == GroundPart::ROOTS) {
                 variant = thing.hostVariant;

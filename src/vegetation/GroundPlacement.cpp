@@ -148,7 +148,7 @@ namespace merutilm::biome {
                 const auto heapAt = [&](const glm::dvec2 at) { return heapOn(there, snow, lot, leavesLie(at)); };
                 const Heap heap = heapAt(xz);
                 const GroundThing mound = {.position = p.position, .part = GroundPart::MOUND, .yaw = lots.next() * 6.2831853f, .mound = heap.kind,
-                                           .material = heap.material, .soil = p.soil, .variant = static_cast<uint8_t>(lots.next() * 3.999f), .snow = snow, .seen = MOUND_SEEN};
+                                           .material = heap.material, .soil = groundSoil(there), .variant = static_cast<uint8_t>(lots.next() * 3.999f), .snow = snow, .seen = MOUND_SEEN};
 
                 // snow and sand gather against everything
                 const bool drift = heap.kind == MoundKind::DRIFT, hidden = !drift && deepGrass(there.blend > 0.5f ? there.secondary : there.primary);
