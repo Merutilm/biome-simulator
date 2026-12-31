@@ -271,8 +271,8 @@ void main() {
     if (!grass && !inCave && (inKind & 1u << 30) == 0u) {
         float load = float(inKind >> 23 & 63u) / 63.0;
 
-        // where the ground stays green, a dusting while it falls
-        if (load < 0.3 && (inKind & 1u << 29) != 0u) load = max(load, 0.3 * rainAt(pw.xz).x);
+        // where the ground stays green, no more than a powder while it falls
+        if (load < 0.18 && (inKind & 1u << 29) != 0u) load = max(load, 0.18 * rainAt(pw.xz).x);
         if (load > 0.0) {
             float snow, relief = 1.0;
             if (leaf) {
@@ -289,7 +289,10 @@ void main() {
             } else {
                 snow = snowOnSolid(load, chunkPos, scene.cameraChunk.xyz, geomN, rock, distance);
             }
-            snow *= min(load / 0.5, 1.0);
+
+            // so much brighter than needles that a tenth of it is seen: thin snow has to be thinner still
+            float thick = min(load / 0.5, 1.0);
+            snow *= thick * thick;
             albedo = mix(albedo, SNOW_ALBEDO * relief, snow);
             roughness = mix(roughness, 0.9, snow);
             cavity = mix(cavity, 1.0, snow);
