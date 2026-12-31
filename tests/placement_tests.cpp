@@ -456,8 +456,8 @@ namespace {
             });
         };
 
-        // the last one: four rivers meet in a deep valley
-        const std::array<std::pair<uint32_t, glm::ivec2>, 5> places = {{{1337u, {0, 0}}, {3806370u, {0, 0}}, {1u, {0, 0}}, {7u, {0, 0}}, {1337u, {6, -12}}}};
+        // the last ones: four rivers meet in a deep valley, and the deep sea drowns the edge of the land
+        const std::array<std::pair<uint32_t, glm::ivec2>, 6> places = {{{1337u, {0, 0}}, {3806370u, {0, 0}}, {1u, {0, 0}}, {7u, {0, 0}}, {1337u, {6, -12}}, {1337u, {3, 5}}}};
         for (const auto &[seed, place]: places) {
             const glm::vec2 corner = glm::vec2(place) * calc::WATER_TILE;
             const calc::WaterTile &tile = calc::water_tile(place, seed);
@@ -517,6 +517,27 @@ namespace {
         check(pits == 0, "no pit under a river or a lake");
         const auto cenote = findCenote(1337, {0.0f, 0.0f});
         check(cenote && openBelow({cenote->lookAt.x, cenote->lookAt.z}, 1337), "pits elsewhere are still open");
+    }
+
+    /** Where the deep sea has drowned the edge of the land no river runs on in the air: it ends at the shore. */
+    void testRiverMouths() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float STEP = 50.0f;
+        constexpr glm::vec2 CORNER = {70000.0f, 130000.0f};
+        uint32_t drowned = 0, wet = 0, hanging = 0;
+        for (uint32_t i = 0; i < 180 * 180; ++i) {
+            const glm::vec2 at = CORNER + STEP * glm::vec2(i % 180, i / 180);
+            const calc::Continent continent = calc::continent(at, SEED);
+            if (calc::drowned_share(continent) <= 0.0f || calc::dry_land(at, continent, SEED).height < 2.0f) continue;
+            const calc::TerrainColumn column = calc::terrain_column(at, SEED);
+            drowned += column.height < -3.0f;
+            if ((column.water.kind != calc::InlandWater::RIVER && column.water.kind != calc::InlandWater::LAKE) || column.water.weight <= 0.0f) continue;
+            ++wet;
+            hanging += column.height < -3.0f && column.water.level > 0.5f;
+        }
+        std::printf("       %u places where land lies under the sea, %u with a river near them, at %u the river hangs over the sea\n", drowned, wet, hanging);
+        check(drowned > 1000 && wet > 100, "the deep sea drowns land with rivers");
+        check(hanging == 0, "no river runs on over the sea");
     }
 
     /** The rivers fall over their steps and have water above and below them. */
@@ -1521,7 +1542,7 @@ namespace {
 
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
+                                  testRockWalls, testValleys, testRivers, testRiverMouths, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
 
                                   testGroundPieces, testMounds, testRoots, testTrunkFeet, testGroundSpots, testDrawnGround,
 

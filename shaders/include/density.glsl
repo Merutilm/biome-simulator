@@ -1639,15 +1639,19 @@ float baseHeightWater(vec2 xz, uint seed, out float mountain, out InlandWater wa
     ground = land.ground;
 
     float shelf = shelfShare(at);
-    float height = carveWater(xz, land.height, seed, water, cliff);
+    float deep = shelf * at.deep;
+    float seaFloor = deep > 0.0 ? oceanFloor(xz, smoothstep(0.6, 1.0, deep), seed) : 0.0;
+
+    // the water lies on the real ground, so no river runs on over the sea; the sea takes the same share of the cut below
+    float real = mix(land.height, seaFloor, deep);
+    float height = land.height + (carveWater(xz, real, seed, water, cliff) - real) / max(1.0 - deep, 0.5);
     fillCrater(land, height, water, cliff);
     if (ground.fade > 0.0) {
         height = zoneRelief(xz, height, mix(steepenShore(land.level + plateauSwell(xz, at.plateau, seed)) + at.plateau, -220.0, shelf), water.reach, ground, seed);
     }
     if (shelf > 0.0) {
         mountain *= 1.0 - shelf;
-        float deep = shelf * at.deep;
-        if (deep > 0.0) height = mix(height, oceanFloor(xz, smoothstep(0.6, 1.0, deep), seed), deep);
+        height = mix(height, seaFloor, deep);
     }
     if (cliff.rise > 0.0 || (land.wall.wall > 0.0 && shelf <= 0.0)) {
         // a waterfall or a rock wall: the height has the step already

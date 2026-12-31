@@ -125,13 +125,16 @@ namespace merutilm::biome::calc {
             return at.x >= -margin && at.y >= -margin && at.x < TILE_NODES + margin && at.y < TILE_NODES + margin;
         }
 
-        /** The ground the water runs on: without rivers, with the rock walls. wall, crater: of Node. */
+        /** The ground the water runs on: without rivers, with the rock walls and the sea. wall, crater: of Node. */
         float groundAt(const glm::vec2 xz, const uint32_t seed, float *wall = nullptr, bool *crater = nullptr) {
             const Continent at = continent(xz, seed);
             const DryLand land = dry_land(xz, at, seed);
             if (crater != nullptr) *crater = land.crater.share < CRATER_REACH;
             if (wall != nullptr && land.wall.wall > 60.0f && shelf_share(at) <= 0.0f) *wall = land.wall.line.distance;
-            return land.height;
+
+            // the sea drowns the land at the edge of a continent: there the rivers end
+            const float deep = drowned_share(at);
+            return deep > 0.0f ? glm::mix(land.height, drowned_floor(xz, deep, seed), deep) : land.height;
         }
 
         /** The lowest ground on the shore of a lake. */

@@ -1472,6 +1472,12 @@ namespace merutilm::biome::calc {
     /** 0 .. 1: shallow sea around the continents, then the slope down to the deep sea floor. */
     inline float shelf_share(const Continent &at) { return glm::smoothstep(-0.1f, 0.2f, -at.ocean); }
 
+    /** 0 .. 1, how much of the ground is the deep sea floor, which drowns the land there. */
+    inline float drowned_share(const Continent &at) { return shelf_share(at) * at.deep; }
+
+    /** m, the sea floor that drowns the land. deep: drowned_share. */
+    inline float drowned_floor(const glm::vec2 xz, const float deep, const uint32_t seed) { return ocean_floor(xz, glm::smoothstep(0.6f, 1.0f, deep), seed); }
+
     /** A crater with a lake or lava. */
     struct Crater {
         // Volcano::share, > CRATER_REACH: none near
@@ -1625,16 +1631,21 @@ namespace merutilm::biome::calc {
         cliff = {};
 
         const float shelf = shelf_share(at);
+        const float deep = drowned_share(at);
+        const float floor = deep > 0.0f ? drowned_floor(xz, deep, seed) : 0.0f;
         float height = land.height;
-        if (wet) height = carve_water(xz, height, seed, water, cliff);
+        if (wet) {
+            // the water lies on the real ground, so no river runs on over the sea; the sea takes the same share of the cut below
+            const float real = glm::mix(height, floor, deep);
+            height += (carve_water(xz, real, seed, water, cliff) - real) / std::max(1.0f - deep, 0.5f);
+        }
         fill_crater(land, height, water, cliff);
         if (ground.fade > 0.0f) {
             height = zone_relief(xz, height, glm::mix(steepen_shore(land.level + plateau_swell(xz, at.plateau, seed)) + at.plateau, -220.0f, shelf), water.reach, ground, seed);
         }
         if (shelf > 0.0f) {
             *mountain *= 1.0f - shelf;
-            const float deep = shelf * at.deep;
-            if (deep > 0.0f) height = glm::mix(height, ocean_floor(xz, glm::smoothstep(0.6f, 1.0f, deep), seed), deep);
+            height = glm::mix(height, floor, deep);
         }
         if (cliff.rise > 0.0f || (land.wall.wall > 0.0f && shelf <= 0.0f)) {
             // a waterfall or a rock wall: the height has the step already
