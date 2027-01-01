@@ -124,9 +124,10 @@ void snowPuff(int id, FallingPlace place, vec2 corner) {
     vec3 right = normalize(vec3(scene.viewProj[0][0], scene.viewProj[1][0], scene.viewProj[2][0]));
     vec3 up = normalize(vec3(scene.viewProj[0][1], scene.viewProj[1][1], scene.viewProj[2][1]));
 
-    // between the crowns less of the blue sky, as on the snow below
-    outLight = sceneFog(airLight(rel, vec3(1.0, 1.05, 0.82)) * vec3(0.96, 0.98, 1.0), rel, scene);
-    rel += (right * corner.x + up * corner.y) * radius;
+    // the edge of a shadow goes through the puffs. Between the crowns less of the blue sky, as on the snow below
+    vec3 toCorner = (right * corner.x + up * corner.y) * radius;
+    outLight = sceneFog(airLight(rel + 0.6 * toCorner, vec3(1.0, 1.0, 0.88)) * vec3(0.96, 0.98, 1.0), rel, scene);
+    rel += toCorner;
     outRelPos = rel;
     outKind = clump ? 3.0 : 1.0;
     outCorner = corner;
