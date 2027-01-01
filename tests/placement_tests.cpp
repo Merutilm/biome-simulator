@@ -1296,6 +1296,32 @@ namespace {
               !missing.overlap({{-1, 1, 2}, 1, ChunkKey::NO_HOLE}), "but not their neighbours");
     }
 
+    /** far_trees.vert takes the biome from the slope of the ground: as many trees as near the camera, also high on a flat mountain. */
+    void testFarDensity() {
+        constexpr uint32_t SEED = 1337;
+        constexpr int32_t AROUND = 5;
+        constexpr float SPAN = 8.0f, STEEPEST = 0.75f;
+        for (const glm::vec2 centre: {glm::vec2(-10439, -84190), glm::vec2(0, 6000), glm::vec2(96000, -111000)}) {
+            float placed = 0, expected = 0;
+            for (int32_t i = 0; i < (2 * AROUND + 1) * (2 * AROUND + 1); ++i) {
+                const glm::ivec2 cell = glm::ivec2(glm::floor(centre / static_cast<float>(PLANT_CELL))) +
+                                        glm::ivec2(i % (2 * AROUND + 1), i / (2 * AROUND + 1)) - AROUND;
+                placed += static_cast<float>(placePlants(SEED, cell, false).size());
+                const glm::vec2 at = (glm::vec2(cell) + 0.5f) * static_cast<float>(PLANT_CELL);
+                const auto rise = [&at](const glm::vec2 way) {
+                    return (calc::terrain_column(at + way, SEED).height - calc::terrain_column(at - way, SEED).height) / (2.0f * SPAN);
+                };
+                const float steep = glm::length(glm::vec2(rise({SPAN, 0}), rise({0, SPAN})));
+                const calc::TerrainColumn column = calc::terrain_column(at, SEED);
+                const BiomeSample s = climate::sample(climate::climate_column(at, SEED), column.height, 1.0f / std::sqrt(1.0f + steep * steep), column.water);
+                const float density = glm::mix(BIOME_VEGETATION[static_cast<size_t>(s.primary)].trees, BIOME_VEGETATION[static_cast<size_t>(s.secondary)].trees, s.blend);
+                expected += steep > STEEPEST ? 0.0f : density * static_cast<float>(PLANT_CELL * PLANT_CELL);
+            }
+            std::printf("     %.0f trees near the camera, %.0f in the distance\n", placed, expected);
+            check(std::abs(placed - expected) < 0.15f * placed, "as many trees in the distance as near the camera");
+        }
+    }
+
     /** Every stone of the ruins stands in the ground, lies on it, or rests on the standing ones; no tree among them. */
     void testRuins() {
         uint32_t sites = 0;
@@ -1583,7 +1609,7 @@ namespace {
 
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testMissingChunks, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testRiverMouths, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
+                                  testRockWalls, testValleys, testRivers, testRiverMouths, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testFarDensity, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
 
                                   testGroundPieces, testMounds, testRoots, testTrunkFeet, testGroundSpots, testSoilOfDrawnHeight, testPlantsAtCliffs, testDrawnGround,
 

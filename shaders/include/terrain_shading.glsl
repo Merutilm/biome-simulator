@@ -166,21 +166,27 @@ vec3 strataAlbedo(vec3 p, CaveShares cave) {
 const float KEY_LIGHT_RADIUS = 0.014;
 
 /**
- * Direction to a random point of the sun's (moon's) disc, another one in every pixel,
- * evenly spread over the frames (R2 sequence): TAA averages the hard shadows
- * to a penumbra as wide as the distance to what casts it demands.
+ * Direction to a random point of the sun's (moon's) disc, another one in every block of 2x2 pixels, evenly spread over the four of
+ * them and the frames (R2 sequence): TAA averages the hard shadows to a penumbra as wide as the distance to what casts it demands.
  */
 vec3 keyLightSample(vec3 lightDir) {
-    float frame = floor(scene.cameraFrac.w * 60.0);
-    float radius = KEY_LIGHT_RADIUS * sqrt(fract(interleavedGradientNoise(gl_FragCoord.xy + 31.0, 0.0) + mod(frame, 1024.0) * 0.7548777));
-    float angle = 6.2831853 * fract(interleavedGradientNoise(gl_FragCoord.yx + 71.0, 0.0) + mod(frame, 1024.0) * 0.5698403);
+    uvec2 pixel = uvec2(gl_FragCoord.xy);
+    vec2 block = vec2(pixel >> 1u);
+    float k = mod(floor(scene.cameraFrac.w * 60.0), 1024.0) * 4.0 + float((pixel.x & 1u) + 2u * (pixel.y & 1u));
+    float radius = KEY_LIGHT_RADIUS * sqrt(fract(interleavedGradientNoise(block + 31.5, 0.0) + k * 0.7548777));
+    float angle = 6.2831853 * fract(interleavedGradientNoise(block.yx + 71.5, 0.0) + k * 0.5698403);
     vec3 side = normalize(cross(lightDir, abs(lightDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     return normalize(lightDir + radius * (cos(angle) * side + sin(angle) * cross(lightDir, side)));
 }
 
+// For the alpha of the picture, set by sunVisibility: 1, and in a shadow 1.5 .. 2, the more the wider its soft edge is there. taa.frag
+// smooths that edge
+float shadowAlpha = 1.0;
+
 // 1 lit, 0 shadowed (see keyLightSample for the soft edges). TLAS space = relative to the camera's LOD-0 chunk origin (relPos + cameraFrac): small numbers.
 // over: m, up to there the terrain casts no shadow on what lies over its folds
 float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir, float over) {
+    const float PIXEL = 0.001;
     float dist = length(relPos);
     // float precision of km-scale positions plus the shading normal / facet mismatch on coarse LODs
     vec3 origin = relPos + scene.cameraFrac.xyz + n * (0.03 + dist * 2e-4) + sunDir * (0.02 + dist * 1e-4);
@@ -191,7 +197,12 @@ float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir, float over) {
         bool plant = over > 0.0 && uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)) >= VEGETATION_INSTANCE_BIT;
         if (over > 0.0 && (plant || rayQueryGetIntersectionTEXT(query, false) > over)) rayQueryConfirmIntersectionEXT(query);
     }
-    return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return 1.0;
+
+    // pixels across the penumbra of what is in front of the light
+    float wide = 2.0 * KEY_LIGHT_RADIUS * rayQueryGetIntersectionTEXT(query, true) / (PIXEL * dist + 1e-4);
+    shadowAlpha = 1.5 + 0.5 * smoothstep(1.5, 4.0, wide);
+    return 0.0;
 }
 
 float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) { return sunVisibility(relPos, n, sunDir, 0.0); }

@@ -145,6 +145,9 @@ namespace merutilm::biome {
         // FrameData::lightning, ::lightningForm
         glm::vec4 lightning = {};
         glm::vec4 lightningForm = {};
+
+        // of the frame before, x: lightning.w, y: the light of the flash on the land (ScenePush::sunDir)
+        glm::vec2 lightningBefore = {};
         CPCSurfaceFill *surfaceFill = nullptr;
         CPCFlood *floodPass = nullptr;
         CPCCloudShadow *cloudShadow = nullptr;

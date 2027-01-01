@@ -8,7 +8,7 @@
 // Far tree impostors (they take the place of the real trees between 520 and 700 m, out to 5.4 km): camera-facing quads placed on
 // world-anchored grids. The species is drawn by lot like that of the real trees (FarTrees.hpp). Band k covers [BAND_INNER * 2^k, BAND_INNER * 2^(k+1)) with cells of
 // CELL0 * 2^k (constant on screen); one impostor per cell where the biome's tree density says so, standing for
-// density * cell^2 trees (a single tree in band 0, a clump beyond). Neighbouring bands cross-fade by shrinking.
+// density * cell^2 trees (a single tree in band 0, a clump beyond). Neighbouring bands change places tree by tree.
 // Per vertex: cheap rejections first (band ring, frustum at two heights), then height / water / biome.
 
 #include "scene_common.glsl"
@@ -89,6 +89,9 @@ FarTree farTreeAt(uint biome, float temperature, float humidity, float lot, vec2
     return farTrees[farLots[i >> 2] >> (8 * (i & 3)) & 0xFFu];
 }
 
+/** 0 .. 1, size of a tree that grows when a share of all trees is there. lot: 0 .. 1, when its turn comes */
+float grown(float share, float lot) { return clamp((share * 1.1 - lot) * 10.0, 0.0, 1.0); }
+
 bool outsideX(vec4 a, vec4 b) {
     return (a.x > a.w * 1.1 && b.x > b.w * 1.1) || (a.x < -a.w * 1.1 && b.x < -b.w * 1.1) || (a.w < 0.0 && b.w < 0.0);
 }
@@ -110,6 +113,9 @@ void main() {
     vec2 d2 = xz - cam.xz;
     float dist = length(d2);
     const float maxDistance = BAND_INNER * 8.0;
+
+    // from there on the ground takes the colour of a forest (farAlbedo), and the last trees go one by one
+    const float ALONE_FROM = 4300.0;
     if (dist < (band == 0 ? IMPOSTORS_FROM : inner * 0.95) || dist > outer * 1.05 || dist > maxDistance) { cull(); return; }
     // horizontal frustum test at two heights (the terrain height is not known yet)
     vec4 lo = scene.viewProj * vec4(d2.x, -300.0 - cam.y, d2.y, 1.0);  // trees grow between ~0 and ~9 km
@@ -120,7 +126,11 @@ void main() {
     InlandWater water = column.water;
     float ground = column.height;
     if (ground < 0.8 || column.lava > 0.0 || (water.kind != WATER_NONE && water.weight > 0.3 && ground < water.level - floodAt(xz).x + 0.6)) { cull(); return; }
-    BiomeSample bs = biomeSample(ground, 0.9, column.temperature, column.humidity, column.zone, column.water);
+
+    // like the trees near the camera: none on steep ground, and the biome of a slope only where there is one
+    float steep = length(groundSlope(xz, surfaceLevel(xz)));
+    if (steep > 0.75) { cull(); return; }
+    BiomeSample bs = biomeSample(ground, inversesqrt(1.0 + steep * steep), column.temperature, column.humidity, column.zone, column.water);
     float density = mix(TREE_DENSITY[bs.primary], TREE_DENSITY[bs.secondary], bs.blend);
     float trees = density * cell * cell;
     if (float((h >> 20) & 1023u) / 1023.0 >= min(trees, 1.0) || column.mountain > 0.75) { cull(); return; }
@@ -146,12 +156,11 @@ void main() {
     // the clumps overlap
     if (band > 0) width *= 1.25;
     width = min(width, max(cell * 1.5, single));
-    // band cross-fade: shrink towards both edges of the band (the neighbour grows over the same 10 %)
-    float fade = smoothstep(inner * 0.95, inner * 1.05, dist) * (1.0 - smoothstep(outer * 0.95, outer * 1.05, dist));
-    if (band == 0) {
-        float lot = float(hashU(hs) & 1023u) / 1023.0;
-        fade = clamp((smoothstep(IMPOSTORS_FROM, IMPOSTORS_ONLY, dist) * 1.1 - lot) * 10.0, 0.0, 1.0) * (1.0 - smoothstep(outer * 0.95, outer * 1.05, dist));
-    }
+
+    // at the edges of a band its trees give way to those of the neighbour one by one. If all shrank at once, a bare ring would be seen
+    float lot = float(hashU(hs) & 1023u) / 1023.0;
+    float fade = grown(band == 0 ? smoothstep(IMPOSTORS_FROM, IMPOSTORS_ONLY, dist) : smoothstep(inner * 0.95, inner * 1.05, dist), lot) *
+                 (1.0 - grown(band < BANDS - 1 ? smoothstep(outer * 0.95, outer * 1.05, dist) : smoothstep(ALONE_FROM, maxDistance, dist), lot));
     if (fade <= 0.01) { cull(); return; }
 
     const vec2 CORNERS[4] = vec2[](vec2(1, 0), vec2(1, 1), vec2(-1, 0), vec2(-1, 1)); // triangle strip
@@ -159,7 +168,20 @@ void main() {
     vec3 base = vec3(xz.x, ground - 2.5, xz.y) - cam; // sunk: the base height ignores the small surface noise
     vec3 toCam = normalize(vec3(-base.x, 0.0, -base.z));
     vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
-    vec3 rel = base + right * c.x * width * 0.5 * fade + vec3(0.0, c.y * (height * fade + 2.5), 0.0);
+
+    // an upright card would shrink to a line for a viewer above. It leans back as far as he looks down, and the crown, as wide as it
+    // is deep, covers the ground around the trunk. body: the middle of the crown and half of its height (m)
+    float tall = height * fade + 2.5, radius = 0.5 * width * fade;
+    vec2 body = 0.5 * tall * vec2(1.0 + tree.size.w, 1.0 - tree.size.w);
+    vec3 middle = base + vec3(0.0, body.x, 0.0), eye = -normalize(middle);
+    float down = clamp(eye.y, 0.0, 1.0), level = sqrt(1.0 - down * down);
+    vec3 axis = vec3(0.0, level, 0.0) - vec3(toCam.x, 0.0, toCam.z) * down;
+    float extent = length(vec2(body.y * level, radius * down));
+
+    // along the axis the crown takes the part of the picture that it has on an upright card, the foot of the trunk cuts it off
+    float lowest = clamp(tree.size.w + 0.5 * (1.0 - tree.size.w) * (1.0 - body.x * level / extent), 0.0, tree.size.w);
+    c.y = mix(lowest, 1.0, c.y);
+    vec3 rel = middle + right * c.x * radius + axis * extent * (2.0 * (c.y - tree.size.w) / (1.0 - tree.size.w) - 1.0);
     outRelPos = rel;
     outUV = c;
     outInfo = uvec3(form, hs, uint(clump + 0.5));

@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.5 on 2026-12-24.
 // Modified by Claude Opus 5.6 on 2026-12-28.
@@ -36,8 +37,8 @@ void main() {
     FrameData fd = frames[pc.slot.x];
     vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
     float depth = texelFetch(sceneDepth, pixel, 0).r;
-    vec4 shafts = quarterBilateral(lightShafts, uv, depth);
-    vec4 cloud = quarterBilateral(clouds, uv, depth);
+    QuarterLayers air = quarterLayers(lightShafts, clouds, uv, depth, depth);
+    vec4 shafts = air.shafts, cloud = air.cloud;
     vec4 center = texelFetch(sceneColor, pixel, 0);
     vec3 color = compositeAir(center.rgb, cloud, shafts);
     float sunVisibility = (1.0 - clamp(center.a, 0.0, 1.0)) * cloud.a;

@@ -64,7 +64,8 @@ void main() {
             imageStore(outShadow, ivec3(slot, level), vec4(stormAt(place, humidity, t, seed)));
             return;
         }
-        float value = level == RAIN_LAYER ? rainWetness(place, humidity, t, seed) : precipitation(place, humidity, t, seed);
+        float value = level == RAIN_LAYER ? rainWetness(place, humidity, t, seed) :
+                      level == RAIN_VEIL_LAYER ? rainVeil(place, humidity, t, seed) : precipitation(place, humidity, t, seed);
 
         // no rain where the mountains keep the clouds away
         if (level == RAIN_VEIL_LAYER && value > 0.0) {

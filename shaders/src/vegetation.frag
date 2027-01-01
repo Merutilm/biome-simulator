@@ -711,5 +711,5 @@ void main() {
     }
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) color = vec3(0.5) * ambient;
     if (submerged) color = submergedView(color, inRelPos, p, absorbed, scene);
-    outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);
+    outColor = vec4(sceneFog(color, inRelPos, scene), shadowAlpha);
 }

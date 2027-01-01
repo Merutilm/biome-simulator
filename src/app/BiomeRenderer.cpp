@@ -412,6 +412,9 @@ namespace merutilm::biome {
             fd.panelShape = glm::vec4(post.panel.width, post.panel.fade, 0.0f, 0.0f);
             fd.lightning = lightning;
             fd.lightningForm = lightningForm;
+            const glm::vec2 flash = {lightning.w, std::max(glm::length(glm::vec3(scene.sunDir)) - 1.0005f, 0.0f)};
+            fd.lightningRise = glm::vec4(flash - lightningBefore, 0.0f, 0.0f);
+            lightningBefore = flash;
             std::memcpy(framesBuffer.mappedMemory + FRAME_DATA_STRIDE * frameIndex, &fd, sizeof(fd));
             if (std::getenv("BIOME_SIM_DEBUG_TAA")) {
                 std::printf("[taa] frame %" PRIu64 " delta %.4f m valid %d jitter %.6f %.6f\n",

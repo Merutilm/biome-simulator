@@ -77,6 +77,26 @@ float precipitation(vec2 xz, float humidity, float t, uint seed) {
 }
 
 /**
+ * precipitation as it is seen from afar: from the border of a shower it grows over some kilometres, and there it hangs in single
+ * strands. A steep border would stand in the landscape like a wall.
+ */
+float rainVeil(vec2 xz, float humidity, float t, uint seed) {
+    float rain = precipitation(xz, humidity, t, seed);
+    if (rain <= 0.0) return 0.0;
+    float by = shower(xz, humidity, t, seed);
+
+    // the clouds without the shower
+    float fair = by < 0.99 ? (fairCoverage(xz, humidity, t, seed) - 0.6 * by) / (1.0 - by) : 0.0;
+    float heart = max(smoothstep(0.31, 0.50, showerField(xz, t, seed)) * by, max(showerRain(fair), smoothstep(0.35, 0.75, stormAt(xz, humidity, t, seed))));
+    vec2 drift = xz + 0.6 * cloudWind(t);
+    float strands = 0.45 * windNoise(drift / 4300.0 + 5.9) + 0.35 * windNoise(drift / 1700.0 + 3.1) + 0.2 * windNoise(drift / 610.0 + 9.7);
+    float falls = clamp(1.9 * heart - 0.9 * strands, 0.0, 1.0);
+
+    // kilometres of thin rain hide as much as some hundred metres of thick rain: only a slow beginning is seen as a soft border
+    return rain * falls * falls;
+}
+
+/**
  * How wet the rain of the last quarter of an hour left open ground, 0 .. 1: the showers are a function of the time,
  * what fell before is evaluated again instead of being stored.
  */

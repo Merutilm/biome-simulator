@@ -7,13 +7,6 @@
 #ifndef FAR_COLORS_GLSL
 #define FAR_COLORS_GLSL
 
-/** Slope of the ground (dh/dx, dh/dz) over two texels of a level. */
-vec2 groundSlope(vec2 xz, int level) {
-    float size = float(1 << level);
-    return vec2(surfaceHeight(xz + vec2(size, 0.0), level) - surfaceHeight(xz - vec2(size, 0.0), level),
-                surfaceHeight(xz + vec2(0.0, size), level) - surfaceHeight(xz - vec2(0.0, size), level)) / (2.0 * size);
-}
-
 /** -1 .. 1, patches of the ground, as wide as they are still seen. pixel: m, a pixel there */
 float farPatches(vec2 xz, float pixel) {
     float octave = max(log2(6.0 * pixel / 35.0), 0.0), wide = 35.0 * exp2(floor(octave));
