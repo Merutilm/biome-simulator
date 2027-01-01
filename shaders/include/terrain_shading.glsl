@@ -254,6 +254,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
     float relDistance = length(relPos);
 
+    // how fast the slope changes (1 / m)
+    float bends = textured ? max(abs(dFdx(n.y)) / max(length(dpdx), 1e-4), abs(dFdy(n.y)) / max(length(dpdy), 1e-4)) : 0.0;
+
     // ---- material weights: biome ground (two nearest biomes), slope rock, snow, litter / silt ----
     bool deep = underground >= 1.0; // bare strata: every surface material below has weight 0
     BiomeSample bs = BiomeSample(BIOME_OCEAN, BIOME_OCEAN, 0.0, 0.0, 0.0);
@@ -262,7 +265,17 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float melted = 0.0;
     if (!deep) {
         melted = meltedShare(p, column.heat, relDistance * PIXEL);
-        bs = meltedGround(biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone, column.water), melted);
+
+        // the triangles of the ground are so large that a border which follows its slope, like that of bare rock and snow, is dead
+        // straight: torn by some 0.3 m, where the slope changes slowly as well as at a fold
+        float torn = 0.0;
+        if (textured && relDistance < 60.0 && slope > 0.015) {
+            vec3 chunkPos = relPos + scene.cameraFrac.xyz;
+            float ragged = chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(96), 242u) + 0.4 * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(384), 243u);
+            torn = ragged * (0.035 + 0.6 * min(bends, 0.3)) * smoothstep(0.015, 0.05, slope) * (1.0 - smoothstep(40.0, 60.0, relDistance));
+        }
+        bs = meltedGround(biomeSample(p.y, n.y + torn, column.temperature, column.humidity, column.zone, column.water), melted);
+        slope = clamp(slope - torn, 0.0, 1.0);
         GroundNoise noise = groundNoise(p, relDistance);
         tint0 = biomeGround(bs.primary, noise, relDistance);
         tint1 = biomeGround(bs.secondary, noise, relDistance);
