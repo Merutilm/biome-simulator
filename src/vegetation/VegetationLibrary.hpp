@@ -257,7 +257,8 @@ namespace merutilm::biome {
         // of wantedMeshes: given to the mesh worker
         std::unordered_set<uint32_t> requestedMeshes = {};
 
-        std::unordered_map<CellKey, Cell, CellHash> cells[LAYERS] = {}; // index: Layer
+        // index: Layer
+        std::unordered_map<CellKey, Cell, CellHash> cells[LAYERS] = {};
         std::unordered_set<CellKey, CellHash> requested[LAYERS] = {};
         float clearRadius = 0; // capture hook: no vegetation this close to the camera (horizontal)
         std::vector<Instance> explicitInstances = {}; // lineup preview; replaces placement while non-empty

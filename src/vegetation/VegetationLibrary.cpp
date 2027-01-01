@@ -71,7 +71,6 @@ namespace merutilm::biome {
 
         constexpr VkMemoryPropertyFlags HOST = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
-
         /**
          * Positions of a mesh as shadow rays see it: they do not look at the texture, so that a leaf card shrinks to
          * the area of its leaves. The order of the vertices stays, the triangles are the ones of the drawn mesh.

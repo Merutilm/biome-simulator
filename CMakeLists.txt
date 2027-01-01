@@ -57,10 +57,7 @@ add_executable(BiomeSimMaterialPack
         ${CMAKE_SOURCE_DIR}/tools/material_pack/MaterialPack.cpp
         ${CMAKE_SOURCE_DIR}/tools/material_pack/ScannedMaterial.cpp
         ${CMAKE_SOURCE_DIR}/src/render/MaterialSet.cpp
-
-        ${CMAKE_SOURCE_DIR}/src/vegetation/LeafTwig.cpp
-
-        )
+        ${CMAKE_SOURCE_DIR}/src/vegetation/LeafTwig.cpp)
 target_include_directories(BiomeSimMaterialPack PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/extern/stb
@@ -127,28 +124,20 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/vegetation/PlantPlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/RuinPlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/TreeGenerator.cpp
-
         ${CMAKE_SOURCE_DIR}/src/vegetation/GroundMeshes.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/GroundPlacement.cpp
-
         ${CMAKE_SOURCE_DIR}/src/vegetation/TroddenMap.cpp
-
         ${CMAKE_SOURCE_DIR}/src/vegetation/LeafTwig.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/NearCards.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/TrunkParts.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/TwigMesh.cpp
-
         ${CMAKE_SOURCE_DIR}/src/vegetation/WaterStonePlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/WaterWeed.cpp
-
         ${CMAKE_SOURCE_DIR}/src/vegetation/BurrowPlacement.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/TraceMeshes.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/Webs.cpp
         ${CMAKE_SOURCE_DIR}/src/vegetation/NestPlacement.cpp
-
-        ${CMAKE_SOURCE_DIR}/src/app/SnowFalls.cpp
-
-        )
+        ${CMAKE_SOURCE_DIR}/src/app/SnowFalls.cpp)
 target_include_directories(BiomeSimTests PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/extern/stb
@@ -165,14 +154,9 @@ endforeach()
 file(GLOB BIOME_SIM_SHADER_INCLUDES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shaders/include/*.glsl)
 set(BIOME_SIM_TEST_SHADERS)
 foreach(SHADER terrain_columns.comp biome_rules.comp
-
         grass_rules.comp
-
         wind_force.comp shooting_stars.comp snow_load.comp
-
-        trails.comp
-
-        )
+        trails.comp)
     set(SPIRV ${BIOME_SIM_RUN_DIR}/shaders/out/${SHADER}.spv)
     add_custom_command(OUTPUT ${SPIRV}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${BIOME_SIM_RUN_DIR}/shaders/out

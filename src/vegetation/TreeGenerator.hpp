@@ -183,7 +183,6 @@ namespace merutilm::biome {
     /** Climate fitness in [0, 1]: product of the triangular temperature and humidity responses. */
     float speciesFitness(const TreeSpecies &species, float temperature, float humidity);
 
-
     // 0: full, 1: ~1/7, 2: ~1/14, 3: ~1/45, 4: ~1/130 of the triangles (trees only)
     static constexpr uint32_t TREE_LODS = 5;
 

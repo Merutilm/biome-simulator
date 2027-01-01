@@ -156,7 +156,6 @@ void ripples(ivec2 slot) {
         state.rg = vec2(0.0);
     }
 
-
     // steeper than the grid can carry them
     const float GAIN = 2.0;
     slope *= GAIN;

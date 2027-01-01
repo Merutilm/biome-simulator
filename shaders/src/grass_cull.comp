@@ -34,11 +34,15 @@ layout (push_constant) uniform Push {
     ivec4 cameraChunk; // xyz, w frame index
     vec4 cameraFrac;   // xyz, w grass radius
     uvec4 counts;      // x slots, y tufts per slot, z max visible, w finalize
-    vec4 moment;       // GrassMoment: x time (s), y storm, z 1 where grass has been trodden down, w how much dew and frost has fallen (rimeFall)
+
+    // GrassMoment: x time (s), y storm, z 1 where grass has been trodden down, w how much dew and frost has fallen (rimeFall)
+    vec4 moment;
 } pc;
 
 const float CHUNK_SIZE0 = 64.0;
-const uint GRASS_SEA = 11u; // climate.glsl
+
+// climate.glsl
+const uint GRASS_SEA = 11u;
 
 void main() {
     uint frame = uint(pc.cameraChunk.w);
