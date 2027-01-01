@@ -103,7 +103,8 @@ vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow, vec3 dpdx, vec3 dpdy) {
     vec3 n = UP, chunkPos = rel + scene.cameraFrac.xyz, white = vec3(0.88, 0.90, 0.94);
     float away = length(rel);
     if (snow > 0.0) {
-        float cavity = 1.0, detail = 1.0 - smoothstep(160.0, 260.0, away);
+        // on the even ice low sun would show every scratch of the texture again in each of its tiles: only a little of it, near the eye
+        float cavity = 1.0, detail = 0.35 * (1.0 - smoothstep(30.0, 90.0, away));
         n = snowRelief(chunkPos, scene.cameraChunk.xyz, UP, 0.11 * snow, away, cavity);
         white *= mix(1.0, cavity, 0.5);
         if (detail > 0.0) {
