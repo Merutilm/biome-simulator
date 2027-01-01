@@ -62,9 +62,10 @@ vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
     float t = rayQueryGetIntersectionTEXT(query, true);
     uint slot = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
     if (slot >= VEGETATION_INSTANCE_BIT) {
-        // trees: flat foliage tone, lit by the sun if the hit faces it (no vegetation buffers bound here)
+        // trees: flat foliage tone, half in the sun (no vegetation buffers bound here), little of the sky inside a crown
         vec3 hitRel = rel + r * t;
-        vec3 foliage = ((slot & ROCK_INSTANCE_BIT) != 0u ? vec3(0.20, 0.19, 0.17) : vec3(0.05, 0.10, 0.03)) * (SUN_COLOR * scene.sunDir.w * 0.5 + SKY_AMBIENT);
+        float lit = KEY_ON ? 0.5 * distantShadow(hitRel + cameraWorld(scene), KEY_DIR) : 0.0;
+        vec3 foliage = ((slot & ROCK_INSTANCE_BIT) != 0u ? vec3(0.20, 0.19, 0.17) : vec3(0.05, 0.10, 0.03)) * (KEY_COLOR * lit + 0.35 * SKY_AMBIENT);
         return sceneFog(foliage, r * (length(rel) + t), scene);
     }
     uint primitive = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
