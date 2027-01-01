@@ -105,20 +105,80 @@ float waterOverStone(vec3 rel, vec3 v) {
     return none ? STONE_DEPTH : rayQueryGetIntersectionTEXT(query, true) * max(v.y, 0.3);
 }
 
+/**
+ * One straight piece of a crack from (0, 0) along x, thinner toward its end. q: along and across, width: m at its thick end,
+ * foot: what iceCracks gets, along the same axes. Adds to cracks: x: its opening, y: its face down in the ice.
+ */
+void addCrack(inout vec2 cracks, vec2 q, float reach, float width, float footAcross, float pixel) {
+    float u = abs(q.x) / reach;
+    if (u >= 1.0) return;
+    float taper = 1.0 - u * u, wide = width * taper;
+    cracks.x = max(cracks.x, (1.0 - smoothstep(0.5 * wide, 0.5 * wide + pixel, abs(q.y))) * min(1.0, wide / pixel));
+
+    // 0 at the surface, 1 at the foot
+    float down = q.y / (abs(footAcross) > 1e-3 ? footAcross : 1e-3);
+    if (down > 0.0 && down < taper) cracks.y = max(cracks.y, (1.0 - down / taper) * min(1.0, 20.0 * width) * min(1.0, abs(footAcross) / pixel));
+}
+
+/**
+ * Cracks in ice: long and slightly bent, some with branches, of two sizes. at: in the chunk of the camera, foot: m by which the
+ * foot of a crack seems to lie beside its opening, dx, dy: screen derivatives of at. x: openings, y: faces seen through the ice
+ */
+vec2 iceCracks(vec2 at, vec2 foot, vec2 dx, vec2 dy) {
+    vec2 cracks = vec2(0.0), world = at + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0;
+    vec2 bent = at + 0.7 * gradientNoiseSlope(vec3(world / 9.0, 3.1), 83u).xz + 0.06 * gradientNoiseSlope(vec3(world / 0.9, 4.1), 84u).xz;
+    [[dont_unroll]] for (int k = 0; k < 18; ++k) {
+        // cells of 32 and of 12.8 m, a crack reaches at most one cell beyond its own
+        int cells = k < 9 ? 2 : 5;
+        float size = CHUNK_SIZE0 / float(cells);
+        vec2 q = bent / size;
+        ivec2 cell = ivec2(floor(q)) + ivec2(k % 3, (k / 3) % 3) - 1;
+        uint h = hashLattice(ivec3(cell.x + scene.cameraChunk.x * cells, cells, cell.y + scene.cameraChunk.z * cells), 226u), g = finishHash(h ^ 0x9e3779b9u);
+        if ((h & 15u) >= 15u) continue;
+        float angle = 6.2831853 * float((h >> 4) & 255u) / 256.0, reach = size * (0.45 + 0.5 * float((h >> 12) & 15u) / 15.0);
+        float width = (k < 9 ? 0.085 : 0.035) * (0.35 + float((h >> 16) & 15u) / 15.0);
+        vec2 from = bent - (vec2(cell) + vec2((h >> 20) & 63u, h >> 26) / 63.0) * size;
+        vec2 along = vec2(cos(angle), sin(angle)), across = vec2(-along.y, along.x);
+        vec2 place = vec2(dot(from, along), dot(from, across));
+        if (abs(place.x) > reach * 1.3 || abs(place.y) > 0.8 * reach) continue;
+        float bow = 0.25 * (float(g & 15u) / 7.5 - 1.0) / reach;
+        place.y -= bow * place.x * place.x;
+        addCrack(cracks, place, reach, width, dot(foot, across), max(abs(dot(dx, across)) + abs(dot(dy, across)), 0.002));
+
+        // branches to one side each
+        [[dont_unroll]] for (int b = 0; b < 2; ++b) {
+            uint l = g >> (4 + 12 * b);
+            float start = reach * (float(l & 15u) / 10.0 - 0.75), turn = (0.35 + 0.6 * float((l >> 4) & 7u) / 7.0) * ((l & 128u) != 0u ? 1.0 : -1.0);
+            vec2 way = cos(turn) * along + sin(turn) * across, side = vec2(-way.y, way.x), past = place - vec2(start, 0.0);
+            vec2 local = vec2(cos(turn) * past.x + sin(turn) * past.y, cos(turn) * past.y - sin(turn) * past.x);
+            if (local.x > 0.0) addCrack(cracks, local, reach * (0.2 + 0.4 * float((l >> 8) & 7u) / 7.0), 0.6 * width, dot(foot, side), max(abs(dot(dx, side)) + abs(dot(dy, side)), 0.002));
+        }
+    }
+    return cracks;
+}
+
 // Ice: inland water freezes below LAKE_FREEZES (air temperature at the water level), the sea below -7 degC as floes
 // broken by leads of open water. Matte white-blue with pressure cracks and wind-blown snow, a faint clear-coat
 // reflection; lit like the ground (RT sun shadow, cloud shadow, GI ambient). The snow has the drifts, the texture and the
 // glints of the snow on land (terrain_shading.glsl). dpdx, dpdy: screen derivatives of rel
 vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow, vec3 dpdx, vec3 dpdy) {
-    float crack = 0.0, clear = 0.0;
+    vec2 cracks = vec2(0.0);
+    float clear = 0.0;
     if (snow < 1.0) {
-        crack = 1.0 - smoothstep(0.0, 0.035, abs(gradientNoise(vec3(p.xz * 0.07, 3.1), 83u)));
-        crack = max(crack, 0.6 * (1.0 - smoothstep(0.0, 0.025, abs(gradientNoise(vec3(p.xz * 0.23, 4.1), 84u)))));
-
         // black (clear) ice patches
         clear = smoothstep(0.1, 0.6, gradientNoise(vec3(p.xz * 0.012, 5.1), 85u));
+
+        // the foot of a crack 0.4 m deep as the eye sees it, refracted
+        vec2 foot = -rel.xz / max(length(rel), 1e-3);
+        cracks = iceCracks(rel.xz + scene.cameraFrac.xz, 0.4 * foot / sqrt(1.77 - dot(foot, foot)), dpdx.xz, dpdy.xz);
     }
     vec3 albedo = mix(vec3(0.55, 0.68, 0.78), vec3(0.20, 0.30, 0.36), clear * (1.0 - snow));
+
+    // white in the clear ice, dark water in the white one
+    cracks *= 1.0 - snow;
+    float shine = smoothstep(0.2, 0.6, clear);
+    albedo = mix(albedo, mix(vec3(0.40, 0.53, 0.62), vec3(0.70, 0.79, 0.83), shine), (0.3 + 0.3 * shine) * cracks.y);
+    albedo = mix(albedo, mix(vec3(0.17, 0.28, 0.35), vec3(0.76, 0.83, 0.86), shine), 0.9 * cracks.x);
     const vec3 UP = vec3(0.0, 1.0, 0.0);
     vec3 n = UP, chunkPos = rel + scene.cameraFrac.xyz, white = vec3(0.88, 0.90, 0.94);
     float away = length(rel);
@@ -136,7 +196,6 @@ vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow, vec3 dpdx, vec3 dpdy) {
         }
     }
     albedo = mix(albedo, white, snow);
-    albedo *= 1.0 - 0.35 * crack * (1.0 - snow);
     vec3 keyDir = KEY_DIR;
     float sun = KEY_ON ? max(dot(n, keyDir), 0.0) * sunVisibility(rel, UP, keyDir) * distantShadow(p, keyDir) : 0.0;
     vec3 lit = albedo * (KEY_COLOR * sun + ambientIrradiance(rel, n, n, 0.0));
@@ -144,8 +203,8 @@ vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow, vec3 dpdx, vec3 dpdy) {
     if (snow > 0.5 && sun > 0.0) lit += KEY_COLOR * sun * snow * glints(chunkPos, scene.cameraChunk.xyz, n, normalize(v + keyDir), away * PIXEL, SPARKLE_SNOW);
     float fresnel = 0.02 + 0.98 * pow(1.0 - max(v.y, 0.0), 5.0);
     vec3 r = reflect(-v, UP);
-    lit = mix(lit, skyColor(r, SKY_LIGHT), fresnel * (1.0 - snow) * 0.5);
-    float sparkle = pow(max(dot(normalize(v + sunDir), UP), 0.0), 400.0) * 8.0 * (1.0 - snow) * sun;
+    lit = mix(lit, skyColorNoDiscAt(r, SKY_LIGHT, 0.0) * deckShade(SKY_LIGHT), fresnel * (1.0 - snow) * 0.5);
+    float sparkle = pow(max(dot(normalize(v + sunDir), UP), 0.0), 400.0) * 1.5 * (1.0 - snow) * sun;
     return lit + SUN_COLOR * sparkle + headlampLight(rel, rel, n, n, v, albedo, 0.4, vec3(0.02), 0.0);
 }
 
