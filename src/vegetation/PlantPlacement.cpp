@@ -147,6 +147,25 @@ namespace merutilm::biome {
             return false;
         }
 
+        /**
+         * Does a plant find a footing on the ground that is drawn? At the rim of a cliff the mesh cuts the corner away, or hangs over its
+         * foot. y: height of the exact surface
+         */
+        bool standsFast(const glm::dvec2 xz, const float y, const float steepest, const uint32_t seed) {
+            // m, and how deep the drawn ground may lie below the exact one
+            constexpr double AROUND = 1.0;
+            constexpr float GAP = 0.2f;
+            DrawnGround drawn(seed);
+
+            // NaN is no footing
+            const float foot = drawn.height(xz);
+            if (!(std::abs(foot - y) < GAP)) return false;
+            constexpr glm::dvec2 SIDES[] = {{-AROUND, 0}, {AROUND, 0}, {0, -AROUND}, {0, AROUND}};
+            return std::ranges::all_of(SIDES, [&](const glm::dvec2 side) {
+                return std::abs(drawn.height(xz + side) - foot) < static_cast<float>(AROUND) * steepest;
+            });
+        }
+
         /** The plant at (x, z), if one grows there. h: random bits of the spot, maxDensity: of all biomes (1 / m^2), local: climate of the cell. */
         std::optional<Plant> plantAt(const uint32_t seed, const double x, const double z, const uint32_t h,
                                      const float maxDensity, const bool understory, const climate::ClimateColumn &local) {
@@ -206,6 +225,7 @@ namespace merutilm::biome {
             const float sz = calc::surface_height(xz.x, xz.y + 1.5f, seed) - y;
             const float maxSlope = species.mountainOnly ? 1.5f : understory ? 1.0f : 0.75f;
             if (!species.afloat && std::sqrt(sx * sx + sz * sz) / 1.5f > maxSlope) return std::nullopt;
+            if (!species.afloat && column.cliff.rise > 0.0f && !standsFast({x, z}, y, maxSlope, seed)) return std::nullopt;
 
             const uint32_t h2 = hash32(h ^ 0xABCDEFu);
             Plant plant = {.position = {x, y - 0.25, z},

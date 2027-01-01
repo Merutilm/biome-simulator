@@ -1550,7 +1550,7 @@ int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
                                   testRockWalls, testValleys, testRivers, testRiverMouths, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
 
-                                  testGroundPieces, testMounds, testRoots, testTrunkFeet, testGroundSpots, testSoilOfDrawnHeight, testDrawnGround,
+                                  testGroundPieces, testMounds, testRoots, testTrunkFeet, testGroundSpots, testSoilOfDrawnHeight, testPlantsAtCliffs, testDrawnGround,
 
                                   testTrodden, testRime,
 

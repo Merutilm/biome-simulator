@@ -238,6 +238,27 @@ namespace {
         check(mounds > 5 && plants > 20 && other * 50 <= mounds + plants, "the soil at a foot is the one that is drawn there");
     }
 
+    /** At cliffs: every plant has its foot on the mesh, none at a rim that the mesh cuts away or over the foot of an overhang. */
+    void testPlantsAtCliffs() {
+        constexpr uint32_t SEED = 1337;
+        DrawnGround drawn(SEED);
+        uint32_t plants = 0, loose = 0;
+        for (const glm::vec2 at: {glm::vec2(-79603, 35403), glm::vec2(-60141, -39616), glm::vec2(-24761, -104282), glm::vec2(-44720, -142685), glm::vec2(96776, -120695)}) {
+            for (int32_t k = 0; k < 18; ++k) {
+                const glm::ivec2 cell = glm::ivec2(glm::floor(at / static_cast<float>(PLANT_CELL))) + glm::ivec2(k % 3 - 1, k / 3 % 3 - 1);
+                for (const Plant &p: placePlants(SEED, cell, k >= 9)) {
+                    const glm::vec2 xz = {static_cast<float>(p.position.x), static_cast<float>(p.position.z)};
+                    if (calc::terrain_column(xz, SEED).cliff.rise <= 0.0f || defaultSpecies()[p.species].archetype == TreeArchetype::LOG || defaultSpecies()[p.species].afloat) continue;
+                    ++plants;
+                    const float gap = static_cast<float>(p.position.y) + p.ground - drawn.height({p.position.x, p.position.z});
+                    loose += std::abs(gap) < 0.25f ? 0 : 1;
+                }
+            }
+        }
+        std::printf("       %u plants at cliffs, %u without a footing\n", plants, loose);
+        check(plants > 300 && loose == 0, "plants at cliffs stand on the ground that is drawn");
+    }
+
     /** A plane and a bowl are found again. */
     void testDrawnGround() {
         DrawnGround ground(1337);
