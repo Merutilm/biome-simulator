@@ -324,7 +324,7 @@ void main() {
     r = normalize(r);
 
     // no ray for a reflection that hardly shows: under foam or straight from above
-    bool traced = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) == 0u && fresnel * (1.0 - 0.9 * white) > 0.03;
+    bool traced = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) == 0u && fresnel * (1.0 - 0.9 * white) > mix(0.03, 0.10, flood.w);
 
     // the steep waves of a pool, a rapid or a storm scatter the rays in all directions (4 ms): grey sky, at a pool dark banks
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(t * 60.0), 64.0), vec2(0.06711056, 0.00583715))));
@@ -345,15 +345,24 @@ void main() {
     vec3 sediment = (swamp ? vec3(0.035, 0.032, 0.018) : river ? vec3(0.06, 0.07, 0.05) : vec3(0.075, 0.085, 0.060)) * skyLevel(sky);
     float stir = 0.6 + 0.4 * swell.z;
     deep = mix(deep, sediment, shallow * stir * (swamp ? 0.5 : 0.85));
-
-    // the soil that a flood carries along: brown, and nothing of the ground is seen through it
-    if (flood.w > 0.0) deep = mix(deep, mix(vec3(0.054, 0.045, 0.027), vec3(0.094, 0.079, 0.050), clamp(0.5 + 0.9 * swell.z, 0.0, 1.0)) * skyLevel(sky), flood.w);
     if (hot > 0.0) deep = mix(deep, springColor(p.xz, waterDepth) * skyLevel(sky), hot);
     float keyVis = distantShadow(p, keyDir); // clouds and far mountains in front of the sun, at night of the moon
     glint *= fresnel * keyVis * (1.0 - sky.overcast);
 
-    // no glitter in the shadow of cliffs, trees and bridges; the ray is only worth it where it would show
-    if (glint > 0.002 && KEY_ON) glint *= sunVisibility(inRelPos, vec3(0.0, 1.0, 0.0), keyDir);
+    // no glitter in the shadow of cliffs, trees and bridges; the ray is only worth it where it would show. Shadows lie on muddy water, too
+    bool shaded = flood.w > 0.1 && fresnel < 0.5 && sky.overcast < 0.7 && length(inRelPos) < 300.0;
+    float sunlit = keyVis;
+    if (KEY_ON && keyVis > 0.0 && (glint > 0.002 || shaded)) {
+        float seen = sunVisibility(inRelPos, vec3(0.0, 1.0, 0.0), keyDir);
+        glint *= seen;
+        sunlit *= seen;
+    }
+
+    // the soil that a flood carries along: brown, and nothing of the ground is seen through it
+    if (flood.w > 0.0) {
+        vec3 soil = mix(vec3(0.054, 0.045, 0.027), vec3(0.094, 0.079, 0.050), clamp(0.5 + 0.9 * swell.z, 0.0, 1.0));
+        deep = mix(deep, soil * skyLevel(sky) * mix(mix(0.28, 1.0, sunlit), 1.0, sky.overcast), flood.w);
+    }
     color = mix(deep, reflection, fresnel) + KEY_COLOR * glint;
     color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02), 0.0);
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
@@ -425,7 +434,7 @@ void main() {
             }
             foam = max(foam, 0.7 * smoothstep(0.0, 0.55, splashed - 0.62 + flecks));
         }
-        color = mix(color, vec3(0.85, 0.88, 0.9) * foamLight, foam * 0.9);
+        color = mix(color, mix(vec3(0.85, 0.88, 0.9), vec3(0.62, 0.55, 0.43), 0.8 * flood.w) * foamLight, foam * 0.9);
         alpha = mix(alpha, 1.0, foam);
     }
 

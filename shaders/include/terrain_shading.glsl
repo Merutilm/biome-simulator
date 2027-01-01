@@ -224,14 +224,19 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float depth = surfaceDepth(p, n, surfaceReach(length(relPos)), column, inland, seed);
     float underground = smoothstep(6.0, 18.0, depth);
 
-    // a river in flood covers the land beside it, too
-    vec4 flood = depth < 4.0 && inland.kind != WATER_NONE ? floodAt(p.xz) : DRY_LAND;
-    bool overflowed = flood.z > 0.5;
-
     // the noise digs hollows beside a river that lie below its level. Water is drawn in them only up to a weight of 0.5, and far away only
     // where the base height is lower (water.frag). The others are damp at their rim and dry at their bottom
     if (depth < 4.0 && inland.level > p.y) {
-        float drawn = inland.weight > 0.5 || overflowed ? 1.0 - smoothstep(200.0, 300.0, length(relPos)) : 0.0;
+        vec4 flood = inland.kind != WATER_NONE ? floodAt(p.xz) : DRY_LAND;
+
+        // nothing of the ground is seen through the mud of a flood (water.frag). No flood at the walls of a waterfall
+        if (textured && flood.w > 0.97 && flood.x > 0.05 && inland.level - p.y > 0.7 && inland.level - column.height > 0.3) {
+            return vec3(0.040, 0.033, 0.020) * (SKY_AMBIENT + 0.3 * KEY_COLOR);
+        }
+
+        // a river in flood covers the land beside it, too
+        if (flood.z > 0.5) inland.weight = 1.0;
+        float drawn = inland.weight > 0.5 ? 1.0 - smoothstep(200.0, 300.0, length(relPos)) : 0.0;
         float dryLevel = p.y - min(inland.level - p.y, 0.4);
         inland.level = mix(dryLevel, inland.level, max(drawn, smoothstep(0.0, 0.3, inland.level - column.height)));
     }
@@ -507,14 +512,15 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (inland.kind != WATER_NONE) {
         // river / lake banks. The slope below a waterfall lies under the level of the river above it, too, but is dry
         float above = p.y - inland.level;
-        float bank = inland.weight > 0.5 || overflowed ? 1.0 : smoothstep(-2.5, -1.0, above);
+        float bank = inland.weight > 0.5 ? 1.0 : smoothstep(-2.5, -1.0, above);
         film = max(film, bank * (1.0 - smoothstep(0.05, 0.4, above)));
         wet = max(wet, bank * (1.0 - smoothstep(0.15, 1.1, above)));
     }
 
     // what a flood has covered stays wet and muddy up to the line that the water had reached, longer than the rain wets the land
-    if (flood.y > DRY_LAND.y && geomN.y > 0.3) {
-        float silted = 1.0 - smoothstep(-0.06, 0.10, p.y - column.height - flood.y + 0.07 * gradientNoise(vec3(p.xz / 1.3, 6.1), 224u));
+    float wetLine = inland.kind != WATER_NONE && geomN.y > 0.3 ? floodAt(p.xz).y : DRY_LAND.y;
+    if (wetLine > DRY_LAND.y) {
+        float silted = 1.0 - smoothstep(-0.06, 0.10, p.y - column.height - wetLine + 0.07 * gradientNoise(vec3(p.xz / 1.3, 6.1), 224u));
         wet = max(wet, 1.5 * silted);
 
         // mud does not shine
@@ -532,7 +538,6 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (textured && rain.x > 0.0 && relDistance < 160.0) {
         float seepage = mix(sandy(bs.primary) ? 1.0 : 0.0, sandy(bs.secondary) ? 1.0 : 0.0, bs.blend);
         pool = puddle(p, geomN.y, rain.x * (1.0 - seepage) * (1.0 - melt.cover)) * (1.0 - smoothstep(110.0, 160.0, relDistance));
-        if (overflowed) pool *= smoothstep(-0.05, 0.0, p.y - inland.level);
     }
     wet *= 1.0 - underground;
     albedo *= (1.0 - 0.35 * wet) * (1.0 - 0.5 * rainWet);
@@ -605,7 +610,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
 
     // the water over this point. Dry are hollows beside a river, which lie below its level, too, and the rock behind a waterfall
     float waterLevel = SEA_LEVEL;
-    if (inland.kind != WATER_NONE && (inland.weight > 0.5 || overflowed) && inland.level > max(p.y, SEA_LEVEL)) {
+    if (inland.kind != WATER_NONE && inland.weight > 0.5 && inland.level > max(p.y, SEA_LEVEL)) {
         waterLevel = max(mix(p.y, inland.level, smoothstep(0.4, 0.7, geomN.y)), SEA_LEVEL);
     }
 

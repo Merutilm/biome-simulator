@@ -156,23 +156,26 @@ SurfaceSample surfaceAt(vec2 xz, int level) {
 
 SurfaceSample surfaceAt(vec2 xz) { return surfaceAt(xz, surfaceLevel(xz)); }
 
+/** flowAt in a level that reaches xz, below FLOW_LEVELS. */
+vec2 flowAt(vec2 xz, int level) { return textureLod(surfaceClimate, vec3(surfaceUV(xz, level), float(2 * SURFACE_LEVELS + level)), 0.0).xy; }
+
 /** m/s, flow of the rivers; 0 beyond some 2 km and in still water. */
 vec2 flowAt(vec2 xz) {
     vec2 d = abs(xz - cameraWorld(scene).xz);
     int level = max(int(ceil(log2(max(d.x, d.y) / SURFACE_REACH))), 0);
     if (level >= FLOW_LEVELS) return vec2(0.0);
-    vec2 uv = fract((xz / float(1 << level) + 0.5) / float(SURFACE_SIZE));
-    return textureLod(surfaceClimate, vec3(uv, float(2 * SURFACE_LEVELS + level)), 0.0).xy;
+    return flowAt(xz, level);
 }
 
 /**
  * The flood of a river. x: m by which its level (surfaceAt) has risen, y: m above the base height up to which the ground is wet, as the water has
  * been there a short time ago, z: 0 .. 1 whether the place counts as water, also beside the river, w: 0 .. 1 how brown the water is.
  */
-vec4 floodAt(vec2 xz) {
-    int level = surfaceLevel(xz);
+vec4 floodAt(vec2 xz, int level) {
     return level < FLOOD_LEVELS ? textureLod(surfaceClimate, vec3(surfaceUV(xz, level), float(FLOOD_LAYER + level)), 0.0) : DRY_LAND;
 }
+
+vec4 floodAt(vec2 xz) { return floodAt(xz, surfaceLevel(xz)); }
 
 /** Whether a river or a lake covers xz, also while it is flooded. water: surfaceAt(xz).water */
 bool watered(vec2 xz, InlandWater water) {
