@@ -34,7 +34,7 @@ void main() {
 
     // the thickest part of the layer; texels wider than the clouds show their share of the sky
     float height = mix(CLOUD_BOTTOM, CLOUD_TOP, 0.22);
-    float single = sqrt(cloudDensity(vec3(xz.x, height, xz.y), time, seed, coverage, CLOUD_TOP, 1));
+    float single = sqrt(cloudDensity(vec3(xz.x, height, xz.y), time, seed, coverage, CLOUD_TOP, 1.0, 1));
     float share = smoothstep(0.05, 0.80, coverage);
     float hidden = mix(single, share, smoothstep(300.0, 1500.0, texel));
     float rain = max(smoothstep(0.40, 0.60, fair), smoothstep(0.3, 0.6, bad));

@@ -406,7 +406,7 @@ namespace merutilm::biome {
 
         // someone who sneaks up gets closer than someone who runs
         const float seen = glm::mix(0.4f, 1.0f, glm::smoothstep(1.5f, 7.0f, around.speed));
-        const bool person = nearest < habits.flee * seen;
+        const bool person = around.frightens && nearest < habits.flee * seen;
         const bool prey = planOf(herd.mammal).spine.back().at.y < 2.0f && herd.mammal != Mammal::WOLF && herd.mammal != Mammal::BEAR && herd.mammal != Mammal::CAMEL;
         const auto wolf = std::ranges::find_if(wolves, [&](const glm::dvec2 &at) { return glm::distance(at, middle) < 32.0; });
         const bool hunted = prey && wolf != wolves.end();
@@ -418,8 +418,12 @@ namespace merutilm::biome {
                 herd.uphill = glm::length(rise) > 0.3 ? glm::normalize(rise) : glm::dvec2(0.0);
             }
             herd.danger = person ? eye : *wolf;
+            herd.person = person;
             herd.alarm = std::max(herd.alarm, 4.0f + 4.0f * share());
         }
+
+        // the debug mode was switched on while it ran
+        if (herd.person && !around.frightens) herd.alarm = 0.0f;
         herd.alarm = std::max(herd.alarm - dt, 0.0f);
         herd.watching = nearest < habits.watch * seen && herd.alarm <= 0.0f;
 

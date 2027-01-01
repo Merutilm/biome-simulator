@@ -38,6 +38,7 @@ namespace merutilm::biome {
         // m above cloudLift, the layer of the clouds, as in weather_fields.glsl
         static constexpr float CLOUD_BOTTOM = 2000.0f;
         static constexpr float CLOUD_TOP = 4800.0f;
+        static constexpr float TOWER_TOP = 12500.0f;
 
         // s, from the first flash to darkness
         static constexpr double DURATION = 0.9;
@@ -51,6 +52,9 @@ namespace merutilm::biome {
 
         // m, cloudLift at the camera
         float lift = 0;
+
+        // m above cloudLift, how high the clouds reach at the camera
+        float top = CLOUD_TOP;
 
     public:
         /** The newest strike, also after it has faded: its thunder comes later. */
@@ -69,12 +73,12 @@ namespace merutilm::biome {
         /** m by which the plateaus raise the layer of the clouds over a place: cloudLift in clouds.glsl. */
         static float cloudLift(glm::vec2 xz, uint32_t seed);
 
-        /** m, height in the layer of the clouds over the camera for a height above the sea. */
-        [[nodiscard]] float inClouds(const double height) const { return static_cast<float>(height) - lift; }
+        /** m, how high the clouds reach at a level of the weather (WeatherCycle): cloudTop in weather_fields.glsl. */
+        static float cloudTop(float level);
 
         /**
-         * For a height (m) at the camera: 1 below the clouds .. 0 above them, where neither the light on the land nor the thunder of
-         * a storm arrives.
+         * For a height (m) at the camera: 1 below the clouds .. 0 above them, where neither rain nor the light on the land nor the
+         * thunder of a storm arrives. A mountain that stands in a thundercloud lies below most of it.
          */
         [[nodiscard]] float belowClouds(double height) const;
 

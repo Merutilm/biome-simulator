@@ -675,6 +675,20 @@ namespace {
         }
         std::printf("       the herd is %.0f m away, 5 s later %.0f m, %zu steps, %zu cries\n", before, nearest(beside), steps, cries);
         check(nearest(beside) > before + 12.0 && steps > 10 && cries > 0, "a herd cries out, flees and leaves tracks");
+
+        // the same person in the debug mode: as if it had not come
+        Herds calm;
+        settle(calm, SEED, camera);
+        double farthest = 0.0;
+        for (uint32_t i = 0; i < 150; ++i) {
+            calm.update(FRAME, SEED, {.camera = beside, .speed = 9.0f, .frightens = false});
+            double least = 1e9;
+            for (const Beast &beast: calm.getBeasts()) {
+                if (beast.luck == one.luck && beast.scale == one.scale) least = std::min(least, glm::distance(beast.at, beside));
+            }
+            farthest = std::max(farthest, least);
+        }
+        check(farthest < before + 8.0, "nobody flees from who looks around in the debug mode");
         herds.clear();
         herds.update(FRAME, SEED + 1, {.camera = beside});
         check(herds.getBeasts().empty(), "another world has other animals");
@@ -905,14 +919,15 @@ namespace {
                 placed = placed && away > Lightning::NEAREST - 1.0 && away < Lightning::FARTHEST + 1.0 && strike->foot.y >= 0.0;
             }
             const float light = storm.brightness(time);
-            bounded = bounded && light >= 0.0f && light <= 1.0f && storm.ambient(time, camera) <= light && storm.ambient(time, {camera.x, 6000.0, camera.z}) == 0.0f;
+            bounded = bounded && light >= 0.0f && light <= 1.0f && storm.ambient(time, camera) <= light && storm.ambient(time, {camera.x, 13000.0, camera.z}) == 0.0f;
         }
         std::printf("       %u strikes in 20 minutes of storm\n", strikes);
         check(strikes > 80 && strikes < 300, "a storm strikes every few seconds");
         check(!shower.getStrike(), "no lightning in a mere shower");
         check(placed, "strikes stay within their distance and above the sea");
         check(bounded, "a flash lies between 0 and 1 and does not reach the sky above the clouds");
-        check(storm.belowClouds(100.0) == 1.0f && storm.belowClouds(6000.0) == 0.0f, "thunder is heard below the clouds only");
+        check(storm.belowClouds(100.0) == 1.0f && storm.belowClouds(13000.0) == 0.0f, "thunder is heard below the clouds only");
+        check(storm.belowClouds(4700.0) > 0.7f && shower.belowClouds(4700.0) == 0.0f, "a mountain in a thundercloud lies below most of it, in a shower above the clouds");
 
         // among the peaks: the ground there reaches into the clouds and above them
         const auto peak = findHighestPeak(SEED, {0.0f, 0.0f}, 1.7f);
