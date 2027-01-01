@@ -45,6 +45,14 @@ layout (location = 0) out vec4 outColor;
 
 const float REFLECTION_DISTANCE = 6000.0;
 
+/** The sky in the water. The deck of a storm hides the bright halo of the sun, darker parts stay as they are. */
+vec3 mirroredSky(vec3 r, SkyLight sky) {
+    vec3 color = skyColor(r, sky);
+    if (sky.overcast <= 0.0) return color;
+    float bright = dot(color, vec3(0.2126, 0.7152, 0.0722)), excess = max(bright - 0.2, 0.0);
+    return color * mix(1.0, (min(bright, 0.2) + 0.25 * excess / (0.25 + excess)) / max(bright, 1e-5), sky.overcast);
+}
+
 // reflected radiance along r from the water point (camera-relative position rel)
 vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
     vec3 origin = rel + scene.cameraFrac.xyz + vec3(0.0, 0.05, 0.0);
@@ -57,7 +65,7 @@ vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
         if (mirroredLand(rel + cameraWorld(scene), r, length(rel), land)) return land;
 
         // moon / stars on still water
-        return skyColor(r, sky) + nightSky(r, sky, 0.0, scene.cameraFrac.w);
+        return mirroredSky(r, sky) + nightSky(r, sky, 0.0, scene.cameraFrac.w);
     }
     float t = rayQueryGetIntersectionTEXT(query, true);
     uint slot = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
@@ -320,7 +328,7 @@ void main() {
     // the steep waves of a pool, a rapid or a storm scatter the rays in all directions (4 ms): grey sky, at a pool dark banks
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(t * 60.0), 64.0), vec2(0.06711056, 0.00583715))));
     bool scattered = broken > 0.08 + 0.1 * grain || rapid > 0.25 + 0.5 * grain || sea > 0.3 + 0.4 * grain;
-    vec3 reflection = traced && !scattered ? reflectedRadiance(inRelPos, r, sky) : skyColor(r, sky);
+    vec3 reflection = traced && !scattered ? reflectedRadiance(inRelPos, r, sky) : mirroredSky(r, sky);
     if (max(broken, rapid) > 0.0 && scattered) reflection = mix(vec3(0.05, 0.08, 0.04) * SKY_AMBIENT, reflection, smoothstep(0.12, 0.6, r.y));
 
     // sun glint (GGX-ish lobe) gated by the sun's visibility from the water
