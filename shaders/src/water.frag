@@ -359,12 +359,16 @@ void main() {
     }
 
     // the soil that a flood carries along: brown, and nothing of the ground is seen through it
+    vec3 lampLit = vec3(0.02, 0.05, 0.06);
     if (flood.w > 0.0) {
-        vec3 soil = mix(vec3(0.054, 0.045, 0.027), vec3(0.094, 0.079, 0.050), clamp(0.5 + 0.9 * swell.z, 0.0, 1.0));
+        vec3 soil = MUDDY_WATER * mix(0.73, 1.27, clamp(0.5 + 0.9 * swell.z, 0.0, 1.0));
+
+        // darker than by day, or the lamp would make a glowing sheet of it
+        lampLit = mix(lampLit, soil * vec3(0.55, 0.42, 0.26), flood.w);
         deep = mix(deep, soil * skyLevel(sky) * mix(mix(0.28, 1.0, sunlit), 1.0, sky.overcast), flood.w);
     }
     color = mix(deep, reflection, fresnel) + KEY_COLOR * glint;
-    color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02), 0.0);
+    color += headlampLight(inRelPos, inRelPos, n, n, v, lampLit, 0.15, vec3(0.02), 0.0);
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
 

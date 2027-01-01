@@ -461,6 +461,9 @@ vec3 caveHazeColor(float y) {
 // light coming back from deep sea water
 const vec3 WATER_TINT = vec3(0.010, 0.055, 0.080);
 
+// the same of a river in flood, full of soil
+const vec3 MUDDY_WATER = vec3(0.074, 0.062, 0.0385);
+
 // sunlit water column colour, darkening with depth (y < 0)
 vec3 waterColor(float y, SkyLight l) {
     return WATER_TINT * skyLevel(l) * exp(min(y - SEA_LEVEL, 0.0) / 150.0);
