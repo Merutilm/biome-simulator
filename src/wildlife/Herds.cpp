@@ -253,10 +253,16 @@ namespace merutilm::biome {
         herd.pale = herd.mammal == Mammal::HARE ? 1.0f - glm::smoothstep(-6.0f, 1.0f, sample.temperature) : 0.0f;
         for (uint32_t i = 0; i < count; ++i) {
             const uint32_t own = calc::hash_lattice({static_cast<int32_t>(i), 5, 9}, dice);
-            const double angle = TWO_PI * part(own, 10), distance = habits.spacing + 0.6 * habits.roam * std::sqrt(part(own, 11)) * (count > 1 ? 1.0 : 0.0);
-            const glm::dvec2 at = xz + distance * glm::dvec2(std::sin(angle), std::cos(angle));
+            std::optional<glm::dvec2> place;
+            for (int32_t k = 0; k < 8 && !place; ++k) {
+                const double angle = TWO_PI * part(own, 10 + 30 * k), distance = habits.spacing + 0.6 * habits.roam * std::sqrt(part(own, 11 + 30 * k)) * (count > 1 ? 1.0 : 0.0);
+                const glm::dvec2 at = xz + distance * glm::dvec2(std::sin(angle), std::cos(angle));
+                if (!crowded(herd, at, habits.spacing, nullptr)) place = at;
+            }
+            if (!place) continue;
 
             // none of them stands in the water, nor in a river, a lake or the pools of a swamp; damp ground is no water
+            const glm::dvec2 at = *place;
             const Ground here = NearGround::lookAt(at, seed);
             if (here.height > 1.0f && here.water < here.height + 0.05f) {
                 const bool young = height > 0.6f && i > 0 && part(own, 12) < 0.2f, male = !young && part(own, 13) < (i == 0 ? 0.8f : 0.3f);
@@ -277,6 +283,11 @@ namespace merutilm::biome {
         }
         if (!herd.members.empty()) explore(herd, xz, seed);
         return herd;
+    }
+
+    std::optional<glm::dvec2> Herds::crowded(const Herd &herd, const glm::dvec2 &at, const double reach, const Member *self) {
+        const auto other = std::ranges::find_if(herd.members, [&](const Member &member) { return &member != self && glm::distance(member.at, at) < reach; });
+        return other != herd.members.end() ? std::optional(other->at) : std::nullopt;
     }
 
     void Herds::explore(Herd &herd, const glm::dvec2 &home, const uint32_t seed) {
@@ -487,7 +498,8 @@ namespace merutilm::biome {
         } else if (member.pause <= 0.0f) {
             member.errand = Errand::NONE;
             const float drawn = share();
-            const bool strayed = glm::distance(member.at, middle) > habits.roam;
+            const std::optional<glm::dvec2> other = crowded(herd, member.at, 0.6 * habits.spacing, &member);
+            const bool strayed = other || glm::distance(member.at, middle) > habits.roam;
             member.wantedLook = 0.0f;
             if (drawn < habits.eats && !strayed && member.deep < WET) {
                 member.wantedSpeed = 0.0f;
@@ -500,7 +512,8 @@ namespace merutilm::biome {
                 member.pause = 2.0f + 4.0f * share();
             } else {
                 const double angle = TWO_PI * share();
-                member.wantedYaw = toward(middle - member.at + 0.8 * habits.roam * glm::dvec2(std::sin(angle), std::cos(angle)));
+                member.wantedYaw = toward(other ? member.at - *other + 1e-3 * glm::dvec2(std::sin(angle), std::cos(angle)) :
+                                                  middle - member.at + 0.8 * habits.roam * glm::dvec2(std::sin(angle), std::cos(angle)));
                 member.wantedSpeed = stroll * (0.8f + 0.4f * share());
                 member.wantedHead = 0.25f;
                 member.pause = 4.0f + 6.0f * share();

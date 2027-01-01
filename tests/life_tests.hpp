@@ -133,7 +133,7 @@ namespace {
         // beside rivers and lakes, found by their reeds, meadows and oases, a swamp, and a savanna with elephants
         constexpr std::array PLACES = {glm::vec2(-67160.0f, -220350.0f), glm::vec2(-71537.0f, -38919.0f), glm::vec2(-49325.0f, -184071.0f), glm::vec2(-57549.0f, -54462.0f),
                                        glm::vec2(-91510.0f, -177805.0f)};
-        uint32_t drinks = 0, wrong = 0, seen = 0, sunk = 0, grazes = 0, trunks = 0;
+        uint32_t drinks = 0, wrong = 0, seen = 0, sunk = 0, grazes = 0, trunks = 0, dry = 0, pairs = 0;
         float worst = 0;
         for (const glm::vec2 place: PLACES) {
             Herds herds;
@@ -143,13 +143,29 @@ namespace {
                 herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f});
                 if (i % 20 != 0) continue;
                 for (const Beast &beast: herds.getBeasts()) {
+                    // closer than half of the height of their hips
+                    pairs += static_cast<uint32_t>(std::ranges::count_if(herds.getBeasts(), [&](const Beast &other) {
+                        return &other < &beast && other.mammal == beast.mammal && glm::distance(other.at, beast.at) < 0.5f * planOf(beast.mammal).pelvis.y * beast.scale;
+                    }));
                     const calc::TerrainColumn column = calc::terrain_column({static_cast<float>(beast.at.x), static_cast<float>(beast.at.z)}, SEED);
                     const bool wet = column.water.kind != calc::InlandWater::NONE && column.water.kind != calc::InlandWater::LAVA && column.water.weight > 0.0f;
                     ++seen;
                     if (wet && column.water.level - calc::surface_height(column, SEED) > 0.5f * planOf(beast.mammal).pelvis.y * beast.scale + 0.15f) ++sunk;
                     const float deep = calc::water_level(column, calc::surface_height(column, SEED), SEED) - static_cast<float>(beast.at.y);
                     grazes += beast.drinks < 0.05f && beast.head > 0.95f && beast.speed == 0.0f && deep > 0.15f ? 1 : 0;
-                    trunks += beast.drinks > 0.95f && !planOf(beast.mammal).trunk.empty() ? 1 : 0;
+                    if (beast.drinks > 0.95f && beast.head > 0.97f && !planOf(beast.mammal).trunk.empty()) {
+                        // its trunk hangs for more than half of the time
+                        uint32_t dipped = 0;
+                        for (uint32_t k = 0; k < 20; ++k) {
+                            const MammalRig::Pose pose = MammalRig::of(beast.mammal).pose(beast.stateAt(0.42f * static_cast<float>(k)));
+                            const glm::vec3 tip = pose[static_cast<size_t>(Bone::TRUNK_TIP)](planOf(beast.mammal).trunk.back()) * beast.scale;
+                            const glm::vec2 at = glm::vec2(beast.at.x, beast.at.z) + tip.z * glm::vec2(std::sin(beast.yaw), std::cos(beast.yaw));
+                            const float level = beast.water * beast.scale;
+                            dipped += tip.y < level && tip.y > level - 0.2f && calc::surface_height(at.x, at.y, SEED) < static_cast<float>(beast.at.y) + level ? 1 : 0;
+                        }
+                        ++trunks;
+                        dry += dipped < 9 ? 1 : 0;
+                    }
                     if (beast.drinks < 0.95f || beast.head < 0.97f || !planOf(beast.mammal).trunk.empty()) continue;
                     const MammalRig::Pose pose = MammalRig::of(beast.mammal).pose(beast.stateAt(0.0f));
                     const float mouth = pose[static_cast<size_t>(Bone::HEAD)](planOf(beast.mammal).muzzle()).y * beast.scale, off = mouth - beast.water * beast.scale;
@@ -161,8 +177,12 @@ namespace {
         }
         std::printf("       %u of %u looks at drinking animals, mouth at most %.2f m off the water; %u stood too deep\n", drinks, seen, worst, sunk);
         check(drinks > 0, "animals drink");
+        std::printf("       %u of %u looks at trunks found them out of the water\n", dry, trunks);
         check(trunks > 0, "elephants drink");
+        check(dry * 10 <= trunks, "their trunks hang in the water");
         check(wrong * 20 <= drinks, "their lips touch the water");
+        std::printf("       %u times one stood in another one\n", pairs);
+        check(pairs * 1000 <= seen, "they do not stand in each other");
         check(sunk * 200 <= seen, "nobody walks on the bed of a river");
         check(grazes * 500 <= seen, "nobody grazes under water");
     }

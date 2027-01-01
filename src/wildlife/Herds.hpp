@@ -346,6 +346,9 @@ namespace merutilm::biome {
         /** The herd of a cell; without members when nothing lives there. */
         [[nodiscard]] static Herd born(glm::ivec2 cell, bool far, uint32_t seed);
 
+        /** Where another member than self stands nearer to a place than reach, if one does. */
+        [[nodiscard]] static std::optional<glm::dvec2> crowded(const Herd &herd, const glm::dvec2 &at, double reach, const Member *self);
+
         /** Finds the banks and the path near a new herd. */
         static void explore(Herd &herd, const glm::dvec2 &home, uint32_t seed);
 
