@@ -336,7 +336,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
             float free = worn + 0.85 * tufts;
 
             // about as much earth as leaves over a wide range: then the height of each leaf decides, and single ones are left
-            free = leafy ? max(mix(0.34, 0.60, smoothstep(-0.3, 0.9, free)), smoothstep(0.8, 1.5, free)) : smoothstep(0.12, 0.62, free);
+            free = leafy ? mix(0.34, 0.68, smoothstep(-0.3, 1.5, free)) : smoothstep(0.12, 0.62, free);
             bare = core * max(free, smoothstep(0.55, 0.95, trail.z + 0.5 * tufts) * step(0.51, trail.z));
         }
     }
