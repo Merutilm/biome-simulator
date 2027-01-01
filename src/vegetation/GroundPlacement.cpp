@@ -73,6 +73,9 @@ namespace merutilm::biome {
             }
         }
 
+        // share of the ground under snow from which on it shows
+        constexpr float THIN_SNOW = 0.02f;
+
         struct Heap {
             MoundKind kind;
             uint32_t material;
@@ -89,22 +92,41 @@ namespace merutilm::biome {
             if (snow > 0.5f) return {MoundKind::DRIFT, MaterialLayer::SNOW, 0.20f};
             const uint32_t layer = groundLayer(there.primary);
             const float trees = BIOME_VEGETATION[static_cast<size_t>(there.primary)].trees;
+
+            // thin snow lies on the leaves as well
+            const bool strewn = leaves && snow < THIN_SNOW;
             switch (layer) {
                 case MaterialLayer::SAND:
                 case MaterialLayer::RED_SAND:
                 case MaterialLayer::SALT:
                 case MaterialLayer::SNOW: return {MoundKind::DRIFT, layer, 0.13f};
                 case MaterialLayer::LITTER: return {MoundKind::LITTER, layer, 0.12f};
-                case MaterialLayer::FOREST_FLOOR: return {MoundKind::LITTER, leaves ? MaterialLayer::LITTER : layer, 0.12f};
+                case MaterialLayer::FOREST_FLOOR: return {MoundKind::LITTER, strewn ? MaterialLayer::LITTER : layer, 0.12f};
                 case MaterialLayer::GRASS_GROUND:
                     // under trees the leaves gather there
-                    if (trees > 0.004f && leaves) return {MoundKind::LITTER, MaterialLayer::LITTER, 0.10f};
+                    if (trees > 0.004f && strewn) return {MoundKind::LITTER, MaterialLayer::LITTER, 0.10f};
                     return {MoundKind::GRASS, layer, 0.09f};
                 case MaterialLayer::MOSS: return {MoundKind::MOSS, layer, 0.12f};
                 case MaterialLayer::SOIL:
                 case MaterialLayer::MUD: return {lot < 0.5f ? MoundKind::MOSS : MoundKind::LITTER, layer, 0.09f};
                 default: return {MoundKind::SCREE, layer, 0.10f};
             }
+        }
+
+        /** Where the ground of two biomes lies side by side a heap is of the one whose material it has. */
+        BiomeSample heapGround(BiomeSample there) {
+            if (groundLayer(there.primary) != groundLayer(there.secondary)) there.blend = 0.0f;
+            return there;
+        }
+
+        /**
+         * GroundThing::snow of a heap. The shading adds the shares to the heights of the materials: against the one material of the
+         * heap snow has to be as much ahead as beside it against that of the same biome.
+         */
+        uint8_t heapSnow(const BiomeSample &there, const float snow) {
+            if (snow < THIN_SNOW) return 0;
+            const float own = 1.0f - there.blend + heapGround(there).blend, ahead = snow - (1.0f - snow) * own;
+            return static_cast<uint8_t>(127.0f * std::clamp(0.5f + 0.5f * ahead, 0.0f, 1.0f) + 0.5f);
         }
 
         /** What one cell gets. */
@@ -150,8 +172,8 @@ namespace merutilm::biome {
                 const auto heapAt = [&](const glm::dvec2 at) { return heapOn(there, snow, lot, leavesLie(at)); };
                 const Heap heap = heapAt(xz);
                 const GroundThing mound = {.position = p.position, .part = GroundPart::MOUND, .yaw = lots.next() * 6.2831853f, .mound = heap.kind,
-                                           .material = heap.material, .soil = groundSoil(there), .variant = static_cast<uint8_t>(lots.next() * 3.999f), .seen = MOUND_SEEN,
-                                           .snow = static_cast<uint8_t>(heap.material == MaterialLayer::SNOW ? 127.0f * std::clamp(snow, 0.0f, 1.0f) + 0.5f : 0.0f)};
+                                           .material = heap.material, .soil = groundSoil(heapGround(there)), .variant = static_cast<uint8_t>(lots.next() * 3.999f), .seen = MOUND_SEEN,
+                                           .snow = heapSnow(there, snow)};
 
                 // snow and sand gather against everything
                 const bool drift = heap.kind == MoundKind::DRIFT, hidden = !drift && deepGrass(there.blend > 0.5f ? there.secondary : there.primary);
@@ -169,6 +191,7 @@ namespace merutilm::biome {
                 if (tree && lots.next() < 0.78f && !buried) {
                     GroundThing roots = mound;
                     roots.part = GroundPart::ROOTS;
+                    roots.soil = groundSoil(there);
                     roots.yaw = p.yaw;
                     roots.host = p.species;
                     roots.scale = p.scale;

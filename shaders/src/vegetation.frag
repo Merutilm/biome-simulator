@@ -214,7 +214,8 @@ void main() {
             if (heap) {
                 // as much of it lies around the heap as shadeTerrainEx shows there
                 float covered = float(inKind >> 23 & 63u) / 63.0, shade = inUv.x - 100.0;
-                if (material == MAT_SNOW) {
+                bool snowed = (inKind & 1u << 21) != 0u;
+                if (snowed) {
                     covering = SNOW_ALBEDO * shade;
                 } else {
                     covered *= below == MAT_LITTER ? 0.0 : 0.8 * smoothstep(0.0, 0.35, gradientNoise(vec3(pw.xz / 7.0, 9.1), 107u));
@@ -224,9 +225,9 @@ void main() {
                 // its rim is torn and has no edge
                 float torn = chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(448), 238u);
                 if (material != below) covered = mix(covered, 1.0, smoothstep(0.15, 0.70, inHeight + 0.5 * torn));
-                layers = ivec4(below, material == MAT_SNOW ? MAT_SNOW : MAT_LITTER, 0, 0);
+                layers = ivec4(below, snowed ? MAT_SNOW : MAT_LITTER, 0, 0);
                 weights = vec4(1.0 - covered, covered, 0.0, 0.0);
-                snowy = below == MAT_SNOW ? 1.0 : material == MAT_SNOW ? covered : 0.0;
+                snowy = below == MAT_SNOW ? 1.0 : snowed ? covered : 0.0;
             }
         }
 #endif

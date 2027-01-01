@@ -86,7 +86,7 @@ namespace merutilm::biome {
         float tint = 1;
         float damp = 0;
 
-        // like Plant::snow. ROOTS: of the tree, MOUND: of the ground there, 0 unless the mound is snow
+        // like Plant::snow. ROOTS: of the tree, MOUND: of the ground there
         uint8_t snow = 0;
         bool frozen = false;
         GroundPatch ground = {};
