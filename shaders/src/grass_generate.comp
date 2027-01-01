@@ -108,6 +108,9 @@ void main() {
         weedDepth = waterDepth > 0.3 && waterDepth < 1.6 && n.y > 0.8 && (inland.kind == WATER_RIVER || inland.kind == WATER_LAKE) ? waterDepth : 0.0;
         if (waterDepth > 0.35 && (weedDepth <= 0.0 || length(inland.flow) > 1.2)) return;
         reedsOnly = waterDepth > -0.25;
+
+        // the ice would cut them off
+        if (waterDepth > 0.03 && inland.weight > 0.5 && temperatureSea - 0.0065 * max(inland.level, 0.0) < LAKE_FREEZES) return;
     }
     if (!sea && swampWeight(groundBase, swampShare(zone)) >= 0.5) {
         float waterDepth = swampLevel(groundBase, swampStanding(length(rise) / SWAMP_SPAN)) - world.y;
@@ -265,6 +268,8 @@ void main() {
             moisture8 = (hashU(hb ^ 0x52DCE729u) & 3u) | biome << 2;
         }
 
-        tufts[dst + k] = packTuft(p - n * 0.02, yaw8, height8, variant, tint4, rank8, -n.xz / n.y, temperature8, moisture8);
+        // m, into the ground: reeds deeper, in clear water their feet are seen
+        float sunk = reedsOnly && k < grassCount ? 0.08 : 0.02;
+        tufts[dst + k] = packTuft(p - n * sunk, yaw8, height8, variant, tint4, rank8, -n.xz / n.y, temperature8, moisture8);
     }
 }
