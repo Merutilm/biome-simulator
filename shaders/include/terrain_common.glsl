@@ -24,6 +24,9 @@ const uint GLOW_INSTANCE_BIT = 0x200000u;
 
 // rays that must not hit plants (Constants::TERRAIN_RAY_MASK)
 const uint TERRAIN_RAY_MASK = 0x01u;
+
+// of the terrain only the chunks that stay (Constants::PLANNED_RAY_MASK)
+const uint PLANNED_RAY_MASK = 0x04u;
 const uint VEGETATION_INSTANCE_BIT = 0x800000u; // TLAS instanceCustomIndex of trees (Constants::VEGETATION_INSTANCE_BIT)
 // transition cell depth in voxels: the half-resolution face sits this far inside the chunk
 const float TRANSITION_WIDTH = 0.5;

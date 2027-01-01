@@ -125,7 +125,7 @@ namespace merutilm::biome {
         static uint32_t poolTriangleCapacity(vkh::Core &core);
 
         // m/s up to which the finest level keeps up with the camera; every coarser level twice as much
-        static constexpr double LEVEL_SPEED = 120.0;
+        static constexpr double LEVEL_SPEED = 150.0;
 
         // chunks of the next batch, follows the time of the last one: up to BATCH_CHUNKS
         double batchSize = 4.0;
@@ -193,9 +193,12 @@ namespace merutilm::biome {
             uint32_t triangles;
             bool hasBlas;
 
-            // the coarser chunk that it replaces is still there, and may lie above it
-            bool covered;
+            // it stays, and the chunks above it are there, too: a ray finds out what lies under the open sky
+            bool roofKnown;
         };
+
+        // as far up as grass_generate.comp looks for a roof (150 m)
+        static constexpr int32_t ROOF_CHUNKS = 3;
 
         /** Meshed chunks of one level (grass generation walks level 0, which has a hole around a camera in the caves). */
         [[nodiscard]] std::vector<ResidentChunk> residentChunks(int32_t level) const;
