@@ -137,11 +137,13 @@ namespace merutilm::biome {
         std::unique_ptr<DrainageBuffer> waterNet = nullptr;
         std::unique_ptr<FarTreeBuffer> farTreeBuffer = nullptr;
         float sea = 0;
+        calc::FloodField flood = {};
 
         // FrameData::lightning, ::lightningForm
         glm::vec4 lightning = {};
         glm::vec4 lightningForm = {};
         CPCSurfaceFill *surfaceFill = nullptr;
+        CPCFlood *floodPass = nullptr;
         CPCCloudShadow *cloudShadow = nullptr;
         CPCNearWater *nearWaterPass = nullptr;
         std::unique_ptr<WorldMap> worldMap = nullptr;
@@ -201,6 +203,9 @@ namespace merutilm::biome {
         void setWisps(const Wildlife &wildlife, const glm::dvec3 &camera, float temperature, float humidity, glm::vec3 sun, float storm) const;
 
         void setSea(const float state) { sea = state; }
+
+        /** How high the rivers stand: FloodHistory::getField */
+        void setFlood(const calc::FloodField &field) { flood = field; }
 
         [[nodiscard]] NearWater &getNearWater() const { return *nearWater; }
 

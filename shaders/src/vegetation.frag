@@ -97,7 +97,7 @@ float barkMoss(vec3 p, vec3 n, float height, float amount, float torn) {
 /** m, the water around a stone or a weed: the sea or a river or a lake beside it. */
 float waterAround(vec2 xz) {
     InlandWater water = surfaceAt(xz).water;
-    bool inland = water.weight > 0.3 && water.kind != WATER_NONE && water.kind != WATER_LAVA;
+    bool inland = water.kind != WATER_NONE && water.kind != WATER_LAVA && (water.weight > 0.3 || watered(xz, water));
     return inland ? max(water.level, SEA_LEVEL) : SEA_LEVEL;
 }
 

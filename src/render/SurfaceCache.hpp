@@ -6,9 +6,11 @@
 #include <array>
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <vector>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/ImageContext.hpp>
 #include <vulkan-helper/engine/manage/DescriptorManager.hpp>
+#include "terrain/Flood.hpp"
 
 namespace vkh = merutilm::vkh;
 
@@ -16,18 +18,22 @@ namespace merutilm::biome {
 
     class CPCSurfaceFill;
     class CPCCloudShadow;
+    class CPCFlood;
+    struct SurfaceFillPush;
     struct ScenePush;
 
     /**
      * The 2D fields of the world (base height, water, climate) and the shadow of the clouds in textures around the
      * camera (surface_cache.glsl), SURFACE_CACHE_DESIGN.md. World-anchored, toroidally addressed: when the camera moves,
-     * only the texels that come into reach are computed. The shadow of the clouds and the rain drift: a band of rows per frame.
+     * only the texels that come into reach are computed. The level of the rivers rises and sinks in the finest levels
+     * (flood.comp). The shadow of the clouds and the rain drift: a band of rows per frame.
      * Created before the scene pipelines (their descriptors sample it).
      */
     class SurfaceCache {
     public:
         static constexpr int32_t SIZE = 512;  // SURFACE_SIZE
         static constexpr int32_t LEVELS = 11; // SURFACE_LEVELS: texels of 1, 2, 4 .. 1024 m
+        static constexpr int32_t FLOOD_LEVELS = 5; // FLOOD_LEVELS
         static constexpr uint32_t CLOUD_LEVELS = 2;
 
         // layers behind the cloud shadow: wetness of the ground and rain, texels of RAIN_TEXEL (surface_cache.glsl)
@@ -48,13 +54,25 @@ namespace merutilm::biome {
         vkh::Engine &engine;
         vkh::ImageContext heights{};
 
-        // LEVELS layers of the climate, as many of the biome zones and of the rivers, and the paths of the animals
-        static constexpr uint32_t CLIMATE_LAYERS = 3 * LEVELS + 1;
+        // LEVELS layers of the height and of the level of the water in turns, FLOOD_LEVELS of that in dry weather
+        static constexpr uint32_t HEIGHT_LAYERS = 2 * LEVELS + FLOOD_LEVELS;
+
+        // LEVELS layers of the climate, as many of the biome zones and of the rivers, the paths of the animals, FLOOD_LEVELS of what a flood
+        // does to the land and as many of the flood itself
+        static constexpr uint32_t CLIMATE_LAYERS = 3 * LEVELS + 1 + 2 * FLOOD_LEVELS;
+
+        // rows of the finest flooded level per frame, and of each of the others
+        static constexpr int32_t FLOOD_ROWS = 64, FLOOD_ROWS_FAR = 32;
         vkh::ImageContext climate{};
         vkh::ImageContext cloudShadow{};
         std::array<glm::ivec2, LEVELS> origins = {}; // world texel of the corner of each level
         bool filled = false;
         uint32_t seed = 0;
+        calc::FloodField flood = {};
+
+        // frames until all rows are as in dry weather again, and the turn of the rows
+        int32_t floodLeft = 0;
+        int32_t floodTurn = 0;
         int32_t cloudRow = 0;
         bool cloudFilled = false;
         glm::vec3 cloudSun = {0, 1, 0}; // state of the last cloud update
@@ -78,8 +96,8 @@ namespace merutilm::biome {
         [[nodiscard]] const vkh::ImageContext &getCloudShadow() const { return cloudShadow; }
 
         /** Records what the camera of this frame needs, with the barriers around it. */
-        void cmdUpdate(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, CPCSurfaceFill &fill,
-                       CPCCloudShadow &clouds);
+        void cmdUpdate(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, const calc::FloodField &field, CPCSurfaceFill &fill,
+                       CPCFlood &floods, CPCCloudShadow &clouds);
 
         /** Bindings base .. base + 2: heights, climate, cloud shadow (SURFACE_BINDING in the shaders). */
         void appendInputs(vkh::DescriptorManager &manager, uint32_t base, VkShaderStageFlags stages) const;
@@ -91,7 +109,11 @@ namespace merutilm::biome {
                                   bool initialized);
 
     private:
-        void cmdFillLevels(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, CPCSurfaceFill &fill);
+        void cmdFillLevels(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, const calc::FloodField &field, CPCSurfaceFill &fill,
+                           CPCFlood &floods);
+
+        /** Where the flood has to be written to in this frame; filled: the rectangles that have just been filled */
+        [[nodiscard]] std::vector<SurfaceFillPush> floodRectangles(const std::vector<SurfaceFillPush> &filled, const calc::FloodField &field, glm::vec2 camera);
 
         void cmdUpdateClouds(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, CPCCloudShadow &clouds);
     };

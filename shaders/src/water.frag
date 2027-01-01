@@ -204,7 +204,8 @@ void main() {
     stirredSlope = clamp(stirredSlope / (abs(area) > 1e-9 ? area : 1e-9), -1.5, 1.5) * (1.0 - smoothstep(150.0, 600.0, length(inRelPos)));
 
     // the river: slower over its shallow banks
-    vec2 flow = river ? flowAt(p.xz) * (0.35 + 0.65 * smoothstep(0.0, 1.2, p.y - inLift - column.height)) : vec2(0.0);
+    vec4 flood = river ? floodAt(p.xz) : DRY_LAND;
+    vec2 flow = river ? floodedFlow(flowAt(p.xz), flood, column.water.weight) * (0.35 + 0.65 * smoothstep(0.0, 1.2, p.y - inLift - column.height)) : vec2(0.0);
     float rapid = rapidShare(length(flow));
     bool flowing = dot(flow, flow) > 0.01;
 
@@ -344,6 +345,9 @@ void main() {
     vec3 sediment = (swamp ? vec3(0.035, 0.032, 0.018) : river ? vec3(0.06, 0.07, 0.05) : vec3(0.075, 0.085, 0.060)) * skyLevel(sky);
     float stir = 0.6 + 0.4 * swell.z;
     deep = mix(deep, sediment, shallow * stir * (swamp ? 0.5 : 0.85));
+
+    // the soil that a flood carries along: brown, and nothing of the ground is seen through it
+    if (flood.w > 0.0) deep = mix(deep, mix(vec3(0.054, 0.045, 0.027), vec3(0.094, 0.079, 0.050), clamp(0.5 + 0.9 * swell.z, 0.0, 1.0)) * skyLevel(sky), flood.w);
     if (hot > 0.0) deep = mix(deep, springColor(p.xz, waterDepth) * skyLevel(sky), hot);
     float keyVis = distantShadow(p, keyDir); // clouds and far mountains in front of the sun, at night of the moon
     glint *= fresnel * keyVis * (1.0 - sky.overcast);
@@ -354,6 +358,8 @@ void main() {
     color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02), 0.0);
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
+
+    if (flood.w > 0.0) alpha = mix(alpha, 1.0, 0.96 * flood.w * smoothstep(0.02, 0.45, waterDepth));
 
     // at a cliff the water boils when a wave arrives
     float wall = 0.0;

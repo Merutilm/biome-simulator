@@ -4,8 +4,10 @@
 
 #include "SurfaceCache.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <stdexcept>
 
 #include <vulkan-helper/engine/executor/ScopedPipelineBarrierRecorder.hpp>
@@ -31,7 +33,7 @@ namespace merutilm::biome {
                            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
                            .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
         };
-        heights = create(VK_FORMAT_R32_SFLOAT, 2 * LEVELS);
+        heights = create(VK_FORMAT_R32_SFLOAT, HEIGHT_LAYERS);
         climate = create(VK_FORMAT_R16G16B16A16_SFLOAT, CLIMATE_LAYERS);
         cloudShadow = create(VK_FORMAT_R32_SFLOAT, SHADOW_LAYERS);
         current = this;
@@ -67,14 +69,14 @@ namespace merutilm::biome {
         }
     }
 
-    void SurfaceCache::cmdUpdate(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene,
-                                 CPCSurfaceFill &fill, CPCCloudShadow &clouds) {
-        cmdFillLevels(cbh, frameIndex, scene, fill);
+    void SurfaceCache::cmdUpdate(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene, const calc::FloodField &field,
+                                 CPCSurfaceFill &fill, CPCFlood &floods, CPCCloudShadow &clouds) {
+        cmdFillLevels(cbh, frameIndex, scene, field, fill, floods);
         cmdUpdateClouds(cbh, frameIndex, scene, clouds); // reads the humidity of the levels
     }
 
-    void SurfaceCache::cmdFillLevels(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene,
-                                     CPCSurfaceFill &fill) {
+    void SurfaceCache::cmdFillLevels(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene, const calc::FloodField &field,
+                                     CPCSurfaceFill &fill, CPCFlood &floods) {
         const uint32_t worldSeed = seedOf(scene);
         const bool initialized = filled;
         const bool all = !filled || seed != worldSeed;
@@ -102,15 +104,49 @@ namespace merutilm::biome {
         }
         filled = true;
         seed = worldSeed;
-        if (rectangles.empty()) return;
-        cmdTransition(cbh, heights, 2 * LEVELS, true, initialized);
+        const std::vector<SurfaceFillPush> flooded = floodRectangles(rectangles, field, glm::vec2(camera));
+        if (rectangles.empty() && flooded.empty()) return;
+        cmdTransition(cbh, heights, HEIGHT_LAYERS, true, initialized);
         cmdTransition(cbh, climate, CLIMATE_LAYERS, true, initialized);
         for (const SurfaceFillPush &rectangle: rectangles) {
             fill.setRectangle(rectangle);
             fill.cmdRender(cbh, frameIndex, {});
         }
-        cmdTransition(cbh, heights, 2 * LEVELS, false, true);
+        if (!rectangles.empty() && !flooded.empty()) {
+            vkh::ScopedPipelineBarrierRecorder barrier(cbh);
+            barrier.cmdMemoryBarrier({.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                                      .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+                                      .dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT},
+                                     VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        }
+        for (const SurfaceFillPush &rectangle: flooded) {
+            floods.setRectangle(rectangle, field);
+            floods.cmdRender(cbh, frameIndex, {});
+        }
+        cmdTransition(cbh, heights, HEIGHT_LAYERS, false, true);
         cmdTransition(cbh, climate, CLIMATE_LAYERS, false, true);
+    }
+
+    std::vector<SurfaceFillPush> SurfaceCache::floodRectangles(const std::vector<SurfaceFillPush> &filled, const calc::FloodField &field, const glm::vec2 camera) {
+        // frames in which every row gets its turn
+        constexpr int32_t TURNS = SIZE / FLOOD_ROWS_FAR;
+
+        // of the greatest flood: more in one frame is another weather, the whole land at once
+        constexpr float JUMPED = 0.01f;
+        const glm::vec2 change = glm::abs(field.at(camera) - flood.at(camera));
+        flood = field;
+        if (!field.dry()) floodLeft = TURNS;
+        if (floodLeft == 0) return {};
+        --floodLeft;
+        floodTurn = (floodTurn + 1) % TURNS;
+        const bool all = std::max(change.x, change.y) > JUMPED;
+        std::vector<SurfaceFillPush> rectangles;
+        if (!all) std::ranges::copy_if(filled, std::back_inserter(rectangles), [](const SurfaceFillPush &rectangle) { return rectangle.level < FLOOD_LEVELS; });
+        for (int32_t level = 0; level < FLOOD_LEVELS; ++level) {
+            const int32_t rows = all ? SIZE : level == 0 ? FLOOD_ROWS : FLOOD_ROWS_FAR;
+            rectangles.push_back({.first = origins[level] + glm::ivec2(0, all ? 0 : floodTurn * rows % SIZE), .size = {SIZE, rows}, .level = level, .seed = seed});
+        }
+        return rectangles;
     }
 
     void SurfaceCache::cmdUpdateClouds(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene,

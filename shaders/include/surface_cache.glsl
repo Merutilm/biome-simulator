@@ -16,8 +16,23 @@ const float SURFACE_REACH = 240.0; // texels around the camera that are always f
 // the finest levels, where the water is seen to flow (flowAt)
 const int FLOW_LEVELS = 4;
 
-// the last layer of the climate, only with texels of level 0: the paths of the animals (trailOf)
+// a layer of the climate, only with texels of level 0: the paths of the animals (trailOf)
 const int TRAIL_LAYER = 3 * SURFACE_LEVELS;
+
+// the finest levels, where the rivers rise in the rain (flood.comp). SurfaceCache::FLOOD_LEVELS
+const int FLOOD_LEVELS = 5;
+
+// behind the paths: what the greatest flood does to a texel (FloodGround), and floodAt. In the heights, behind the levels of the water: those of
+// dry weather
+const int FLOOD_GROUND_LAYER = TRAIL_LAYER + 1;
+const int FLOOD_LAYER = FLOOD_GROUND_LAYER + FLOOD_LEVELS;
+const int DRY_LEVEL_LAYER = 2 * SURFACE_LEVELS;
+
+// weight of the water on land that only a flood covers: a river stands there, but the ground keeps its shape (groundNoise)
+const float FLOODED_LAND = 1.0 / 1024.0;
+
+// what floodAt has in dry weather, far below any ground
+const vec4 DRY_LAND = vec4(0.0, -3.0, 0.0, 0.0);
 
 // m, how far the paths are seen
 const float TRAIL_REACH = 230.0;
@@ -148,6 +163,20 @@ vec2 flowAt(vec2 xz) {
     if (level >= FLOW_LEVELS) return vec2(0.0);
     vec2 uv = fract((xz / float(1 << level) + 0.5) / float(SURFACE_SIZE));
     return textureLod(surfaceClimate, vec3(uv, float(2 * SURFACE_LEVELS + level)), 0.0).xy;
+}
+
+/**
+ * The flood of a river. x: m by which its level (surfaceAt) has risen, y: m above the base height up to which the ground is wet, as the water has
+ * been there a short time ago, z: 0 .. 1 whether the place counts as water, also beside the river, w: 0 .. 1 how brown the water is.
+ */
+vec4 floodAt(vec2 xz) {
+    int level = surfaceLevel(xz);
+    return level < FLOOD_LEVELS ? textureLod(surfaceClimate, vec3(surfaceUV(xz, level), float(FLOOD_LAYER + level)), 0.0) : DRY_LAND;
+}
+
+/** Whether a river or a lake covers xz, also while it is flooded. water: surfaceAt(xz).water */
+bool watered(vec2 xz, InlandWater water) {
+    return water.kind != WATER_NONE && (water.weight > 0.5 || (water.weight > 0.0 && floodAt(xz).z > 0.5));
 }
 
 // m, no point of a path is farther from the nearest texel
