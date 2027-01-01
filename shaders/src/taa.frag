@@ -118,61 +118,44 @@ void main() {
     vec3 sum = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0);
     float wSum = 0.0, nearest = 1e9;
 
-    // the nine, a: as in the picture (above 1 in a shadow: shadowAlpha in terrain_shading.glsl)
-    vec4 nine[9];
-    float darkest = 0.0, brightest = 2.0;
-    for (int y = -1; y <= 1; ++y) {
-        for (int x = -1; x <= 1; ++x) {
-            ivec2 c = clamp(pixel + ivec2(x, y), ivec2(0), inSize - 1);
-            bool nearOther = (depths[3 * y + x + 4] > between) == (other > between);
-            vec4 seen = texelFetch(sceneColor, c, 0);
-            vec3 col = compositeAir(seen.rgb, nearOther ? air.cloudOther : cloud, shafts);
+    // alpha up to 1.25: lit, above it in a shadow (shadowAlpha in terrain_shading.glsl). Of both kinds, where the nine lie as far away as this one:
+    // mean light and number, the same with the weights of the picture, and how soft the shadows are
+    float darkest = 0.0, brightest = 2.0, soft = 0.0;
+    vec4 sunny = vec4(0.0), shady = vec4(0.0);
+    vec3 sunnySum = vec3(0.0), shadySum = vec3(0.0);
+
+    // the depths of 0.9 and 1.11 of its distance, viewDepth
+    float nearer = 1.0 - (1.0 - pixelDepth) / 0.9, beyond = 1.0 - (1.0 - pixelDepth) * 0.9;
+    [[unroll]] for (int y = -1; y <= 1; ++y) {
+        [[unroll]] for (int x = -1; x <= 1; ++x) {
+            float there = depths[3 * y + x + 4];
+            vec4 seen = texelFetch(sceneColor, clamp(pixel + ivec2(x, y), ivec2(0), inSize - 1), 0);
+            vec3 col = tonemapWeight(compositeAir(seen.rgb, (there > between) == (other > between) ? air.cloudOther : cloud, shafts));
             vec2 d = vec2(pixel + ivec2(x, y)) - pIn;
-            float d2 = dot(d, d);
+            float d2 = dot(d, d), w = exp(-2.2 * d2);
             nearest = min(nearest, d2);
-            float w = exp(-2.2 * d2);
-            col = tonemapWeight(col);
             sum += col * w;
             wSum += w;
-            nine[3 * y + x + 4] = vec4(col, seen.a);
             darkest = max(darkest, seen.a);
             brightest = min(brightest, seen.a);
             vec3 yc = toYCoCg(col);
             m1 += yc;
             m2 += yc * yc;
+            float beside = there > nearer && there < beyond ? 1.0 : 0.0, shaded = seen.a > 1.25 ? beside : 0.0, lit = beside - shaded;
+            sunny += vec4(col, 1.0) * lit;
+            sunnySum += col * (w * lit);
+            shady += vec4(col, 1.0) * shaded;
+            shadySum += col * (w * shaded);
+            soft += clamp(2.0 * seen.a - 3.0, 0.0, 1.0) * shaded;
         }
     }
 
     // the soft edge of a shadow: every ray was lit or not, and single pixels would leave a lattice of dots that the average of the
     // frames does not take away. Both kinds get the mean light of the nine, but keep what their own places look like
-    if (darkest > 1.5 && brightest < 1.25) {
-        vec4 sunny = vec4(0.0), shady = vec4(0.0);
-        vec3 sunnySum = vec3(0.0), shadySum = vec3(0.0);
-        float soft = 0.0;
-        for (int i = 0; i < 9; ++i) {
-            float zc = viewDepth(depths[i]);
-            if (min(z, zc) > 0.9 * max(z, zc)) {
-                vec2 d = vec2(pixel + ivec2(i % 3, i / 3) - 1) - pIn;
-                float w = exp(-2.2 * dot(d, d));
-                bool shaded = nine[i].a > 1.25;
-                if (shaded) {
-                    shady += vec4(nine[i].rgb, 1.0);
-                    shadySum += nine[i].rgb * w;
-                    soft += clamp(2.0 * nine[i].a - 3.0, 0.0, 1.0);
-                } else {
-                    sunny += vec4(nine[i].rgb, 1.0);
-                    sunnySum += nine[i].rgb * w;
-                }
-            }
-        }
-
-        // one kind alone: nothing to even out
-        float both = sunny.a > 0.0 && shady.a > 0.0 ? 1.0 : 0.0;
-        sunny.a = max(sunny.a, 1e-4);
-        shady.a = max(shady.a, 1e-4);
+    if (sunny.a > 0.0 && shady.a > 0.0) {
         vec3 mean = (sunny.rgb + shady.rgb) / (sunny.a + shady.a);
         vec3 even = sunnySum * mean * sunny.a / max(sunny.rgb, vec3(1e-4)) + shadySum * mean * shady.a / max(shady.rgb, vec3(1e-4));
-        sum += (even - sunnySum - shadySum) * both * soft / shady.a;
+        sum += (even - sunnySum - shadySum) * soft / shady.a;
     }
     vec3 current = untonemap(sum / max(wSum, 1e-6));
     float sunVisibility = (1.0 - clamp(center.a, 0.0, 1.0)) * cloud.a; // 1: open sky with no cloud
@@ -220,8 +203,10 @@ void main() {
     float motion = length((prevUV - inUV) * outSize);
 
     // in a picture that stands still not all at once: a ghost is gone within some frames, the last rays of a soft shadow stay. In its
-    // edge few rays of a frame meet the sun: where none of the nine did, the history would be cut back to black
-    if (maxUnit > 1.0) hist = middle + (hist - middle) * mix(1.0 / maxUnit, 1.0, (darkest > 1.5 ? 0.85 : 0.6) * (1.0 - smoothstep(0.1, 1.0, motion)));
+    // edge few rays of a frame meet the sun: where none of the nine did, the history would be cut back to black. Not on flowing water
+    // (shadowAlpha in terrain_shading.glsl): its foam would be smeared
+    float stays = clamp(10.0 * center.a - 10.0, 0.0, 1.0) * (darkest > 1.5 ? 0.85 : 0.6);
+    if (maxUnit > 1.0) hist = middle + (hist - middle) * mix(1.0 / maxUnit, 1.0, stays * (1.0 - smoothstep(0.1, 1.0, motion)));
 
     vec3 cur = toYCoCg(tonemapWeight(current));
     // faster convergence when the pixel moved a lot (less smearing); upscaled: the current frame counts more when

@@ -179,9 +179,9 @@ vec3 keyLightSample(vec3 lightDir) {
     return normalize(lightDir + radius * (cos(angle) * side + sin(angle) * cross(lightDir, side)));
 }
 
-// For the alpha of the picture, set by sunVisibility: 1, and in a shadow 1.5 .. 2, the more the wider its soft edge is there. taa.frag
-// smooths that edge
-float shadowAlpha = 1.0;
+// For the alpha of the picture, set by sunVisibility: 1.1, and in a shadow 1.5 .. 2, the more the wider its soft edge is there. taa.frag
+// smooths that edge. What moves without telling the TAA (water, animals) writes 1 instead
+float shadowAlpha = 1.1;
 
 // 1 lit, 0 shadowed (see keyLightSample for the soft edges). TLAS space = relative to the camera's LOD-0 chunk origin (relPos + cameraFrac): small numbers.
 // over: m, up to there the terrain casts no shadow on what lies over its folds
