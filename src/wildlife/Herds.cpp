@@ -93,7 +93,8 @@ namespace merutilm::biome {
                 .water = water,
                 .breath = breath,
                 .effort = effort,
-                .floors = floors};
+                .floors = floors,
+                .turf = turf};
     }
 
     float Herds::share() { return std::uniform_real_distribution(0.0f, 1.0f)(random); }
@@ -893,23 +894,28 @@ namespace merutilm::biome {
         // s, after which the feet of one that does not walk are where they belong
         constexpr float SETTLED = 0.5f;
         member.rested = away > FEET_REACH || member.speed > 0.0f || member.walked > 0.0f ? 0.0f : member.rested + dt;
-        if (away > FEET_REACH) member.floors = {};
+        if (away > FEET_REACH) {
+            member.floors = {};
+            member.turf = 0.0f;
+        }
         if (away > FEET_REACH || member.rested > SETTLED) return;
         const MammalRig &rig = MammalRig::of(mammal);
         const std::array<glm::vec2, 4> feet = rig.footing({.phase = member.phase, .speed = member.speed / member.scale});
         const glm::dvec2 forward = {std::sin(member.yaw), std::cos(member.yaw)}, left = {forward.y, -forward.x};
         const float most = 0.22f * planOf(mammal).pelvis.y;
-        for (size_t leg = 0; leg < feet.size(); ++leg) {
-            const glm::dvec2 foot = glm::dvec2(feet[leg]) * static_cast<double>(member.scale), at = member.at + left * foot.x + forward * foot.y;
+        const auto settle = [&](float &value, const glm::vec2 &place, const float seconds) {
+            const glm::dvec2 from = glm::dvec2(place) * static_cast<double>(member.scale), at = member.at + left * from.x + forward * from.y;
             if (!land.knows(at)) {
                 member.rested = 0.0f;
             } else {
                 // no smooth ground at a wall
                 const std::optional<Ground> mesh = land.at(at);
-                const float above = mesh ? (mesh->height - member.height - member.slope * static_cast<float>(foot.y)) / member.scale : 0.0f;
-                member.floors[leg] = follow(member.floors[leg], std::clamp(above, -most, most), dt, 0.05f);
+                const float above = mesh ? (mesh->height - member.height - member.slope * static_cast<float>(from.y)) / member.scale : 0.0f;
+                value = follow(value, std::clamp(above, -most, most), dt, seconds);
             }
-        }
+        };
+        for (size_t leg = 0; leg < feet.size(); ++leg) settle(member.floors[leg], feet[leg], 0.05f);
+        settle(member.turf, {0.0f, rig.mouthAt(member.slope)}, 0.12f);
     }
 
     void Herds::tread(const Member &member, const Mammal mammal, const GaitPlan &gait, const float before) {
@@ -982,6 +988,7 @@ namespace merutilm::biome {
                                   .breath = member.breath,
                                   .effort = member.effort,
                                   .floors = member.floors,
+                                  .turf = member.turf,
                                   .scale = member.scale,
                                   .tint = bright * coat.tint * glm::vec3(1.0f + warm, 1.0f, 1.0f - warm),
                                   .pale = herd.pale,

@@ -63,6 +63,7 @@ namespace merutilm::biome {
         float breath = 0;
         float effort = 0;
         std::array<float, 4> floors = {};
+        float turf = 0;
         float scale = 1;
 
         // its own share of the colours, and 0 .. 1 how white it is in winter
@@ -237,9 +238,10 @@ namespace merutilm::biome {
             float height = 0;
             float slope = 0;
 
-            // m, of the water over its front feet, and MammalRig::State::floors
+            // m, of the water over its front feet, and MammalRig::State::floors and turf
             float deep = 0;
             std::array<float, 4> floors = {};
+            float turf = 0;
 
             // s, that its feet have been on the ground without a step
             float rested = 0;

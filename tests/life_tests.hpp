@@ -446,6 +446,32 @@ namespace {
         check(inTurn, "the feet of a gallop come down one after the other");
     }
 
+    /** The mouth of one that grazes touches the ground, uphill and downhill, in a hollow and on a hump, and it is never in it. */
+    void testGrazing() {
+        float deepest = 1e9f, highest = -1e9f;
+        bool stands = true;
+        for (size_t i = 0; i < MAMMALS; ++i) {
+            const auto mammal = static_cast<Mammal>(i);
+            const MammalPlan &plan = planOf(mammal);
+            if (!plan.trunk.empty() || plan.reach.browse > 0.0f) continue;
+            for (float slope = -0.8f; slope < 0.85f; slope += 0.1f) {
+                for (const float turf: {-0.03f, 0.0f, 0.05f}) {
+                    MammalRig::Strain strain;
+                    const float lies = turf * plan.pelvis.y;
+                    const MammalRig::Pose pose = MammalRig::of(mammal).pose({.head = 1.0f, .slope = slope, .turf = lies}, &strain);
+                    const glm::vec3 mouth = pose[static_cast<size_t>(Bone::HEAD)](plan.muzzle());
+                    const float gap = (mouth.y - slope * mouth.z - lies - plan.head.back().high) / plan.pelvis.y;
+                    deepest = std::min(deepest, gap);
+                    highest = std::max(highest, gap);
+                    stands = stands && strain.missed < 0.03f * plan.pelvis.y;
+                }
+            }
+        }
+        std::printf("       mouths %.3f to %.3f heights of the hips over the ground\n", deepest, highest);
+        check(deepest > -0.02f && highest < 0.05f, "on any slope the mouth of one that grazes is at the ground");
+        check(stands, "its feet stay where they are");
+    }
+
     /** Near the camera each foot of a standing animal is on the ground as it is drawn, and a leg reaches it. */
     void testFeet() {
         constexpr uint32_t SEED = 1337;
