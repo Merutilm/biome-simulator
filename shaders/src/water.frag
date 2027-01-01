@@ -382,6 +382,9 @@ void main() {
 
     vec3 v = normalize(-inRelPos);
     float cosTheta = max(dot(n, v), 0.0);
+
+    // stones that rise near the surface stand in shallow water. Here, where the least is kept over the ray
+    float overStone = away < 40.0 && waterDepth < 1.2 ? mix(waterOverStone(inRelPos, v), STONE_DEPTH, smoothstep(25.0, 40.0, away)) : STONE_DEPTH;
     float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0);
     vec3 deep = (swamp ? vec3(0.018, 0.022, 0.010) : river ? vec3(0.018, 0.055, 0.060) : vec3(0.02, 0.09, 0.13)) * skyLevel(sky);
     vec3 color;
@@ -414,7 +417,7 @@ void main() {
     // Between the two both are mixed: a choice for every pixel was seen as single light and dark ones
     float pool = smoothstep(0.06, 0.13, broken), rough = smoothstep(0.2, 0.5, rapid);
     float scattered = max(max(pool, rough), smoothstep(0.25, 0.5, sea));
-    vec3 reflection = mirroredSky(r, sky);
+    vec3 reflection = traced && scattered <= 0.0 ? vec3(0.0) : mirroredSky(r, sky);
     if (scattered > 0.0) reflection = mix(reflection, vec3(0.05, 0.08, 0.04) * SKY_AMBIENT, max(pool, 0.7 * rough) * (1.0 - smoothstep(0.12, 0.6, r.y)));
     if (traced && scattered < 1.0) reflection = mix(reflectedRadiance(inRelPos, r, sky), reflection, scattered);
 
@@ -461,7 +464,6 @@ void main() {
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
 
     // over a stone it is as clear as over the shore
-    float overStone = away < 40.0 ? mix(waterOverStone(inRelPos, v), STONE_DEPTH, smoothstep(25.0, 40.0, away)) : STONE_DEPTH;
     alpha *= mix(0.45, 1.0, smoothstep(0.0, STONE_DEPTH, overStone));
 
     // at a cliff the water boils when a wave arrives
