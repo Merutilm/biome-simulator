@@ -62,6 +62,26 @@ namespace {
         check(bush.twist == 0.0f && far.twist == 0.0f && far.lean == glm::vec2(0.0f), "bushes and what is far away stand still");
     }
 
+    /** A cliff laid over the border of two biomes: no share jumps while it grows. */
+    void testThirdBiome() {
+        bool smooth = true;
+        for (const float blend: {0.1f, 0.3f, 0.45f}) {
+            std::array<float, 3> before = {1.0f - blend, blend, 0.0f};
+            for (uint32_t i = 0; i <= 1000; ++i) {
+                BiomeSample s = {Biome::MOSS_FOREST, Biome::SNOWY_TAIGA, blend, 0.0f, 0.5f};
+                climate::overlay_third(s, Biome::ALPINE, static_cast<float>(i) / 1000.0f);
+                std::array<float, 3> shares = {};
+                const auto slot = [](const Biome biome) { return biome == Biome::MOSS_FOREST ? 0u : biome == Biome::SNOWY_TAIGA ? 1u : 2u; };
+                shares[slot(s.primary)] += 1.0f - s.blend;
+                shares[slot(s.secondary)] += s.blend;
+                for (size_t k = 0; k < 3; ++k) smooth &= std::abs(shares[k] - before[k]) < 0.04f;
+                smooth &= s.blend >= 0.0f && s.blend <= 0.5001f;
+                before = shares;
+            }
+        }
+        check(smooth, "a cliff on the border of two biomes fades in");
+    }
+
     void testSnowLoad() {
         const auto load = [](const Biome biome, const float temperature, const float height = 300.0f, const float heat = 0.0f) {
             return climate::snow_load({biome, biome, 0.0f, temperature, 0.5f}, height, heat);
