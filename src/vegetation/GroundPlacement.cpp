@@ -93,7 +93,7 @@ namespace merutilm::biome {
         /** Whether the ground near xz (m) shows leaves between its own patches where trees stand (litter in terrain_shading.glsl). */
         bool leavesLie(const glm::dvec2 xz) { return calc::gradient_noise({static_cast<float>(xz.x / 7.0), static_cast<float>(xz.y / 7.0), 9.1f}, 107u) > 0.12f; }
 
-        /** What gathers at the foot of things on the ground of a biome. snow: climate::snow_load, lot: 0 .. 1, leaves: leavesLie */
+        /** What gathers at the foot of things on the ground of a biome. snow: climate::snow_cover, lot: 0 .. 1, leaves: leavesLie */
         Heap heapOn(const BiomeSample &there, const float snow, const float lot, const bool leaves) {
             if (snow > 0.5f) return {MoundKind::DRIFT, MaterialLayer::SNOW, 0.20f};
             const uint32_t layer = groundLayer(there.primary);
@@ -182,7 +182,7 @@ namespace merutilm::biome {
                 if (wet(column, surface)) return;
                 const float up = 1.0f / std::sqrt(1.0f + glm::dot(p.slope, p.slope));
                 const BiomeSample there = climateAt(column, surface, up);
-                const float snow = climate::snow_load(there, surface, column.water.heat), lot = lots.next();
+                const float snow = climate::snow_cover(there, {xz.x, surface, xz.y}, column.water.heat), lot = lots.next();
                 const Heap heap = heapOn(there, snow, lot, leavesLie(xz));
 
                 // waves of a storm wash heaps away and darken the sand, a puddle would end at them

@@ -84,12 +84,22 @@ namespace {
 
     void testSnowLoad() {
         const auto load = [](const Biome biome, const float temperature, const float height = 300.0f, const float heat = 0.0f) {
-            return climate::snow_load({biome, biome, 0.0f, temperature, 0.5f}, height, heat);
+            return climate::snow_load({biome, biome, 0.0f, temperature, 0.5f}, {80.0f, height, -40.0f}, 1.0f, heat);
         };
         check(load(Biome::SNOWY_TAIGA, -2.0f) > 0.9f && load(Biome::TUNDRA, -12.0f) > 0.99f, "trees of the taiga and of cold heights are white");
         check(load(Biome::TUNDRA, -5.0f) == 0.0f && load(Biome::CONIFEROUS, 3.0f) == 0.0f && load(Biome::RAINFOREST, 26.0f) == 0.0f, "none where the ground has none");
         check(load(Biome::VOLCANIC, -12.0f) < 0.11f && load(Biome::SNOWY_TAIGA, -8.0f, 300.0f, 0.5f) == 0.0f, "nor on warm ground and beside lava");
-        check(load(Biome::POLAR_DESERT, -15.0f) < 0.35f && load(Biome::EXTREME, -20.0f, 7000.0f) < 0.45f, "little where the wind takes it");
+        float polar = 0;
+        for (int32_t k = 0; k < 400; ++k) {
+            const glm::vec3 at = {37.0f * static_cast<float>(k % 20), 300.0f, 41.0f * static_cast<float>(k / 20)};
+            polar += climate::snow_load({Biome::POLAR_DESERT, Biome::POLAR_DESERT, 0.0f, -15.0f, 0.3f}, at, 1.0f, 0.0f) / 400.0f;
+        }
+        check(polar > 0.1f && polar < 0.5f && load(Biome::EXTREME, -20.0f, 7000.0f) < 0.45f, "little where the wind takes it");
+
+        // a third of snow is hardly seen on the ground between the heights of the other materials
+        check(load(Biome::MOSS_TUNDRA, -7.9f) < 0.08f && load(Biome::MOSS_TUNDRA, -9.5f) > 0.5f, "no more than the ground shows");
+        const BiomeSample there = {Biome::TUNDRA, Biome::TUNDRA, 0.0f, -14.0f, 0.5f};
+        check(climate::snow_load(there, {0.0f, 300.0f, 0.0f}, 0.45f, 0.0f) < 0.1f, "none on ground too steep for it");
 
         // a cell of a snowy taiga: every tree has its share, caves and warm places have none
         const auto spot = findBiomeSpot(1337, {0.0f, 0.0f}, Biome::SNOWY_TAIGA, 1.7f);
