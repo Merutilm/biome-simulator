@@ -103,19 +103,24 @@ vec3 giLookup(vec3 relPos, vec3 n, float underground, out float coverage) {
 }
 #endif
 
-/** Ambient irradiance (/ pi, scene units) at a surface point: probe GI where available, else the analytic sky (none underground). */
-vec3 ambientIrradiance(vec3 relPos, vec3 n, vec3 geomN, float underground) {
+/**
+ * Ambient irradiance (/ pi, scene units) at a surface point: probe GI where available, else the analytic sky (none underground).
+ * through: share of the light of the other side that gets through, for leaves. Without it the probes give a leaf that looks away from the
+ * only light nothing at all
+ */
+vec3 ambientIrradiance(vec3 relPos, vec3 n, vec3 geomN, float underground, float through) {
     // sky from above, a little ground bounce from below (used where no probe covers the point)
     vec3 skyAmbient = SKY_AMBIENT * (0.55 + 0.45 * n.y) + SKY_AMBIENT * 0.12 * (0.5 - 0.5 * n.y);
     skyAmbient *= 1.0 - underground;
 #ifdef GI_BINDING
     if (giParams.x > 0.5 && (cameraFlags(scene) & RENDER_NO_GI) == 0u) {
         float coverage;
-        vec3 gi = giLookup(relPos, geomN, underground, coverage);
+        // light of both sides: only the part that changes from one side to the other gets smaller
+        vec3 gi = giLookup(relPos, geomN * (1.0 - 2.0 * through), underground, coverage);
         // shading-normal response: scale the probe value by the sky term's normal dependence
         // the probes see the geometric normal; the shading normal (textures) modulates it
         float response = (0.5 + 0.5 * dot(n, vec3(0.0, 1.0, 0.0)) + 0.35 * dot(n - geomN, vec3(0.0, 1.0, 0.0)));
-        response = clamp(response / max(0.5 + 0.5 * geomN.y, 0.15), 0.5, 1.6);
+        response = mix(clamp(response / max(0.5 + 0.5 * geomN.y, 0.15), 0.5, 1.6), 1.0, 2.0 * through);
 
         // the probes answer too slowly to a flash of lightning
         vec3 flash = FLASH_SKY * 0.09 * SKY_LIGHT.flash * (0.55 + 0.45 * n.y) * (1.0 - underground);
@@ -124,6 +129,8 @@ vec3 ambientIrradiance(vec3 relPos, vec3 n, vec3 geomN, float underground) {
 #endif
     return skyAmbient;
 }
+
+vec3 ambientIrradiance(vec3 relPos, vec3 n, vec3 geomN, float underground) { return ambientIrradiance(relPos, n, geomN, underground, 0.0); }
 
 /** Light arriving along r on a glossy surface: the open sky, underground the probes' light from that side. */
 vec3 reflectedAmbient(vec3 relPos, vec3 r, float underground) {

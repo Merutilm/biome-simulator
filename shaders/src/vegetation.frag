@@ -528,9 +528,15 @@ void main() {
 
     // the rays first: whatever is known before them has to be kept over them
     vec3 v = -inRelPos / max(distance, 1e-3);
-    float canopy = leaf && !grass ? mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)) : (grass ? mix(0.18, 1.0, smoothstep(0.0, 9.0, inHeight)) : inCave ? 1.0 : 0.8);
+    float canopy = leaf && !grass ? max(mix(0.7, 1.0, smoothstep(0.0, 1.0, inHeight / 12.0)), 0.88 - 0.06 * inHeight) : (grass ? mix(0.18, 1.0, smoothstep(0.0, 9.0, inHeight)) : inCave ? 1.0 : 0.8);
     float exposed = leaf || grass ? canopy : rtAmbientOcclusion(inRestPos, geomN, distance);
-    vec3 lamp = headlampLight(inRelPos, inRestPos, n, geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04), underground * exposed);
+
+    // the normals of leaves are those of the crown: the lamp beside the eye lights the side one sees of them, and its ray starts in front
+    // of their own card, which it would hit where the card is seen from its edge
+    float seenSide = leaf && dot(geomN, v) < 0.0 ? -1.0 : 1.0;
+    vec3 lampN = seenSide * n;
+    if (leaf) lampN = normalize(lampN + max(0.35 - dot(lampN, v), 0.0) * v);
+    vec3 lamp = headlampLight(inRelPos, inRestPos + (leaf ? min(0.25, 0.5 * distance) : 0.0) * v, lampN, seenSide * geomN, v, albedo, roughness, vec3(leaf ? 0.05 : 0.04), underground * exposed);
 
     // what stands in the water: seagrass, weed (grass.vert), stones
     bool weed = grass && flower == FLOWER_NONE && ((inKind >> 12) & 15u) == 15u;
@@ -544,9 +550,11 @@ void main() {
     vec3 spec = sun * ggxSpecular(n, v, sunDir, roughness, vec3(leaf ? 0.05 : 0.04), mound ? grazingReflectance(roughness) : 1.0) * (grass ? 0.35 : 1.0);
 
     // ambient: probe GI (or sky), canopy self-occlusion inside crowns, contact AO on wood / rock
-    vec3 sky = ambientIrradiance(inRelPos, n, geomN, underground) * canopy * cavity;
+    // The leaves of a low shrub get light from all sides, those of a high crown keep their dark lower side
+    float through = leaf && !grass ? mix(0.38, 0.15, smoothstep(2.0, 7.0, inHeight)) : 0.0;
+    vec3 sky = ambientIrradiance(inRelPos, n, geomN, underground, through) * canopy * cavity;
     // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
-    if (leaf && !grass) sky *= 1.0 + 0.35 * leafTex.a;
+    if (leaf && !grass) sky *= 1.0 + 0.5 * leafTex.a;
     if (!leaf && !grass) sky *= exposed;
 
     // near the eye: petals are lit mostly by other petals, shaded ones stay pink above a green meadow
