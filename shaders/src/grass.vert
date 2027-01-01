@@ -36,7 +36,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight;
 layout (location = 5) out vec2 outUv;
-layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 4 and 6-8 shadow of an animal, 5 fern, 9-11 FLOWER_*, 12-15 seed of the flower, 16-23 dew, 24-31 frost
+layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 4 and 6-8 shadow of an animal, 5 fern, 9-11 FLOWER_*, 12-15 seed of the flower, 16-23 dew (pieces on the ground: snow), 24-31 frost
 layout (location = 7) out vec3 outRestPos; // before the wind (steady shadow rays)
 
 const uint VERTICES_PER_TUFT = 45u; // GRASS_TUFT_TRIANGLES * 3

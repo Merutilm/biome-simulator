@@ -16,6 +16,8 @@ layout (local_size_x = 256) in;
 #include "wind.glsl"
 #define TRODDEN_BINDING 6
 #include "trodden.glsl"
+#include "biome_table.glsl"
+#include "ground_pieces.glsl"
 #include "rime.glsl"
 #include "scene_common.glsl"
 #define SHADE_BINDING 7
@@ -93,7 +95,13 @@ void main() {
         seen.way = vec2(c * there.way.x + s * there.way.y, c * there.way.y - s * there.way.x);
         if (dot(seen.way, seen.way) < 1e-8) seen.way = vec2(0.0, 1.0);
     }
-    if (pc.moment.w > 0.0 && variant < GRASS_SPECIAL) {
+    bool piece = tuftPiece(t);
+    if (piece) {
+        // the snow on the ground instead of dew, and the frost
+        uint snow = uint(pieceSnow((t.ground >> 26) & 63u, tuftTemperature(t)) * 255.0 + 0.5);
+        float frost = pc.moment.w > 0.0 ? rimeAt(tuftTemperature(t), 0.5, pc.moment.w, rimeClouds(pc.moment.y)).y : 0.0;
+        seen.rime = snow | uint(clamp(1.25 * frost - 0.35 * dice, 0.0, 1.0) * 255.0 + 0.5) << 8;
+    } else if (pc.moment.w > 0.0 && variant < GRASS_SPECIAL) {
         // tuft by tuft, as they dry one after the other
         float moisture = float(t.ground >> 24) / 255.0;
         vec2 rime = rimeAt(tuftTemperature(t), moisture, pc.moment.w, rimeClouds(pc.moment.y));

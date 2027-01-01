@@ -403,6 +403,26 @@ void main() {
     }
 #endif
 
+    // share of snow with single crystals in it, and whether a piece lies on the ground there (ground_pieces.glsl)
+    float crystals = 0.0;
+    bool piece = false;
+#ifndef GRASS_PASS
+    if (mound && inKind >> 15 != 0u) {
+        bool snowed = (inKind & 1u << 21) != 0u;
+        crystals = int(inKind >> 15 & 63u) - 1 == MAT_SNOW ? 1.0 : snowed ? smoothstep(0.4, 0.8, float(inKind >> 23 & 63u) / 63.0) : 0.0;
+    }
+#else
+    // twigs, leaves and stones on snow are half buried: some under it, others with a bit of it on them
+    piece = flower == FLOWER_NONE && ((inKind >> 12) & 15u) != 0u && ((inKind >> 12) & 15u) != 15u;
+    float snowfall = piece ? float((inKind >> 16) & 255u) / 255.0 : 0.0;
+    if (snowfall > 0.0) {
+        float lies = chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(320), 240u) + 0.5 * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(2048), 241u);
+        float buried = snowfall * smoothstep(-0.06, 0.10, lies + 0.10 * snowfall);
+        albedo = mix(albedo, SNOW_ALBEDO, buried);
+        roughness = mix(roughness, 0.9, buried);
+    }
+#endif
+
     // how much snow a shower lays on the plants where the ground stays green
     float powder = 0.0;
     if (!inCave) {
@@ -428,7 +448,7 @@ void main() {
 
         if (grass && inKind >> 16 != 0u) {
             // rime whitens the ends and the edges first, dew is a grey breath
-            float dew = float((inKind >> 16) & 255u) / 255.0 * (1.0 - wet), frost = float(inKind >> 24) / 255.0 * (1.0 - wet);
+            float dew = piece ? 0.0 : float((inKind >> 16) & 255u) / 255.0 * (1.0 - wet), frost = float(inKind >> 24) / 255.0 * (1.0 - wet);
             float share = leaf ? frost * (mix(0.35, 1.0, smoothstep(0.1, 0.9, inUv.y)) + 0.35 * smoothstep(0.55, 0.95, abs(inUv.x))) : 0.6 * frost;
             albedo = mix(mix(albedo, vec3(0.40, 0.45, 0.44), 0.30 * dew * (leaf ? mix(0.5, 1.0, inUv.y) : 0.6)), vec3(0.70, 0.76, 0.84), min(share, 0.75));
             roughness = mix(roughness, 0.8, share);
@@ -609,9 +629,10 @@ void main() {
                  envBrdfApprox(vec3(0.04), roughness, max(dot(n, v), 1e-3)) * cavity * (1.0 - smoothstep(0.35, 0.6, roughness));
     }
     color += lamp;
+    if (crystals > 0.0) color += crystals * (1.0 - underground) * snowGlints(inRelPos, n, v, sun * max(ndl, 0.0), sunDir);
     if (grass && inKind >> 16 != 0u && distance < 30.0) {
         // drops hang at the blades, crystals of ice stand on them; the points stay on the blade in the wind
-        float dew = float((inKind >> 16) & 255u) / 255.0, frost = float(inKind >> 24) / 255.0;
+        float dew = piece ? 0.0 : float((inKind >> 16) & 255u) / 255.0, frost = float(inKind >> 24) / 255.0;
         vec3 at = inRestPos + scene.cameraFrac.xyz, halfway = normalize(v + sunDir);
         bool drops = dew > frost;
         float against = smoothstep(0.2, 0.95, dot(-v, sunDir));

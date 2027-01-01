@@ -74,6 +74,13 @@ bool leafCovers(uint outline, vec2 uv, float pixel) {
 
 #ifdef BIOME_TABLE_GLSL
 
+/** Snow that lies around a piece on the ground, 0 .. 1: snowLoad (climate.glsl) in the middle of a biome, where no wind takes it. */
+float pieceSnow(uint biome, float temperature) {
+    if (biome == BIOME_VOLCANIC || biome == BIOME_POLAR_DESERT) return 0.0;
+    float cover = max(1.0 - smoothstep(-11.0, -6.0, temperature), biome == BIOME_SNOWY_TAIGA ? 0.92 : 0.0);
+    return cover * smoothstep(-0.5, 0.2, 2.0 * cover - 1.0);
+}
+
 /** Pieces (clusters of a few) per m^2 on the ground of a biome. */
 float pieceDensity(uint biome) {
     switch (biome) {

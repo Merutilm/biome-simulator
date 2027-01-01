@@ -212,6 +212,19 @@ vec3 mirroredWorld(vec3 relPos, vec3 n, vec3 dir, float open) {
     return sceneFog(SHADE * open * (KEY_COLOR * 0.05 + SKY_AMBIENT), dir * t, scene);
 }
 
+/** Light of the single crystals of snow. lit: light of the sun or the moon on the surface */
+vec3 snowGlints(vec3 relPos, vec3 n, vec3 v, vec3 lit, vec3 sunDir) {
+    // of the sun, the moon or the lamp, whatever is brightest there
+    vec3 toward = sunDir, toLamp;
+    float lampDistance;
+    vec3 lamp = headlampBeam(relPos, toLamp, lampDistance) * max(dot(n, toLamp), 0.0);
+    if (lamp.g > lit.g) {
+        lit = lamp;
+        toward = toLamp;
+    }
+    return lit.g > 0.0 ? lit * glints(relPos + scene.cameraFrac.xyz, scene.cameraChunk.xyz, n, normalize(v + toward), length(relPos) * PIXEL, SPARKLE_SNOW) : vec3(0.0);
+}
+
 // Lit colour of a terrain point before fog. relPos: camera-relative position, n: unit normal.
 // dpdx / dpdy: screen derivatives of relPos (textures); textured = false for secondary rays (reflections): means only.
 // Also returns whether the camera-in-rock view applies (then the colour is final).
@@ -634,17 +647,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     vec3 color = albedo * (sunLight * roughDiffuse(n, v, sunDir) * facing + ambient) + e;
     if ((cameraFlags(scene) & RENDER_DEBUG_GI) != 0u) return vec3(0.5) * ambient; // indirect light only
     color += sunLight * ggxSpecular(n, v, sunDir, roughness, vec3(f0), grazingReflectance(roughness)) * facing;
-    if (textured && snowCover > 0.5 && underground <= 0.0) {
-        // of the sun, the moon or the lamp, whatever is brightest there
-        vec3 glint = sunLight * ndl, toward = sunDir, toLamp;
-        float lampDistance;
-        vec3 lamp = headlampBeam(inRelPos, toLamp, lampDistance) * max(dot(n, toLamp), 0.0);
-        if (lamp.g > glint.g) {
-            glint = lamp;
-            toward = toLamp;
-        }
-        if (glint.g > 0.0) color += glint * (1.0 - ice) * glints(chunkPos, scene.cameraChunk.xyz, n, normalize(v + toward), relDistance * PIXEL, SPARKLE_SNOW);
-    }
+    if (textured && snowCover > 0.5 && underground <= 0.0) color += (1.0 - ice) * snowGlints(inRelPos, n, v, sunLight * ndl, sunDir);
     color += headlampLight(inRelPos, inRelPos, n, geomN, v, albedo, roughness, vec3(f0), underground * exposed) * waterAbsorb;
     // sky reflection on wet / smooth ground
     if (roughness < 0.6) {
