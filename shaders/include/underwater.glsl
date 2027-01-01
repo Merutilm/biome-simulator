@@ -30,4 +30,12 @@ float caustics(vec3 p, float level, vec3 lightDir, float t, float distance) {
     return mix(1.0, waterRays(at, t), sharp);
 }
 
+/** Snow that lies on the ice at a place, 0 .. 1. airT: temperature of the air at the level of the water */
+float snowOnIce(vec2 xz, float airT) {
+    return smoothstep(-0.2, 0.5, gradientNoise(vec3(xz * 0.02, 8.1), 88u) + 0.05 * (LAKE_FREEZES - airT));
+}
+
+/** Share of the light that ice under so much snow lets through. */
+float iceLight(float snow) { return mix(0.5, 0.1, snow); }
+
 #endif

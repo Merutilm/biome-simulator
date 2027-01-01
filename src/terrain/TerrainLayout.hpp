@@ -36,6 +36,9 @@ namespace merutilm::biome {
         static constexpr uint32_t MAX_VEGETATION_DRAWS = 65536;          // drawn instances per frame
         static constexpr uint8_t TERRAIN_RAY_MASK = 0x01;
         static constexpr uint8_t VEGETATION_RAY_MASK = 0x02;
+
+        // with VEGETATION_RAY_MASK: boulders
+        static constexpr uint8_t ROCK_RAY_MASK = 0x04;
         static constexpr uint32_t MAX_TLAS_INSTANCES = MAX_CHUNK_SLOTS + MAX_VEGETATION_INSTANCES;
         // TLAS instanceCustomIndex: terrain = chunk slot, vegetation = this bit | vegetation instance index
         static constexpr uint32_t VEGETATION_INSTANCE_BIT = 0x800000;

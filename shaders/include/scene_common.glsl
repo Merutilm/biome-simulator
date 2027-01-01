@@ -375,6 +375,9 @@ vec3 skyColor(vec3 dir, SkyLight l) {
     return skyColorAt(dir, l, 0.0);
 }
 
+/** Brightness of the closed deck of a storm over skyColor. The clouds are drawn before the sky: what lies behind them or mirrors them needs it. */
+float deckShade(SkyLight l) { return 1.0 - 0.7 * l.overcast; }
+
 /**
  * Ambient light of the sky at altitude h: cosine-weighted mean of its radiance (+ starlight), in lighting units.
  * One look at the sky beside the sun gives the scattering of the air, the glow around the sun is added in closed form:
