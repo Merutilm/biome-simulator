@@ -261,7 +261,10 @@ void main() {
         roughness = srf.roughness;
         cavity = srf.ao;
         float uneven = 1.0;
-        if (!inCave || dry) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, heap ? mix(0.22, 0.11, snowy) : basalt || mound ? 0.18 : 0.45, heap ? 0.0 : 1.0, distance, uneven);
+
+        // the ridges of the snow around a drift go on over it
+        if (snowy > 0.0) n = snowRelief(chunkPos, scene.cameraChunk.xyz, n, 0.11 * snowy, distance, uneven);
+        if (snowy < 1.0 && (!inCave || dry)) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, heap ? 0.22 * (1.0 - snowy) : basalt || mound ? 0.18 : 0.45, heap ? 0.0 : 1.0, distance, uneven);
 #ifndef GRASS_PASS
         if (heap) albedo *= mix(1.0, uneven, 0.5);
 #endif

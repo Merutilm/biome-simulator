@@ -100,12 +100,21 @@ void main() {
     vec2 from = rest.xz - base.xz;
     vec2 groundSlope = inst.foot.xy;
     float foot = FAR || inst.foot.w < 0.0 || lying || length(base) > 45.0 ? 100.0 : rest.y - base.y - inst.foot.z - dot(inst.foot.xy, from) + 3.0 * smoothstep(33.0, 45.0, length(base));
+
+    // how much higher than its mesh a mound stands here, and the slope that this adds
+    float grown = 1.0;
+    vec2 grownSlope = vec2(0.0);
     if (lying) {
         // thin things: the soil only on their lowest parts
         if (kind == KIND_ROOT) foot = 7.0 * (rest.y - base.y) + 0.10;
 
         // what slides down is held up above the trunk or the rock and missing below it
-        if (kind == KIND_GROUND) rest.y += max(rest.y - base.y, 0.0) * clamp(1.2 * dot(from, inst.foot.xy) / max(length(from), 0.01), -0.7, 0.8);
+        if (kind == KIND_GROUND && rest.y > base.y) {
+            float away = max(length(from), 0.01), uphill = 1.2 * dot(from, inst.foot.xy) / away, up = rest.y - base.y;
+            grown += clamp(uphill, -0.7, 0.8);
+            if (abs(uphill - 0.05) < 0.75) grownSlope = up * (1.2 * inst.foot.xy - from * uphill / away) / away;
+            rest.y = base.y + up * grown;
+        }
         rest.y += dot(inst.foot.xy, from) + inst.lean.x * from.x * from.x + inst.lean.y * from.y * from.y + inst.twist * from.x * from.y;
         groundSlope += 2.0 * inst.lean * from + inst.twist * from.yx;
         float gone = smoothstep(0.0, 8.0, length(base) - mod(inst.foot.z, 64.0));
@@ -171,7 +180,10 @@ void main() {
 
     outRelPos = rel;
     outNormal = rotation * normalize(unpackVegetationNormal(v.packed) / stretch);
-    if (lying) outNormal = normalize(outNormal - vec3(groundSlope.x, 0.0, groundSlope.y) * outNormal.y);
+    if (lying) {
+        groundSlope += grownSlope;
+        outNormal = normalize(outNormal * vec3(grown, 1.0, grown) - vec3(groundSlope.x, 0.0, groundSlope.y) * outNormal.y);
+    }
     vec3 albedo = unpackVegetationAlbedo(v.packed);
     outMaterial = v.packed >> 30;
     outKind = 3u;

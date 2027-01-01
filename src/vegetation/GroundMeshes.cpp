@@ -405,9 +405,11 @@ namespace merutilm::biome {
                     const glm::vec3 beside = point(ring, a + E) - point(ring, a - E);
                     const float shade = 1.0f + 0.3f * calc::gradient_noise(p * (3.0f / heap.width), heap.seed + 3) + (ring < 1.2f ? -0.06f : 0.0f);
 
-                    // toward the rim it is lit like the ground, so that no edge is seen where it goes into that
+                    // toward the rim it is lit like the ground, so that no edge is seen where it goes into that: some centimetres
+                    // higher than its own rim where the ground is uneven
                     const float own = glm::smoothstep(0.0f, 0.4f, p.y);
-                    const glm::vec3 n = glm::normalize(glm::mix(UP, glm::normalize(glm::cross(beside, further)), own));
+                    const float risen = glm::smoothstep(0.25f, 0.95f, p.y);
+                    const glm::vec3 n = glm::normalize(glm::mix(UP, glm::normalize(glm::cross(beside, further)), risen));
                     mb.vertex(p, n, glm::vec3(drift ? 0.5f : 0.5f * glm::mix(1.0f, shade, own)), VegetationMaterial::BARK);
                 }
             }
