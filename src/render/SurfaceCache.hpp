@@ -101,7 +101,7 @@ namespace merutilm::biome {
                        CPCFlood &floods, CPCCloudShadow &clouds);
 
         /** Bindings base .. base + 2: heights, climate, cloud shadow (SURFACE_BINDING in the shaders). */
-        void appendInputs(vkh::DescriptorManager &manager, uint32_t base, VkShaderStageFlags stages) const;
+        void appendInputs(vkh::DescriptorManager &manager, uint32_t base, VkShaderStageFlags stages, bool writesShadow = false) const;
 
         static SurfaceCache &get();
 

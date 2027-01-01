@@ -50,7 +50,7 @@ namespace merutilm::biome {
     }
 
     void SurfaceCache::appendInputs(vkh::DescriptorManager &manager, const uint32_t base,
-                                    const VkShaderStageFlags stages) const {
+                                    const VkShaderStageFlags stages, const bool writesShadow) const {
         vkh::Sampler &sampler = engine.getGlobalRepositories().getRepository<vkh::GlobalSamplerRepo>()->pick(
                 VkSamplerCreateInfo{.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
                                     .magFilter = VK_FILTER_LINEAR,
@@ -63,7 +63,9 @@ namespace merutilm::biome {
                                     .compareOp = VK_COMPARE_OP_ALWAYS});
         uint32_t binding = base;
         for (const vkh::ImageContext *image: {&heights, &climate, &cloudShadow}) {
-            auto input = std::make_unique<vkh::CombinedImageSampler>(engine.getCore(), sampler, false);
+            auto input = std::make_unique<vkh::CombinedImageSampler>(
+                    engine.getCore(), sampler, false,
+                    writesShadow && image == &cloudShadow ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             input->setImageContext(*image);
             manager.appendCombinedImgSampler(binding++, stages, std::move(input));
         }

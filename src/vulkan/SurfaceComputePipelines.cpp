@@ -96,7 +96,7 @@ namespace merutilm::biome {
     void CPCCloudShadow::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
         const SurfaceCache &cache = SurfaceCache::get();
         vkh::DescriptorManager manager;
-        cache.appendInputs(manager, 0, VK_SHADER_STAGE_COMPUTE_BIT);
+        cache.appendInputs(manager, 0, VK_SHADER_STAGE_COMPUTE_BIT, true);
         manager.appendStorageImage(3, VK_SHADER_STAGE_COMPUTE_BIT, storageImage(wc.core, cache.getCloudShadow()));
         manager.appendExternSSBO(4, VK_SHADER_STAGE_COMPUTE_BIT, std::make_unique<vkh::ExternShaderStorage>(VolcanicSmoke::get().getBuffer()));
         appendUniqueDescriptor(SET_INPUTS, descriptors, std::move(manager));
