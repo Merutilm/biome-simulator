@@ -325,11 +325,13 @@ void main() {
     // no ray for a reflection that hardly shows: under foam or straight from above
     bool traced = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) == 0u && fresnel * (1.0 - 0.9 * white) > 0.03;
 
-    // the steep waves of a pool, a rapid or a storm scatter the rays in all directions (4 ms): grey sky, at a pool dark banks
-    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(t * 60.0), 64.0), vec2(0.06711056, 0.00583715))));
-    bool scattered = broken > 0.08 + 0.1 * grain || rapid > 0.25 + 0.5 * grain || sea > 0.3 + 0.4 * grain;
-    vec3 reflection = traced && !scattered ? reflectedRadiance(inRelPos, r, sky) : mirroredSky(r, sky);
-    if (max(broken, rapid) > 0.0 && scattered) reflection = mix(vec3(0.05, 0.08, 0.04) * SKY_AMBIENT, reflection, smoothstep(0.12, 0.6, r.y));
+    // the steep waves of a pool, a rapid or a storm scatter the rays in all directions (4 ms): grey sky, at a pool dark banks.
+    // Between the two both are mixed: a choice for every pixel was seen as single light and dark ones
+    float pool = smoothstep(0.06, 0.13, broken), rough = smoothstep(0.2, 0.5, rapid);
+    float scattered = max(max(pool, rough), smoothstep(0.25, 0.5, sea));
+    vec3 reflection = mirroredSky(r, sky);
+    if (scattered > 0.0) reflection = mix(reflection, vec3(0.05, 0.08, 0.04) * SKY_AMBIENT, max(pool, 0.7 * rough) * (1.0 - smoothstep(0.12, 0.6, r.y)));
+    if (traced && scattered < 1.0) reflection = mix(reflectedRadiance(inRelPos, r, sky), reflection, scattered);
 
     // sun glint (GGX-ish lobe) gated by the sun's visibility from the water
     vec3 keyDir = KEY_DIR;
