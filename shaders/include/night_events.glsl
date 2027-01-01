@@ -108,8 +108,8 @@ vec3 moonCorona(vec3 dir, vec3 moonDir) {
     float c = dot(dir, moonDir);
     if (c < 0.9945) return vec3(0.0);
     float a = degrees(sqrt(max(2.0 - 2.0 * c, 0.0)));
-    float disc = a / 1.3, rim = (a - 2.6) / 0.75;
-    return vec3(0.80, 0.90, 1.0) * exp(-disc * disc) + vec3(1.0, 0.62, 0.36) * 0.35 * exp(-rim * rim);
+    float disc = a / 1.6, rim = (a - 3.6) / 1.0;
+    return vec3(0.80, 0.90, 1.0) * exp(-disc * disc) + vec3(1.0, 0.50, 0.20) * 1.2 * exp(-rim * rim);
 }
 
 #endif

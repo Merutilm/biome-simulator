@@ -430,7 +430,7 @@ void main() {
     // around the moon their thin edges glow in the colours of the drops
     SkyLight night = SKY_LIGHT;
     vec3 corona = nightFactor(night.sunDir) > 0.5 ? moonCorona(dir, night.moonDir) : vec3(0.0);
-    if (corona.r > 0.0) clouds.scatter += skyColorNoDiscAt(dir, night, cam.y) * corona * 4.0 * clouds.transmittance * (1.0 - clouds.transmittance);
+    if (corona.r > 0.0) clouds.scatter += dot(skyColorNoDiscAt(dir, night, cam.y), vec3(0.2126, 0.7152, 0.0722)) * corona * 4.0 * clouds.transmittance * (1.0 - clouds.transmittance);
     vec4 result = vec4(throughAir(clouds, dir, cam), clouds.transmittance);
 
     // under the clouds: behind them for a viewer above
