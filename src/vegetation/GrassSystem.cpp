@@ -136,7 +136,7 @@ namespace merutilm::biome {
                                const glm::mat4 &viewProjRelative, GrassMoment moment) {
         ++frameNumber;
         trodden.forget(moment.time);
-        moment.trodden = trodden.empty() ? 0.0f : 1.0f;
+        if (!trodden.empty()) moment.trodden += 1.0f;
         cmdUploadTrodden(cbh);
         {
             // TLAS build -> ray queries in the generation pass

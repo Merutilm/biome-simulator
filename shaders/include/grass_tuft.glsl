@@ -71,8 +71,9 @@ struct SeenTuft {
     float change;
     vec2 way;
 
-    // 0 .. 1, as the bits 16-23 and 24-31 of outKind want them
+    // 0 .. 1, as the bits 16-23 and 24-31 of outKind want them. silted: in bits 0-7 the share of its height that a flood has made muddy
     uint rime;
+    bool silted;
 
     // windForce now (x) and FLOW_STEP ago (y)
     vec2 gust;
@@ -86,16 +87,17 @@ const float LYING_CHANGE_RANGE = 0.25;
 
 uvec3 packSeenTuft(SeenTuft s) {
     float turn = atan(s.way.x, s.way.y) / 6.2831853;
-    uint way = uint(fract(turn + 1.0) * 512.0) & 511u;
+    uint way = uint(fract(turn + 1.0) * 256.0) & 255u;
     uint lying = uint(clamp(s.lying, 0.0, 1.0) * 1023.0 + 0.5) | (s.shaded ? 1024u : 0u) | uint(clamp(s.change / LYING_CHANGE_RANGE, 0.0, 1.0) * 31.0 + 0.5) << 11;
     uvec2 gust = uvec2(clamp(s.gust / GUST_RANGE, 0.0, 1.0) * 65535.0 + 0.5);
-    return uvec3(s.index | way << 23, lying | s.rime << 16, gust.x | gust.y << 16);
+    return uvec3(s.index | (s.silted ? 1u << 23 : 0u) | way << 24, lying | s.rime << 16, gust.x | gust.y << 16);
 }
 
 SeenTuft unpackSeenTuft(uvec3 words) {
     SeenTuft s;
     s.index = words.x & 0x7FFFFFu;
-    float turn = (float(words.x >> 23) + 0.5) / 512.0 * 6.2831853;
+    s.silted = (words.x >> 23 & 1u) != 0u;
+    float turn = (float(words.x >> 24) + 0.5) / 256.0 * 6.2831853;
     s.way = vec2(sin(turn), cos(turn));
     s.lying = float(words.y & 1023u) / 1023.0;
     s.shaded = (words.y & 1024u) != 0u;

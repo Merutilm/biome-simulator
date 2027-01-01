@@ -20,6 +20,13 @@ layout (local_size_x = 256) in;
 #include "scene_common.glsl"
 #define SHADE_BINDING 7
 #include "mammal_shades.glsl"
+#include "density.glsl"
+#include "climate.glsl"
+
+// surface_cache.glsl asks it where the camera is, to choose a level: here it is always the finest one, which reaches as far as the grass
+ScenePush scene;
+#define SURFACE_BINDING 8
+#include "surface_cache.glsl"
 
 layout (std430, set = 0, binding = 0) readonly buffer Tufts { Tuft tufts[]; };
 layout (std430, set = 0, binding = 1) readonly buffer SlotChunks { ivec4 slotChunks[]; };
@@ -35,14 +42,11 @@ layout (push_constant) uniform Push {
     vec4 cameraFrac;   // xyz, w grass radius
     uvec4 counts;      // x slots, y tufts per slot, z max visible, w finalize
 
-    // GrassMoment: x time (s), y storm, z 1 where grass has been trodden down, w how much dew and frost has fallen (rimeFall)
+    // GrassMoment: x time (s), y storm, z 1 where grass has been trodden down + 2 while rivers are in flood or the land is still wet of it, w how much dew and frost has fallen (rimeFall)
     vec4 moment;
 } pc;
 
 const float CHUNK_SIZE0 = 64.0;
-
-// climate.glsl
-const uint GRASS_SEA = 11u;
 
 void main() {
     uint frame = uint(pc.cameraChunk.w);
@@ -71,7 +75,7 @@ void main() {
     uint slotIndex = atomicAdd(commands[cmd + 4u], 1u);
     if (slotIndex >= pc.counts.z) return;
 
-    SeenTuft seen = SeenTuft(index, 0.0, 0.0, vec2(0.0, 1.0), 0u, vec2(0.0), false);
+    SeenTuft seen = SeenTuft(index, 0.0, 0.0, vec2(0.0, 1.0), 0u, false, vec2(0.0), false);
     uint variant = tuftVariant(t);
     vec2 local = tuftLocal(t).xz;
     if (variant != GRASS_SEA && variant != GRASS_SPECIAL) {
@@ -81,7 +85,8 @@ void main() {
     }
     float dice = float((t.packed ^ t.place) * 0x9E3779B1u >> 16) / 65535.0;
     float stiffness = pliancy(variant), knocked = 0.0;
-    if (pc.moment.z > 0.0 && d < TRODDEN_REACH.y && stiffness > 0.0) {
+    uint marks = uint(pc.moment.z);
+    if ((marks & 1u) != 0u && d < TRODDEN_REACH.y && stiffness > 0.0) {
         Trodden there = troddenAt(slotChunks[slot].xz, local, pc.moment.x, dice);
         float seenThere = stiffness * (1.0 - smoothstep(TRODDEN_REACH.x, TRODDEN_REACH.y, d));
         seen.lying = there.share * seenThere;
@@ -99,6 +104,24 @@ void main() {
         vec2 rime = rimeAt(tuftTemperature(t), moisture, pc.moment.w, rimeClouds(pc.moment.y));
         uvec2 there = uvec2(clamp(1.25 * rime - 0.35 * dice, 0.0, 1.0) * (1.0 - knocked) * 255.0 + 0.5);
         seen.rime = there.x | there.y << 8;
+    }
+    if ((marks & 2u) != 0u && stiffness > 0.0) {
+        // a flood covers it with mud and lays it down along the river
+        vec2 xz = local + vec2(slotChunks[slot].xz) * CHUNK_SIZE0;
+        vec4 flood = floodAt(xz, 0);
+        float ground = float(slotChunks[slot].y) * CHUNK_SIZE0 + tuftLocal(t).y, tall = max(float(t.packed >> 8 & 255u) / 255.0 * 2.0, 0.05);
+        float under = flood.y > DRY_LAND.y ? (surfaceHeight(xz, 0) + flood.y - ground) / tall + 0.3 * (dice - 0.5) : 0.0;
+        if (under > 0.0) {
+            seen.silted = true;
+            seen.rime = uint(min(under, 1.0) * 255.0 + 0.5);
+            float laid = 0.9 * stiffness * smoothstep(0.5, 1.6, under) * (0.5 + 0.5 * fract(dice * 17.3));
+            if (laid > seen.lying) {
+                seen.lying = laid;
+                seen.change = 0.0;
+                float astray = 6.2831853 * fract(dice * 5.7);
+                seen.way = normalize(flowAt(xz, 0) - 0.3 * tuftRise(t) + 0.12 * vec2(sin(astray), cos(astray)) + vec2(0.0, 1e-4));
+            }
+        }
     }
     if (shadeHeader.y > 0u && d < 120.0) {
         vec2 rise = unpackSnorm2x16(shadeHeader.w);
