@@ -25,6 +25,9 @@ float snowCovered(float load, float up) {
  */
 float snowOnLeaves(float load, vec3 face, float torn, float distance) {
     float seen = snowCovered(load, mix(-0.25, 0.12, smoothstep(0.15, 0.55, load)) + face.y + torn);
+
+    // steep twigs hold some as well, which from a few steps away is a shimmer between the needles
+    seen = max(seen, 0.5 * SNOW_CROWN_SHARE * load * smoothstep(25.0, SNOW_BLURRED_FROM, distance));
     return mix(seen, SNOW_CROWN_SHARE * load, smoothstep(SNOW_BLURRED_FROM, SNOW_BLURRED, distance));
 }
 
