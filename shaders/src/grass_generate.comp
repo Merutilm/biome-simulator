@@ -10,7 +10,7 @@
 //
 // Grass generation for one LOD-0 chunk (once, when the chunk enters the grass radius): one thread per terrain
 // triangle. Tufts per triangle ~ area x biome density (patchy), dropped on steep, wet or covered ground (an upward ray
-// against terrain only: cave floors and overhangs get none). Deterministic in (chunk, triangle, seed).
+// against terrain only: cave floors and overhangs get none). Deterministic in (chunk, place of the triangle, seed).
 
 layout (local_size_x = 64) in;
 
@@ -151,7 +151,10 @@ void main() {
         density = 5.0 * smoothstep(0.08, 0.30, bed) * smoothstep(0.35, 0.55, weedDepth) * smoothstep(1.6, 1.3, weedDepth) * smoothstep(3.0, 6.0, bs.temperature);
         if (bs.primary == BIOME_HOT_SPRINGS || bs.primary == BIOME_VOLCANIC || bs.primary == BIOME_SALT_FLAT) return;
     }
-    uint h = hashU(tri * 0x9E3779B1u ^ hashU(uint(pc.chunk.x) * 73856093u ^ uint(pc.chunk.y) * 19349663u ^
+
+    // the place and not the number of the triangle, which is another one each time the mesh is made
+    uvec3 place = floatBitsToUint(triCentre);
+    uint h = hashU(hashU(place.x ^ hashU(place.y ^ hashU(place.z))) ^ hashU(uint(pc.chunk.x) * 73856093u ^ uint(pc.chunk.y) * 19349663u ^
                                              uint(pc.chunk.z) * 83492791u ^ seed));
     uint count = min(uint(floor(area * density + unitHash(h))), MAX_TUFTS_PER_TRIANGLE);
 
