@@ -779,6 +779,12 @@ namespace merutilm::biome {
         if (member.peek > 0.0f || member.speed <= 0.0f) return;
         const MammalPlan &plan = planOf(herd.mammal);
 
+        // one that turns away from a cliff goes on turning: between the cliff and a stone it would turn to and fro for ever
+        if (member.detour > 0.0f && herd.alarm <= 0.0f) {
+            member.bypass = 0.0f;
+            return;
+        }
+
         // s between two looks, and that it looks ahead
         const bool runs = member.speed > 3.0f;
         member.peek = runs ? 0.08f : 0.2f;
@@ -787,7 +793,7 @@ namespace merutilm::biome {
         // at the bank it has to come close to the stones beside the water
         const bool arrives = member.errand == Errand::DRINK && member.stage > 0;
         const double far = std::min(arrives ? plan.muzzle().z * member.scale + 0.1f : ahead + 0.3f * member.scale, static_cast<float>(STONES_SEEN));
-        const float wide = 1.15f * girthOf(herd.mammal) * member.scale + 0.06f, side = member.bypass != 0.0f ? member.bypass : part(member.dice, 24) - 0.5f;
+        const float wide = 1.15f * girthOf(herd.mammal) * member.scale + 0.06f, side = member.bypass != 0.0f ? member.bypass : 0.5f - part(member.dice, 24);
 
         // among dense trees no way is free as far as a runner looks: then the one that is free for the next steps
         const double least = std::min(far, static_cast<double>(1.3f * plan.muzzle().z * member.scale));
@@ -810,22 +816,35 @@ namespace merutilm::biome {
         if (back > 0.3 * goes && goes > 0.0) {
             member.stuck += dt;
 
-            // along the stone instead of against it
+            // one that runs turns along the stone, a calm one takes its time
             const float along = glm::dot(out, glm::dvec2(forward.y, -forward.x)) < 0.0 ? -1.0f : 1.0f;
-            member.yaw = wrapped(member.yaw + along * 2.5f * dt);
+            if (member.speed > 3.0f) member.yaw = wrapped(member.yaw + along * 2.5f * dt);
 
             // the feet do not run on
             member.speed = std::max(member.speed * (1.0f - 0.5f * std::min(static_cast<float>(back / goes), 1.0f)), std::min(member.speed, 0.4f * strolling(herd.mammal) * member.scale));
         } else {
             member.stuck = std::max(member.stuck - 0.5f * dt, 0.0f);
         }
+        member.hemmed = std::max(member.hemmed - 0.02f * dt, 0.0f);
         if (member.stuck > PATIENT) {
             member.stuck = 0.0f;
-            member.wantedYaw = wrapped(toward(out) + 0.9f * (part(member.dice, 24) - 0.5f));
+
+            // away from this stone, but not against the next one
+            const float side = 0.5f - part(member.dice, 24), away = wrapped(toward(out) - 0.9f * side), wide = 1.15f * girthOf(herd.mammal) * member.scale + 0.06f;
+            member.wantedYaw = obstacles.wayAround(member.at, away, 2.5 * plan.muzzle().z * scale, wide, side).value_or(away);
             member.detour = 1.0f;
+            member.hemmed += 1.0f;
             if (herd.alarm <= 0.0f) {
                 member.errand = Errand::NONE;
                 member.pause = 2.0f;
+
+                // in a nook between rocks it does not try without end, it grazes there for a while
+                if (member.hemmed > 2.0f) {
+                    member.wantedSpeed = 0.0f;
+                    member.wantedHead = 1.0f;
+                    member.detour = 0.0f;
+                    member.pause = 10.0f + 15.0f * part(member.dice, 25);
+                }
             }
         }
         return out;

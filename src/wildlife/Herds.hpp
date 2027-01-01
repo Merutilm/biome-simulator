@@ -261,6 +261,9 @@ namespace merutilm::biome {
             // s, for which something has been in its way
             float stuck = 0;
 
+            // how often that was of late
+            float hemmed = 0;
+
             // m walked since the ground was looked at
             float walked = 1e9f;
 
