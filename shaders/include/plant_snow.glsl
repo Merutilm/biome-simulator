@@ -65,7 +65,7 @@ vec3 snowBumps(vec3 n, vec3 place, float thickness, float distance, out float li
     float grains = 1.0 - smoothstep(2.0, 5.0, distance);
     vec4 fine = grains > 0.0 ? gradientNoiseSlope(ivec3(floor(place * 61.0)), fract(place * 61.0), 230u) : vec4(0.0);
     lit *= 1.0 + strength * (0.25 * min(lumps.w + 0.1, 0.0) + 0.35 * grains * min(fine.w, 0.0));
-    return normalize(n - strength * (0.09 * lumps.xyz + 0.07 * grains * fine.xyz));
+    return normalize(n - strength * (0.05 * lumps.xyz + 0.07 * grains * fine.xyz));
 }
 
 #endif
