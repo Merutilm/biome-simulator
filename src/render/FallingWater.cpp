@@ -49,7 +49,7 @@ namespace merutilm::biome {
         }
         list = (list + 1) % LISTS;
         const uint32_t ringing = std::min(static_cast<uint32_t>(rings.size()), MAX_RINGS);
-        const Place header = {.lip = {static_cast<float>(getFalls()), static_cast<float>(getSurf()), sea, waves}, .direction = {static_cast<float>(ringing), 0.0f, 0.0f}};
+        const Place header = {.lip = {static_cast<float>(getFalls()), static_cast<float>(getSurf()), sea, waves}, .direction = {static_cast<float>(ringing), 0.0f, 0.0f, 0.0f}};
         auto *target = static_cast<Place *>(static_cast<void *>(buffer.mappedMemory)) + STRIDE * list;
         target[0] = header;
         std::ranges::copy(found.places, target + 1);
