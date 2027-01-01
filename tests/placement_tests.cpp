@@ -1540,6 +1540,7 @@ namespace {
 
 #include "trees_tests.hpp"
 
+#include "flood_tests.hpp"
 #include "water_tests.hpp"
 
 #include "life_tests.hpp"
@@ -1556,7 +1557,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   testLeafTwigs, testNearCards, testTreeParts, testBrokenLimbs, testPoolSize,
 
-                                  testWaterStones, testWaterLevel, testWaterWeed, testRippleWaves,
+                                  testWaterStones, testWaterLevel, testWaterWeed, testRippleWaves, testFloodOverTime, testFloodField, testFloodedLand, testFloodAlongRivers,
 
                                   testInsects, testFidgets, testDrinking, testFleeing, testCircling, testFeet, testTrails, testTrailLookup, testBurrows, testNests, testWebs,
 
