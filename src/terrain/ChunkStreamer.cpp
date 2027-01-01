@@ -405,10 +405,16 @@ namespace merutilm::biome {
     }
 
     std::vector<ChunkStreamer::ResidentChunk> ChunkStreamer::residentChunks(const int32_t level) const {
+        // those that only wait for the others to be ready
+        std::vector<ChunkKey> replaced;
+        for (const auto &[key, chunk]: resident) {
+            if (stale && key.level > level && chunk.meshed() && !desired.contains(key)) replaced.push_back(key);
+        }
         std::vector<ResidentChunk> out;
         for (const auto &[key, chunk]: resident) {
             if (key.level == level && chunk.meshed() && chunk.range.triangles > 0) {
-                out.push_back({key.coord, chunk.range.slot, chunk.range.triangles, chunk.blas.valid()});
+                const bool covered = std::ranges::any_of(replaced, [&](const ChunkKey &coarse) { return (key.coord >> (coarse.level - level)) == coarse.coord; });
+                out.push_back({key.coord, chunk.range.slot, chunk.range.triangles, chunk.blas.valid(), covered});
             }
         }
         return out;

@@ -120,7 +120,8 @@ namespace merutilm::biome {
         }
         pending.clear();
         for (const auto &[key, c]: wanted) {
-            if (!slotByChunk.contains(key) && !emptyChunkTable.contains(key)) pending.push_back(*c);
+            // under a coarser mesh it would take open ground for the floor of a cave
+            if (!slotByChunk.contains(key) && !emptyChunkTable.contains(key) && !c->covered) pending.push_back(*c);
         }
         std::sort(pending.begin(), pending.end(), [&](const auto &a, const auto &b) {
             const auto da = glm::length((glm::dvec3(a.coord) + 0.5) * static_cast<double>(Constants::CHUNK_SIZE0) - camera);

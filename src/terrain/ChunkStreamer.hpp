@@ -192,6 +192,9 @@ namespace merutilm::biome {
             uint32_t slot;       // chunk table slot
             uint32_t triangles;
             bool hasBlas;
+
+            // the coarser chunk that it replaces is still there, and may lie above it
+            bool covered;
         };
 
         /** Meshed chunks of one level (grass generation walks level 0, which has a hole around a camera in the caves). */
