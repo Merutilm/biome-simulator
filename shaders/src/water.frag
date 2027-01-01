@@ -41,6 +41,8 @@ layout (location = 4) in float inSwamp;
 layout (location = 5) in float inRiver;
 layout (location = 6) flat in int inFalls;
 layout (location = 7) in float inLift;
+layout (location = 8) in float inShare;
+layout (location = 9) in vec4 inBreakers;
 layout (location = 0) out vec4 outColor;
 
 const float REFLECTION_DISTANCE = 6000.0;
@@ -270,15 +272,18 @@ void main() {
     // the waves of the shore: normal from their slope, along the slope of the ground and across it
     ShoreWave shore = ShoreWave(0.0, 0.0);
     float sea = inland ? 0.0 : fallingPlaces[inFalls].lip.z;
-    float still = SEA_LEVEL - column.height;
+    float still = SEA_LEVEL - column.height, steep = 0.0, raised = ground - column.height;
     if (!inland && still < shoreDepth(sea) && still > -4.0) {
         const float E = 0.35;
-        float depthX = SEA_LEVEL - surfaceAt(p.xz + vec2(E, 0.0)).height, depthZ = SEA_LEVEL - surfaceAt(p.xz + vec2(0.0, E)).height;
-        shore = shoreWave(p.xz, still, t, sea);
-        vec2 slope = vec2(shoreWave(p.xz + vec2(E, 0.0), depthX, t, sea).height, shoreWave(p.xz + vec2(0.0, E), depthZ, t, sea).height) - shore.height;
-        float left = shoreAtRiver(column.water);
-        shore.foam *= left;
-        n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * left * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
+        int level = surfaceLevel(p.xz);
+        float depthX = SEA_LEVEL - surfaceHeight(p.xz + vec2(E, 0.0), level), depthZ = SEA_LEVEL - surfaceHeight(p.xz + vec2(0.0, E), level);
+        vec2 shift = inBreakers.z + E * inBreakers.xy;
+        shore = shoreWave(inBreakers.z, inBreakers.w, still, still - raised, t, sea, inShare);
+        vec2 slope = vec2(shoreWave(shift.x, inBreakers.w, depthX, depthX - raised, t, sea, inShare).height,
+                          shoreWave(shift.y, inBreakers.w, depthZ, depthZ - raised, t, sea, inShare).height) - shore.height;
+        shore.foam *= inRiver;
+        steep = length(slope) / E * inRiver;
+        n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * inRiver * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
     }
 
     if (length(inRelPos) < 40.0 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
@@ -359,15 +364,20 @@ void main() {
     float wall = 0.0;
     if (!inland && still > 1.0 && length(inRelPos) < 700.0) {
         float raised = 0.0;
+        int level = surfaceLevel(p.xz);
         [[dont_unroll]] for (int k = 0; k < 6; ++k) {
             float a = 1.0472 * float(k) + 0.4;
-            raised += smoothstep(0.5, 10.0, surfaceAt(p.xz + (4.5 + 7.0 * sea) * vec2(cos(a), sin(a))).height);
+            raised += smoothstep(0.5, 10.0, surfaceHeight(p.xz + (4.5 + 7.0 * sea) * vec2(cos(a), sin(a)), level));
         }
         if (raised > 0.0) wall = min(0.6 * raised, 1.0) * (0.35 + 0.65 * exp(-2.5 * shorePhase(p.xz, still, t)));
     }
 
     // storm: the crests break, the wind tears the foam into streaks
-    if (sea > 0.0 && still > 3.0) {
+
+    // not between the breakers, which have foam of their own, and not on their steep fronts: the patches were drawn out there and stood in the
+    // water like fountains, cut off by the crest before them
+    float lies = smoothstep(3.0, 12.0, still) * (1.0 - smoothstep(0.1, 0.35, steep));
+    if (sea > 0.0 && lies > 0.0) {
         const vec2 WIND = vec2(0.8, 0.6);
         vec2 q = vec2(dot(p.xz, WIND), dot(p.xz, vec2(-WIND.y, WIND.x)));
         float patches = gradientNoise(vec3(p.xz / 38.0, t * 0.12), 106u) + 0.6 * gradientNoise(vec3(p.xz / 11.0, t * 0.3), 107u);
@@ -375,7 +385,7 @@ void main() {
         float streaks = gradientNoise(vec3(q.x / 26.0, bent / 2.2, t * 0.06), 108u) + 0.6 * gradientNoise(vec3(q.x / 8.0, bent / 0.7, t * 0.1), 109u);
         float torn = 1.0 - 3.0 * abs(gradientNoise(vec3(p.xz * 0.9, t * 0.25), 113u));
         float crest = smoothstep(0.2, 0.95, inLift / 7.0 + 0.8 * patches);
-        white = max(white, sea * max(0.95 * crest * smoothstep(-0.2, 0.7, 0.5 * torn + streaks + 0.7 * crest), 0.3 * smoothstep(0.15, 0.7, streaks + 0.35 * patches + 0.25 * torn - 0.1)));
+        white = max(white, sea * lies * max(0.95 * crest * smoothstep(-0.2, 0.7, 0.5 * torn + streaks + 0.7 * crest), 0.3 * smoothstep(0.15, 0.7, streaks + 0.35 * patches + 0.25 * torn - 0.1)));
     }
     if (white > 0.0 || shore.foam > 0.0 || wall > 0.0 || splashed > 0.02) {
         // the white of the breaking waves and of the backwash, torn into laces
