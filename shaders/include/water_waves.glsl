@@ -85,7 +85,7 @@ float shoreDelay(float depth) { return 5.3 / sqrt(max(depth, 0.0) + 2.3); }
 float shorePhase(vec2 xz, float depth, float t) {
     // waves slow down in shallow water: the crests bend until they run along the lines of equal depth, and close up.
     // The integral of shoreDelay: the wave itself deepens the water, it does not stand still at the edge
-    float arrival = depth > 0.0 ? 10.6 * (sqrt(depth + 2.3) - sqrt(2.3)) : shoreDelay(0.0) * depth;
+    float arrival = depth > 0.0 ? 10.6 * (sqrt(depth + 2.3) - sqrt(2.3)) : 1.5 * depth;
     float ragged = 0.28 * gradientNoise(vec3(xz / 55.0, 1.5), 90u) + 0.08 * gradientNoise(vec3(xz / 9.0, 2.5), 91u);
     return fract((t + arrival) / SHORE_PERIOD + ragged);
 }
@@ -109,16 +109,26 @@ ShoreWave shoreWave(vec2 xz, float depth, float t, float sea, float share) {
     float set = shoreSet(xz, t);
     float swell = set * (1.0 + 5.0 * sea) * (1.0 - smoothstep(2.5 + 6.0 * sea, shoreDepth(sea), depth));
 
-    // m above the still water that the waves reach on the beach: the high ones of a set wet sand that the next ones leave to dry
+    // twice the height above the still water that they reach on the beach: the high ones of a set wet sand that the next ones leave to dry
     float runUp = (0.4 + 1.4 * sea) * (0.35 + 0.8 * set);
-    float highest = depth > 0.0 ? 0.8 * depth + runUp : runUp * max(1.0 + depth / (1.4 * runUp), 0.0);
+
+    // 1 at the edge of the still water, where little is left of the height of the wave
+    float edge = 1.0 - smoothstep(0.0, 2.5, depth);
+    float highest = 0.8 * max(depth, 0.0) + runUp * (1.0 - 0.53 * edge);
     float breaking = smoothstep(0.6, 1.0, swell / max(highest, 0.05));
     float front = max(mix(0.40, 0.11 + 0.10 * sea, breaking), min(3.0 * share, 0.5));
+    float carried = 1.0 - smoothstep(0.25, 0.6, share);
 
     // the crest round enough for the cells
-    float profile = max(smoothstep(1.0 - front, 1.0, psi), exp(-4.5 * (sqrt(psi * psi + share * share) - share)));
+    float since = sqrt(psi * psi + share * share) - share;
+    float profile = max(smoothstep(1.0 - front, 1.0, psi), exp(-4.5 * since));
     ShoreWave wave;
-    wave.height = min(swell, highest) * (profile - 0.25) * (1.0 - smoothstep(0.25, 0.6, share));
+    wave.height = min(swell, highest) * (profile - 0.25) * carried;
+
+    // instead of a wall of water that leans against the beach: a level sheet that climbs it and flows back
+    float climb = min(fract(psi + 0.5 * front) / 0.8, 1.0);
+    float sheet = runUp * (2.9 * climb * (1.0 - climb) - 0.12) * carried + 0.3 * min(depth, 0.0);
+    wave.height = mix(wave.height, sheet, edge);
 
     // the front and the crest are white, behind them the foam dissolves
     // the water that runs up the beach is clear again
