@@ -524,12 +524,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float pool = 0.0;
     if (textured && rain.x > 0.0 && relDistance < 160.0) {
         float seepage = mix(sandy(bs.primary) ? 1.0 : 0.0, sandy(bs.secondary) ? 1.0 : 0.0, bs.blend);
-        float soaked = puddle(p, geomN.y, rain.x * (1.0 - seepage) * (1.0 - melt.cover)) * (1.0 - smoothstep(110.0, 160.0, relDistance));
-        albedo *= mix(1.0, 0.6, soaked);
-
-        // water ends in a line, also where the ground falls to it so slowly that the soil around it is soaked far and wide
-        float across = fwidth(soaked) * (0.5 + 0.02 / max(relDistance * PIXEL, 0.002));
-        pool = smoothstep(0.5 - across, 0.5 + across + 0.001, soaked);
+        pool = puddle(p, geomN.y, rain.x * (1.0 - seepage) * (1.0 - melt.cover)) * (1.0 - smoothstep(110.0, 160.0, relDistance));
     }
     wet *= 1.0 - underground;
     albedo *= (1.0 - 0.35 * wet) * (1.0 - 0.5 * rainWet);
@@ -539,6 +534,13 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     roughness = min(roughness, mix(1.0, mix(0.8, 0.5, rockW), rainWet));
     vec3 poolNormal = vec3(0.0, 1.0, 0.0);
     if (pool > 0.0) {
+        // soaked soil
+        albedo *= mix(1.0, 0.6, pool);
+
+        // water ends in a line, also where the ground falls to it so slowly that the soil around it is soaked far and wide.
+        // In this branch the slope costs nothing on dry land (0.4 ms else); at its rim it may be wrong, hence the limit
+        float across = min(fwidth(pool) * (0.5 + 0.02 / max(relDistance * PIXEL, 0.002)), 0.499);
+        pool = smoothstep(0.5 - across, 0.5 + across, pool);
         vec2 ripples = relDistance < 25.0 && rain.y > 0.0 ? rainRipples(p.xz, t, rain.y) * (1.0 - smoothstep(15.0, 25.0, relDistance)) : vec2(0.0);
         poolNormal = normalize(vec3(-ripples.x, 1.0, -ripples.y));
         n = normalize(mix(n, poolNormal, pool));
