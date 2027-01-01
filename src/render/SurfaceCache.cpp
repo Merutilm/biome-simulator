@@ -178,9 +178,11 @@ namespace merutilm::biome {
         const VkImageLayout from = !initialized ? VK_IMAGE_LAYOUT_UNDEFINED
                                    : writable   ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
                                                 : VK_IMAGE_LAYOUT_GENERAL;
+
+        // the writing passes may read, too: flood.comp
         vkh::ScopedPipelineBarrierRecorder barrier(cbh);
         barrier.cmdImageMemoryBarrier(image.image, writable ? 0 : VK_ACCESS_SHADER_WRITE_BIT,
-                                      writable ? VK_ACCESS_SHADER_WRITE_BIT : VK_ACCESS_SHADER_READ_BIT, from,
+                                      writable ? VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT : VK_ACCESS_SHADER_READ_BIT, from,
                                       writable ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                       VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
                                       writable ? READERS : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
