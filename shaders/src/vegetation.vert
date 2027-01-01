@@ -147,11 +147,11 @@ void main() {
         // thin things: the soil only on their lowest parts
         if (kind == KIND_ROOT) foot = 7.0 * (rest.y - base.y) + 0.10;
 
-        // what slides down is held up above the trunk or the rock and missing below it
+        // what slides down is held up above the trunk or the rock and missing below it; in the middle neither, where no wall may stand
         if (kind == KIND_GROUND && rest.y > base.y) {
-            float away = max(length(from), 0.01), uphill = 1.2 * dot(from, inst.foot.xy) / away, up = rest.y - base.y;
+            float side = length(from), away = max(side, inst.params.x), uphill = 1.2 * dot(from, inst.foot.xy) / away, up = rest.y - base.y;
             grown += clamp(uphill, -0.7, 0.8);
-            if (abs(uphill - 0.05) < 0.75) grownSlope = up * (1.2 * inst.foot.xy - from * uphill / away) / away;
+            if (abs(uphill - 0.05) < 0.75) grownSlope = up * (1.2 * inst.foot.xy - (side < away ? vec2(0.0) : from * uphill / away)) / away;
             rest.y = base.y + up * grown;
         }
         vec2 bent = 2.0 * inst.lean * from + inst.twist * from.yx;

@@ -271,9 +271,12 @@ void main() {
             hollows = textureLod(matSurface, vec3(0.5, 0.5, float(MAT_SNOW)), 16.0).a;
             float texels = min(length(dFdx(inRelPos)), length(dFdy(inRelPos))) * float(textureSize(matAlbedo, 0).x) * materialTilesPerChunk(MAT_SNOW).y / 64.0;
             hollows *= mix(1.0, hollows, texDetail * (1.0 - smoothstep(0.2, 0.7, texels)));
-            albedo = mix(albedo, SNOW_ALBEDO, 0.75 * snowy);
+
+            // but at the rim of a drift half of their colour goes on as in the snow around it, or its outline would be seen
+            float even = snowy * (heap && (inKind & 32u) == 0u ? 0.5 + 0.5 * smoothstep(-0.05, 0.50, inHeight + 0.5 * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(160), 246u)) : 1.0);
+            albedo = mix(albedo, SNOW_ALBEDO, 0.75 * even);
             n = normalize(mix(n, geomN, 0.65 * snowy));
-            cavity = mix(cavity, hollows, 0.75 * snowy);
+            cavity = mix(cavity, hollows, 0.75 * even);
         }
 
         // the ridges of the snow around a drift go on over it
