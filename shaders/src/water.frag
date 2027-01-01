@@ -161,7 +161,7 @@ void main() {
 
     // the rear slopes of the waves: whatever is drawn after them hides them. Not near the eye, a crest may roll over it
     vec3 dpdx = dFdx(inRelPos), dpdy = dFdy(inRelPos), face = cross(dpdx, dpdy);
-    if (!inland && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u && length(inRelPos) > 40.0 && dot(face, inRelPos) * sign(face.y) > 0.0) discard;
+    if (!inland && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u && length(inRelPos) > 6.0 && dot(face, inRelPos) * sign(face.y) > 0.0) discard;
     vec3 p = inWorldPos;
     float t = scene.cameraFrac.w;
 
