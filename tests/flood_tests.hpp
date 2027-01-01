@@ -83,6 +83,46 @@ namespace {
         check(same, "a flood is the same for one who has just arrived");
     }
 
+    /** Hollows that the noise digs beside a river: the water runs into them along the ground and does not end above them. */
+    void testFloodedHollows() {
+        constexpr float STEP = 2.0f;
+        uint32_t hollows = 0, flooded = 0, hanging = 0, dryHanging = 0;
+        float off = 0;
+        for (const uint32_t seed: {1337u, 7u}) {
+            const calc::WaterTile &tile = calc::water_tile({0, 0}, seed);
+            for (size_t i = 0; i < tile.segments.size(); i += 5) {
+                const calc::ChannelSegment &segment = tile.segments[i];
+                const glm::vec2 middle = 0.5f * (segment.from + segment.to), along = glm::normalize(segment.to - segment.from), aside = {-along.y, along.x};
+                const float half = 50.0f + segment.halfWidth.x;
+                bool wet = false, wetBefore = false;
+                float level = 0, levelBefore = 0;
+                for (float across = -half; across <= half; across += STEP) {
+                    const calc::TerrainColumn column = calc::terrain_column(middle + aside * across, seed);
+                    const calc::FloodGround ground = calc::flood_ground(column, seed);
+                    const calc::InlandWater with = calc::flooded_water(column, ground, 1.0f);
+                    const float surface = calc::surface_height(column, seed);
+                    const bool dry = column.water.weight <= 0.5f;
+
+                    // no cliffs, pits and mouths of caves, whose surface is another one
+                    const bool open = column.cliff.rise <= 0.0f && column.mouth.open <= 0.0f && ground.rise > 0.1f;
+                    if (open) off = std::max(off, std::abs(column.height + ground.lift - surface));
+                    hollows += open && dry && surface < ground.level - 1.0f;
+                    flooded += open && dry && surface < ground.level - 1.0f && with.weight > 0.5f && with.level > surface;
+                    hanging += across > -half && wet && with.weight <= 0.5f && level > surface + 1.0f;
+                    dryHanging += across > -half && wetBefore && dry && levelBefore > surface + 1.0f;
+                    wet = with.weight > 0.5f;
+                    level = with.level;
+                    wetBefore = !dry;
+                    levelBefore = column.water.level;
+                }
+            }
+        }
+        std::printf("       %u places in hollows, %u of them flooded, %u edges of a flood in the air, %u of the rivers in dry weather, ground off by up to %.2f m\n", hollows, flooded, hanging,
+                    dryHanging, off);
+        check(hollows > 50 && off < 3.0f, "a flood knows the hollows beside the rivers");
+        check(hanging <= dryHanging, "the flood leaves no more edges in the air than the rivers in dry weather");
+    }
+
     /** Where the water gets: out of the bed onto low land, not into the sea or the lakes, without an edge that hangs in the air. */
     void testFloodedLand() {
         // m, what the noise of the ground does under every shore
@@ -134,7 +174,7 @@ namespace {
         check(upward && deepest > 1.2f && deepest < 1.8f, "the water only rises, up to one metre and a half");
         check(still, "lakes, the sea, craters and frozen rivers keep their level");
         check(covered * 40 > places, "the rivers leave their beds");
-        check(edges > 100 && cut * 12 <= edges && steps * 200 <= moving, "the water ends at the ground, without a step");
+        check(edges > 100 && cut * 40 <= edges && steps * 200 <= moving, "the water ends at the ground, without a step");
     }
 
     /** Along a river: towards a waterfall, a lake and the sea the flood ends slowly. */

@@ -47,14 +47,14 @@ void main() {
 
     // beside a waterfall it does not rise, but is brown
     if (max(stored.y, stored.w) <= 0.0) return;
-    FloodGround ground = FloodGround(stored.x, stored.y, stored.z, stored.w);
+    FloodGround ground = FloodGround(stored.x, stored.y, stored.z, stored.w, imageLoad(heights, ivec3(slot, LIFT_LAYER + level)).r);
     vec2 flood = fieldAt(texel * (1 << level));
 
-    // heights from the ground
+    // depths over the ground, its heights from the base height
     float height = imageLoad(heights, ivec3(slot, 2 * level)).r, dry = imageLoad(heights, ivec3(slot, DRY_LEVEL_LAYER + level)).r;
-    float depth = floodDepth(ground, 0.0, flood.x), begun = floodBegun(ground, flood.x), wet = mix(DRY_LAND.y, floodDepth(ground, 0.0, flood.y), floodBegun(ground, flood.y));
-    imageStore(heights, ivec3(slot, 2 * level + 1), vec4(mix(dry, height + depth, begun)));
-    imageStore(climate, ivec3(slot, FLOOD_LAYER + level), vec4(ground.rise * flood.x * begun, wet, floodCover(ground, depth, flood.x), ground.mud * smoothstep(0.0, 0.5, flood.x)));
+    float depth = floodDepth(ground, 0.0, flood.x), begun = floodBegun(ground, flood.x), wet = mix(-FLOOD_SINK, floodDepth(ground, 0.0, flood.y), floodBegun(ground, flood.y));
+    imageStore(heights, ivec3(slot, 2 * level + 1), vec4(mix(dry, height + ground.lift + depth, begun)));
+    imageStore(climate, ivec3(slot, FLOOD_LAYER + level), vec4(ground.rise * flood.x * begun, flood.y > 0.0 ? ground.lift + wet : DRY_LAND.y, floodCover(ground, depth, flood.x), ground.mud * smoothstep(0.0, 0.5, flood.x)));
 
     // as long as the land is wet, water counts as near
     vec4 there = imageLoad(climate, ivec3(slot, level));

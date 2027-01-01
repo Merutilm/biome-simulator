@@ -28,7 +28,7 @@ namespace merutilm::biome {
         float raised(const float water, const float base, const calc::FloodGround &ground, const float flood) {
             if (ground.rise * flood <= 0.0f) return water;
             const float depth = calc::flood_depth(ground, base, flood);
-            return calc::flood_cover(ground, depth, flood) > 0.5f ? std::max(water, base + depth) : water;
+            return calc::flood_cover(ground, depth, flood) > 0.5f ? std::max(water, base + ground.lift + depth) : water;
         }
     } // namespace
 

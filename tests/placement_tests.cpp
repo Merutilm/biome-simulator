@@ -1557,7 +1557,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   testLeafTwigs, testNearCards, testTreeParts, testBrokenLimbs, testPoolSize,
 
-                                  testWaterStones, testWaterLevel, testWaterWeed, testRippleWaves, testFloodOverTime, testFloodField, testFloodedLand, testFloodAlongRivers,
+                                  testWaterStones, testWaterLevel, testWaterWeed, testRippleWaves, testFloodOverTime, testFloodField, testFloodedLand, testFloodedHollows, testFloodAlongRivers,
 
                                   testInsects, testFidgets, testDrinking, testFleeing, testRisingRiver, testCircling, testFeet, testTrails, testTrailLookup, testBurrows, testNests, testWebs,
 

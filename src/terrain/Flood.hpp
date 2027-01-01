@@ -29,6 +29,9 @@ namespace merutilm::biome::calc {
 
         // 0 .. 1, how brown the water turns
         float mud = 0.0f;
+
+        // m, by which the noise lifts the ground there over its base height, < 0: a hollow (ground_lift)
+        float lift = 0.0f;
     };
 
     // m, height of the bank above the river (river_bed): a flood has to rise over it
@@ -40,19 +43,28 @@ namespace merutilm::biome::calc {
     /** m by which a river of this width rises: small streams less. */
     inline float flood_rise(const float halfWidth) { return 1.7f * halfWidth / (halfWidth + 3.5f) * river_open(halfWidth); }
 
-    /**
-     * height: of the column, water: InlandWater there without a flood, temperature: at sea level. The flood ends at the sea and at lakes,
-     * where the water falls, and in the cold.
-     */
-    inline FloodGround flood_ground(const glm::vec2 xz, const float height, const InlandWater &water, const float temperature, const uint32_t seed) {
+    /** m by which the open ground lies over its base height: where terrain_noise makes the density of the rock 0. */
+    inline float ground_lift(const TerrainColumn &column, const uint32_t seed) {
+        const float first = terrain_noise(column, column.height, seed) / 0.12f;
+        return terrain_noise(column, column.height + first, seed) / 0.12f;
+    }
+
+    /** temperature: at sea level. The flood ends at the sea and at lakes, where the water falls, and in the cold. */
+    inline FloodGround flood_ground(const TerrainColumn &column, const float temperature, const uint32_t seed) {
+        const glm::vec2 xz = column.xz;
+        const float height = column.height;
+        const InlandWater &water = column.water;
         const WaterNearby nearby = water_nearby(xz, seed);
         const bool river = water.kind == InlandWater::RIVER && water.weight > 0.0f;
         if (nearby.channels.empty() || water.heat > 0.0f || (water.kind != InlandWater::NONE && !river)) return {};
         const glm::vec2 warp = channel_warp(xz, seed);
 
+        // what one walks on: beside a river the noise digs hollows that lie metres below its level
+        const float lift = ground_lift(column, seed), land = height + lift;
+
         // a lobed edge, each bank for itself
         const float lobes = 1.0f + 0.9f * gradient_noise({xz.x / 41.0f, xz.y / 41.0f, 29.5f}, seed + 173u) + 0.4f * gradient_noise({xz.x / 13.0f, xz.y / 13.0f, 30.5f}, seed + 174u);
-        FloodGround sum;
+        FloodGround sum = {.lift = lift};
         float shares = 0.0f;
         ChannelPoint nearest;
         uint32_t channel = ~0u;
@@ -75,7 +87,7 @@ namespace merutilm::biome::calc {
 
                 // over the bank onto land that hardly falls away behind it
                 const float reach = (12.0f + 2.2f * nearest.halfWidth) * std::max(lobes, 0.3f);
-                const float low = glm::mix(1.0f, 1.0f - glm::smoothstep(0.8f, 2.5f, nearest.level - height), glm::smoothstep(0.0f, 4.0f, beside));
+                const float low = glm::mix(1.0f, 1.0f - glm::smoothstep(0.8f, 2.5f, nearest.level - land), glm::smoothstep(0.0f, 4.0f, beside));
                 const float over = (1.0f - glm::smoothstep(0.35f * reach, reach, beside)) * low;
                 sum.spread = std::max(sum.spread, over + 1.0f - glm::smoothstep(0.0f, 3.0f, nearest.t - nearest.halfWidth));
                 nearest = {};
@@ -103,12 +115,12 @@ namespace merutilm::biome::calc {
         sum.mud *= open / shares;
 
         // deep below the ground nobody sees it
-        return sum.level - height + sum.rise < -6.0f ? FloodGround{} : sum;
+        return sum.level - land + sum.rise < -6.0f ? FloodGround{} : sum;
     }
 
-    /** m of water over the ground (base height) of a place, < 0: none. flood: 0 .. 1, FloodField. At 0 only right in the bed: flooded_level */
+    /** m of water over the ground (height + lift) of a place, < 0: none. flood: 0 .. 1, FloodField. At 0 only right in the bed: flood_begun */
     inline float flood_depth(const FloodGround &ground, const float height, const float flood) {
-        const float up = ground.rise * flood, surface = ground.level - height + up;
+        const float up = ground.rise * flood, surface = ground.level - height - ground.lift + up;
 
         // low land behind the bank fills up from above, along its own slope
         const float film = (up - FLOOD_BANK + FLOOD_SINK) * std::min(ground.spread, 1.0f) - FLOOD_SINK;
@@ -150,7 +162,7 @@ namespace merutilm::biome::calc {
     inline FloodGround flood_ground(const TerrainColumn &column, const uint32_t seed) {
         // mostly there is no river near
         if (water_nearby(column.xz, seed).channels.empty()) return {};
-        return flood_ground(column.xz, column.height, column.water, climate_temperature_sea(column.xz, seed), seed);
+        return flood_ground(column, climate_temperature_sea(column.xz, seed), seed);
     }
 
     /** The water of a column with the flood: what flood.comp writes into the fields of the shaders. */
@@ -159,7 +171,7 @@ namespace merutilm::biome::calc {
         if (ground.rise * flood <= 0.0f) return water;
         const float depth = flood_depth(ground, column.height, flood);
         const float dry = water.weight > 0.0f ? water.level : column.height - FLOOD_SINK;
-        water.level = glm::mix(dry, column.height + depth, flood_begun(ground, flood));
+        water.level = glm::mix(dry, column.height + ground.lift + depth, flood_begun(ground, flood));
         water.weight = std::max(water.weight, flood_cover(ground, depth, flood));
         if (water.weight > 0.0f) water.kind = InlandWater::RIVER;
         return water;

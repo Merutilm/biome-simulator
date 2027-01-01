@@ -23,16 +23,17 @@ const int TRAIL_LAYER = 3 * SURFACE_LEVELS;
 const int FLOOD_LEVELS = 5;
 
 // behind the paths: what the greatest flood does to a texel (FloodGround), and floodAt. In the heights, behind the levels of the water: those of
-// dry weather
+// dry weather, and by how much the noise lifts the ground over its base height (groundLift)
 const int FLOOD_GROUND_LAYER = TRAIL_LAYER + 1;
 const int FLOOD_LAYER = FLOOD_GROUND_LAYER + FLOOD_LEVELS;
 const int DRY_LEVEL_LAYER = 2 * SURFACE_LEVELS;
+const int LIFT_LAYER = DRY_LEVEL_LAYER + FLOOD_LEVELS;
 
 // weight of the water on land that only a flood covers: a river stands there, but the ground keeps its shape (groundNoise)
 const float FLOODED_LAND = 1.0 / 1024.0;
 
-// what floodAt has in dry weather, far below any ground
-const vec4 DRY_LAND = vec4(0.0, -3.0, 0.0, 0.0);
+// what floodAt has in dry weather, far below any ground, also that of the deepest hollow
+const vec4 DRY_LAND = vec4(0.0, -100.0, 0.0, 0.0);
 
 // m, how far the paths are seen
 const float TRAIL_REACH = 230.0;

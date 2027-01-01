@@ -55,7 +55,8 @@ namespace merutilm::biome {
         vkh::ImageContext heights{};
 
         // LEVELS layers of the height and of the level of the water in turns, FLOOD_LEVELS of that in dry weather
-        static constexpr uint32_t HEIGHT_LAYERS = 2 * LEVELS + FLOOD_LEVELS;
+        // and as many of what the noise adds to the height
+        static constexpr uint32_t HEIGHT_LAYERS = 2 * LEVELS + 2 * FLOOD_LEVELS;
 
         // LEVELS layers of the climate, as many of the biome zones and of the rivers, the paths of the animals, FLOOD_LEVELS of what a flood
         // does to the land and as many of the flood itself

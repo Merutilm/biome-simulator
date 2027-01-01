@@ -21,9 +21,12 @@ struct FloodGround {
 
     // 0 .. 1, how brown the water turns
     float mud;
+
+    // m, by which the noise lifts the ground there over its base height, < 0: a hollow (groundLift)
+    float lift;
 };
 
-const FloodGround NO_FLOOD = FloodGround(0.0, 0.0, 0.0, 0.0);
+const FloodGround NO_FLOOD = FloodGround(0.0, 0.0, 0.0, 0.0, 0.0);
 
 // m, height of the bank above the river (riverBed): a flood has to rise over it
 const float FLOOD_BANK = 0.4;
@@ -35,19 +38,29 @@ const float FLOOD_SINK = 3.0;
 /** m by which a river of this width rises: small streams less. */
 float floodRise(float halfWidth) { return 1.7 * halfWidth / (halfWidth + 3.5) * riverOpen(halfWidth); }
 
+/** m by which the open ground lies over its base height: where terrainNoise makes the density of the rock 0. */
+float groundLift(vec2 xz, float height, float mountain, float waterWeight, float swamp, float calm, uint seed) {
+    float lift = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 2; ++i) lift = terrainNoise(vec3(xz.x, height + lift, xz.y), mountain, waterWeight, swamp, calm, seed) / 0.12;
+    return lift;
+}
+
 /**
- * height: of the column, water: InlandWater there without a flood, temperature: at sea level. The flood ends at the sea and at lakes,
- * where the water falls, and in the cold.
+ * height, mountain, swamp, calm: of the column, water: InlandWater there without a flood, temperature: at sea level. The flood ends at the
+ * sea and at lakes, where the water falls, and in the cold.
  */
-FloodGround floodGround(vec2 xz, float height, InlandWater water, float temperature, uint seed) {
+FloodGround floodGround(vec2 xz, float height, float mountain, float swamp, float calm, InlandWater water, float temperature, uint seed) {
     uvec4 nearby = waterNearby(xz);
     bool river = water.kind == WATER_RIVER && water.weight > 0.0;
     if (nearby.y == 0u || water.heat > 0.0 || (water.kind != WATER_NONE && !river)) return NO_FLOOD;
     vec2 warp = channelWarp(xz, seed);
 
+    // what one walks on: beside a river the noise digs hollows that lie metres below its level
+    float lift = groundLift(xz, height, mountain, water.weight, swamp, calm, seed), land = height + lift;
+
     // a lobed edge, each bank for itself
     float lobes = 1.0 + 0.9 * gradientNoise(vec3(xz / 41.0, 29.5), seed + 173u) + 0.4 * gradientNoise(vec3(xz / 13.0, 30.5), seed + 174u);
-    FloodGround sum = NO_FLOOD;
+    FloodGround sum = FloodGround(0.0, 0.0, 0.0, 0.0, lift);
     float shares = 0.0;
     ChannelPoint nearest = NO_CHANNEL;
     uint channel = ~0u;
@@ -70,7 +83,7 @@ FloodGround floodGround(vec2 xz, float height, InlandWater water, float temperat
 
             // over the bank onto land that hardly falls away behind it
             float reach = (12.0 + 2.2 * nearest.halfWidth) * max(lobes, 0.3);
-            float low = mix(1.0, 1.0 - smoothstep(0.8, 2.5, nearest.level - height), smoothstep(0.0, 4.0, beside));
+            float low = mix(1.0, 1.0 - smoothstep(0.8, 2.5, nearest.level - land), smoothstep(0.0, 4.0, beside));
             float over = (1.0 - smoothstep(0.35 * reach, reach, beside)) * low;
             sum.spread = max(sum.spread, over + 1.0 - smoothstep(0.0, 3.0, nearest.t - nearest.halfWidth));
             nearest = NO_CHANNEL;
@@ -97,13 +110,13 @@ FloodGround floodGround(vec2 xz, float height, InlandWater water, float temperat
     sum.mud *= open / shares;
 
     // deep below the ground nobody sees it
-    return sum.level - height + sum.rise < -6.0 ? NO_FLOOD : sum;
+    return sum.level - land + sum.rise < -6.0 ? NO_FLOOD : sum;
 }
 #endif
 
-/** m of water over the ground (base height) of a place, < 0: none. flood: 0 .. 1. At 0 only right in the bed: floodBegun */
+/** m of water over the ground (height + lift) of a place, < 0: none. flood: 0 .. 1. At 0 only right in the bed: floodBegun */
 float floodDepth(FloodGround ground, float height, float flood) {
-    float up = ground.rise * flood, surface = ground.level - height + up;
+    float up = ground.rise * flood, surface = ground.level - height - ground.lift + up;
 
     // low land behind the bank fills up from above, along its own slope
     float film = (up - FLOOD_BANK + FLOOD_SINK) * min(ground.spread, 1.0) - FLOOD_SINK;

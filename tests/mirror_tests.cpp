@@ -213,7 +213,9 @@ namespace {
         const CaveSurroundings above = climate::cave_surroundings(weather, column.height);
         const Passage passage = calc::passage_at(column, column.height - CAVE_DEPTH, seed);
         const calc::FloodGround flood = calc::flood_ground(column, seed);
-        const float flooded = flood.rise > 0.0f ? std::max(calc::flood_depth(flood, column.height, 0.6f), -calc::FLOOD_SINK) : -calc::FLOOD_SINK;
+
+        // as flood.comp takes it: no depth where the water hardly rises
+        const float flooded = glm::mix(-calc::FLOOD_SINK, std::max(calc::flood_depth(flood, column.height, 0.6f), -calc::FLOOD_SINK), calc::flood_begun(flood, 0.6f));
         return {.height = column.height,
                 .mountain = column.mountain,
                 .swamp = column.swamp,
