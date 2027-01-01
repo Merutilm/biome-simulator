@@ -12,6 +12,7 @@
 #include "MammalPlan.hpp"
 #include "MammalRig.hpp"
 #include "NearGround.hpp"
+#include "Obstacles.hpp"
 #include "SettledCells.hpp"
 #include "terrain/BiomeTable.hpp"
 
@@ -252,6 +253,14 @@ namespace merutilm::biome {
             float breath = 0;
             float effort = 0;
 
+            // it stands in no stone or trunk; rad, how far it turns aside for the one before it, and s until it looks again
+            bool clear = false;
+            float bypass = 0;
+            float peek = 0;
+
+            // s, for which something has been in its way
+            float stuck = 0;
+
             // m walked since the ground was looked at
             float walked = 1e9f;
 
@@ -307,6 +316,7 @@ namespace merutilm::biome {
         std::vector<Puff> puffs = {};
         std::vector<glm::dvec2> wolves = {};
         NearGround land = {};
+        Obstacles obstacles = {};
 
     public:
         /** Forgets all of them, as in another world. */
@@ -374,6 +384,12 @@ namespace merutilm::biome {
         void breathe(Member &member, const Herd &herd, float dt, double away);
 
         void walk(Member &member, const Herd &herd, float dt, uint32_t seed, glm::dvec2 eye);
+
+        /** Turns aside before a stone or a trunk, while those around it are known. */
+        void avoid(Member &member, const Herd &herd, float dt);
+
+        /** The way (m) that it has to give way to the stones and trunks it touches. */
+        [[nodiscard]] glm::dvec2 pushed(Member &member, const Herd &herd, float dt);
 
         /** Puts each foot on the ground under it, where that is seen. away: m to the camera */
         void stand(Member &member, Mammal mammal, float dt, double away);

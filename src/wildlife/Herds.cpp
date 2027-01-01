@@ -25,6 +25,10 @@ namespace merutilm::biome {
         constexpr double DRAWN_REACH = 60.0;
         constexpr double FEET_REACH = 40.0;
 
+        // m, nearer ones go around stones and trunks, and how far they see them at most
+        constexpr double STONES_REACH = 90.0;
+        constexpr double STONES_SEEN = 14.0;
+
         /** Direction of a horizontal way as FlyCamera::yaw. */
         float toward(const glm::dvec2 &way) { return static_cast<float>(std::atan2(way.x, way.y)); }
 
@@ -58,6 +62,16 @@ namespace merutilm::biome {
             return (stretched ? LOWEST : LEVEL)[static_cast<size_t>(mammal)];
         }
 
+        /** m, half as wide as the trunk of a kind for scale 1; the fur gives way a little. */
+        float girthOf(const Mammal mammal) {
+            static const std::array<float, MAMMALS> GIRTHS = [] {
+                std::array<float, MAMMALS> all = {};
+                for (size_t i = 0; i < MAMMALS; ++i) all[i] = 0.9f * std::ranges::max(planOf(static_cast<Mammal>(i)).spine, {}, &Flesh::Node::wide).wide;
+                return all;
+            }();
+            return GIRTHS[static_cast<size_t>(mammal)];
+        }
+
         /** m from the edge of the water to where the mouth goes in: a trunk reaches out to the end of the reeds. */
         double reachOut(const Mammal mammal) { return planOf(mammal).trunk.empty() ? 0.10 : 1.20; }
     } // namespace
@@ -84,6 +98,7 @@ namespace merutilm::biome {
     void Herds::clear() {
         puffs.clear();
         land.clear();
+        obstacles.clear();
         close.clear();
         wide.clear();
     }
@@ -372,6 +387,7 @@ namespace merutilm::biome {
         std::erase_if(puffs, [](const Puff &puff) { return puff.age > PUFF_LIFE; });
         const glm::dvec2 eye = {around.camera.x, around.camera.z};
         land.update(seed);
+        obstacles.update(seed);
         close.settle(eye, [seed](const glm::ivec2 cell) { return born(cell, false, seed); });
         wide.settle(eye, [seed](const glm::ivec2 cell) { return born(cell, true, seed); });
         for (SettledCells<Herd> *cells: {&close, &wide}) {
@@ -651,7 +667,9 @@ namespace merutilm::biome {
         const bool halts = member.speed < 0.02f && member.wantedSpeed <= 0.0f && member.walked < 1e8f;
         if (halts) member.speed = 0.0f;
         const double off = glm::distance(member.at, eye);
-        if (halts && member.walked <= 0.0f && (member.drawn || off > DRAWN_REACH)) {
+        const bool minds = off < STONES_REACH && obstacles.knows(member.at, STONES_SEEN);
+        member.clear = member.clear && minds;
+        if (halts && member.walked <= 0.0f && (member.drawn || off > DRAWN_REACH) && member.clear == minds) {
             member.height = follow(member.height, member.ground, dt, 0.2f);
             return;
         }
@@ -659,7 +677,9 @@ namespace merutilm::biome {
         // no sharper than its length allows; rad/s
         constexpr float TURNING = 2.8f;
         const float length = (plan.chest.z - plan.pelvis.z + 0.2f) * member.scale;
-        const float turn = wrapped(member.wantedYaw - member.yaw), fastest = std::min(member.speed / length, TURNING) * dt;
+        if (minds) avoid(member, herd, dt);
+        else member.bypass = 0.0f;
+        const float turn = wrapped(member.wantedYaw + member.bypass - member.yaw), fastest = std::min(member.speed / length, TURNING) * dt;
         member.yaw = wrapped(member.yaw + std::clamp(turn, -fastest, fastest));
         const glm::dvec2 forward = {std::sin(member.yaw), std::cos(member.yaw)}, before = member.at;
         glm::dvec2 step = forward * static_cast<double>(member.speed * dt);
@@ -669,6 +689,11 @@ namespace merutilm::biome {
             if (&other != &member && distance < habits.spacing && distance > 1e-6) step += apart / distance * (habits.spacing - distance) * 0.8 * static_cast<double>(dt);
         }
         member.at += step;
+        if (minds) {
+            const glm::dvec2 aside = pushed(member, herd, dt);
+            member.at += aside;
+            step += aside;
+        }
         const auto way = static_cast<float>(glm::length(step));
         member.walked += way;
         member.ground += member.slope * static_cast<float>(glm::dot(step, forward));
@@ -747,6 +772,54 @@ namespace merutilm::biome {
         member.phase += member.speed * dt / (gait.stride * member.scale);
         if (away < TREAD_REACH) tread(member, herd.mammal, gait, last);
         if (member.phase > 1024.0f) member.phase -= 1024.0f;
+    }
+
+    void Herds::avoid(Member &member, const Herd &herd, const float dt) {
+        member.peek -= dt;
+        if (member.peek > 0.0f || member.speed <= 0.0f) return;
+        const MammalPlan &plan = planOf(herd.mammal);
+
+        // s between two looks, and that it looks ahead
+        const bool runs = member.speed > 3.0f;
+        member.peek = runs ? 0.08f : 0.2f;
+        const float ahead = 1.05f * plan.muzzle().z * member.scale + (runs ? 0.9f : 1.2f) * member.speed;
+
+        // at the bank it has to come close to the stones beside the water
+        const bool arrives = member.errand == Errand::DRINK && member.stage > 0;
+        const double far = std::min(arrives ? plan.muzzle().z * member.scale + 0.1f : ahead + 0.3f * member.scale, static_cast<float>(STONES_SEEN));
+        const float wide = 1.15f * girthOf(herd.mammal) * member.scale + 0.06f, side = member.bypass != 0.0f ? member.bypass : part(member.dice, 24) - 0.5f;
+        member.bypass = wrapped(obstacles.wayAround(member.at, member.wantedYaw, far, wide, side) - member.wantedYaw);
+    }
+
+    glm::dvec2 Herds::pushed(Member &member, const Herd &herd, const float dt) {
+        // s, after which it looks for another way
+        constexpr float PATIENT = 0.8f;
+        const MammalPlan &plan = planOf(herd.mammal);
+        const glm::dvec2 forward = {std::sin(member.yaw), std::cos(member.yaw)};
+        const double scale = member.scale;
+        const glm::dvec2 out = obstacles.wayOut(member.at + forward * (plan.spine.front().at.z * scale), member.at + forward * (plan.muzzle().z * scale), girthOf(herd.mammal) * member.scale);
+
+        // one that was born in a stone stands beside it from now on
+        if (!std::exchange(member.clear, true)) return out;
+        const double back = -glm::dot(out, forward), goes = member.speed * dt;
+        if (back > 0.3 * goes && goes > 0.0) {
+            member.stuck += dt;
+
+            // the feet do not run on
+            member.speed = std::max(member.speed * (1.0f - 0.5f * std::min(static_cast<float>(back / goes), 1.0f)), std::min(member.speed, 0.4f * strolling(herd.mammal) * member.scale));
+        } else {
+            member.stuck = std::max(member.stuck - 0.5f * dt, 0.0f);
+        }
+        if (member.stuck > PATIENT) {
+            member.stuck = 0.0f;
+            member.wantedYaw = wrapped(toward(out) + 0.9f * (part(member.dice, 24) - 0.5f));
+            member.detour = 1.0f;
+            if (herd.alarm <= 0.0f) {
+                member.errand = Errand::NONE;
+                member.pause = 2.0f;
+            }
+        }
+        return out;
     }
 
     void Herds::stand(Member &member, const Mammal mammal, const float dt, const double away) {

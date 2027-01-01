@@ -114,6 +114,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/src/audio/Throat.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/MammalRig.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/NearGround.cpp
+        ${CMAKE_SOURCE_DIR}/src/wildlife/Obstacles.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Herds.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Insects.cpp
         ${CMAKE_SOURCE_DIR}/src/wildlife/Wildlife.cpp

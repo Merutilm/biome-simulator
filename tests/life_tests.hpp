@@ -7,6 +7,7 @@
 #include <array>
 #include <cinttypes>
 #include <future>
+#include <map>
 #include "terrain/Trails.hpp"
 #include "vegetation/BurrowPlacement.hpp"
 #include "vegetation/NestPlacement.hpp"
@@ -274,6 +275,88 @@ namespace {
         }
         std::printf("       %zu animals, in circles for %.2f %% of their time\n", tracks.size(), 100.0 * circling / std::max(seen, 1u));
         check(tracks.size() > 20 && circling * 100ull < seen, "nobody walks in circles on steep ground");
+    }
+
+    /** Nobody stands in a boulder, a log or a trunk, and a herd that is chased through a forest full of them gets on. */
+    void testObstacles() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 30.0f;
+
+        // the blocks are as large as what is drawn
+        uint32_t points = 0, outside = 0, blocks = 0;
+        const auto inside = [](const glm::dvec2 &at, const std::vector<Obstacles::Block> &all, const double more) {
+            return std::ranges::any_of(all, [&](const Obstacles::Block &block) {
+                const glm::dvec2 line = block.to - block.from;
+                const double part = glm::dot(line, line) > 1e-9 ? std::clamp(glm::dot(at - block.from, line) / glm::dot(line, line), 0.0, 1.0) : 0.0;
+                return glm::distance(at, block.from + part * line) < block.radius + more;
+            });
+        };
+        const glm::ivec2 taiga = glm::floor(glm::dvec2(-10440.0, -84130.0) / PLANT_CELL);
+        const std::vector<Obstacles::Block> known = Obstacles::blocksIn(SEED, taiga);
+        blocks += static_cast<uint32_t>(known.size());
+        for (const bool understory: {false, true}) {
+            for (const Plant &plant: placePlants(SEED, taiga, understory)) {
+                const TreeSpecies &species = defaultSpecies()[plant.species];
+                if (species.archetype != TreeArchetype::ROCK && species.archetype != TreeArchetype::LOG) continue;
+                const VegetationMesh mesh = generateTree(species, SEED, plant.species, plant.variant, 1);
+                const double c = std::cos(plant.yaw), s = std::sin(plant.yaw);
+                if (mesh.height * plant.scale < 0.45f) continue;
+                for (const VegetationVertex &v: mesh.vertices) {
+                    if (v.position.y * plant.scale < 0.25f) continue;
+                    const glm::dvec2 at = {c * v.position.x + s * v.position.z, c * v.position.z - s * v.position.x};
+                    ++points;
+                    outside += inside(glm::dvec2(plant.position.x, plant.position.z) + static_cast<double>(plant.scale) * at, known, 0.15) ? 0 : 1;
+                }
+            }
+        }
+        std::printf("       %u blocks in a cell of the taiga; %u of %u points of stones and logs lie outside of them\n", blocks, outside, points);
+        check(points > 300 && outside * 40 <= points, "the obstacles are as large as the stones and logs");
+
+        // among trees and boulders, left alone and chased
+        uint32_t seen = 0, stuck = 0, runs = 0, held = 0;
+        for (const bool chased: {false, true}) {
+            for (const glm::dvec2 place: {glm::dvec2(-10440.0, -84130.0), glm::dvec2(-183760.0, -57640.0)}) {
+                Herds herds;
+                std::map<std::pair<int32_t, int32_t>, std::vector<Obstacles::Block>> cells;
+                glm::dvec3 camera = {place.x, calc::surface_height(static_cast<float>(place.x), static_cast<float>(place.y), SEED) + 45.0, place.y};
+                settle(herds, SEED, camera);
+                std::map<float, glm::dvec2> before;
+                for (uint32_t i = 0; i < 2400; ++i) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(i < 600 ? 8 : 1));
+                    if (chased && i > 300 && !herds.getBeasts().empty()) {
+                        const Beast &next = *std::ranges::min_element(herds.getBeasts(), {}, [&](const Beast &beast) { return glm::distance(beast.at, camera); });
+                        const glm::dvec2 way = glm::dvec2(next.at.x - camera.x, next.at.z - camera.z);
+                        camera += std::min(7.0 * FRAME / std::max(glm::length(way), 1e-3), 1.0) * glm::dvec3(way.x, 0.0, way.y);
+                        camera.y = next.at.y + 1.7;
+                    }
+                    herds.update(FRAME, SEED, {.camera = camera, .speed = chased ? 7.0f : 0.0f, .sun = 0.6f});
+                    if (i < 600 || i % 15 != 0) continue;
+                    for (const Beast &beast: herds.getBeasts()) {
+                        if (std::hypot(beast.at.x - camera.x, beast.at.z - camera.z) > 60.0) continue;
+                        const glm::dvec2 at = {beast.at.x, beast.at.z}, forward = {std::sin(beast.yaw), std::cos(beast.yaw)};
+                        const glm::ivec2 cell = glm::floor(at / PLANT_CELL);
+                        const auto found = cells.find({cell.x, cell.y});
+                        const std::vector<Obstacles::Block> &near = found != cells.end() ? found->second : cells[{cell.x, cell.y}] = Obstacles::blocksIn(SEED, cell);
+                        const MammalPlan &plan = planOf(beast.mammal);
+                        ++seen;
+                        bool touches = false;
+                        for (const float z: {plan.spine.front().at.z, 0.0f, plan.muzzle().z}) touches = touches || inside(at + forward * static_cast<double>(z * beast.scale), near, 0.0);
+                        stuck += touches ? 1 : 0;
+
+                        // the same one half a second ago
+                        const auto last = before.find(beast.luck);
+                        if (last != before.end() && beast.speed * beast.scale > 3.0f) {
+                            ++runs;
+                            held += glm::distance(last->second, at) < 0.4 * beast.speed * beast.scale * 15.0 * FRAME ? 1 : 0;
+                        }
+                        before[beast.luck] = at;
+                    }
+                }
+            }
+        }
+        std::printf("       %u of %u looks at animals found one in a stone or a trunk; %u of %u runners did not get on\n", stuck, seen, held, runs);
+        check(seen > 1000 && stuck * 500 <= seen, "nobody stands in a stone or a trunk");
+        check(runs > 100 && held * 20 <= runs, "a herd that flees through a forest gets on");
     }
 
     /** Near the camera each foot of a standing animal is on the ground as it is drawn, and a leg reaches it. */
