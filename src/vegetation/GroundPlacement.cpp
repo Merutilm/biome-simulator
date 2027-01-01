@@ -10,6 +10,7 @@
 #include <limits>
 #include <string>
 #include "../render/MaterialLayers.hpp"
+#include "../terrain/Breakers.hpp"
 #include "../terrain/Density.hpp"
 #include "../terrain/Puddles.hpp"
 #include "RuinPlacement.hpp"
@@ -76,8 +77,8 @@ namespace merutilm::biome {
         // share of the ground under snow from which on it shows
         constexpr float THIN_SNOW = 0.02f;
 
-        // m above the sea, as high as the waves of a storm wet the beach (meanDampness in near_water.glsl) and the heap is long
-        constexpr float WASHED = 1.7f;
+        // m above the sea, as high as the waves of a storm run up the beach and wet it (meanDampness in near_water.glsl)
+        constexpr float WASHED = 1.1f * calc::shore_reach(1.0f);
 
         struct Heap {
             MoundKind kind;

@@ -29,7 +29,7 @@ namespace merutilm::biome::calc {
     inline float shore_speed(const float depth, const float sea) { return std::sqrt(9.81f * (std::max(depth, 0.0f) + shore_lift(sea))); }
 
     /** m above the sea that the highest breakers reach on a flat beach. */
-    inline float shore_reach(const float sea) { return 0.4f + 2.6f * sea; }
+    inline constexpr float shore_reach(const float sea) { return 0.4f + 2.6f * sea; }
 
     /** Share of the waves that frost leaves at a shore, none where the sea freezes: shoreThaw. temperature: of the air at the level of the sea */
     inline float shore_thaw(const float temperature) { return glm::smoothstep(-7.0f, -5.0f, temperature); }

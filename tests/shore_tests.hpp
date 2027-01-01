@@ -100,4 +100,19 @@ namespace {
         std::printf("       %u low places that a storm reaches, %u behind a ridge\n", reached, sheltered);
         check(above && reached > 20 && sheltered > 5, "waves reach the beach, not the hollows behind it");
     }
+
+    /** No sand, litter or grass lies in heaps where the breakers of a storm run up the beach. */
+    void testHeapsAtSea() {
+        constexpr uint32_t SEED = 42;
+        uint32_t lower = 0, higher = 0;
+        for (const glm::ivec2 middle: {glm::ivec2(651, -1214), glm::ivec2(-457, 1283)}) {
+            for (int32_t k = 0; k < 9; ++k) {
+                for (const GroundThing &thing: placeGroundThings(SEED, middle + glm::ivec2(k % 3 - 1, k / 3 - 1))) {
+                    if (thing.part == GroundPart::MOUND && thing.material != MaterialLayer::SNOW) (thing.position.y < calc::shore_reach(1.0f) ? lower : higher) += 1;
+                }
+            }
+        }
+        std::printf("       %u heaps, %u within the reach of the waves\n", lower + higher, lower);
+        check(lower == 0 && higher > 20, "no heaps where the waves of a storm run up the beach");
+    }
 } // namespace
