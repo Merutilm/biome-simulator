@@ -52,6 +52,9 @@ namespace merutilm::biome {
     /** Pure: the mesh of a part, +z away from the wood. Bark colours are factors on the bark of the tree. LOD 0 - 2. */
     VegetationMesh generatePart(TrunkPart part, uint32_t variant, uint32_t seed, uint32_t lod);
 
-    /** Adds a row of bracket fungi to a mesh: at: on the bark, out: away from it, up: where the caps are turned to. */
-    void addBrackets(VegetationMesh &mesh, uint32_t seed, uint32_t lod, glm::vec3 at, glm::vec3 out, glm::vec3 up, float size);
+    /**
+     * Adds a row of bracket fungi to a mesh: at: on the bark, out: away from it, up: where the caps are turned to. radius: m, of the wood. lying: the
+     * row follows a trunk that lies on the ground, otherwise it climbs a standing one.
+     */
+    void addBrackets(VegetationMesh &mesh, uint32_t seed, uint32_t lod, glm::vec3 at, glm::vec3 out, glm::vec3 up, float size, float radius, bool lying);
 } // namespace merutilm::biome

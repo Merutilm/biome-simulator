@@ -341,7 +341,8 @@ namespace merutilm::biome {
         }
     } // namespace
 
-    void addBrackets(VegetationMesh &mesh, const uint32_t seed, const uint32_t lod, const glm::vec3 at, const glm::vec3 out, const glm::vec3 up, const float size) {
+    void addBrackets(VegetationMesh &mesh, const uint32_t seed, const uint32_t lod, const glm::vec3 at, const glm::vec3 out, const glm::vec3 up, const float size,
+                     const float radius, const bool lying) {
         MeshBuilder mb;
         std::swap(mb.mesh, mesh);
         Rng rng(seed);
@@ -352,7 +353,7 @@ namespace merutilm::biome {
                                                               {{{{0.085f, 0.070f, 0.056f}, {0.140f, 0.105f, 0.073f}, {0.115f, 0.090f, 0.072f}, {0.320f, 0.275f, 0.205f}}}, 0.55f, 1.5f}}};
         const ShelfStyle &style = STYLES[static_cast<size_t>(rng.uniform(0, 2.999f))];
         const uint32_t shelves = 3 + static_cast<uint32_t>(rng.uniform(0, 4.99f));
-        const glm::vec3 across = glm::normalize(glm::cross(up, out));
+        const glm::vec3 across = glm::normalize(glm::cross(up, out)), row = lying ? across : up, beside = lying ? up : across;
         float y = 0;
         for (uint32_t k = 0; k < shelves; ++k) {
             // one or two are old and large, most are small
@@ -360,8 +361,8 @@ namespace merutilm::biome {
 
             // scattered over the bark, which bends away to the sides
             const float aside = size * rng.uniform(-0.11f, 0.11f) * (k == 0 ? 0.3f : 1.0f);
-            const glm::vec3 place = at + up * y + across * aside - out * (aside * aside / (0.4f * size));
-            addShelf(mb, rng, lod, style, place, glm::normalize(out + across * (3.0f * aside / size)), glm::normalize(up + 0.14f * across * rng.uniform(-1, 1)), own);
+            const glm::vec3 place = at + row * y + beside * aside - out * (aside * aside / (2.0f * radius));
+            addShelf(mb, rng, lod, style, place, glm::normalize(out + beside * (0.6f * aside / radius)), glm::normalize(up + 0.14f * across * rng.uniform(-1, 1)), own);
 
             // here two side by side, there a gap
             y += own * (rng.uniform() < 0.3f ? rng.uniform(0.15f, 0.45f) : rng.uniform(0.7f, 2.2f));
@@ -375,7 +376,7 @@ namespace merutilm::biome {
         switch (part) {
             case TrunkPart::STUB: buildStub(mb, rng, variant, lod); break;
             case TrunkPart::KNOT: buildKnot(mb, rng, variant, lod); break;
-            case TrunkPart::BRACKETS: addBrackets(mb.mesh, seed, lod, glm::vec3(0), {0, 0, 1}, {0, 1, 0}, 1.0f); break;
+            case TrunkPart::BRACKETS: addBrackets(mb.mesh, seed, lod, glm::vec3(0), {0, 0, 1}, {0, 1, 0}, 1.0f, 0.2f, false); break;
             case TrunkPart::CLIMBER: buildClimber(mb, rng, lod); break;
             case TrunkPart::LIANA: buildLiana(mb, rng, variant, lod); break;
             default: break;

@@ -1521,7 +1521,8 @@ namespace merutilm::biome {
                 const float r = r0 * (1.0f - 0.35f * u);
                 const glm::vec3 out = {0.0f, std::cos(a), std::sin(a)};
                 const glm::vec3 up = glm::normalize(glm::vec3(0, 1, 0) - 0.9f * out.y * out);
-                addBrackets(mb.mesh, 90u + k + static_cast<uint32_t>(1000.0f * u), lod, centre(u) + glm::vec3(0, 0.8f * r, 0) + r * out, out, up, story.uniform(0.7f, 1.2f));
+                addBrackets(mb.mesh, 90u + k + static_cast<uint32_t>(1000.0f * u), lod, centre(u) + glm::vec3(0, 0.8f * r, 0) + 0.96f * r * out, out, up, story.uniform(0.7f, 1.2f),
+                            r, true);
             }
         }
 
