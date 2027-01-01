@@ -577,6 +577,7 @@ namespace {
 #include "grass_mirror.hpp"
 
 #include "sky_mirror.hpp"
+#include "shore_mirror.hpp"
 
 #include "life_mirror.hpp"
 
@@ -619,6 +620,7 @@ int main(const int32_t argc, const char *const *argv) {
 
     const std::filesystem::path shaders = std::filesystem::path(argv[0]).parent_path().parent_path() / "shaders" / "out";
     compareWind(shaders);
+    compareBreakers(shaders);
     compareSnowLoad(shaders);
     checkShootingStars(shaders);
 

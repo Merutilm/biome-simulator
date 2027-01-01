@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <glm/gtc/constants.hpp>
 #include "WeatherCycle.hpp"
+#include "terrain/Breakers.hpp"
 #include "terrain/Climate.hpp"
 #include "terrain/Drainage.hpp"
 #include "terrain/SmokePlumes.hpp"
@@ -181,6 +182,8 @@ namespace merutilm::biome {
                         glm::smoothstep(0.15f, 0.5f, listener.sun) * below * (1.0f - storm) * (1.0f - rain);
         state.surf = source(survey.surf);
         state.sea = weather.sea;
+        state.waves = calc::shore_waves(calc::shore_shift(xz), 0.0f, weather.waves, weather.sea);
+        state.period = calc::shore_period(weather.sea);
         state.river = source(survey.temperature > -4.0f ? survey.river : glm::vec2(0.0f));
         state.fall = source(survey.temperature > -4.0f ? survey.fall : glm::vec2(0.0f));
         state.crickets = survey.meadow * warm * night * below * (1.0f - storm) * (1.0f - rain);

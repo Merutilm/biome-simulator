@@ -496,9 +496,15 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         roughness = mix(roughness, max(roughness, 0.85), bog * (1.0 - stays));
         bog *= stays;
     }
-    vec2 shore = shoreDampness(p.y - SEA_LEVEL, chunkPos, relDistance);
+#ifdef FOOTPRINT_BINDING
+    vec3 shore = shoreDampness(p, chunkPos, relDistance, ShoreTrace(uintBitsToFloat(printHeader.y), uintBitsToFloat(printHeader.z), uintBitsToFloat(printHeader.w)));
+#else
+    vec3 shore = shoreDampness(p, chunkPos, relDistance, shoreTraceNow(stormLevel(scene)));
+#endif
     float film = shore.y;
-    float wet = max(bog, 1.3 * shore.x);
+
+    // darkest as long as the sand is still full of the water of the last wave
+    float wet = max(bog, 1.3 * shore.x * (1.0 + 0.4 * exp(-shore.z / 45.0)));
     if (bog > 0.0) film = max(film, bog * swampFilm(p, geomN.y));
     if (inland.kind != WATER_NONE) {
         // river / lake banks. The slope below a waterfall lies under the level of the river above it, too, but is dry
@@ -546,12 +552,10 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         // m, on a path the loose earth takes them, too
         float deep = 0.10 * snowCover * (1.0 - 0.9 * ice) * (1.0 - rockW) + soil * (0.030 * sand + 0.022 * max(mud, 0.5 * bare));
         if (deep > 0.004) {
-            // the sea washes them away, snow and rain fill them
-            float reached = shoreReach(stormLevel(scene));
-            float washed = 1.0 - smoothstep(reached, reached + 0.4, p.y - SEA_LEVEL);
-            float life = mix(mix(snowCover > 0.5 ? 1500.0 : 600.0, 240.0, stormLevel(scene)), 9.0, washed);
+            // snow and rain fill them, the sea washes them away
+            float life = mix(snowCover > 0.5 ? 1500.0 : 600.0, 240.0, stormLevel(scene));
             Pressed pressed = footprintAt(scene.cameraChunk.xz * int(CHUNK_SIZE0), chunkPos.xz, snowCover > 0.5 ? 0.016 : mix(0.010, 0.020, sand),
-                                          life, deep, KEY_DIR, t);
+                                          life, shore.z, deep, KEY_DIR, t);
             float seen = 1.0 - smoothstep(25.0, 45.0, relDistance);
             n = normalize(n - vec3(pressed.slope.x, 0.0, pressed.slope.y) * deep * seen);
             float hollow = max(pressed.depth, 0.0) * seen;

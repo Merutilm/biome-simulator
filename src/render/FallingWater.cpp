@@ -36,7 +36,7 @@ namespace merutilm::biome {
         return *current;
     }
 
-    void FallingWater::update(const uint32_t seed, const glm::vec2 camera, const float sea, const std::span<const Place> snow) {
+    void FallingWater::update(const uint32_t seed, const glm::vec2 camera, const float sea, const float waves, const std::span<const Place> snow) {
         constexpr float STEP = 60.0f;
         if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) found = pending.get();
         if (!pending.valid() && (!searched || searchedSeed != seed || glm::distance(camera, searchedAt) >= STEP)) {
@@ -46,7 +46,7 @@ namespace merutilm::biome {
             pending = std::async(std::launch::async, search, seed, camera);
         }
         list = (list + 1) % LISTS;
-        const Place header = {.lip = {static_cast<float>(getFalls()), static_cast<float>(getSurf()), sea, 0.0f}, .direction = {}};
+        const Place header = {.lip = {static_cast<float>(getFalls()), static_cast<float>(getSurf()), sea, waves}, .direction = {}};
         auto *target = static_cast<Place *>(static_cast<void *>(buffer.mappedMemory)) + STRIDE * list;
         target[0] = header;
         std::ranges::copy(found.places, target + 1);

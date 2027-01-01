@@ -20,6 +20,9 @@ layout (push_constant) uniform Push { ScenePush scene; };
 #define FALLING_BINDING 10
 #include "falling_water.glsl"
 #include "river_flow.glsl"
+#define NEAR_WATER_BINDING 11
+#include "near_water.glsl"
+#include "shore_climb.glsl"
 
 layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec3 outWorldPos;
@@ -31,6 +34,9 @@ layout (location = 6) flat out int outFalls;  // header of the list of falling w
 // sea: height of the storm waves; inland: of the waves of a pool
 layout (location = 7) out float outLift;
 layout (location = 8) out float outShare; // sea: of a period of the waves at the shore that a cell takes
+
+// sea: m above the sea that a wave has to climb to get here, shoreClimb
+layout (location = 10) out float outClimb;
 
 // shoreShift and shoreSet of the sea: wider than the cells, a pixel need not compute them
 layout (location = 9) out vec4 outBreakers;
@@ -122,8 +128,11 @@ void main() {
     int quad = gl_VertexIndex / 6;
     ivec2 cell = ivec2(quad % GRID_QUADS, quad / GRID_QUADS) + CORNERS[gl_VertexIndex % 6];
     outFalls = fallingHeader(gl_InstanceIndex >> 1);
-    outLift = outShare = 0.0;
+    outLift = outShare = outClimb = 0.0;
     outBreakers = vec4(0.0);
+
+    // m, as far before its place the water still wins against the ground
+    float ahead = 0.0;
 
     vec3 cam = cameraWorld(scene);
     vec2 centre = floor(cam.xz / INNER_CELL) * INNER_CELL, xz;
@@ -221,9 +230,9 @@ void main() {
                 if (beside > max(ground, 0.0) + 5.0) depth = max(depth, beside);
             }
 
-            // by how much of a period the phase of shorePhase changes over a cell, along the steeper of its sides
+            // by how much of a period the phase of shoreWaves changes over a cell, along the steeper of its sides
             vec2 away = abs(xz - cam.xz);
-            share = max(abs(slope.x), abs(slope.y)) * seaCellAt(max(away.x, away.y)) * shoreDelay(ground) / SHORE_PERIOD;
+            share = max(abs(slope.x), abs(slope.y)) * seaCellAt(max(away.x, away.y)) * shoreDelay(ground, sea) / shorePeriod(sea);
 
             // the waves of a storm do not end at the edge of the river, which is a texel wide, like a wall
             left = min(left, shoreAtRiver(rivers / 7.0 + 0.1));
@@ -237,7 +246,33 @@ void main() {
         WaveSum waves = seaWaves(xz, scene.cameraFrac.w, left * fade * smoothstep(0.5, SHORE_DEPTH, depth), storm, dist);
         normal = waves.normal;
         outLift = storm > 0.0 ? waves.offset.y : 0.0;
-        if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWave(outBreakers.z, outBreakers.w, depth, depth - noise, scene.cameraFrac.w, sea, share).height;
+        if (near > 0.0 && depth < shoreDepth(sea) && depth > -5.0) {
+            float ground = noise - depth, reach = shoreReach(sea);
+
+            // the noise of the ground at its own height, as the mesh has it
+            if (ground > 0.3 && dist < 300.0) ground = mix(-depth, groundNear(xz, column, ground), (1.0 - smoothstep(5.0, 9.0, depth)) * (1.0 - smoothstep(200.0, 300.0, dist)));
+            float breakers = shoreWaves(outBreakers.z, depth, seaClock(gl_InstanceIndex >> 1), sea);
+            if (ground > 0.0) {
+                outClimb = ground < 1.3 * reach + 0.2 && dist < SAND_REACH ? knownClimb(scene.cameraFrac.xz + xz - cam.xz) : -1.0;
+                if (outClimb < 0.0) outClimb = ground < 1.3 * reach + 0.2 ? shoreClimb(xz, ground) : ground;
+            }
+            ShoreSheet sheet = shoreSheet(xz, breakers, outBreakers.w, sea);
+            float height = shoreWave(breakers, outBreakers.w, sheet, depth, -ground, outClimb, sea, share).height;
+            if (ground > 0.0) {
+                // a skin over all the sand that waves may reach, a little above it: each pixel finds out by itself how much water
+                // stands there (water.frag), the triangles would cut so thin a sheet into pieces
+                height = ground + max(shoreSheetDepth(sheet, outClimb), 0.0) + 0.03 + 0.03 * seaCellAt(max(abs(xz.x - cam.x), abs(xz.y - cam.z)));
+
+
+                // the crowns of small dunes would become spikes between cells that are wider than they
+                height = min(height, mix(9.0, 1.2, smoothstep(50.0, 90.0, dist)) - depth);
+                height -= 0.6 * max(min(outClimb, ground + 1.5) - 1.25 * reach - 0.15, 0.0);
+            }
+            waves.offset.y += near * height;
+
+            // the triangles of the ground lie some cm beside its own height: without this they would cut holes into so thin a sheet
+            ahead = near * 0.3 * smoothstep(-1.0, -0.2, ground);
+        }
         world = vec3(xz.x, SEA_LEVEL, xz.y) + waves.offset;
         outSwamp = -1.0;
         outRiver = left;
@@ -249,4 +284,8 @@ void main() {
     outNormal = normal;
     outWaveFade = fade;
     gl_Position = scene.viewProj * vec4(rel, 1.0);
+    if (ahead > 0.0) {
+        vec4 nearer = scene.viewProj * vec4(rel * (1.0 - min(ahead / length(rel), 0.5)), 1.0);
+        if (nearer.w > 0.01) gl_Position.z = nearer.z / nearer.w * gl_Position.w;
+    }
 }

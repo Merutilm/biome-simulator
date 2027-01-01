@@ -21,6 +21,7 @@
 #include "../terrain/RegionSearch.hpp"
 #include "../wildlife/Wildlife.hpp"
 #include "../terrain/SeaWaves.hpp"
+#include "ShoreWater.hpp"
 #include "../ui/LoadingScreen.hpp"
 #include "../ui/MapScreen.hpp"
 #include "../ui/OptionsMenu.hpp"
@@ -108,6 +109,10 @@ namespace merutilm::biome {
         uint32_t cameraFlags = 0;    // CAMERA_IN_ROCK | CAMERA_IN_WATER (ScenePipelines.hpp)
         float mistLevel = 0;         // height of the mist in the valleys of a plateau (m), 0: none
         WeatherCycle weather = {};
+        ShoreWater shoreWater = {};
+
+        // m, what the breakers add to the sea in the camera's column
+        float breakerHeight = 0;
         Lightning lightning = {};
         Footsteps footsteps = {};
         Gait gait = WALK;

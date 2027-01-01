@@ -19,7 +19,7 @@ const int FALLING_STRIDE = 1 + MAX_FALLING_PLACES + 16;
 
 layout (std430, set = 0, binding = FALLING_BINDING) readonly buffer FallingPlaces { FallingPlace fallingPlaces[]; };
 
-/** Index of the header of a list, lip.x: number of falls, lip.y: of surf, lip.z: state of the sea (0 .. 1); the falls follow, then the surf. */
+/** Index of the header of a list, lip.x: number of falls, lip.y: of surf, lip.z: state of the sea (0 .. 1), lip.w: clock of its breakers; the falls follow, then the surf. */
 int fallingHeader(int list) { return list * FALLING_STRIDE; }
 
 /** How much of a waterfall is ice, 0 .. 1. */
@@ -51,6 +51,9 @@ float inlandCellAt(float away) {
 
 /** State of the sea, 0 .. 1 (WeatherCycle::getSea). */
 float seaState(int list) { return fallingPlaces[fallingHeader(list)].lip.z; }
+
+/** Number of the breaker that comes to the shore now, and how far it is: Breakers::getClock. */
+float seaClock(int list) { return fallingPlaces[fallingHeader(list)].lip.w; }
 
 #ifdef DENSITY_GLSL
 /** How strongly the water of a fall stirs its pool at xz, 0 .. 1: the higher the fall, the farther. */

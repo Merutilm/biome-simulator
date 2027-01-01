@@ -89,8 +89,8 @@ namespace merutilm::biome {
         /** The newest list, for the shaders that get it with their instance. */
         [[nodiscard]] uint32_t getList() const { return list; }
 
-        /** Writes the list of this frame, before its draws are recorded. sea: WeatherCycle::getSea, snow: what falls from the boughs */
-        void update(uint32_t seed, glm::vec2 camera, float sea, std::span<const Place> snow);
+        /** Writes the list of this frame, before its draws are recorded. sea: WeatherCycle::getSea, waves: Breakers::getClock, snow: what falls from the boughs */
+        void update(uint32_t seed, glm::vec2 camera, float sea, float waves, std::span<const Place> snow);
 
         static FallingWater &get();
 

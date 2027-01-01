@@ -47,6 +47,9 @@ namespace merutilm::biome {
             // WeatherCycle
             float level = 0;
             float sea = 0;
+
+            // Breakers::getClock
+            float waves = 0;
         };
 
         /** What sounds on the land around a point. The directions are horizontal and point there, their length is the strength. */

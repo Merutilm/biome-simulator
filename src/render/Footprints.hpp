@@ -4,6 +4,7 @@
 
 #pragma once
 #include <array>
+#include <glm/glm.hpp>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/BufferContext.hpp>
 
@@ -37,10 +38,10 @@ namespace merutilm::biome {
             float time;
         };
 
-        /** x: number of prints so far; the prints follow. */
+        /** x: number of prints so far, yzw: Breakers::getTrace, for the same shader; the prints follow. */
         struct Header {
             uint32_t count;
-            uint32_t unused[3];
+            glm::vec3 shore;
         };
         vkh::Core &core;
         vkh::BufferContext buffer{};
@@ -61,6 +62,9 @@ namespace merutilm::biome {
 
         /** depth: 0 .. 1; time: scene time (s); size: 1 a boot, a hoof of 7 cm, a paw of 8 cm or a round foot of 15 cm. The oldest print of the cell makes room. */
         void add(double x, double z, float yaw, Kind kind, float depth, float time, float size = 1.0f);
+
+        /** How far the sea has wet the beach and washed the prints away: Breakers::getTrace. */
+        void setShore(const glm::vec3 &trace) const;
 
         static Footprints &get();
     };

@@ -155,7 +155,7 @@ file(GLOB BIOME_SIM_SHADER_INCLUDES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shader
 set(BIOME_SIM_TEST_SHADERS)
 foreach(SHADER terrain_columns.comp biome_rules.comp
         grass_rules.comp
-        wind_force.comp shooting_stars.comp snow_load.comp
+        wind_force.comp shooting_stars.comp snow_load.comp shore_waves.comp
         trails.comp)
     set(SPIRV ${BIOME_SIM_RUN_DIR}/shaders/out/${SHADER}.spv)
     add_custom_command(OUTPUT ${SPIRV}

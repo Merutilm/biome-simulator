@@ -609,9 +609,9 @@ namespace merutilm::biome {
 
     double BiomeSimApp::seaLevel() const {
         const float depth = Constants::SEA_LEVEL - surfaceHeight;
-        if (depth <= 0.0f) return Constants::SEA_LEVEL;
+        if (depth <= 0.0f) return Constants::SEA_LEVEL + breakerHeight;
         const glm::vec2 xz = {camera.position.x, camera.position.z};
-        return Constants::SEA_LEVEL + calc::sea_height(xz, static_cast<float>(sceneTime), depth, weather.getSea());
+        return Constants::SEA_LEVEL + calc::sea_height(xz, static_cast<float>(sceneTime), depth, weather.getSea()) + breakerHeight;
     }
 
     void BiomeSimApp::updateCameraMedium() {
@@ -620,6 +620,10 @@ namespace merutilm::biome {
         const calc::TerrainColumn column = calc::terrain_column({p.x, p.z}, seed);
         surfaceHeight = calc::surface_height(column, seed);
         waterLevel = calc::water_level(column, surfaceHeight, seed);
+
+        // a wave that runs up the beach
+        breakerHeight = shoreWater.heightAt(column, surfaceHeight - static_cast<float>(Constants::SEA_LEVEL), seed);
+        if (waterLevel == calc::NO_WATER && Constants::SEA_LEVEL + breakerHeight > surfaceHeight) waterLevel = Constants::SEA_LEVEL + breakerHeight;
 
         // deep in a pit it is as dark as in a cave, although nothing but air is above
         const float dark = column.cliff.rise > 0.0f ? surfaceHeight : column.height - calc::SURFACE_SEARCH;
@@ -684,7 +688,11 @@ namespace merutilm::biome {
 
         if (!step || (cameraFlags & CAMERA_IN_WATER)) return;
         const bool underground = cameraDepth > 3.0;
-        if (step->heard) {
+
+        // the last wave still stands around the feet
+        const bool washed = !underground && static_cast<double>(waterLevel) > step->at.y + 0.01;
+        if (step->heard && washed) sounds.step(*step, Footsteps::groundAt(glm::vec3(step->at), streamer->getSeed(), false), 1.0f);
+        if (step->heard && !washed) {
             const glm::vec3 at = step->at;
             const uint32_t seed = streamer->getSeed();
             const float rained = underground ? 0.0f : weather.groundWetnessAt({at.x, at.z}, sceneTime, seed, settings.world.weather);
@@ -796,7 +804,7 @@ namespace merutilm::biome {
                        .sun = sunDirection().y,
                        .underwater = (cameraFlags & CAMERA_IN_WATER) != 0,
                        .volume = settings.sound.volume * share},
-                      {.level = weather.getLevel(), .sea = weather.getSea()}, lightning, visibleWildlife());
+                      {.level = weather.getLevel(), .sea = weather.getSea(), .waves = shoreWater.getBreakers().getClock()}, lightning, visibleWildlife());
     }
 
     float BiomeSimApp::dreamyLight() const {
@@ -976,7 +984,10 @@ namespace merutilm::biome {
                                      static_cast<float>(camera.position.y - settings.controls.eyeHeight + 1.0),
                                      static_cast<float>(camera.position.z), streamer->getSeed(), 300.0f);
         }
-        return std::max(static_cast<double>(surfaceHeight), seaLevel());
+
+        // m, as deep one wades on the beach before the water carries
+        constexpr float WADES = 1.0f;
+        return std::max(static_cast<double>(surfaceHeight), seaLevel() - WADES * glm::smoothstep(-1.0f, 0.0f, surfaceHeight - static_cast<float>(Constants::SEA_LEVEL)));
     }
 
     void BiomeSimApp::moveVertically(const float dt) {
@@ -1135,6 +1146,7 @@ namespace merutilm::biome {
         }
         cameraSpeed = static_cast<float>(glm::distance(before, camera.position)) / std::max(dt, 1e-3f);
         weather.update(dt, sceneTime, streamer->getSeed(), settings.world.weather, glm::vec2(camera.position.x, camera.position.z));
+        shoreWater.update(sceneTime, weather.getSea(), sunDirection().y > 0.0f);
 
         // capture hook: BIOME_SIM_LIGHTNING=<x>,<z>: a bolt that stays
         static const std::optional<glm::vec2> boltPlace = [] {
@@ -1195,7 +1207,7 @@ namespace merutilm::biome {
         grass->update(*streamer, camera.position);
 
         renderer->setScene(buildScene(), camera.position);
-        renderer->setSea(weather.getSea());
+        renderer->setSea(weather.getSea(), shoreWater.getBreakers());
         if (const auto &strike = lightning.getStrike()) {
             renderer->setLightning(glm::vec3(strike->foot - camera.position), lightning.brightness(sceneTime), strike->dice, strike->bolt, strike->clouds);
         }

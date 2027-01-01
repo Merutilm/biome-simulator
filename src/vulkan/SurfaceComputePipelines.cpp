@@ -112,7 +112,7 @@ namespace merutilm::biome {
         scene.viewProj[0] = {part.sand ? 1.0f : 0.0f, static_cast<float>(part.layer), part.dt, part.sea};
         scene.viewProj[1] = {static_cast<float>(part.firstRow), static_cast<float>(part.firstSource), static_cast<float>(part.touches),
                              static_cast<float>(part.stones)};
-        scene.viewProj[2].x = part.forget ? 1.0f : 0.0f;
+        scene.viewProj[2] = {part.forget ? 1.0f : 0.0f, part.waves, part.trace.y, part.trace.z};
         scenePush->getHostObject().set<ScenePush>(PUSH_SCENE, scene);
         setGroupCount({NearWater::SIZE / 8, part.rows / 8, 1});
     }

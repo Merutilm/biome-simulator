@@ -1561,6 +1561,8 @@ namespace {
 
 #include "sky_tests.hpp"
 
+#include "shore_tests.hpp"
+
 int main(const int32_t argc, const char *const *argv) {
     constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
                                   testRockWalls, testValleys, testRivers, testRiverMouths, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
@@ -1576,6 +1578,8 @@ int main(const int32_t argc, const char *const *argv) {
                                   testInsects, testFidgets, testDrinking, testFleeing, testCircling, testFeet, testTrails, testTrailLookup, testBurrows, testNests, testWebs,
 
                                   testWind, testTreeSway, testThirdBiome, testSnowLoad, testSnowMesh, testSnowFalls,
+
+                                  testBreakers, testRunUp, testWetBeach,
     };
     const int32_t part = argc > 2 ? std::atoi(argv[1]) : 0, parts = argc > 2 ? std::max(std::atoi(argv[2]), 1) : 1;
     for (size_t i = part; i < TESTS.size(); i += parts) TESTS[i]();

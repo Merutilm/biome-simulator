@@ -183,6 +183,9 @@ float groundNoise(vec3 p, SurfaceSample s, uint seed) {
     return terrainNoise(p, s.mountain, s.water.weight + s.lava, swampWeight(s.height, swampShare(s.zone)), calmShare(s.zone), seed) / 0.12;
 }
 
+/** m, the ground as the mesh has it near a height, a level of the water for example (terrainDensity = 0). s: surfaceAt(xz) */
+float groundNear(vec2 xz, SurfaceSample s, float height) { return s.height + groundNoise(vec3(xz.x, height, xz.y), s, worldSeed(scene)); }
+
 /**
  * Depth (m) of the surface point p with normal n below the terrain without caves: about 0 on the surface, the rock
  * cover on cave walls. s: surfaceAt(p.xz).

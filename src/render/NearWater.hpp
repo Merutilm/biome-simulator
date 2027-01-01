@@ -11,6 +11,7 @@
 #include <vulkan-helper/engine/context/BufferContext.hpp>
 #include <vulkan-helper/engine/context/ImageContext.hpp>
 #include <vulkan-helper/engine/manage/DescriptorManager.hpp>
+#include "terrain/Breakers.hpp"
 #include "vegetation/WaterStonePlacement.hpp"
 #include "wildlife/SettledCells.hpp"
 
@@ -111,11 +112,11 @@ namespace merutilm::biome {
         /** Something moves on through the water: the wake of it. For every frame, strength: m/s of this frame */
         void push(glm::dvec2 at, float radius, float strength);
 
-        /** Records the work of this frame with the barriers around it. sea: WeatherCycle::getSea */
-        void cmdUpdate(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, float sea, CPCNearWater &pass);
+        /** Records the work of this frame with the barriers around it. sea: WeatherCycle::getSea, breakers: of the same frame */
+        void cmdUpdate(VkCommandBuffer cbh, uint32_t frameIndex, const ScenePush &scene, float sea, const Breakers &breakers, CPCNearWater &pass);
 
         /** NEAR_WATER_BINDING in the shaders. */
-        void appendInput(vkh::DescriptorManager &manager, uint32_t binding) const;
+        void appendInput(vkh::DescriptorManager &manager, uint32_t binding, VkShaderStageFlags stages = VK_SHADER_STAGE_FRAGMENT_BIT) const;
 
         static NearWater &get();
 

@@ -40,6 +40,9 @@ float stormLevel(ScenePush s) { return float((uint(s.params.w) >> 7) & 1023u) / 
 /** How wet its rain left the ground, 0 .. 1. */
 float stormWetness(ScenePush s) { return float(uint(s.params.w) & 127u) / 127.0; }
 
+/** m above the sea that the highest breakers reach on a flat beach: shore_reach in Breakers.hpp. sea: its state, 0 .. 1 (WeatherCycle) */
+float shoreReach(float sea) { return 0.4 + 2.6 * sea; }
+
 uint cameraFlags(ScenePush s) {
     return uint(s.params.z);
 }

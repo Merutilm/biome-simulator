@@ -22,14 +22,30 @@ const int SAND_LAYER = 3;
 const float RIPPLE_REACH = 15.5;
 const float SAND_REACH = 62.0;
 
-/** m above the sea up to which the waves keep the ground damp. */
-float shoreReach(float storm) { return 0.22 + 0.9 * storm; }
+/** How far the waves of the sea wet the ground: Breakers::getTrace. */
+struct ShoreTrace {
+    // m above the sea that they reach now
+    float reach;
 
-/** Share of the water in ground that the waves reach every now and then, away from the camera. above: m above the sea */
-float meanDampness(float above, float storm) {
-    float reach = shoreReach(storm);
-    return 1.0 - smoothstep(reach, reach + 0.25, above);
+    // m that they reached in the storm before, and how damp the ground is still up there, 0 .. 1
+    float line;
+    float damp;
+};
+
+/** Without the buffer that tells it: as if the sea had always been like this. */
+ShoreTrace shoreTraceNow(float storm) { return ShoreTrace(shoreReach(smoothstep(0.55, 1.0, storm)), 0.0, 0.0); }
+
+/** Share of the water in ground that the waves reach every now and then. climb: m above the sea, shoreClimb where it is known */
+float meanDampness(float climb, ShoreTrace trace) {
+    float now = 1.0 - smoothstep(0.75 * trace.reach, 1.06 * trace.reach + 0.04, climb);
+
+    // what the storm has left dries from above
+    float before = clamp(1.3 * trace.damp - 0.3 * climb / max(trace.line, 0.1), 0.0, 1.0) * (1.0 - smoothstep(0.75 * trace.line, 1.06 * trace.line + 0.04, climb));
+    return max(now, before);
 }
+
+// s: the sand remembers the last wave as exp(-time / this)
+const float SAND_MEMORY = 40.0;
 
 #ifdef NEAR_WATER_BINDING
 layout (set = 0, binding = NEAR_WATER_BINDING) uniform sampler2DArray nearWater;
@@ -42,6 +58,13 @@ vec3 nearRipple(vec3 chunkPos, float distance) {
     // steeper than 25 degrees it would mirror the sky like a wall
     ripple.xy /= sqrt(1.0 + 4.5 * dot(ripple.xy, ripple.xy));
     return ripple;
+}
+
+/** shoreClimb as the sand remembers it, within SAND_REACH of the camera; < 0: nothing known there. chunkXZ: relative to the chunk of the camera */
+float knownClimb(vec2 chunkXZ) {
+    vec2 at = 0.5 * vec2(scene.cameraChunk.xz & 1) + chunkXZ * (SAND_TEXELS / float(NEAR_WATER_SIZE));
+    vec4 sand = textureLod(nearWater, vec3(at, float(SAND_LAYER)), 0.0);
+    return sand.r < 0.0 ? -1.0 : max(sand.a, 0.0);
 }
 
 /** Factor of the direct light on the ground under the ripples, which gather it like lenses. depth: m of water above, as nearRipple */
@@ -58,22 +81,47 @@ float rippleLight(vec3 chunkPos, float depth, vec3 lightDir, float distance) {
 float rippleLight(vec3 chunkPos, float depth, vec3 lightDir, float distance) { return 1.0; }
 #endif
 
+#ifdef SURFACE_BINDING
+/** 0 far from the sea .. 1 beside it: low ground behind the dunes stays dry. From the base height alone, which the noise moves by metres. */
+float besideSea(vec2 xz) {
+    int level = surfaceLevel(xz);
+    float least = 1e9;
+    [[dont_unroll]] for (int k = 0; k < 4; ++k) {
+        float a = 1.5708 * float(k) + 0.6;
+        least = min(least, surfaceHeight(xz + 14.0 * vec2(cos(a), sin(a)), level));
+    }
+    return smoothstep(1.5, -0.5, least - SEA_LEVEL);
+}
+#endif
+
 /**
- * Ground beside the sea. x: how damp it is, y: the film that the last wave left on it, 0 .. 1.
- * above: m above the sea, chunkPos: relative to the chunk of the camera, distance: m from the camera
+ * Ground beside the sea. x: how damp it is, y: the film that the last wave left on it, 0 .. 1, z: s since that wave.
+ * p: world, chunkPos: relative to the chunk of the camera, distance: m from the camera
  */
-vec2 shoreDampness(float above, vec3 chunkPos, float distance) {
-    vec2 mean = vec2(meanDampness(above, stormLevel(scene)), 0.6 * smoothstep(-0.05, -0.4, above));
+vec3 shoreDampness(vec3 p, vec3 chunkPos, float distance, ShoreTrace trace) {
+    float above = p.y - SEA_LEVEL, film = 0.6 * smoothstep(-0.05, -0.4, above), share = 0.0;
+    vec3 near = vec3(0.0);
 #ifdef NEAR_WATER_BINDING
-    if (above > -0.4 && above < 3.0 && distance < SAND_REACH) {
+    if (above > -0.4 && above < 4.0 && distance < SAND_REACH) {
         vec2 at = (0.5 * vec2(scene.cameraChunk.xz & 1) + chunkPos.xz * (SAND_TEXELS / float(NEAR_WATER_SIZE)));
         vec2 sand = textureLod(nearWater, vec3(at, float(SAND_LAYER)), 0.0).xy;
 
-        // below 0: nothing known there
-        if (sand.x >= 0.0) mean = mix(vec2(sand.x, max(0.6 * sand.y, mean.y)), mean, smoothstep(48.0, SAND_REACH, distance));
+        // below 0: nothing known there. The film drains within some seconds
+        if (sand.x >= 0.0) {
+            share = 1.0 - smoothstep(48.0, SAND_REACH, distance);
+            near = vec3(sand.x, max(0.6 * smoothstep(0.86, 1.0, sand.y), film), -SAND_MEMORY * log(max(sand.y, 1e-6)));
+        }
     }
 #endif
-    return mean;
+    if (share >= 1.0) return near;
+    float mean = above > max(trace.reach, trace.line) + 0.1 ? 0.0 : meanDampness(above, trace);
+#ifdef SURFACE_BINDING
+    if (mean > 0.0 && above > 0.5) mean *= besideSea(p.xz);
+#endif
+
+    // s, about: between two waves, or since the storm that has wet it
+    float since = mean <= 0.0 ? 1e6 : above < 0.9 * trace.reach ? 10.0 : 10.0 + 200.0 * (1.0 - trace.damp);
+    return above < -0.1 ? vec3(mix(vec2(mean, film), near.xy, share), 0.0) : mix(vec3(mean, film, since), near, share);
 }
 
 #endif

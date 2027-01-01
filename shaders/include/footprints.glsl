@@ -12,6 +12,7 @@ struct Print {
 };
 
 layout (std430, set = 0, binding = FOOTPRINT_BINDING) readonly buffer Footprints {
+    // x: number of prints, yzw: float bits of ShoreTrace (near_water.glsl)
     uvec4 printHeader;
     Print prints[];
 };
@@ -71,9 +72,9 @@ float pressedAt(vec2 q, uint kind, float soft) {
 
 /**
  * The prints at a point of the ground. world: chunk coordinates * 64, at: m from there; soft: width of the walls (m);
- * life: s until they have worn away; sun: toward the light; deep: depth of a full print (m)
+ * life: s until they have worn away; washed: s since a wave of the sea ran over them; sun: toward the light; deep: depth of a full print (m)
  */
-Pressed footprintAt(ivec2 world, vec2 at, float soft, float life, float deep, vec3 sun, float t) {
+Pressed footprintAt(ivec2 world, vec2 at, float soft, float life, float washed, float deep, vec3 sun, float t) {
     Pressed result = Pressed(0.0, vec2(0.0), 1.0);
     ivec2 corner = ivec2(floor(at - 0.5));
     [[dont_unroll]] for (int i = 0; i < 4 * PRINT_SLOTS; ++i) {
@@ -81,12 +82,12 @@ Pressed footprintAt(ivec2 world, vec2 at, float soft, float life, float deep, ve
         ivec2 wrapped = (world + near) & (PRINT_CELLS - 1);
         Print one = prints[(wrapped.y * PRINT_CELLS + wrapped.x) * PRINT_SLOTS + i % PRINT_SLOTS];
         float age = t - one.time;
-        if (one.form >> 27 != 0u && one.cell == world + near && age < life) {
+        if (one.form >> 27 != 0u && one.cell == world + near && age < min(life, washed)) {
             vec2 centre = vec2(near) + (vec2(one.form & 127u, (one.form >> 7) & 127u) + 0.5) / 128.0;
             vec2 d = at - centre;
             float yaw = float((one.form >> 14) & 127u) * (6.2831853 / 128.0), s = sin(yaw), c = cos(yaw);
             uint kind = (one.form >> 21) & 7u;
-            float strength = float(one.form >> 27) / 31.0 * (1.0 - smoothstep(0.4 * life, life, age));
+            float strength = float(one.form >> 27) / 31.0 * (1.0 - smoothstep(0.4 * life, life, age)) * smoothstep(washed, washed - 0.8, age);
             float size = exp2(0.5 * float((one.form >> 24) & 7u) - 1.0);
             if (dot(d, d) < 0.05 * max(size, 1.0)) {
                 // toes (s, c), right hand (-c, s) as in moveCamera

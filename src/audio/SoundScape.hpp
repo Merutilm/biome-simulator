@@ -41,6 +41,10 @@ namespace merutilm::biome::audio {
 
         // of a storm
         float sea = 0;
+
+        // breakers that have come to the shore, a whole number when one arrives, and s between two of them
+        float waves = 0;
+        float period = 7.5f;
         Source river = {};
         Source fall = {};
         float crickets = 0;
@@ -204,6 +208,9 @@ namespace merutilm::biome::audio {
         std::array<Ear, 2> ears = {Ear{Noise(11u), Echo(0)}, Ear{Noise(977u), Echo(23)}};
         Noise dice{4711u};
         double time = 0;
+
+        // breakers so far, SoundState::waves
+        double waves = 0;
 
         // of the wind, 0 .. 1
         Glide gust = {};

@@ -447,10 +447,10 @@ namespace merutilm::biome {
                                 .direction = {fall.drift, fall.ground - static_cast<float>(fall.from.y), 2.0f + fall.age}});
             }
         }
-        fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea, snow);
+        fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea, breakers.getClock(), snow);
         volcanicSmoke->update(seedOf(scene), {cameraPosition.x, cameraPosition.z});
         surfaceCache->cmdUpdate(cbh, frameIndex, scene, *surfaceFill, *cloudShadow);
-        nearWater->cmdUpdate(cbh, frameIndex, scene, sea, *nearWaterPass);
+        nearWater->cmdUpdate(cbh, frameIndex, scene, sea, breakers, *nearWaterPass);
         timestamps->cmdWrite(cbh, frameIndex, TS_PRE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         if (streamer != nullptr && giPass->isBound() && (static_cast<uint32_t>(scene.params.z) & RENDER_NO_GI) == 0) {
             const uint32_t probes = giVolume->cmdBeginFrame(cbh, glm::ivec3(scene.cameraChunk), glm::vec3(scene.cameraFrac),

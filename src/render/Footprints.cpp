@@ -53,4 +53,6 @@ namespace merutilm::biome {
         next[cell] = static_cast<uint8_t>((next[cell] + 1u) % SLOTS);
         ++header->count;
     }
+
+    void Footprints::setShore(const glm::vec3 &trace) const { static_cast<Header *>(static_cast<void *>(buffer.mappedMemory))->shore = trace; }
 } // namespace merutilm::biome

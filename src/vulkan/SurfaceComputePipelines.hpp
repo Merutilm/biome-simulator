@@ -93,6 +93,10 @@ namespace merutilm::biome {
             // s since the last step
             float dt = 0;
             float sea = 0;
+
+            // Breakers::getClock, ::getTrace
+            float waves = 0;
+            glm::vec3 trace = {};
             uint32_t firstRow = 0;
 
             // a multiple of 8

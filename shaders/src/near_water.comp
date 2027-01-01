@@ -13,12 +13,14 @@
 #include "density.glsl"
 
 // the matrix is not used (CPCNearWater::setPart): [0] part, layer to read, s since the last step, state of the sea;
-// [1] first row, first number of the sources, number of touches, number of stones; [2].x: 1 to forget everything
+// [1] first row, first number of the sources, number of touches, number of stones; [2] 1 to forget everything, clock of the breakers,
+// m that the storm before has wet, how damp it still is there
 layout (push_constant) uniform Push { ScenePush scene; };
 #define SURFACE_BINDING 0
 #include "clouds.glsl"
 #include "water_waves.glsl"
 #include "near_water.glsl"
+#include "shore_climb.glsl"
 
 layout (local_size_x = 8, local_size_y = 8) in;
 
@@ -40,11 +42,6 @@ int windowNumber(ivec2 texel, float texelsPerMetre) {
     vec2 windows = vec2(scene.cameraChunk.xz) * (CHUNK_SIZE0 * texelsPerMetre / float(NEAR_WATER_SIZE));
     ivec2 tile = ivec2(floor(windows + vec2(texel) / float(NEAR_WATER_SIZE)));
     return (tile.x & 31) * 32 + (tile.y & 31);
-}
-
-/** m, the ground as the mesh has it near a level of the water (terrainDensity = 0). */
-float groundNear(vec2 xz, SurfaceSample s, float level) {
-    return s.height + groundNoise(vec3(xz.x, level, xz.y), s, worldSeed(scene));
 }
 
 /** x: 1 on dry ground, y: 0 .. 1 how swift the water runs. */
@@ -76,7 +73,7 @@ float stoneWaves(vec2 q, float radius, vec2 flow, bool sea, float dice, float t,
                  exp(-max(beside, 0.0) / 0.35) * (1.0 - smoothstep(0.2, 0.6, u)) * smoothstep(-0.3 * radius, 0.0, beside);
     }
     if (sea) {
-        float phase = shorePhase(q + vec2(dice), 0.3, t);
+        float phase = shorePhase(q + vec2(dice), 0.3, scene.viewProj[2].y, scene.viewProj[0].w);
         white = max(white, 0.95 * exp(-3.0 * phase) * exp(-square(max(beside, 0.0) / 0.22)) * smoothstep(-0.3 * radius, 0.0, beside));
     }
     if (u < 0.25) return height;
@@ -197,19 +194,32 @@ void sand(ivec2 slot) {
     float t = scene.cameraFrac.w, dt = scene.viewProj[0].z, sea = scene.viewProj[0].w;
     vec4 state = imageLoad(waterTraces, ivec3(slot, SAND_LAYER));
     float ground = abs(s.height) < 14.0 ? groundNear(xz, s, SEA_LEVEL) - SEA_LEVEL : s.height;
-    if (int(state.b) != number || state.r < 0.0) state = vec4(meanDampness(ground, stormLevel(scene)), 0.0, float(number), 0.0);
+    if (ground > 0.3 && ground < 9.0) ground = groundNear(xz, s, SEA_LEVEL + ground) - SEA_LEVEL;
+
+    // r: how damp, g: SAND_MEMORY, a: shoreClimb
+    if (int(state.b) != number || state.r < 0.0) {
+        float climb = ground < 4.0 && ground > 0.0 ? shoreClimb(xz, ground) : ground;
+        state = vec4(meanDampness(climb, ShoreTrace(shoreReach(sea), scene.viewProj[2].z, scene.viewProj[2].w)), 0.0, float(number), climb);
+    }
     if (abs(ground) < 4.0) {
         // the sand is not smooth: a lobed edge
         float bumps = 0.05 * gradientNoise(vec3(xz / 1.3, 3.7), 221u) + 0.02 * gradientNoise(vec3(xz / 0.45, 5.7), 222u);
         bool frozen = s.temperature < -7.0;
 
         // at a river the waves of the sea are gone (water.vert)
-        bool covered = !frozen && ground + bumps < shoreAtRiver(s.water) * shoreWave(xz, SEA_LEVEL - s.height, -ground, t, sea, 0.0).height;
+        float set = shoreSet(xz, t), waves = shoreWaves(shoreShift(xz).z, SEA_LEVEL - s.height, scene.viewProj[2].y, sea), left = shoreAtRiver(s.water);
+        ShoreSheet sheet = shoreSheet(xz, waves, set, sea);
+        sheet.line *= left;
 
-        // in patches, slower without the sun
-        float drying = (scene.sunDir.w > 0.0 ? 80.0 : 240.0) * (0.75 + 0.9 * gradientNoise(vec3(xz / 2.1, 6.3), 221u));
-        state.r = covered ? 1.0 : max(state.r - dt / max(drying, 20.0), frozen ? 0.0 : 0.8 * rainAt(xz).x);
-        state.g = covered ? 1.0 : state.g * exp(-dt / 2.2);
+        // at its edge the water reaches only a part of the sand in a texel
+        float covered = ground > 0.0 ? smoothstep(0.0, 0.10, sheet.line - state.a - bumps)
+                                     : step(ground + bumps, left * shoreWave(waves, set, sheet, SEA_LEVEL - s.height, -ground, 0.0, sea, 0.0).height);
+        if (frozen) covered = 0.0;
+
+        // in patches, slower without the sun (Breakers::drying) and in the hollows, where the water gathers
+        float drying = (scene.sunDir.w > 0.0 ? 160.0 : 320.0) * clamp(1.0 + 1.3 * gradientNoise(vec3(xz / 2.1, 6.3), 221u) - 6.0 * bumps + 0.5 * max(state.a - ground - 0.6, 0.0), 0.35, 2.2);
+        state.r = max(covered, max(state.r - dt / drying, frozen ? 0.0 : 0.8 * rainAt(xz).x));
+        state.g = max(covered, state.g * exp(-dt / SAND_MEMORY));
     }
     imageStore(waterTraces, ivec3(slot, SAND_LAYER), state);
 }

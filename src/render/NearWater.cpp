@@ -52,7 +52,7 @@ namespace merutilm::biome {
         return *current;
     }
 
-    void NearWater::appendInput(vkh::DescriptorManager &manager, const uint32_t binding) const {
+    void NearWater::appendInput(vkh::DescriptorManager &manager, const uint32_t binding, const VkShaderStageFlags stages) const {
         vkh::Sampler &sampler = engine.getGlobalRepositories().getRepository<vkh::GlobalSamplerRepo>()->pick(
                 VkSamplerCreateInfo{.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
                                     .magFilter = VK_FILTER_LINEAR,
@@ -65,7 +65,7 @@ namespace merutilm::biome {
                                     .compareOp = VK_COMPARE_OP_ALWAYS});
         auto input = std::make_unique<vkh::CombinedImageSampler>(engine.getCore(), sampler, false);
         input->setImageContext(image);
-        manager.appendCombinedImgSampler(binding, VK_SHADER_STAGE_FRAGMENT_BIT, std::move(input));
+        manager.appendCombinedImgSampler(binding, stages, std::move(input));
     }
 
     void NearWater::touch(const glm::dvec2 at, const float radius, const float strength) {
@@ -142,7 +142,7 @@ namespace merutilm::biome {
         return count;
     }
 
-    void NearWater::cmdUpdate(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene, const float sea, CPCNearWater &pass) {
+    void NearWater::cmdUpdate(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene, const float sea, const Breakers &breakers, CPCNearWater &pass) {
         // s until the rings have run out
         constexpr float CALMS = 9.0f;
 
@@ -170,6 +170,8 @@ namespace merutilm::biome {
         const auto compute = [&](CPCNearWater::Part part) {
             part.firstSource = frameIndex * SOURCES;
             part.sea = sea;
+            part.waves = breakers.getClock();
+            part.trace = breakers.getTrace();
             pass.setPart(scene, part);
             pass.cmdRender(cbh, frameIndex, {});
         };

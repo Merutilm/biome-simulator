@@ -7,6 +7,7 @@
 #include <vulkan-helper/engine/internal/RendererImGui.hpp>
 #include <vulkan-helper/engine/sync/TimestampQueryPool.hpp>
 #include "SnowFalls.hpp"
+#include "../terrain/Breakers.hpp"
 #include "../terrain/ChunkStreamer.hpp"
 #include "../vegetation/VegetationLibrary.hpp"
 #include "../vegetation/GrassSystem.hpp"
@@ -137,6 +138,7 @@ namespace merutilm::biome {
         std::unique_ptr<DrainageBuffer> waterNet = nullptr;
         std::unique_ptr<FarTreeBuffer> farTreeBuffer = nullptr;
         float sea = 0;
+        Breakers breakers = {};
 
         // FrameData::lightning, ::lightningForm
         glm::vec4 lightning = {};
@@ -188,7 +190,6 @@ namespace merutilm::biome {
 
         void setSwampVisible(bool visible);
 
-        /** State of the sea: WeatherCycle::getSea */
         [[nodiscard]] Footprints &getFootprints() const { return *footprints; }
 
         /** The animals of the next frame. forward: where the camera looks; time: scene time (s) */
@@ -200,7 +201,12 @@ namespace merutilm::biome {
         /** The breath of the animals and the webs of the next frame. temperature: C, humidity: of the land at the camera, storm: WeatherCycle::getLevel */
         void setWisps(const Wildlife &wildlife, const glm::dvec3 &camera, float temperature, float humidity, glm::vec3 sun, float storm) const;
 
-        void setSea(const float state) { sea = state; }
+        /** state: of the sea, WeatherCycle::getSea, waves: of the same frame */
+        void setSea(const float state, const Breakers &waves) {
+            sea = state;
+            breakers = waves;
+            footprints->setShore(waves.getTrace());
+        }
 
         [[nodiscard]] NearWater &getNearWater() const { return *nearWater; }
 

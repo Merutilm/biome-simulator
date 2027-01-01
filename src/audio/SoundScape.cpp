@@ -157,12 +157,15 @@ namespace merutilm::biome::audio {
         sides.reserve(voices.size());
         for (const Voice &voice: voices) sides.push_back(sidesOf(voice.event));
         const size_t frames = interleaved.size() / 2;
+
+        // in step with the breakers that one sees
+        waves += std::remainder(static_cast<double>(target.waves) - waves, 1.0) * (1.0 - std::exp(-static_cast<double>(dt) / 0.5));
         for (size_t i = 0; i < frames; ++i) {
             const float share = static_cast<float>(i) / static_cast<float>(frames);
 
-            // the waves run up the beach, each one of its own height
-            const double period = 8.5 + 3.5 * now.sea;
-            const double beats = time / period, beat = beats - std::floor(beats);
+            // the waves run up the beach, each one of its own height, and roar most when they arrive
+            waves += DT / target.period;
+            const double beats = waves + 0.3, beat = beats - std::floor(beats);
             const auto wave = static_cast<float>(beat);
             const float height = 0.65f + 0.35f * static_cast<float>(std::sin(2.39996 * std::floor(beats)));
             const float roll = height * (wave < 0.3f ? smooth(0.0f, 0.3f, wave) * wave / 0.3f : std::exp(-(wave - 0.3f) * 4.5f));

@@ -43,6 +43,7 @@ layout (location = 6) flat in int inFalls;
 layout (location = 7) in float inLift;
 layout (location = 8) in float inShare;
 layout (location = 9) in vec4 inBreakers;
+layout (location = 10) in float inClimb;
 layout (location = 0) out vec4 outColor;
 
 const float REFLECTION_DISTANCE = 6000.0;
@@ -243,8 +244,35 @@ void main() {
     if (exact > 0.0) ground += exact * groundNoise(vec3(p.x, p.y - inLift, p.z), column, worldSeed(scene));
     float waterDepth = max(p.y - ground, 0.0);
 
-    // no water stands here
-    if (!swamp && waterDepth <= 0.0 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) discard;
+    // the waves of the shore
+    float sea = inland ? 0.0 : fallingPlaces[inFalls].lip.z, clock = fallingPlaces[inFalls].lip.w;
+    float still = SEA_LEVEL - column.height, raised = ground - column.height, land = ground - SEA_LEVEL, climb = 0.0;
+    float breakers = inland ? 0.0 : shoreWaves(inBreakers.z, still, clock, sea);
+    vec2 washed = vec2(0.0);
+
+    // 0 on the sand, 1 in the sea beside it
+    float afloat = 1.0;
+    ShoreSheet sheet = ShoreSheet(0.0, 0.0, 0.0, 0.0);
+    bool shallow = !inland && still < shoreDepth(sea) && still > -5.0, beach = shallow && land > 0.0;
+    if (shallow) {
+        sheet = shoreSheet(p.xz, breakers, inBreakers.w, sea);
+        sheet.line *= inRiver;
+        sheet.top *= inRiver;
+        if (beach) {
+            // on the sand the triangles carry only a skin: how much water stands there follows from how high the wave has climbed
+            climb = length(inRelPos) < SAND_REACH ? knownClimb(inRelPos.xz + scene.cameraFrac.xz) : -1.0;
+            if (climb < 0.0) climb = inClimb;
+
+            // the front breaks up at the bumps of the sand
+            if (length(inRelPos) < 60.0) climb += 0.07 * min(sheet.top, 1.0) * gradientNoise(vec3(p.xz * 0.9, 4.3), 224u);
+            waterDepth = max(shoreSheetDepth(sheet, climb), 0.0);
+        }
+        washed = shoreSheetFoam(sheet, climb, sea);
+        afloat = smoothstep(0.0, 0.7, -land);
+    }
+
+    // no water stands here, nor foam that a wave has left
+    if (!swamp && waterDepth <= 0.0 && washed.y < 0.02 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) discard;
 
     // fine ripples on top of the Gerstner swell, fading with distance (no filtering: avoids horizon sparkle)
     FlowPhase phase;
@@ -271,16 +299,24 @@ void main() {
 
     // the waves of the shore: normal from their slope, along the slope of the ground and across it
     ShoreWave shore = ShoreWave(0.0, 0.0);
-    float sea = inland ? 0.0 : fallingPlaces[inFalls].lip.z;
-    float still = SEA_LEVEL - column.height, steep = 0.0, raised = ground - column.height;
-    if (!inland && still < shoreDepth(sea) && still > -4.0) {
+    float steep = 0.0;
+    if (shallow) {
         const float E = 0.35;
         int level = surfaceLevel(p.xz);
         float depthX = SEA_LEVEL - surfaceHeight(p.xz + vec2(E, 0.0), level), depthZ = SEA_LEVEL - surfaceHeight(p.xz + vec2(0.0, E), level);
-        vec2 shift = inBreakers.z + E * inBreakers.xy;
-        shore = shoreWave(inBreakers.z, inBreakers.w, still, still - raised, t, sea, inShare);
-        vec2 slope = vec2(shoreWave(shift.x, inBreakers.w, depthX, depthX - raised, t, sea, inShare).height,
-                          shoreWave(shift.y, inBreakers.w, depthZ, depthZ - raised, t, sea, inShare).height) - shore.height;
+
+        // over the edge of the sheet it is that of the sand
+        vec2 beside = still - vec2(depthX, depthZ);
+        vec2 slope = beside + vec2(max(shoreSheetDepth(sheet, climb + beside.x), 0.0), max(shoreSheetDepth(sheet, climb + beside.y), 0.0)) - max(shoreSheetDepth(sheet, climb), 0.0);
+        shore.foam = waterDepth > 0.0 ? washed.x : washed.y;
+        if (!beach) {
+            vec2 shift = inBreakers.z + E * inBreakers.xy;
+            shore = shoreWave(breakers, inBreakers.w, sheet, still, still - raised, 0.0, sea, inShare);
+            vec2 carried = vec2(shoreWave(shoreWaves(shift.x, depthX, clock, sea), inBreakers.w, sheet, depthX, depthX - raised, 0.0, sea, inShare).height,
+                         shoreWave(shoreWaves(shift.y, depthZ, clock, sea), inBreakers.w, sheet, depthZ, depthZ - raised, 0.0, sea, inShare).height) - shore.height;
+            slope = mix(slope, carried, afloat);
+            shore.foam = mix(washed.x, shore.foam, afloat);
+        }
         shore.foam *= inRiver;
         steep = length(slope) / E * inRiver;
         n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * inRiver * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
@@ -345,10 +381,10 @@ void main() {
     float sharpness = mix(900.0, 90.0, unresolved);
     float glint = pow(max(dot(n, h), 0.0), sharpness) * 0.066 * (sharpness + 8.0);
     // shallows: water depth over the terrain -> sediment turbidity, clearer water, shore foam
-    float shallow = 1.0 - smoothstep(0.0, 7.0, waterDepth);
+    float clear = 1.0 - smoothstep(0.0, 7.0, waterDepth);
     vec3 sediment = (swamp ? vec3(0.035, 0.032, 0.018) : river ? vec3(0.06, 0.07, 0.05) : vec3(0.075, 0.085, 0.060)) * skyLevel(sky);
     float stir = 0.6 + 0.4 * swell.z;
-    deep = mix(deep, sediment, shallow * stir * (swamp ? 0.5 : 0.85));
+    deep = mix(deep, sediment, clear * stir * (swamp ? 0.5 : 0.85));
     if (hot > 0.0) deep = mix(deep, springColor(p.xz, waterDepth) * skyLevel(sky), hot);
     float keyVis = distantShadow(p, keyDir); // clouds and far mountains in front of the sun, at night of the moon
     glint *= fresnel * keyVis * (1.0 - sky.overcast);
@@ -360,6 +396,15 @@ void main() {
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
 
+    // the sheet on the sand: as clear as it is thin, but it mirrors like deep water
+    if (afloat < 1.0) {
+        float body = mix(0.04, 0.5, smoothstep(0.0, 0.5, waterDepth)), sheer = fresnel + (1.0 - fresnel) * body;
+        vec3 film = (color - deep * (1.0 - fresnel) * (1.0 - body)) * smoothstep(0.0, 0.03, waterDepth);
+        sheer = mix(sheer * smoothstep(0.0, 0.03, waterDepth), alpha, afloat);
+        color = mix(film, color * alpha, afloat) / max(sheer, 0.001);
+        alpha = sheer;
+    }
+
     // at a cliff the water boils when a wave arrives
     float wall = 0.0;
     if (!inland && still > 1.0 && length(inRelPos) < 700.0) {
@@ -369,7 +414,7 @@ void main() {
             float a = 1.0472 * float(k) + 0.4;
             raised += smoothstep(0.5, 10.0, surfaceHeight(p.xz + (4.5 + 7.0 * sea) * vec2(cos(a), sin(a)), level));
         }
-        if (raised > 0.0) wall = min(0.6 * raised, 1.0) * (0.35 + 0.65 * exp(-2.5 * shorePhase(p.xz, still, t)));
+        if (raised > 0.0) wall = min(0.6 * raised, 1.0) * (0.35 + 0.65 * exp(-2.5 * fract(breakers)));
     }
 
     // storm: the crests break, the wind tears the foam into streaks
@@ -405,7 +450,7 @@ void main() {
         vec3 foamLight = KEY_COLOR * keyLit + SKY_AMBIENT * (1.0 + 2.5 * sky.overcast);
 
         // the edge of the water on the beach, in a storm a thick and broken one
-        if (!inland && wall == 0.0) foam = max(foam, 0.9 * (1.0 - smoothstep(0.02, mix(0.14, 0.7, sea), waterDepth)) * smoothstep(0.0, 0.5, lace));
+        if (!inland && !beach && wall == 0.0) foam = max(foam, 0.9 * mix(1.0, afloat, smoothstep(0.0, 0.15, sheet.line)) * (1.0 - smoothstep(0.02, mix(0.14, 0.7, sea), waterDepth)) * smoothstep(0.0, 0.5, lace));
         if (wall > 0.0) foam = max(foam, 0.9 * smoothstep(0.0, 0.5, wall - 0.62 + 0.8 * lace));
 
         // foam floats in flakes with water between them; far away only their mean is left
@@ -434,7 +479,7 @@ void main() {
     }
 
     // the last centimetres are a clear film: the edge follows the ground, not the triangles that the water cuts
-    if (!swamp) alpha *= smoothstep(0.0, mix(0.06, 0.15, sea), waterDepth);
+    if (!swamp) alpha *= mix(1.0, smoothstep(0.0, mix(0.06, 0.15, sea), waterDepth), afloat);
     color = sceneFog(color, inRelPos, scene);
     outColor = vec4(color, alpha);
 }

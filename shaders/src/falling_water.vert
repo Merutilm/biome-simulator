@@ -157,8 +157,9 @@ void puff(int id, FallingPlace place, vec2 corner) {
         // surf: the wave hits, the water flies up in fans and falls back
         vec2 xz = place.lip.xz + side * across;
         float depth = max(-place.direction.z, 0.0);
-        float since = shorePhase(xz, depth, t) * SHORE_PERIOD - 0.55 * b;
-        float fan = 0.6 + 0.65 * smoothstep(-0.25, 0.35, gradientNoise(vec3(xz / 9.0, floor((t - since) / SHORE_PERIOD + 0.5)), 110u));
+        float waves = shoreWaves(shoreShift(xz).z, depth, seaClock(gl_InstanceIndex / FALLING_STRIDE), sea), number = mod(floor(waves), SHORE_WAVES);
+        float since = fract(waves) * shorePeriod(sea) - 0.55 * b;
+        float fan = 0.6 + 0.65 * smoothstep(-0.25, 0.35, gradientNoise(vec3(xz / 9.0, 0.618 * number), 110u));
         float speed = (4.0 + 9.0 * c) * fan * sqrt(shoreSwell(xz, t, 0.0)) * (1.0 + 1.1 * sea);
         float flight = 2.0 * speed / 9.81;
         float life = since / flight;

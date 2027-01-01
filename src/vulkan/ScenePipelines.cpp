@@ -177,7 +177,7 @@ namespace merutilm::biome {
         SurfaceCache::get().appendInputs(manager, 7, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
         manager.appendExternSSBO(10, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                  std::make_unique<vkh::ExternShaderStorage>(FallingWater::get().getBuffer()));
-        NearWater::get().appendInput(manager, 11);
+        NearWater::get().appendInput(manager, 11, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
         appendUniqueDescriptor(SET_WATER, descriptors, std::move(manager));
     }
 
