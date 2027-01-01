@@ -414,6 +414,7 @@ namespace merutilm::biome {
 
     void BiomeSimApp::respawn() {
         const uint32_t seed = settings.world.seed;
+        flood.reset();
         streamer->reset(seed);
         createVegetation(); // new seed: new placement, meshes and grass
         spawnRows = 0;
@@ -594,7 +595,7 @@ namespace merutilm::biome {
                          .cameraChunk = glm::ivec4(glm::ivec3(chunk), packSeedAndSight(streamer->getSeed(), settings.graphics.viewDistance)),
                          .cameraFrac = glm::vec4(glm::vec3(frac), static_cast<float>(sceneTime)),
                          .sunDir = glm::vec4(sun * (1.0f + lightning.ambient(sceneTime, camera.position)), intensity),
-                         .params = glm::vec4(packViewAndMist(settings.graphics.detailDistance, mistLevel), static_cast<float>(cameraDepth),
+                         .params = glm::vec4(packViewAndMist(settings.graphics.detailDistance, cameraFlags & CAMERA_IN_WATER ? MUD_LEVEL * waterMud : mistLevel), static_cast<float>(cameraDepth),
                                              static_cast<float>(cameraFlags |
                                                                 (moonAge << MOON_AGE_SHIFT) |
                                                                 (settings.graphics.headlamp ? RENDER_HEADLAMP : 0u) |
@@ -619,7 +620,17 @@ namespace merutilm::biome {
         const auto p = glm::vec3(camera.position);
         const calc::TerrainColumn column = calc::terrain_column({p.x, p.z}, seed);
         surfaceHeight = calc::surface_height(column, seed);
-        waterLevel = calc::water_level(column, surfaceHeight, seed);
+        const float share = flood.getField().at(column.xz).x;
+        const calc::FloodGround ground = share > 0.0f ? calc::flood_ground(column, seed) : calc::FloodGround{};
+        calc::TerrainColumn flooded = column;
+        flooded.water = calc::flooded_water(column, ground, share);
+        waterMud = calc::flood_mud(ground, share);
+        waterLevel = calc::water_level(flooded, surfaceHeight, seed);
+
+        // a flood does not go over one's head: where it rises one swims, as much lower in the water as without it
+        constexpr float SWIMS = 1.35f;
+        const float risen = flooded.water.level - std::max(column.water.level, surfaceHeight);
+        floating = waterLevel == calc::NO_WATER ? 0.0f : std::clamp(waterLevel - surfaceHeight - SWIMS, 0.0f, std::max(risen, 0.0f));
 
         // deep in a pit it is as dark as in a cave, although nothing but air is above
         const float dark = column.cliff.rise > 0.0f ? surfaceHeight : column.height - calc::SURFACE_SEARCH;
@@ -636,9 +647,14 @@ namespace merutilm::biome {
             }
         }
         cameraFlags = 0;
+
+        // rivers are clear: the camera counts as in the open until a flood clouds the view in them
+        constexpr float CLEAR = 0.01f;
         if (calc::terrain_density(p, seed) > 0.0f) {
             cameraFlags |= CAMERA_IN_ROCK; // LOD-0 density: what is drawn around the camera
         } else if (camera.position.y < seaLevel() && cameraDepth < 0.0) {
+            cameraFlags |= CAMERA_IN_WATER;
+        } else if (waterMud > CLEAR && waterLevel > calc::NO_WATER && camera.position.y < waterLevel && cameraDepth < 0.0) {
             cameraFlags |= CAMERA_IN_WATER;
         }
     }
@@ -688,7 +704,7 @@ namespace merutilm::biome {
             const glm::vec3 at = step->at;
             const uint32_t seed = streamer->getSeed();
             const float rained = underground ? 0.0f : weather.groundWetnessAt({at.x, at.z}, sceneTime, seed, settings.world.weather);
-            sounds.step(*step, Footsteps::groundAt(at, seed, underground), calc::water_underfoot(at, static_cast<float>(cameraDepth), rained, seed));
+            sounds.step(*step, Footsteps::groundAt(at, seed, underground), calc::water_underfoot(at, static_cast<float>(cameraDepth), rained, seed, flood.getField()));
         }
         renderer->getFootprints().add(step->at.x, step->at.z, step->yaw, step->left ? Footprints::Kind::LEFT : Footprints::Kind::RIGHT,
                                       0.6f + 0.4f * step->strength, static_cast<float>(sceneTime));
@@ -744,11 +760,14 @@ namespace merutilm::biome {
     void BiomeSimApp::updateWildlife(const float dt) {
         if (settings.graphics.animals) {
             wildlife.update(dt, sceneTime, streamer->getSeed(),
-                            {.camera = camera.position, .speed = cameraSpeed, .sun = sunDirection().y, .storm = weather.getLevel(), .frightens = !debugOverlay});
+                            {.camera = camera.position, .speed = cameraSpeed, .sun = sunDirection().y, .storm = weather.getLevel(),
+                             .frightens = !debugOverlay, .flood = flood.getField()});
             const glm::dvec2 eye = {camera.position.x, camera.position.z};
-            const auto inWater = [seed = streamer->getSeed()](const glm::dvec2 at) {
-                const calc::TerrainColumn column = calc::terrain_column(glm::vec2(at), seed);
-                return calc::water_level(column, calc::surface_height(column, seed), seed) != calc::NO_WATER;
+            const auto inWater = [seed = streamer->getSeed(), &field = flood.getField()](const glm::dvec2 at) {
+                calc::TerrainColumn column = calc::terrain_column(glm::vec2(at), seed);
+                const float ground = calc::surface_height(column, seed);
+                column.water = calc::flooded_water(column, field, seed);
+                return calc::water_level(column, ground, seed) != calc::NO_WATER;
             };
             for (const Herds::Footfall &step: wildlife.getHerds().getFootfalls()) {
                 const double away = glm::distance(step.at, eye);
@@ -796,7 +815,7 @@ namespace merutilm::biome {
                        .sun = sunDirection().y,
                        .underwater = (cameraFlags & CAMERA_IN_WATER) != 0,
                        .volume = settings.sound.volume * share},
-                      {.level = weather.getLevel(), .sea = weather.getSea()}, lightning, visibleWildlife());
+                      {.level = weather.getLevel(), .sea = weather.getSea(), .flood = flood.getField().at({camera.position.x, camera.position.z}).x}, lightning, visibleWildlife());
     }
 
     float BiomeSimApp::dreamyLight() const {
@@ -976,7 +995,7 @@ namespace merutilm::biome {
                                      static_cast<float>(camera.position.y - settings.controls.eyeHeight + 1.0),
                                      static_cast<float>(camera.position.z), streamer->getSeed(), 300.0f);
         }
-        return std::max(static_cast<double>(surfaceHeight), seaLevel());
+        return std::max(static_cast<double>(surfaceHeight + floating), seaLevel());
     }
 
     void BiomeSimApp::moveVertically(const float dt) {
@@ -1135,6 +1154,7 @@ namespace merutilm::biome {
         }
         cameraSpeed = static_cast<float>(glm::distance(before, camera.position)) / std::max(dt, 1e-3f);
         weather.update(dt, sceneTime, streamer->getSeed(), settings.world.weather, glm::vec2(camera.position.x, camera.position.z));
+        flood.update(sceneTime, streamer->getSeed(), settings.world.weather, glm::vec2(camera.position.x, camera.position.z));
 
         // capture hook: BIOME_SIM_LIGHTNING=<x>,<z>: a bolt that stays
         static const std::optional<glm::vec2> boltPlace = [] {
@@ -1196,6 +1216,7 @@ namespace merutilm::biome {
 
         renderer->setScene(buildScene(), camera.position);
         renderer->setSea(weather.getSea());
+        renderer->setFlood(flood.getField());
         if (const auto &strike = lightning.getStrike()) {
             renderer->setLightning(glm::vec3(strike->foot - camera.position), lightning.brightness(sceneTime), strike->dice, strike->bolt, strike->clouds);
         }

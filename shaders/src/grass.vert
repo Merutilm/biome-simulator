@@ -211,7 +211,7 @@ void main() {
     if (weed) outKind |= 15u << 12;
 
     // bits 16-23 dew, 24-31 frost
-    outKind |= seen.rime << 16;
+    if (!seen.silted) outKind |= seen.rime << 16;
 
     // lying blades show their flat side to the sky and to where they were pushed from
     if (seen.lying > 0.0) {
@@ -222,6 +222,12 @@ void main() {
         // nothing above shades them, and they show their paler undersides
         outHeight = mix(outHeight, max(outHeight, 6.5), seen.lying);
         if (blade) outAlbedo *= mix(vec3(1.0), vec3(1.32, 1.24, 1.40), seen.lying);
+    }
+
+    // mud as far up as the flood stood
+    if (seen.silted) {
+        float top = float(seen.rime & 255u) / 255.0;
+        outAlbedo = mix(outAlbedo, sqrt(vec3(0.062, 0.054, 0.040)), 0.8 * (1.0 - smoothstep(top - 0.25, top + 0.05, v.position.y)) * smoothstep(0.0, 0.2, top));
     }
 
     // once for a triangle, they are so small

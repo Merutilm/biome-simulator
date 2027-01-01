@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include "terrain/Flood.hpp"
 
 namespace merutilm::biome {
 
@@ -33,8 +34,20 @@ namespace merutilm::biome {
 
         // m between the corners of a cell, from which on it belongs to a wall: the mesh is not flat between them
         static constexpr float WALL = 3.0f;
-        using Looks = std::vector<std::pair<uint64_t, Point>>;
-        std::unordered_map<uint64_t, Point> corners = {};
+
+        /** A corner in dry weather, and what a flood does to it. */
+        struct Corner {
+            float height;
+
+            // m, above it the water stands: of the river without a flood as in Point, and the height that the flood counts from
+            float water;
+            float base = 0;
+            calc::FloodGround flood = {};
+        };
+
+        using Looks = std::vector<std::pair<uint64_t, Corner>>;
+        calc::FloodField field = {};
+        std::unordered_map<uint64_t, Corner> corners = {};
         std::vector<glm::ivec2> wanted = {};
         std::future<Looks> looks = {};
 
@@ -43,7 +56,9 @@ namespace merutilm::biome {
         void clear();
 
         /** Once per frame: takes in what has been looked at, and sends for the corners that were missing. */
-        void update(uint32_t seed);
+        void update(uint32_t seed, const calc::FloodField &flood = {});
+
+        [[nodiscard]] const calc::FloodField &getFlood() const { return field; }
 
         /** Whether the cell under a place is known; if not, it will be soon. */
         bool knows(const glm::dvec2 &at);
@@ -52,12 +67,14 @@ namespace merutilm::biome {
         [[nodiscard]] std::optional<Point> at(const glm::dvec2 &at) const;
 
         /** The ground at any place as the world has it, not the mesh: takes about 0.3 ms. */
-        [[nodiscard]] static Point lookAt(const glm::dvec2 &at, uint32_t seed);
+        [[nodiscard]] static Point lookAt(const glm::dvec2 &at, uint32_t seed, const calc::FloodField &flood = {});
 
-        /** The ground at a corner, where the mesh has it. */
+        /** The ground at a corner, where the mesh has it, in dry weather. */
         [[nodiscard]] static Point cornerAt(const glm::ivec2 &corner, uint32_t seed);
 
     private:
+        [[nodiscard]] static Corner cornerOf(const glm::ivec2 &corner, uint32_t seed);
+
         [[nodiscard]] static uint64_t keyOf(const glm::ivec2 &corner);
     };
 } // namespace merutilm::biome

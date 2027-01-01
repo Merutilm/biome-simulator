@@ -36,6 +36,9 @@ namespace merutilm::biome {
 
         // s, MammalRig::State::time
         float time = 0;
+
+        // FloodHistory::getField
+        calc::FloodField flood = {};
     };
 
     /** One mammal as it is drawn. */
@@ -295,6 +298,9 @@ namespace merutilm::biome {
 
             // how often that was of late
             float hemmed = 0;
+
+            // s that it has stood while the rivers are high, since it looked at its feet
+            float stood = 0;
 
             // m walked since the ground was looked at
             float walked = 1e9f;

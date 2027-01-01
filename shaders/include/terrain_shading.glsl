@@ -247,6 +247,15 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // the noise digs hollows beside a river that lie below its level. Water is drawn in them only up to a weight of 0.5, and far away only
     // where the base height is lower (water.frag). The others are damp at their rim and dry at their bottom
     if (depth < 4.0 && inland.level > p.y) {
+        vec4 flood = inland.kind != WATER_NONE ? floodAt(p.xz) : DRY_LAND;
+
+        // from above nothing of the ground is seen through the mud of a flood (water.frag). No flood at the walls of a waterfall
+        if (textured && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u && flood.w > 0.97 && flood.x > 0.05 && inland.level - p.y > 0.7 && inland.level - column.height > 0.3) {
+            return vec3(0.040, 0.033, 0.020) * (SKY_AMBIENT + 0.3 * KEY_COLOR);
+        }
+
+        // a river in flood covers the land beside it, too
+        if (flood.z > 0.5) inland.weight = 1.0;
         float drawn = inland.weight > 0.5 ? 1.0 - smoothstep(200.0, 300.0, length(relPos)) : 0.0;
         float dryLevel = p.y - min(inland.level - p.y, 0.4);
         inland.level = mix(dryLevel, inland.level, max(drawn, smoothstep(0.0, 0.3, inland.level - column.height)));
@@ -551,6 +560,17 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         wet = max(wet, bank * (1.0 - smoothstep(0.15, 1.1, above)));
     }
 
+    // what a flood has covered stays wet and muddy up to the line that the water had reached, longer than the rain wets the land
+    float wetLine = inland.kind != WATER_NONE && geomN.y > 0.3 ? floodAt(p.xz).y : DRY_LAND.y;
+    if (wetLine > DRY_LAND.y) {
+        float silted = 1.0 - smoothstep(-0.06, 0.10, p.y - column.height - wetLine + 0.07 * gradientNoise(vec3(p.xz / 1.3, 6.1), 224u));
+        wet = max(wet, 1.5 * silted);
+
+        // mud does not shine
+        film *= 1.0 - 0.9 * silted * ground;
+        albedo = mix(albedo, vec3(0.052, 0.040, 0.026), silted * ground * (0.45 + 0.35 * gradientNoise(vec3(p.xz / 3.1, 8.3), 225u)));
+    }
+
     // rain: open ground facing the sky turns wet (snowfall leaves it as it is)
     vec2 rain = vec2(0.0);
     if (underground < 1.0 && bs.temperature > 0.0) rain = rainAt(p.xz) * (1.0 - underground) * smoothstep(0.0, 1.0, bs.temperature);
@@ -658,7 +678,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // light absorbed on the way down through it; caves are sealed from the water
     vec3 waterAbsorb = mix(waterAbsorption(waterLevel - p.y), vec3(1.0), underground);
     if (textured && visibility * ndl > 0.0 && underground <= 0.0) {
-        if (p.y < waterLevel) visibility *= caustics(p, waterLevel, sunDir, t, relDistance) * rippleLight(chunkPos, waterLevel - p.y, sunDir, relDistance);
+        if (p.y < waterLevel) visibility *= mix(caustics(p, waterLevel, sunDir, t, relDistance) * rippleLight(chunkPos, waterLevel - p.y, sunDir, relDistance), 0.25, waterMud(scene));
     }
     vec3 surfaceAmbient = ambientIrradiance(inRelPos, n, geomN, underground) * waterAbsorb;
     // the mantle lava sea lights the cavern ceiling from below

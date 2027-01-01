@@ -36,7 +36,9 @@ void main() {
         color += meteorLight(dir, m, length(dFdy(dir))) * smoothstep(0.03, 0.2, dir.y);
     }
     if ((flags & CAMERA_IN_WATER) != 0u) {
-        color = waterGlow(dir, cameraWorld(scene).y, sky); // the water column ends nowhere: fully fogged
+        // the water column ends nowhere: fully fogged. The mud comes without a jump
+        float mud = waterMud(scene);
+        color = mix(color, submergedGlow(dir, scene, sky), mud > 0.0 ? smoothstep(0.0, 0.1, mud) : 1.0);
     }
 
     // alpha 0 marks the sky: present.frag measures the sun's visibility with it. Under water there is none

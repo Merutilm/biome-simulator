@@ -22,7 +22,7 @@ const float SEA_LEVEL = 0.0;
 const float LAVA_LEVEL = -15000.0;
 
 const uint CAMERA_IN_ROCK = 1u;  // inside solid rock (no collision): black
-const uint CAMERA_IN_WATER = 2u; // below the sea surface, above the seabed
+const uint CAMERA_IN_WATER = 2u; // below the sea surface, above the seabed, or in a river in flood (waterMud)
 const uint RENDER_NO_SHADOWS = 4u;     // graphics options (same flag word)
 const uint RENDER_NO_REFLECTIONS = 8u;
 const uint RENDER_HEADLAMP = 1024u;
@@ -62,6 +62,12 @@ float viewDistance(ScenePush s) {
 float mistLevel(ScenePush s) {
     return float(uint(s.params.x) & 0xFFFFu) * 0.25;
 }
+
+// waterMud of 1 in place of the mist, MUD_LEVEL in src/vulkan/ScenePipelines.hpp
+const float MUD_LEVEL = 10000.0;
+
+/** 0 .. 1, how muddy the water around a submerged camera is, 0 in the sea. Under water nobody asks for the mist. */
+float waterMud(ScenePush s) { return (cameraFlags(s) & CAMERA_IN_WATER) != 0u ? min(mistLevel(s) / MUD_LEVEL, 1.0) : 0.0; }
 
 vec3 cameraWorld(ScenePush s) {
     return vec3(s.cameraChunk.xyz) * 64.0 + s.cameraFrac.xyz;
@@ -464,6 +470,9 @@ vec3 caveHazeColor(float y) {
 // light coming back from deep sea water
 const vec3 WATER_TINT = vec3(0.010, 0.055, 0.080);
 
+// the same of a river in flood, full of soil
+const vec3 MUDDY_WATER = vec3(0.074, 0.062, 0.0385);
+
 // sunlit water column colour, darkening with depth (y < 0)
 vec3 waterColor(float y, SkyLight l) {
     return WATER_TINT * skyLevel(l) * exp(min(y - SEA_LEVEL, 0.0) / 150.0);
@@ -472,6 +481,15 @@ vec3 waterColor(float y, SkyLight l) {
 // the water around the camera seen along dir, without an end: brighter toward the surface
 vec3 waterGlow(vec3 dir, float y, SkyLight l) {
     return waterColor(y, l) * mix(0.55, 1.75, smoothstep(-1.0, 1.0, dir.y));
+}
+
+/** waterGlow around a submerged camera; in a river in flood only some light from above is left in the mud. */
+vec3 submergedGlow(vec3 dir, ScenePush s, SkyLight l) {
+    if (waterMud(s) <= 0.0) return waterGlow(dir, cameraWorld(s).y, l);
+
+    // the mud right before the eye throws the light of the lamp back
+    vec3 lamp = (cameraFlags(s) & RENDER_HEADLAMP) != 0u ? vec3(0.16, 0.12, 0.08) : vec3(0.0);
+    return MUDDY_WATER * (skyLevel(l) * mix(0.3, 1.3, smoothstep(-0.7, 1.0, dir.y)) + lamp);
 }
 
 // Optical depth of a fog layer between the camera and a point: density (1/m) up to the height base, thinning out above
@@ -491,7 +509,12 @@ vec3 sceneFog(vec3 color, vec3 relPos, ScenePush s) {
     vec3 sunDir = l.sunDir;
     float dist = length(relPos);
     if ((cameraFlags(s) & CAMERA_IN_WATER) != 0u) {
-        return color * exp(-dist / vec3(9.0, 32.0, 45.0)) + waterGlow(relPos / max(dist, 1e-3), cam.y, l) * (1.0 - exp(-dist / 35.0));
+        float mud = waterMud(s);
+        vec3 glow = submergedGlow(relPos / max(dist, 1e-3), s, l);
+        if (mud <= 0.0) return color * exp(-dist / vec3(9.0, 32.0, 45.0)) + glow * (1.0 - exp(-dist / 35.0));
+
+        // through the mud one hardly sees one's hand, red light gets the farthest
+        return mix(glow, color, exp(-dist * mud / vec3(0.75, 0.62, 0.45)));
     }
     vec3 air = applyFog(color, relPos, l, sightRange(s), cam.y);
     // valley fog over the valleys around the viewer, in calm mornings after sunrise, or forced (RENDER_WEATHER_FOG),

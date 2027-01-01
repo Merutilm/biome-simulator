@@ -20,6 +20,7 @@ layout (location = 3) flat in float inKind;
 layout (location = 4) in vec2 inCorner;
 layout (location = 5) in float inIce;
 layout (location = 6) flat in vec2 inInto;
+layout (location = 7) flat in float inMud;
 layout (location = 0) out vec4 outColor;
 
 void main() {
@@ -71,7 +72,9 @@ void main() {
     // the bed lies below the lip: closed there, torn into streams on the way down
     float torn = strands + 0.5 * fine + 0.8 * clots;
     float solid = smoothstep(-0.25, 0.35, mix(1.0, flow, smoothstep(0.0, 0.2, w)) - 0.35 + 0.55 * torn * (0.4 + w) * smoothstep(0.0, 0.1, w)) * (0.95 - 0.35 * w * smoothstep(0.2, -0.4, torn));
-    vec3 body = vec3(0.10, 0.22, 0.24) * inLight;
+
+    // in a flood it carries soil along, its foam, too
+    vec3 body = mix(vec3(0.10, 0.22, 0.24), 3.2 * MUDDY_WATER, inMud) * inLight;
 
     // above the lip it is still the river (water.frag): dark, and the sky in it
     float calm = smoothstep(1.5, 9.0, inCorner.y);
@@ -82,11 +85,11 @@ void main() {
         vec3 r = reflect(-v, n);
         r.y = abs(r.y) + 1e-3;
         float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-        vec3 river = mix(vec3(0.035, 0.06, 0.055) * skyLevel(SKY_LIGHT), skyColor(normalize(r), SKY_LIGHT) * deckShade(SKY_LIGHT), fresnel);
+        vec3 river = mix(mix(vec3(0.035, 0.06, 0.055), MUDDY_WATER, inMud) * skyLevel(SKY_LIGHT), skyColor(normalize(r), SKY_LIGHT) * deckShade(SKY_LIGHT), fresnel);
         body = mix(body, river, calm);
         white *= 1.0 - calm;
     }
-    vec3 color = mix(body, vec3(0.86, 0.90, 0.93) * inLight, white);
+    vec3 color = mix(body, mix(vec3(0.86, 0.90, 0.93), vec3(0.64, 0.56, 0.43), 0.8 * inMud) * inLight, white);
     if (inIce > 0.0) {
         // m below the lip, from the time the water would have needed
         float below = 4.905 * inSheet.y * inSheet.y;

@@ -192,13 +192,16 @@ void main() {
 
         // the waves of the rapids near the camera; where they may be frozen the ice lies flat (water.frag)
         if (river && dist < 90.0 && column.temperature - 0.0065 * max(level, 0.0) > LAKE_FREEZES) {
-            float rapid = rapidShare(length(flowAt(xz))) * smoothstep(0.2, 1.0, level - base);
+            float rapid = rapidShare(length(floodedFlow(flowAt(xz), floodAt(xz), water.weight))) * smoothstep(0.2, 1.0, level - base);
             if (rapid > 0.0) outLift += rapidWave(xz, scene.cameraFrac.w, rapid).z * (1.0 - smoothstep(50.0, 90.0, dist));
         }
         world = vec3(xz.x, level + outLift, xz.y);
         normal = vec3(0.0, 1.0, 0.0);
         outSwamp = river ? min(swampW, 0.4) : swampW;
-        outRiver = river ? water.weight : swampW >= 0.5 ? 1.0 : 0.0;
+
+        // over its banks, too
+        float drawn = river && water.weight > 0.0 && water.weight < 0.5 ? max(water.weight, floodAt(xz).z) : water.weight;
+        outRiver = river ? drawn : swampW >= 0.5 ? 1.0 : 0.0;
         fade = 0.0;
     } else {
         // on the shallow ground the waves of the shore take over (water.frag computes their normals)

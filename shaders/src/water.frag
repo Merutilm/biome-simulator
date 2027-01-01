@@ -316,7 +316,8 @@ void main() {
     stirredSlope = clamp(stirredSlope / (abs(area) > 1e-9 ? area : 1e-9), -1.5, 1.5) * (1.0 - smoothstep(150.0, 600.0, length(inRelPos)));
 
     // the river: slower over its shallow banks
-    vec2 flow = river ? flowAt(p.xz) * (0.35 + 0.65 * smoothstep(0.0, 1.2, p.y - inLift - column.height)) : vec2(0.0);
+    vec4 flood = river ? floodAt(p.xz) : DRY_LAND;
+    vec2 flow = river ? floodedFlow(flowAt(p.xz), flood, column.water.weight) * (0.35 + 0.65 * smoothstep(0.0, 1.2, p.y - inLift - column.height)) : vec2(0.0);
     float rapid = rapidShare(length(flow));
     bool flowing = dot(flow, flow) > 0.01;
 
@@ -448,7 +449,7 @@ void main() {
     r = normalize(r);
 
     // no ray for a reflection that hardly shows: under foam or straight from above
-    bool traced = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) == 0u && fresnel * (1.0 - 0.9 * white) > 0.03;
+    bool traced = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) == 0u && fresnel * (1.0 - 0.9 * white) > mix(0.03, 0.10, flood.w);
 
     // the steep waves of a pool, a rapid or a storm scatter the rays in all directions (4 ms): grey sky, at a pool dark banks.
     // Between the two both are mixed: a choice for every pixel was seen as single light and dark ones
@@ -490,10 +491,26 @@ void main() {
     glint *= mix(0.1, 1.0, unresolved);
     glint /= 1.0 + 1.5 * (1.0 - unresolved) * glint;
 
-    // no glitter in the shadow of cliffs, trees and bridges; the ray is only worth it where it would show
-    if (glint > 0.002 && KEY_ON) glint *= sunVisibility(inRelPos, vec3(0.0, 1.0, 0.0), keyDir);
+    // no glitter in the shadow of cliffs, trees and bridges; the ray is only worth it where it would show. Shadows lie on muddy water, too
+    bool shaded = flood.w > 0.1 && fresnel < 0.5 && sky.overcast < 0.7 && length(inRelPos) < 300.0;
+    float sunlit = keyVis;
+    if (KEY_ON && keyVis > 0.0 && (glint > 0.002 || shaded)) {
+        float seen = sunVisibility(inRelPos, vec3(0.0, 1.0, 0.0), keyDir);
+        glint *= seen;
+        sunlit *= seen;
+    }
+
+    // the soil that a flood carries along: brown, and nothing of the ground is seen through it
+    vec3 lampLit = vec3(0.02, 0.05, 0.06);
+    if (flood.w > 0.0) {
+        vec3 soil = MUDDY_WATER * mix(0.73, 1.27, clamp(0.5 + 0.9 * swell.z, 0.0, 1.0));
+
+        // darker than by day, or the lamp would make a glowing sheet of it
+        lampLit = mix(lampLit, soil * vec3(0.55, 0.42, 0.26), flood.w);
+        deep = mix(deep, soil * skyLevel(sky) * mix(mix(0.28, 1.0, sunlit), 1.0, sky.overcast), flood.w);
+    }
     color = mix(deep, reflection, fresnel) + KEY_COLOR * glint;
-    color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02), 0.0);
+    color += headlampLight(inRelPos, inRelPos, n, n, v, lampLit, 0.15, vec3(0.02), 0.0);
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
 
     // of the bed of the deep sea nothing is seen: it is drawn only up to some distance, which showed as a line in the water
@@ -502,6 +519,7 @@ void main() {
 
     // over a stone it is as clear as over the shore
     alpha *= mix(0.45, 1.0, smoothstep(0.0, STONE_DEPTH, overStone));
+    if (flood.w > 0.0) alpha = mix(alpha, 1.0, 0.96 * flood.w * smoothstep(0.02, 0.45, waterDepth));
 
     // at a cliff the water boils when a wave arrives
     float wall = 0.0;
@@ -572,7 +590,7 @@ void main() {
             }
             foam = max(foam, 0.7 * smoothstep(0.0, 0.55, splashed - 0.62 + flecks));
         }
-        color = mix(color, vec3(0.85, 0.88, 0.9) * foamLight, foam * 0.9);
+        color = mix(color, mix(vec3(0.85, 0.88, 0.9), vec3(0.62, 0.55, 0.43), 0.8 * flood.w) * foamLight, foam * 0.9);
         alpha = mix(alpha, 1.0, foam);
     }
 

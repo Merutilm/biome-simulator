@@ -9,6 +9,7 @@
 #include "terrain_common.glsl"
 #define WATER_NET_BINDING 1
 #include "density.glsl"
+#include "flood.glsl"
 #include "climate.glsl"
 #include "cave_biome.glsl"
 #include "passages.glsl"
@@ -46,6 +47,13 @@ struct ColumnValues {
 
     // m above c.height - caveDepth, of the passage there; 1000: none, 2000: outside
     float passage;
+
+    // of floodGround, and of the river at 0.6 of the greatest flood: m over the ground down to -FLOOD_SINK, 0 .. 1
+    float floodRise;
+    float floodSpread;
+    float floodMud;
+    float floodDepth;
+    float floodCover;
     float caves[9];
 };
 
@@ -95,6 +103,12 @@ void main() {
     float level = c.height - caveDepth;
     Passage passage = passageAt(column, xz, level, seed);
     c.passage = passage.kind == PASSAGE_OPEN ? passage.ground - level : 1000.0 * float(1u + passage.kind / 2u);
+    FloodGround flood = floodGround(xz, c.height, c.mountain, c.swamp, c.calm, water, c.temperatureSea, seed);
+    c.floodRise = flood.rise;
+    c.floodSpread = flood.spread;
+    c.floodMud = flood.mud;
+    c.floodDepth = mix(-FLOOD_SINK, max(floodDepth(flood, c.height, 0.6), -FLOOD_SINK), floodBegun(flood, 0.6));
+    c.floodCover = floodCover(flood, c.floodDepth, 0.6);
     CaveSurroundings above = caveSurroundings(c.temperatureSea, c.humidity, zone, c.height);
     CaveShares s = caveShares(vec3(xz.x, c.height - caveDepth, xz.y), caveDepth, above, seed);
     c.caves = float[9](s.dripstone, s.granite, s.crystal, s.basalt, s.lava, s.hall, s.mushroom, s.ice, s.mine);
