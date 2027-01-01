@@ -271,6 +271,7 @@ namespace merutilm::biome {
                                         .head = part(own, 15) < habits.eats ? 1.0f : 0.0f,
                                         .pause = 6.0f * part(own, 16),
                                         .breath = 8.0f * part(own, 18),
+                                        .safe = at,
                                         .scale = scaleOf(herd.mammal, male, young, part(own, 17)),
                                         .dice = own,
                                         .male = male,
@@ -713,7 +714,9 @@ namespace merutilm::biome {
                 const bool beyond = !first && (stood.height < 0.6f || stood.water - stood.height > wades) && member.deep <= wades;
                 member.at = beyond ? member.safe : before;
                 member.ground = beyond ? groundAt(member.safe).height : stood.height;
-                member.wantedYaw = wrapped(member.yaw + aside * 1.9f);
+
+                // one that flees turns away from the edge at once, a calm one only as far as it has to: else it would walk in circles
+                member.wantedYaw = wrapped(member.yaw + aside * (herd.alarm > 0.0f ? 1.9f : 0.5f));
                 member.pause = 1.5f;
                 member.detour = 1.0f;
 

@@ -240,6 +240,42 @@ namespace {
         check(sunk * 500 <= runs, "nobody flees into the sea or a lake");
     }
 
+    /** Calm animals on broken, steep ground find a way on: nobody turns round and round on the same spot. */
+    void testCircling() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 30.0f, LAPS = 12.0f;
+        struct Track {
+            glm::dvec2 anchor = {};
+            float yaw = 0;
+            float turned = 0;
+            uint32_t frames = 0;
+        };
+
+        // far below the camera live wolves and others between rocks
+        Herds herds;
+        const glm::dvec3 camera = {-183760.0, 2000.0, -57640.0};
+        settle(herds, SEED, camera);
+        std::vector<Track> tracks(herds.getBeasts().size());
+        uint32_t seen = 0, circling = 0;
+        for (uint32_t i = 0; i < 9000; ++i) {
+            herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f});
+            const std::vector<Beast> &beasts = herds.getBeasts();
+            for (size_t k = 0; k < beasts.size() && beasts.size() == tracks.size(); ++k) {
+                Track &track = tracks[k];
+                const glm::dvec2 at = {beasts[k].at.x, beasts[k].at.z};
+                track.turned += i > 0 ? std::abs(std::remainder(beasts[k].yaw - track.yaw, 6.2831853f)) : 0.0f;
+                track.yaw = beasts[k].yaw;
+                ++track.frames;
+                ++seen;
+                if (i > 0 && glm::distance(at, track.anchor) < 1.5 * beasts[k].scale && track.frames < 900) continue;
+                circling += track.turned > LAPS ? track.frames : 0;
+                track = {.anchor = at, .yaw = beasts[k].yaw};
+            }
+        }
+        std::printf("       %zu animals, in circles for %.2f %% of their time\n", tracks.size(), 100.0 * circling / std::max(seen, 1u));
+        check(tracks.size() > 20 && circling * 100ull < seen, "nobody walks in circles on steep ground");
+    }
+
     /** Near the camera each foot of a standing animal is on the ground as it is drawn, and a leg reaches it. */
     void testFeet() {
         constexpr uint32_t SEED = 1337;
