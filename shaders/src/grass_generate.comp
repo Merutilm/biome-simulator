@@ -242,7 +242,11 @@ void main() {
         path = max(path, dug);
         if (max(path, shorn) > 0.0) {
             height8 = uint(float(height8) * mix(1.0, 0.35, path) * mix(1.0, 0.30, min(2.0 * shorn, 1.0)));
-            if (unitHash(hashU(hk ^ 0x3C6EF372u)) < max(0.92 * path * path, dug)) height8 = 0u;
+            float gone = max(0.92 * path * path, dug);
+
+            // flowers are eaten first: their stalks are too short there, and a mound may lie up to 1.5 m beside its place (BurrowPlacement.cpp)
+            if (variant >= 8u && variant != GRASS_SEA && variant < GRASS_SPECIAL) gone = max(gone, smoothstep(0.1, 0.4, shorn));
+            if (unitHash(hashU(hk ^ 0x3C6EF372u)) < gone) height8 = 0u;
         }
 
         if (weed) {
