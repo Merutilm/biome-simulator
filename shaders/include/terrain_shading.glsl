@@ -591,6 +591,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         trodden = lid;
         cavity *= lid;
         underground = 1e-4;
+
+        // the ice scatters the sun: nothing shines
+        roughness = 1.0;
     }
 
     if (textured) n = visibleNormal(n, -relPos / max(relDistance, 1e-3));
