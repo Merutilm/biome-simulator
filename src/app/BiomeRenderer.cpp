@@ -431,6 +431,7 @@ namespace merutilm::biome {
             }
             streamer->getAccel().cmdBuildTlas(cbh, frameIndex, instanceCount);
             if (grass != nullptr) {
+                mammalBuffer->setLight(glm::normalize(glm::vec3(scene.sunDir)), static_cast<float>(static_cast<uint32_t>(scene.params.z) >> MOON_AGE_SHIFT & 4095u) / 4096.0f);
                 grass->cmdFrame(cbh, frameIndex, streamer->getSeed(), glm::ivec3(scene.cameraChunk),
                                 glm::vec3(scene.cameraFrac), scene.viewProj,
                                 {.time = scene.cameraFrac.w, .storm = stormOf(scene), .rime = calc::rime_fall(glm::normalize(glm::vec3(scene.sunDir)))});

@@ -16,7 +16,7 @@ struct MammalShade {
 };
 
 layout (std430, set = 0, binding = SHADE_BINDING) readonly buffer MammalShades {
-    uvec4 shadeHeader; // x: list in use, y: animals in it
+    uvec4 shadeHeader; // x: list in use, y: animals in it, z: sunDir.xz (snorm) and w: its y and the age of the moon (snorm), for shaders without a scene
     MammalShade shades[];
 };
 
@@ -27,6 +27,19 @@ float rayToLine(vec3 p, vec3 dir, vec3 a, vec3 b) {
     float s = clamp((ud * dot(w, dir) - dot(w, u)) / max(uu - ud * ud, 1e-5), 0.0, 1.0);
     vec3 on = a + s * u - p;
     return length(on - dir * max(dot(on, dir), 0.0));
+}
+
+/** Whether the shadow of an animal may fall on something at most wide m around a place, or the animal stands beside it. */
+bool mammalBeside(ivec3 chunk, vec3 local, vec3 sun, float wide) {
+    bool found = false;
+    [[dont_unroll]] for (uint i = 0u; i < shadeHeader.y && !found; ++i) {
+        uint at = shadeHeader.x * SHADES + i;
+        vec4 ball = shades[at].ball;
+        vec3 p = local - vec3(shades[at].chunk.xyz - chunk) * 64.0 - ball.xyz;
+        float ahead = max(-dot(p, sun), 0.0);
+        found = (ahead < 9.0 * ball.w + wide && length(p + sun * ahead) < ball.w + wide) || length(p) < 1.6 * ball.w + wide;
+    }
+    return found;
 }
 
 /** Light of the sun that the animals leave to a point of the ground. local: m from the chunk; near: the open sky they leave to it */

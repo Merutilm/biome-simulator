@@ -4,6 +4,7 @@
 //
 
 #include "GrassSystem.hpp"
+#include "../render/MammalBuffer.hpp"
 #include "../terrain/Density.hpp"
 
 #include <algorithm>
@@ -60,7 +61,7 @@ namespace merutilm::biome {
                                    &tuftBuffer, &counterBuffer, &streamer.getWaterNet()},
                                   streamer.getAccel().tlasHandles());
         cullPass->bindBuffers({&tuftBuffer, &slotChunkBuffer, &slotActiveBuffer, &counterBuffer, &visibleBuffer,
-                               &commandBuffer, &troddenBuffer});
+                               &commandBuffer, &troddenBuffer, &MammalBuffer::get().getShades()});
     }
 
     GrassSystem::~GrassSystem() {

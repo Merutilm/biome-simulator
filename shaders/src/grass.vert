@@ -27,13 +27,16 @@ layout (std430, set = 0, binding = 1) readonly buffer Tufts { Tuft tufts[]; };
 layout (std430, set = 0, binding = 3) readonly buffer SlotChunks { ivec4 slotChunks[]; };
 layout (std430, set = 0, binding = 4) readonly buffer Visible { uint visible[]; };
 
+#define SHADE_BINDING 11
+#include "mammal_shades.glsl"
+
 layout (location = 0) out vec3 outRelPos;
 layout (location = 1) out vec3 outNormal;
 layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight;
 layout (location = 5) out vec2 outUv;
-layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 5 fern, 9-11 FLOWER_*, 12-15 seed of the flower, 16-23 dew, 24-31 frost
+layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 4 and 6-8 shadow of an animal, 5 fern, 9-11 FLOWER_*, 12-15 seed of the flower, 16-23 dew, 24-31 frost
 layout (location = 7) out vec3 outRestPos; // before the wind (steady shadow rays)
 
 const uint VERTICES_PER_TUFT = 45u; // GRASS_TUFT_TRIANGLES * 3
@@ -219,6 +222,13 @@ void main() {
         // nothing above shades them, and they show their paler undersides
         outHeight = mix(outHeight, max(outHeight, 6.5), seen.lying);
         if (blade) outAlbedo *= mix(vec3(1.0), vec3(1.32, 1.24, 1.40), seen.lying);
+    }
+
+    // once for a triangle, they are so small
+    if (seen.shaded) {
+        float near;
+        uint shade = uint(15.5 - 15.0 * mammalShadow(scene.cameraChunk.xyz, outRestPos + scene.cameraFrac.xyz, KEY_DIR, near));
+        outKind |= (shade & 1u) << 4 | (shade & 14u) << 5;
     }
 
     gl_Position = scene.viewProj * vec4(rel, 1.0);

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <glm/gtc/packing.hpp>
 #include <stdexcept>
 #include <vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp>
 #include <vulkan-helper/engine/executor/ScopedPipelineBarrierRecorder.hpp>
@@ -152,6 +153,11 @@ namespace merutilm::biome {
             ++draws.back().count;
             if (shading > 0 && seen[i].away <= farthest && shaded < SHADED) shadow[shaded++] = shadeOf(beast, rig, pose);
         }
-        *header = {.list = list, .count = shaded, .unused = {}};
+        header->list = list;
+        header->count = shaded;
+    }
+
+    void MammalBuffer::setLight(const glm::vec3 &sunDir, const float moonAge) {
+        within<Header>(shades)->light = {glm::packSnorm2x16({sunDir.x, sunDir.z}), glm::packSnorm2x16({sunDir.y, moonAge})};
     }
 } // namespace merutilm::biome

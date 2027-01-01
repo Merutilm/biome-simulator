@@ -311,7 +311,8 @@ namespace merutilm::biome {
 
     /**
      * Grass: one indirect draw of the tufts kept by grass_cull.comp (45 vertices each). Bindings: 0 tuft variants,
-     * 1 tuft pool, 2 TLAS (fragment, same as the trees' shader), 3 slot chunks, 4 visible list.
+     * 1 tuft pool, 2 TLAS (fragment, same as the trees' shader), 3 slot chunks, 4 visible list,
+     * 11 shadows of the mammals.
      */
     class GPCGrass : public GPCPrepassed {
         const vkh::BufferContext *commands = nullptr;

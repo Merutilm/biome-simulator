@@ -425,6 +425,7 @@ namespace merutilm::biome {
         }
         appendSurfaceInputs(manager, 5);
         SurfaceCache::get().appendInputs(manager, 8, VK_SHADER_STAGE_FRAGMENT_BIT);
+        manager.appendExternSSBO(11, VK_SHADER_STAGE_VERTEX_BIT, std::make_unique<vkh::ExternShaderStorage>(MammalBuffer::get().getShades()));
         appendUniqueDescriptor(SET_GRASS, descriptors, std::move(manager));
     }
 

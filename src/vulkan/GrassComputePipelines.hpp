@@ -108,8 +108,9 @@ namespace merutilm::biome {
             CPCGrassBase(engine, wc, "grass_generate.comp", 6, true) {}
     };
 
-    /** 0 tufts, 1 slot chunks, 2 slot active (per frame), 3 slot counters, 4 visible list (write), 5 draw commands, 6 TroddenMap */
+    /** 0 tufts, 1 slot chunks, 2 slot active (per frame), 3 slot counters, 4 visible list (write), 5 draw commands, 6 TroddenMap,
+     *  7 shadows of the mammals */
     struct CPCGrassCull final : CPCGrassBase<GrassCullParams> {
-        CPCGrassCull(vkh::Engine &engine, vkh::WindowContext &wc) : CPCGrassBase(engine, wc, "grass_cull.comp", 7, false) {}
+        CPCGrassCull(vkh::Engine &engine, vkh::WindowContext &wc) : CPCGrassBase(engine, wc, "grass_cull.comp", 8, false) {}
     };
 } // namespace merutilm::biome

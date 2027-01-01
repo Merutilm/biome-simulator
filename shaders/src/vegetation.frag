@@ -523,6 +523,10 @@ void main() {
         visibility = 1.0 - underground;
     }
     if (visibility > 0.0) visibility *= distantShadow(p, sunDir);
+#ifdef GRASS_PASS
+    // shadow of an animal
+    visibility *= 1.0 - float((inKind & 16u) >> 4 | (inKind & 448u) >> 5) / 15.0;
+#endif
 
     // the bumps of the bark still catch light where the trunk turns away from the sun: it fades out toward its own shadow
     if (!leaf && flower == FLOWER_NONE) visibility *= mound ? smoothstep(-0.05, 0.1, dot(geomN, sunDir)) : smoothstep(0.0, 0.25, dot(geomN, sunDir));

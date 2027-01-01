@@ -76,6 +76,9 @@ struct SeenTuft {
 
     // windForce now (x) and FLOW_STEP ago (y)
     vec2 gust;
+
+    // an animal may shade it
+    bool shaded;
 };
 
 const float GUST_RANGE = 6.0;
@@ -84,7 +87,7 @@ const float LYING_CHANGE_RANGE = 0.25;
 uvec3 packSeenTuft(SeenTuft s) {
     float turn = atan(s.way.x, s.way.y) / 6.2831853;
     uint way = uint(fract(turn + 1.0) * 512.0) & 511u;
-    uint lying = uint(clamp(s.lying, 0.0, 1.0) * 2047.0 + 0.5) | uint(clamp(s.change / LYING_CHANGE_RANGE, 0.0, 1.0) * 31.0 + 0.5) << 11;
+    uint lying = uint(clamp(s.lying, 0.0, 1.0) * 1023.0 + 0.5) | (s.shaded ? 1024u : 0u) | uint(clamp(s.change / LYING_CHANGE_RANGE, 0.0, 1.0) * 31.0 + 0.5) << 11;
     uvec2 gust = uvec2(clamp(s.gust / GUST_RANGE, 0.0, 1.0) * 65535.0 + 0.5);
     return uvec3(s.index | way << 23, lying | s.rime << 16, gust.x | gust.y << 16);
 }
@@ -94,7 +97,8 @@ SeenTuft unpackSeenTuft(uvec3 words) {
     s.index = words.x & 0x7FFFFFu;
     float turn = (float(words.x >> 23) + 0.5) / 512.0 * 6.2831853;
     s.way = vec2(sin(turn), cos(turn));
-    s.lying = float(words.y & 2047u) / 2047.0;
+    s.lying = float(words.y & 1023u) / 1023.0;
+    s.shaded = (words.y & 1024u) != 0u;
     s.change = float((words.y >> 11) & 31u) / 31.0 * LYING_CHANGE_RANGE;
     s.rime = words.y >> 16;
     s.gust = vec2(float(words.z & 65535u), float(words.z >> 16)) / 65535.0 * GUST_RANGE;

@@ -17,6 +17,9 @@ layout (local_size_x = 256) in;
 #define TRODDEN_BINDING 6
 #include "trodden.glsl"
 #include "rime.glsl"
+#include "scene_common.glsl"
+#define SHADE_BINDING 7
+#include "mammal_shades.glsl"
 
 layout (std430, set = 0, binding = 0) readonly buffer Tufts { Tuft tufts[]; };
 layout (std430, set = 0, binding = 1) readonly buffer SlotChunks { ivec4 slotChunks[]; };
@@ -64,7 +67,7 @@ void main() {
     uint slotIndex = atomicAdd(commands[cmd + 4u], 1u);
     if (slotIndex >= pc.counts.z) return;
 
-    SeenTuft seen = SeenTuft(index, 0.0, 0.0, vec2(0.0, 1.0), 0u, vec2(0.0));
+    SeenTuft seen = SeenTuft(index, 0.0, 0.0, vec2(0.0, 1.0), 0u, vec2(0.0), false);
     uint variant = tuftVariant(t);
     vec2 local = tuftLocal(t).xz;
     if (variant != GRASS_SEA && variant != GRASS_SPECIAL) {
@@ -92,6 +95,12 @@ void main() {
         vec2 rime = rimeAt(tuftTemperature(t), moisture, pc.moment.w, rimeClouds(pc.moment.y));
         uvec2 there = uvec2(clamp(1.25 * rime - 0.35 * dice, 0.0, 1.0) * (1.0 - knocked) * 255.0 + 0.5);
         seen.rime = there.x | there.y << 8;
+    }
+    if (shadeHeader.y > 0u && d < 120.0) {
+        vec2 rise = unpackSnorm2x16(shadeHeader.w);
+        vec3 sunDir = normalize(vec3(unpackSnorm2x16(shadeHeader.z), rise.x).xzy);
+        if (nightFactor(sunDir) > 0.5) sunDir = moonDirection(sunDir, rise.y);
+        seen.shaded = mammalBeside(slotChunks[slot].xyz, tuftLocal(t), sunDir, 2.0);
     }
     uvec3 words = packSeenTuft(seen);
     uint at = 3u * (frame * pc.counts.z + slotIndex);

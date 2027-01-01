@@ -67,11 +67,14 @@ namespace merutilm::biome {
             std::array<glm::vec4, 2 * MammalRig::CAPSULES> pieces;
         };
 
-        /** x: list in use, y: animals in it; the shades follow. */
+        /** The shades follow. */
         struct Header {
+            // in use, and the animals in it
             uint32_t list;
             uint32_t count;
-            uint32_t unused[2];
+
+            // direction of the sun: x, z and y, and the age of the moon (0 .. 1)
+            std::array<uint32_t, 2> light;
         };
         static_assert(sizeof(Instance) == 64 && sizeof(Rows) == 48 && sizeof(Shade) == 576, "strides of the shaders");
         static constexpr uint32_t LISTS = 4;
@@ -110,6 +113,9 @@ namespace merutilm::biome {
 
         /** Once per frame. forward: where the camera looks; time: scene time (s) */
         void write(const std::vector<Beast> &beasts, const glm::dvec3 &camera, const glm::vec3 &forward, double time);
+
+        /** What the animals shade against. moonAge: 0 .. 1 */
+        void setLight(const glm::vec3 &sunDir, float moonAge);
 
         static MammalBuffer &get();
 
