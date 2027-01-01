@@ -31,8 +31,11 @@ struct FrameData {
     // w: height of the bottom of the clouds there (m)
     vec4 lightningForm;
 
+    // how much brighter than in the frame before, x: the bolt (lightning.w), y: its light on the land and the sky (SkyLight.flash)
+    vec4 lightningRise;
+
     // pads the struct to the 512-byte slot stride of the buffer
-    vec4 reserved[15];
+    vec4 reserved[14];
 };
 
 #endif
