@@ -45,6 +45,9 @@ namespace merutilm::biome {
         std::unordered_set<ChunkKey, ChunkKeyHasher> places = {};
         std::unordered_set<ChunkKey, ChunkKeyHasher> holders = {};
 
+        // level of the coarsest one, -1: none
+        int32_t coarsest = -1;
+
     public:
         explicit MissingChunks(const int32_t levels) : levels(levels) {}
 
