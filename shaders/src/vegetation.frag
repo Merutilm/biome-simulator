@@ -593,7 +593,10 @@ void main() {
     // ambient: probe GI (or sky), canopy self-occlusion inside crowns, contact AO on wood / rock
     // The leaves of a low shrub get light from all sides, those of a high crown keep their dark lower side
     float through = leaf && !grass ? mix(0.38, 0.15, smoothstep(2.0, 7.0, inHeight)) : 0.0;
-    vec3 sky = ambientIrradiance(inRelPos, n, geomN, underground, through) * canopy * cavity;
+    // and hold their faces up to the sky, whatever the side of the shrub: the normals of the cards are those of the crown
+    float raised = leaf && !grass ? 0.8 * (1.0 - smoothstep(2.0, 7.0, inHeight)) : 0.0;
+    const vec3 UP = vec3(0.0, 1.0, 0.0);
+    vec3 sky = ambientIrradiance(inRelPos, mix(n, UP, raised), mix(geomN, UP, raised), underground, mix(through, 0.15, raised)) * canopy * cavity;
     // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
     if (leaf && !grass) sky *= 1.0 + 0.5 * leafTex.a;
     if (!leaf && !grass) sky *= exposed;
