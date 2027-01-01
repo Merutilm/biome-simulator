@@ -105,6 +105,9 @@ namespace merutilm::biome {
         // there may be resident chunks that are not desired
         bool stale = false;
 
+        // resident, not desired, and everything that replaces them is there
+        std::unordered_set<ChunkKey, ChunkKeyHasher> sunk = {};
+
         uint32_t seed = Constants::WORLD_SEED;
         int32_t levels = 5;
 
@@ -226,6 +229,9 @@ namespace merutilm::biome {
 
         /** Takes the undesired chunks out of the frames; onlyOutside: those that do not touch the box of the plan. */
         void retireUndesired(bool onlyOutside);
+
+        /** Lowers the undesired chunks whose place is full of desired ones, and raises those that are desired again. */
+        void sinkReplaced();
 
         /** Frees the retired chunks that no frame in flight draws; true when there were any. */
         bool freeRetired();

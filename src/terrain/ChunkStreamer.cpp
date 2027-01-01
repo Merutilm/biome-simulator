@@ -82,6 +82,7 @@ namespace merutilm::biome {
             destroy(r.chunk);
         }
         resident.clear();
+        sunk.clear();
         retired.clear();
         desired.clear();
         queue.clear();
@@ -147,6 +148,7 @@ namespace merutilm::biome {
             deferred.clear();
             stale = true;
             retireUndesired(true);
+            sinkReplaced();
         };
         if (nextPlan.valid() && (wait || nextPlan.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) receive();
         if (!nextPlan.valid() && (moved || !planned() || planner.busy())) {
@@ -226,6 +228,7 @@ namespace merutilm::biome {
             stale = stale || !desired.contains(key);
             resident.emplace(key, chunk);
         }
+        sinkReplaced();
         stats.lastBatchMs = finished.milliseconds;
         stats.lastBatchChunks = static_cast<uint32_t>(finished.keys.size());
 
@@ -258,7 +261,24 @@ namespace merutilm::biome {
                 retired.push_back({chunk, drawnFrames});
             }
             if (transitionCode(key.holeRelation) != Constants::NO_TRANSITION) --stats.transitionChunks;
+            sunk.erase(key);
             it = resident.erase(it);
+        }
+    }
+
+    void ChunkStreamer::sinkReplaced() {
+        if (!stale && sunk.empty()) return;
+        MissingChunks missing(levels);
+        for (const ChunkKey &key: desired) {
+            if (!resident.contains(key)) missing.add(key);
+        }
+        auto *table = reinterpret_cast<ChunkEntry *>(tableBuffer.mappedMemory);
+        for (const auto &[key, chunk]: resident) {
+            const bool replaced = chunk.meshed() && !desired.contains(key) && !missing.overlap(key);
+            if (replaced == sunk.contains(key)) continue;
+            if (replaced) sunk.insert(key);
+            else sunk.erase(key);
+            table[chunk.range.slot].mesh.w = replaced ? 1u : 0u;
         }
     }
 
@@ -399,7 +419,11 @@ namespace merutilm::biome {
                 continue;
             }
             const bool stays = !stale || desired.contains(key);
-            dst[count++] = vkh::AccelerationStructureUtils::makeInstance(chunk.blas, chunkOrigin(key.coord, key.level, cameraChunk0), chunk.range.slot,
+
+            // as terrain.vert draws it
+            glm::vec3 origin = chunkOrigin(key.coord, key.level, cameraChunk0);
+            if (sunk.contains(key)) origin.y -= voxelSize(key.level);
+            dst[count++] = vkh::AccelerationStructureUtils::makeInstance(chunk.blas, origin, chunk.range.slot,
                                                                          stays ? Constants::TERRAIN_RAY_MASK | Constants::PLANNED_RAY_MASK : Constants::TERRAIN_RAY_MASK);
         }
         return count;

@@ -42,7 +42,7 @@ struct ChunkPassParams {
 
 struct ChunkEntry {
     ivec4 coordLevel; // chunk coordinate in its level, level
-    uvec4 mesh;       // base vertex, first triangle, triangle count
+    uvec4 mesh;       // base vertex, first triangle, triangle count, 1: sunk by a voxel, as the chunks that replace it are there
 };
 
 struct PackedVertex {

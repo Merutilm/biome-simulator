@@ -95,7 +95,8 @@ namespace merutilm::biome {
 
     /**
      * Chunk table entry, indexed by the chunk slot (terrain.vert: gl_InstanceIndex; ray hits: instanceCustomIndex).
-     * coordLevel: chunk coordinate in its level, level. mesh: base vertex, first triangle, triangle count.
+     * coordLevel: chunk coordinate in its level, level. mesh: base vertex, first triangle, triangle count,
+     * 1: sunk by a voxel, as the chunks that replace it are there.
      */
     struct ChunkEntry {
         glm::ivec4 coordLevel;

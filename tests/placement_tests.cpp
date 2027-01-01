@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include "terrain/ChunkKey.hpp"
 #include "terrain/Density.hpp"
 #include "app/Footsteps.hpp"
 #include "terrain/Passages.hpp"
@@ -1267,6 +1268,19 @@ namespace {
         }
     }
 
+    /** What has to stay while chunks are still to come: whatever shares their place, finer or coarser. */
+    void testMissingChunks() {
+        MissingChunks missing(5);
+        missing.add({{-3, 2, 5}, 0, ChunkKey::NO_HOLE});
+        missing.add({{4, 0, -1}, 2, 7u});
+        check(missing.overlap({{-3, 2, 5}, 0, ChunkKey::NO_HOLE}) && missing.overlap({{-2, 1, 2}, 1, 9u}) && missing.overlap({{-1, 0, 0}, 4, ChunkKey::NO_HOLE}),
+              "a missing chunk keeps the coarser ones around it");
+        check(missing.overlap({{19, 3, -4}, 0, ChunkKey::NO_HOLE}) && missing.overlap({{9, 1, -1}, 1, ChunkKey::NO_HOLE}) && missing.overlap({{4, 0, -1}, 2, 12u}),
+              "and the finer ones in its place");
+        check(!missing.overlap({{-2, 2, 5}, 0, ChunkKey::NO_HOLE}) && !missing.overlap({{20, 0, -1}, 0, ChunkKey::NO_HOLE}) && !missing.overlap({{5, 0, -1}, 2, 7u}) &&
+              !missing.overlap({{-1, 1, 2}, 1, ChunkKey::NO_HOLE}), "but not their neighbours");
+    }
+
     /** Every stone of the ruins stands in the ground, lies on it, or rests on the standing ones; no tree among them. */
     void testRuins() {
         uint32_t sites = 0;
@@ -1552,7 +1566,7 @@ namespace {
 #include "sky_tests.hpp"
 
 int main(const int32_t argc, const char *const *argv) {
-    constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
+    constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testMissingChunks, testCliffs,
                                   testRockWalls, testValleys, testRivers, testRiverMouths, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
 
                                   testGroundPieces, testMounds, testRoots, testTrunkFeet, testGroundSpots, testSoilOfDrawnHeight, testPlantsAtCliffs, testDrawnGround,
