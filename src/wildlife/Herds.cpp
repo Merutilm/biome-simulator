@@ -57,6 +57,9 @@ namespace merutilm::biome {
             static const std::array<glm::vec3, MAMMALS> LEVEL = poseAll(0.0f), LOWEST = poseAll(-1.0f);
             return (stretched ? LOWEST : LEVEL)[static_cast<size_t>(mammal)];
         }
+
+        /** m from the edge of the water to where the mouth goes in: a trunk reaches out to the end of the reeds. */
+        double reachOut(const Mammal mammal) { return planOf(mammal).trunk.empty() ? 0.10 : 1.20; }
     } // namespace
 
     MammalRig::State Beast::stateAt(const float time) const {
@@ -337,12 +340,11 @@ namespace merutilm::biome {
                 const glm::dvec2 edge = edgeBetween(guess + 3.0 * up, guess - 3.0 * up);
                 const float reached = columnAt(edge).water.level;
                 if (std::abs(reached - level) < 0.1f) {
-                    // where the bank is steep one steps closer, until the neck is long enough. A trunk reaches down anyway
-                    const bool stoops = planOf(herd.mammal).trunk.empty();
-                    const double back = mouthDown(herd.mammal, false).z - 0.10f;
+                    // where the bank is steep one steps closer, until the neck is long enough
+                    const double back = mouthDown(herd.mammal, false).z - reachOut(herd.mammal);
                     const float lowest = mouthDown(herd.mammal, true).y;
                     float closer = 0.0f;
-                    while (stoops && closer < 0.6f && reached - heightAt(edge + (back - closer) * up, seed) < lowest - 0.07f) closer += 0.1f;
+                    while (closer < 0.6f && reached - heightAt(edge + (back - closer) * up, seed) < lowest - 0.07f) closer += 0.1f;
                     if (closer < 0.6f) herd.banks.push_back({.edge = edge, .yaw = toward(-up), .level = reached, .closer = closer});
                 }
             }
@@ -526,7 +528,7 @@ namespace merutilm::biome {
         const glm::dvec2 forward = {std::sin(bank.yaw), std::cos(bank.yaw)};
 
         // the mouth goes down so far in front of its middle
-        const glm::dvec2 place = bank.edge - forward * static_cast<double>(mouthDown(herd.mammal, false).z * member.scale - 0.10f - bank.closer);
+        const glm::dvec2 place = bank.edge - forward * (mouthDown(herd.mammal, false).z * member.scale - reachOut(herd.mammal) - bank.closer);
         const glm::dvec2 rest = place - member.at;
         const double before = glm::dot(rest, forward), aside = glm::length(rest - before * forward);
         const float stroll = strolling(herd.mammal);
@@ -569,7 +571,7 @@ namespace merutilm::biome {
             return;
         }
         if (member.wantedHead > 0.5f && member.head > 0.95f && std::floor(member.renew / 0.7f) != std::floor((member.renew + dt) / 0.7f)) {
-            ripples.push_back({.at = bank.edge + (0.10 + bank.closer) * forward, .level = bank.level, .strength = std::min(0.15f * member.scale, 0.3f)});
+            ripples.push_back({.at = bank.edge + (reachOut(herd.mammal) + bank.closer) * forward, .level = bank.level, .strength = std::min(0.15f * member.scale, 0.3f)});
         }
     }
 

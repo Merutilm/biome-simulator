@@ -352,7 +352,16 @@ namespace merutilm::biome {
         float down = reach.browse > 0.0f ? 0.0f : eating;
 
         // the lips just under the water, wherever that is
-        if (state.drinks > 0.0f && plan.trunk.empty()) down = glm::mix(down, neckDown(pose[static_cast<size_t>(Bone::CHEST)], state.water + 0.4f * plan.head.back().high), state.drinks);
+        const Move &chest = pose[static_cast<size_t>(Bone::CHEST)];
+        if (state.drinks > 0.0f && plan.trunk.empty()) down = glm::mix(down, neckDown(chest, state.water + 0.4f * plan.head.back().high), state.drinks);
+
+        // a trunk brings something to the mouth now and then; it hangs in the water for longer, and the head goes down with it
+        const float wet = state.water - 0.06f;
+        const float lifts = plan.trunk.empty() ? 0.0f : eats * glm::smoothstep(0.25f + 0.35f * state.drinks, 0.65f + 0.30f * state.drinks, 0.5f + 0.5f * wave(0.12f * state.time + state.luck));
+        if (state.drinks > 0.0f && !plan.trunk.empty()) {
+            const float lacks = std::clamp(chest(plan.trunk.back()).y - wet, 0.0f, 0.3f * plan.pelvis.y);
+            down = (1.0f - lifts) * state.drinks * neckDown(chest, chest(plan.muzzle()).y - lacks);
+        }
         glm::vec3 angles = eats * neckAngles(down);
         const float up = reach.alert * (1.0f - calm - eats) * (1.0f - running) - reach.walking * calm - reach.running * running + reach.browse * eats;
         angles += glm::vec3(0.8f * up, 0.2f * up, -0.85f * up);
@@ -397,8 +406,7 @@ namespace merutilm::biome {
             return;
         }
 
-        // it hangs and swings; eating it picks something up and brings it to the mouth
-        const float lifts = eats * glm::smoothstep(0.25f, 0.65f, 0.5f + 0.5f * wave(0.12f * state.time + state.luck));
+        // it hangs and swings; eating it picks something up
         const auto hang = [&](const float rolls) {
             Bone last = Bone::HEAD;
             for (int32_t i = 0; i < 4; ++i) {
@@ -409,22 +417,21 @@ namespace merutilm::biome {
                 on(last, bone, plan.trunk[i], rolled(0.06f * wave(0.11f * state.time + 2.0f * state.luck - later)) * pitched(swings + lifts * CURL[i] + rolls * AWAY[i]));
                 last = bone;
             }
-            // the lowest joint above the slope
+            // the lowest joint above the slope or the water, as far as it may go
             float above = 1e9f;
             for (size_t i = 1; i < plan.trunk.size(); ++i) {
                 const glm::vec3 joint = pose[static_cast<size_t>(Bone::TRUNK) + std::min<size_t>(i - 1, 3)](plan.trunk[i]);
-                above = std::min(above, joint.y - state.slope * joint.z);
+                above = std::min(above, joint.y - glm::mix(state.slope * joint.z + 0.05f * plan.pelvis.y, wet, state.drinks));
             }
             return above;
         };
 
         // rolled up as far as the ground asks for
-        const float free = 0.05f * plan.pelvis.y;
         float least = 0.0f, most = 1.0f;
-        if (hang(0.0f) > free) return;
+        if (hang(0.0f) > 0.0f) return;
         for (int32_t i = 0; i < 10; ++i) {
             const float middle = 0.5f * (least + most);
-            (hang(middle) > free ? most : least) = middle;
+            (hang(middle) > 0.0f ? most : least) = middle;
         }
         hang(most);
     }
