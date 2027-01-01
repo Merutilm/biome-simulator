@@ -1428,16 +1428,25 @@ namespace merutilm::biome {
 
         // ---------------- fallen log / driftwood ----------------
 
+        /** rng: behind the draw of the length. */
+        FallenTrunk drawTrunk(Rng &rng, const float length) {
+            FallenTrunk trunk = {.length = length};
+            trunk.radius = length * rng.uniform(0.035f, 0.05f);
+            trunk.bend = rng.uniform(-0.06f, 0.06f) * length;
+            return trunk;
+        }
+
         /** A fallen trunk lying along x: tapered, slightly bent cylinder (bark), broken ends, 0-3 branch stubs. The
          *  species height range is the length; the radius follows it. */
         void buildLog(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float length, const uint32_t lod) {
             Rng story = rng;
             const int32_t sides = lod == 0 ? 10 : (lod == 1 ? 7 : 5);
             const int32_t rings = lod == 0 ? 9 : 4;
-            const float r0 = length * rng.uniform(0.035f, 0.05f);
-            const float bend = rng.uniform(-0.06f, 0.06f) * length;
-            const auto centre = [&](const float u) {
-                return glm::vec3((u - 0.5f) * length, 0.0f, bend * 4.0f * u * (1.0f - u));
+            const FallenTrunk trunk = drawTrunk(rng, length);
+            const float r0 = trunk.radius;
+            const auto centre = [&trunk](const float u) {
+                const glm::vec2 there = trunk.axis(u);
+                return glm::vec3(there.x, 0.0f, there.y);
             };
             const uint32_t base = static_cast<uint32_t>(mb.mesh.vertices.size());
             for (int32_t i = 0; i <= rings; ++i) {
@@ -2510,6 +2519,12 @@ namespace merutilm::biome {
             }
         }
         return std::move(mb.mesh);
+    }
+
+    FallenTrunk fallenTrunk(const TreeSpecies &species, const uint32_t worldSeed, const uint32_t speciesIndex, const uint32_t variant) {
+        Rng rng(seedOf(worldSeed, speciesIndex, variant));
+        const float length = rng.uniform(species.height.x, species.height.y);
+        return drawTrunk(rng, length);
     }
 
     VegetationMesh generateTree(const TreeSpecies &species, const uint32_t worldSeed, const uint32_t speciesIndex,

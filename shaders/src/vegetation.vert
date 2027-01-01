@@ -85,7 +85,7 @@ const bool FAR = false;
 void main() {
     VegetationVertex v = vertices[gl_VertexIndex];
     VegetationInstance inst = instances[gl_InstanceIndex];
-    mat3 rotation = yawRotation(inst.positionYaw.w);
+    mat3 rotation = yawRotation(inst.positionYaw.w) * tiltRotation(plantTilt(inst));
     vec3 stretch = vec3(1.0, verticalScale(inst), 1.0);
     uint kind = instanceKind(inst);
 

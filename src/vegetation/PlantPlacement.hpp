@@ -20,6 +20,9 @@ namespace merutilm::biome {
         uint16_t species = 0;
         uint8_t variant = 0;
 
+        // fallen trunks: rad, how steeply it rises to where its yaw points (x' of the mesh)
+        float tilt = 0;
+
         // for the moss and what else grows on trees: 0 dry or icy .. 1, and deg C
         float damp = 0;
         float temperature = 0;

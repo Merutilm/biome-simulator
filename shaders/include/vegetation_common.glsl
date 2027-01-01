@@ -37,7 +37,7 @@ struct VegetationInstance {
     // Parts: xyz colour of the bark they are made of, 0: the mesh has colours of its own
     vec4 foot;
 
-    // m sideways per m of height, rad: how the wind bends the instance of the TLAS
+    // m sideways per m of height, rad: how the wind bends the instance of the TLAS; x of a plant without flexibility: plantTilt
     vec2 lean;
     float twist;
 
@@ -128,3 +128,12 @@ mat3 yawRotation(float yaw) {
     float c = cos(yaw), s = sin(yaw);
     return mat3(vec3(c, 0, -s), vec3(0, 1, 0), vec3(s, 0, c)); // x' = c x + s z, z' = -s x + c z
 }
+
+/** The mesh turned so that its x axis rises by an angle. */
+mat3 tiltRotation(float tilt) {
+    float c = cos(tilt), s = sin(tilt);
+    return mat3(vec3(c, s, 0), vec3(-s, c, 0), vec3(0, 0, 1));
+}
+
+/** rad, how steeply the x axis of a fallen trunk rises (Plant::tilt); only what does not bend in the wind has one. */
+float plantTilt(VegetationInstance inst) { return inst.params.z == float(KIND_PLANT) ? inst.lean.x : 0.0; }

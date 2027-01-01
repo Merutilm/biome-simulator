@@ -142,9 +142,10 @@ namespace {
         float worst = 0;
         bool fits = true, same = true;
 
-        // logs: on steeper ground, all, with an end or the middle below the ground, and the farthest that one end hangs over the ground
-        uint32_t steepLogs = 0, logs = 0, buried = 0;
+        // logs: across steep ground, all, more than two thirds below the ground at some part, and the farthest that a part hangs over the ground (m)
+        uint32_t steepLogs = 0, logs = 0, buried = 0, tilted = 0;
         float hangs = -1e9f, along = 0;
+        DrawnGround drawn(SEED);
         for (const auto &[at, wooded]: {Place{{-154573, -41455}, true}, Place{{-32486, -219741}, false}, Place{{-82677, -96967}, true}}) {
             const glm::ivec2 middle = glm::floor(at / static_cast<float>(PLANT_CELL));
             uint32_t trees = 0;
@@ -156,21 +157,23 @@ namespace {
                     const TreeSpecies &species = defaultSpecies()[p.species];
                     if (species.archetype != TreeArchetype::LOG) continue;
                     ++logs;
-                    const glm::vec2 way = {std::cos(p.yaw), -std::sin(p.yaw)}, foot = {static_cast<float>(p.position.x), static_cast<float>(p.position.z)};
-                    const float half = 0.9f * generateTree(species, SEED, p.species, p.variant, 1).radius * p.scale;
-                    for (const float u: {-half, half}) {
-                        const glm::vec2 end = foot + u * way;
-                        hangs = std::max(hangs, static_cast<float>(p.position.y) - calc::surface_height(end.x, end.y, SEED));
+                    tilted += std::abs(p.tilt) > 0.09f ? 1 : 0;
+                    const FallenTrunk trunk = fallenTrunk(species, SEED, p.species, p.variant);
+                    bool deep = false;
+                    for (const float u: {0.0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1.0f}) {
+                        // the axis as vegetation.vert turns it
+                        const float thick = trunk.radiusAt(u) * p.scale, c = std::cos(p.tilt), s = std::sin(p.tilt);
+                        const glm::vec2 o = trunk.axis(u) * p.scale;
+                        const float x = c * o.x - s * FallenTrunk::RISE * thick, y = s * o.x + c * FallenTrunk::RISE * thick;
+                        const glm::dvec2 there = {p.position.x + std::cos(p.yaw) * x + std::sin(p.yaw) * o.y, p.position.z - std::sin(p.yaw) * x + std::cos(p.yaw) * o.y};
+                        const float above = static_cast<float>(p.position.y) + y - drawn.height(there);
+                        hangs = std::max(hangs, above - thick);
+                        deep |= above < -0.34f * thick;
                     }
-
-                    // as thick as 0.04 of its length at least, and 1.8 radii high
-                    buried += std::ranges::any_of(std::array{-half, 0.0f, half}, [&](const float u) {
-                        const glm::vec2 there = foot + u * way;
-                        return calc::surface_height(there.x, there.y, SEED) > static_cast<float>(p.position.y) + 1.8f * 0.08f * half;
-                    }) ? 1 : 0;
-                    if (glm::length(p.slope) < 0.1f) continue;
+                    buried += deep ? 1 : 0;
+                    if (glm::length(p.slope) < 0.55f) continue;
                     ++steepLogs;
-                    along = std::max(along, std::abs(glm::dot(way, glm::normalize(p.slope))));
+                    along = std::max(along, std::abs(glm::dot(glm::vec2(std::cos(p.yaw), -std::sin(p.yaw)), glm::normalize(p.slope))));
                 }
                 for (size_t i = 0; i < things.size(); ++i) {
                     const GroundThing &thing = things[i];
@@ -199,8 +202,9 @@ namespace {
         check(same && fits, "things on the ground lie where they belong");
         check(worst < 0.12f, "and follow the ground that is drawn");
         check(counts[2] > 0, "dried puddles in the badlands");
-        std::printf("       %u logs, %u of them on a slope, %u buried, an end %.2f m over the ground at most\n", logs, steepLogs, buried, hangs);
-        check(steepLogs > 3 && along < 0.3f && hangs < 0.3f, "logs lie across the slope and do not hang in the air");
+        std::printf("       %u logs, %u tilted, %u on steep ground, %u buried, a part %.2f m over the ground at most\n", logs, tilted, steepLogs, buried, hangs);
+        check(steepLogs > 3 && along < 0.3f, "logs lie across steep slopes");
+        check(logs > 170 && tilted > logs / 5 && hangs < 0.15f, "tilted as the ground beneath them, no part of them hangs in the air");
         check(buried == 0, "nor are they buried");
     }
 
