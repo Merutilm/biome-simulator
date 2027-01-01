@@ -69,9 +69,12 @@ namespace merutilm::biome {
             return weights[chosen] > 0 ? std::optional(chosen) : std::nullopt;
         }
 
-        /** A fallen trunk comes to rest across the slope. False: its ends would hang in the air. */
+        /** A fallen trunk comes to rest across the slope on the highest ground beneath it. False: its ends would hang in the air. */
         bool liesDown(Plant &log, const uint32_t seed) {
             constexpr float SCATTER = 0.52f, STEEP = 0.08f, HANGS = 0.2f;
+
+            // of its radius at the foot: how deep it has sunk in, how high the ground reaches up its side at most
+            constexpr float SINKS = 0.3f, BURIED = 1.1f;
             if (glm::length(log.slope) > STEEP) {
                 // the trunk lies along (cos yaw, -sin yaw); its own yaw says how far it is off and where its foot is
                 const float turn = log.yaw / 6.2831853f, across = std::atan2(log.slope.x, log.slope.y);
@@ -79,11 +82,17 @@ namespace merutilm::biome {
             }
             const TreeSpecies &species = defaultSpecies()[log.species];
             mesh::Rng rng(mesh::seedOf(seed, log.species, log.variant));
-            const float half = 0.45f * rng.uniform(species.height.x, species.height.y) * log.scale;
+            const float length = rng.uniform(species.height.x, species.height.y) * log.scale, radius = length * rng.uniform(0.035f, 0.05f);
             const glm::vec2 way = {std::cos(log.yaw), -std::sin(log.yaw)}, at = {static_cast<float>(log.position.x), static_cast<float>(log.position.z)};
-            return std::ranges::all_of(std::array{-half, half}, [&](const float u) {
-                return calc::surface_height(at.x + u * way.x, at.y + u * way.y, seed) > static_cast<float>(log.position.y) - HANGS;
-            });
+            std::array<float, 5> ground = {};
+            for (size_t k = 0; k < ground.size(); ++k) {
+                const glm::vec2 there = at + 0.225f * length * (static_cast<float>(k) - 2.0f) * way;
+                ground[k] = calc::surface_height(there.x, there.y, seed);
+            }
+            const float lies = std::max(ground[2] - SINKS * radius, *std::ranges::max_element(ground) - BURIED * radius);
+            log.position.y = lies;
+            log.ground = ground[2] - lies;
+            return std::min(ground.front(), ground.back()) > lies - HANGS;
         }
 
         /** The plant at (x, z), if one grows there. h: random bits of the spot, maxDensity: of all biomes (1 / m^2), local: climate of the cell. */
@@ -160,8 +169,8 @@ namespace merutilm::biome {
             plant.temperature = air.x;
 
             plant.slope = glm::vec2(sx, sz) / 1.5f;
-            if (species.archetype == TreeArchetype::LOG && !liesDown(plant, seed)) return std::nullopt;
             plant.ground = 0.25f;
+            if (species.archetype == TreeArchetype::LOG && !liesDown(plant, seed)) return std::nullopt;
 
             // the ground around it has the soil of its drawn height (biomeSample in the shader of the terrain)
             if (!marine && !species.afloat) plant.soil = groundSoil(climate::sample(local, y, 1.0f / std::sqrt(1.0f + glm::dot(plant.slope, plant.slope)), column.water));

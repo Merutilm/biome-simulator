@@ -142,8 +142,8 @@ namespace {
         float worst = 0;
         bool fits = true, same = true;
 
-        // logs: on steeper ground, all, and the farthest that one end hangs over the ground
-        uint32_t steepLogs = 0, logs = 0;
+        // logs: on steeper ground, all, with an end or the middle below the ground, and the farthest that one end hangs over the ground
+        uint32_t steepLogs = 0, logs = 0, buried = 0;
         float hangs = -1e9f, along = 0;
         for (const auto &[at, wooded]: {Place{{-154573, -41455}, true}, Place{{-32486, -219741}, false}, Place{{-82677, -96967}, true}}) {
             const glm::ivec2 middle = glm::floor(at / static_cast<float>(PLANT_CELL));
@@ -162,6 +162,12 @@ namespace {
                         const glm::vec2 end = foot + u * way;
                         hangs = std::max(hangs, static_cast<float>(p.position.y) - calc::surface_height(end.x, end.y, SEED));
                     }
+
+                    // as thick as 0.04 of its length at least, and 1.8 radii high
+                    buried += std::ranges::any_of(std::array{-half, 0.0f, half}, [&](const float u) {
+                        const glm::vec2 there = foot + u * way;
+                        return calc::surface_height(there.x, there.y, SEED) > static_cast<float>(p.position.y) + 1.8f * 0.08f * half;
+                    }) ? 1 : 0;
                     if (glm::length(p.slope) < 0.1f) continue;
                     ++steepLogs;
                     along = std::max(along, std::abs(glm::dot(way, glm::normalize(p.slope))));
@@ -193,8 +199,9 @@ namespace {
         check(same && fits, "things on the ground lie where they belong");
         check(worst < 0.12f, "and follow the ground that is drawn");
         check(counts[2] > 0, "dried puddles in the badlands");
-        std::printf("       %u logs, %u of them on a slope, an end %.2f m over the ground at most\n", logs, steepLogs, hangs);
+        std::printf("       %u logs, %u of them on a slope, %u buried, an end %.2f m over the ground at most\n", logs, steepLogs, buried, hangs);
         check(steepLogs > 3 && along < 0.3f && hangs < 0.3f, "logs lie across the slope and do not hang in the air");
+        check(buried == 0, "nor are they buried");
     }
 
     /** On a red coast the noise lifts the ground out of the beach: heaps and plants take the soil that is drawn there, not the one of the height before the noise. */
