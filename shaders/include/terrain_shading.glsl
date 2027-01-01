@@ -206,6 +206,16 @@ vec3 mirroredWorld(vec3 relPos, vec3 n, vec3 dir, float open) {
     return sceneFog(SHADE * open * (KEY_COLOR * 0.05 + SKY_AMBIENT), dir * t, scene);
 }
 
+/**
+ * Temperature for the ice on inland water of this level: below LAKE_FREEZES it is closed. Hot springs are warmer, and over the
+ * rapids of a river ice has gaps until they freeze, too.
+ */
+float iceTemperature(vec2 xz, SurfaceSample column, float level) {
+    float airT = column.temperature - 0.0065 * level;
+    if (airT >= LAKE_FREEZES || column.water.kind == WATER_CRATER) return airT;
+    return airT + mix(11.0, SPRING_WARMTH * smoothstep(0.35, 0.65, volcanicShare(column.zone)), riversAndLakes(xz, surfaceLevel(xz)).y);
+}
+
 // Lit colour of a terrain point before fog. relPos: camera-relative position, n: unit normal.
 // dpdx / dpdy: screen derivatives of relPos (textures); textured = false for secondary rays (reflections): means only.
 // Also returns whether the camera-in-rock view applies (then the colour is final).
@@ -221,6 +231,10 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float t = scene.cameraFrac.w;
     SurfaceSample column = surfaceAt(p.xz);
     InlandWater inland = column.water;
+
+    // from above closed ice hides the bed of a lake; the dark colour is seen in the pool of a waterfall alone, which stays open
+    if (textured && inland.weight > 0.5 && inland.level > max(p.y + 0.5, SEA_LEVEL) && p.y > column.height - 3.0 && cameraWorld(scene).y > inland.level &&
+        iceTemperature(p.xz, column, inland.level) < LAKE_FREEZES) return vec3(0.02, 0.05, 0.06) * skyLevel(scene);
     float depth = surfaceDepth(p, n, surfaceReach(length(relPos)), column, inland, seed);
     float underground = smoothstep(6.0, 18.0, depth);
 
@@ -256,6 +270,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float melted = 0.0;
     if (!deep) {
         melted = meltedShare(p, column.heat, relDistance * PIXEL);
+
+        // no snow under water
+        if (inland.weight > 0.5 && inland.level > p.y) melted = 1.0;
         bs = meltedGround(biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone, column.water), melted);
         GroundNoise noise = groundNoise(p, relDistance);
         tint0 = biomeGround(bs.primary, noise, relDistance);
@@ -566,6 +583,15 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         }
     }
 #endif
+
+    // Light below the ice of a lake: dim, and a trace of `underground` keeps the waves away. Only values that are there already: one more
+    // over the ray queries below costs a fifth of the time of all terrain
+    if (inland.weight > 0.5 && inland.level > p.y && bs.temperature < LAKE_FREEZES && underground <= 0.0) {
+        float lid = iceLight(snowOnIce(p.xz, bs.temperature));
+        trodden = lid;
+        cavity *= lid;
+        underground = 1e-4;
+    }
 
     if (textured) n = visibleNormal(n, -relPos / max(relDistance, 1e-3));
 

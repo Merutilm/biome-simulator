@@ -544,7 +544,14 @@ void main() {
     float waterLevel = weed || (rock && !inCave && distance < 160.0) ? waterAround(p.xz) : grass ? SEA_LEVEL : -1e9;
     bool submerged = p.y < waterLevel;
     vec3 absorbed = submerged ? waterAbsorption(waterLevel - p.y) : vec3(1.0);
-    if (submerged) visibility *= caustics(p, waterLevel, sunDir, scene.cameraFrac.w, distance);
+
+    // no waves under the ice of a lake
+    float lid = 1.0;
+    if (submerged) {
+        float airT = waterLevel > SEA_LEVEL ? iceTemperature(p.xz, surfaceAt(p.xz), waterLevel) : 0.0;
+        if (airT < LAKE_FREEZES) lid = iceLight(snowOnIce(p.xz, airT));
+        visibility *= lid < 1.0 ? lid : caustics(p, waterLevel, sunDir, scene.cameraFrac.w, distance);
+    }
     vec3 sun = KEY_COLOR * visibility * absorbed;
     // translucency: thin leaves / blades pass warm-green light through
     vec3 direct = sun * ((mound ? roughDiffuse(n, v, sunDir) : max(ndl, 0.0)) + back * (grass ? 0.3 : 0.45) * (flower != FLOWER_NONE ? vec3(1.2) : mix(vec3(0.9, 1.1, 0.6), vec3(1.1, 0.8, 0.9), blossom)) * (grass ? 1.0 : leafTex.a));
@@ -560,7 +567,7 @@ void main() {
     if (!grass && leaf && (inKind >> 23 & 63u) != 0u) {
         sky = mix(sky, vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), 0.6 * smoothstep(0.08, 0.35, albedo.b) * smoothstep(60.0, 160.0, distance));
     }
-    sky *= absorbed;
+    sky *= absorbed * lid;
     vec3 ambient = sky;
 #ifndef GRASS_PASS
     // canopy above does not hold for mounds, they are ground. Where things go into it hardly any light comes from below

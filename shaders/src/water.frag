@@ -199,6 +199,9 @@ vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow, vec3 dpdx, vec3 dpdy) {
     vec3 keyDir = KEY_DIR;
     float sun = KEY_ON ? max(dot(n, keyDir), 0.0) * sunVisibility(rel, UP, keyDir) * distantShadow(p, keyDir) : 0.0;
     vec3 lit = albedo * (KEY_COLOR * sun + ambientIrradiance(rel, n, n, 0.0));
+
+    // from below only what shines through it
+    if (rel.y > 0.0) return lit * iceLight(snow) * vec3(0.75, 1.0, 1.1);
     vec3 v = normalize(-rel);
     if (snow > 0.5 && sun > 0.0) lit += KEY_COLOR * sun * snow * glints(chunkPos, scene.cameraChunk.xyz, n, normalize(v + keyDir), away * PIXEL, SPARKLE_SNOW);
     float fresnel = 0.02 + 0.98 * pow(1.0 - max(v.y, 0.0), 5.0);
@@ -306,7 +309,7 @@ void main() {
         float freezes = river ? LAKE_FREEZES - 5.0 * rapid - 6.0 * smoothstep(0.05, 0.4, broken) : inland ? LAKE_FREEZES : -7.0;
         bool frozen = airT < freezes && floes > 0.5;
         if (frozen && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
-            float snow = smoothstep(-0.2, 0.5, gradientNoise(vec3(p.xz * 0.02, 8.1), 88u) + 0.05 * (LAKE_FREEZES - airT));
+            float snow = snowOnIce(p.xz, airT);
             outColor = vec4(sceneFog(shadeIce(p, inRelPos, sunDir, snow, dpdx, dpdy), inRelPos, scene), 1.0);
             return;
         }
