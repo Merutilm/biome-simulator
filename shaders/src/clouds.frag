@@ -262,6 +262,10 @@ float rainDensity(vec3 p, float t, out float shaft) {
     if (share <= 0.0) return 0.0;
     vec2 from = p.xz + WIND_DIRECTION * 0.22 * (height - 1000.0);
     float rain = rainVeilAt(from);
+
+    // the light rain at the border of a shower dries up on its way down
+    float dry = 0.5 * (1.0 - clamp(height / CLOUD_BOTTOM, 0.0, 1.0));
+    rain = max(rain - dry, 0.0) / (1.0 - dry);
     if (rain <= 0.0) return 0.0;
 
     // in a cave the rain is outside
