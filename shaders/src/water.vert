@@ -189,7 +189,7 @@ void main() {
         // on the shallow ground the waves of the shore take over (water.frag computes their normals)
         float sea = seaState(gl_InstanceIndex >> 1);
         float near = 1.0 - smoothstep(mix(35.0, 100.0, sea), mix(100.0, 400.0, sea), dist);
-        float depth = 100.0, share = 0.0;
+        float depth = 100.0, share = 0.0, noise = 0.0;
 
         // how much of the waves a river leaves
         float left = 1.0;
@@ -197,6 +197,9 @@ void main() {
             column = surfaceAt(xz);
             depth = SEA_LEVEL - column.height;
             left = shoreAtRiver(column.water);
+
+            // the water runs up the ground that is drawn (water.frag)
+            if (depth > -5.0 && depth < 9.0 && dist < 300.0) noise = (1.0 - smoothstep(5.0, 9.0, depth)) * (1.0 - smoothstep(200.0, 300.0, dist)) * groundNoise(vec3(xz.x, SEA_LEVEL, xz.y), column, worldSeed(scene));
         }
 
         // at a cliff the water keeps its waves up to the wall and into it
@@ -229,7 +232,7 @@ void main() {
         WaveSum waves = seaWaves(xz, scene.cameraFrac.w, left * fade * smoothstep(0.5, SHORE_DEPTH, depth), storm, dist);
         normal = waves.normal;
         outLift = storm > 0.0 ? waves.offset.y : 0.0;
-        if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWave(xz, depth, scene.cameraFrac.w, sea, share).height;
+        if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWave(xz, depth, depth - noise, scene.cameraFrac.w, sea, share).height;
         world = vec3(xz.x, SEA_LEVEL, xz.y) + waves.offset;
         outSwamp = -1.0;
         outRiver = left;

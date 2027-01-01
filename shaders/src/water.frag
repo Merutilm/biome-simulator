@@ -271,12 +271,12 @@ void main() {
     // the waves of the shore: normal from their slope, along the slope of the ground and across it
     ShoreWave shore = ShoreWave(0.0, 0.0);
     float sea = inland ? 0.0 : fallingPlaces[inFalls].lip.z;
-    float still = SEA_LEVEL - column.height;
+    float still = SEA_LEVEL - column.height, raised = ground - column.height;
     if (!inland && still < shoreDepth(sea) && still > -4.0) {
         const float E = 0.35;
         float depthX = SEA_LEVEL - surfaceAt(p.xz + vec2(E, 0.0)).height, depthZ = SEA_LEVEL - surfaceAt(p.xz + vec2(0.0, E)).height;
-        shore = shoreWave(p.xz, still, t, sea, inShare);
-        vec2 slope = vec2(shoreWave(p.xz + vec2(E, 0.0), depthX, t, sea, inShare).height, shoreWave(p.xz + vec2(0.0, E), depthZ, t, sea, inShare).height) - shore.height;
+        shore = shoreWave(p.xz, still, still - raised, t, sea, inShare);
+        vec2 slope = vec2(shoreWave(p.xz + vec2(E, 0.0), depthX, depthX - raised, t, sea, inShare).height, shoreWave(p.xz + vec2(0.0, E), depthZ, depthZ - raised, t, sea, inShare).height) - shore.height;
         shore.foam *= inRiver;
         n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * inRiver * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
     }
