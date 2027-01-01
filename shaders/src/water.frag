@@ -41,6 +41,7 @@ layout (location = 4) in float inSwamp;
 layout (location = 5) in float inRiver;
 layout (location = 6) flat in int inFalls;
 layout (location = 7) in float inLift;
+layout (location = 8) in float inShare;
 layout (location = 0) out vec4 outColor;
 
 const float REFLECTION_DISTANCE = 6000.0;
@@ -274,11 +275,10 @@ void main() {
     if (!inland && still < shoreDepth(sea) && still > -4.0) {
         const float E = 0.35;
         float depthX = SEA_LEVEL - surfaceAt(p.xz + vec2(E, 0.0)).height, depthZ = SEA_LEVEL - surfaceAt(p.xz + vec2(0.0, E)).height;
-        shore = shoreWave(p.xz, still, t, sea);
-        vec2 slope = vec2(shoreWave(p.xz + vec2(E, 0.0), depthX, t, sea).height, shoreWave(p.xz + vec2(0.0, E), depthZ, t, sea).height) - shore.height;
-        float left = shoreAtRiver(column.water);
-        shore.foam *= left;
-        n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * left * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
+        shore = shoreWave(p.xz, still, t, sea, inShare);
+        vec2 slope = vec2(shoreWave(p.xz + vec2(E, 0.0), depthX, t, sea, inShare).height, shoreWave(p.xz + vec2(0.0, E), depthZ, t, sea, inShare).height) - shore.height;
+        shore.foam *= inRiver;
+        n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * inRiver * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
     }
 
     if (length(inRelPos) < 40.0 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {

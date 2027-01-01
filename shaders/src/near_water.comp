@@ -204,7 +204,7 @@ void sand(ivec2 slot) {
         bool frozen = s.temperature < -7.0;
 
         // at a river the waves of the sea are gone (water.vert)
-        bool covered = !frozen && ground + bumps < shoreAtRiver(s.water) * shoreWave(xz, SEA_LEVEL - s.height, t, sea).height;
+        bool covered = !frozen && ground + bumps < shoreAtRiver(s.water) * shoreWave(xz, SEA_LEVEL - s.height, t, sea, 0.0).height;
 
         // in patches, slower without the sun
         float drying = (scene.sunDir.w > 0.0 ? 80.0 : 240.0) * (0.75 + 0.9 * gradientNoise(vec3(xz / 2.1, 6.3), 221u));

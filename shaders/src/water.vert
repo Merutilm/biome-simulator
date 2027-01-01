@@ -5,8 +5,9 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-26.
 //
-// Sea surface: GRID_QUADS^2 quads centred on the camera, uniform 0.5 m cells near the camera growing quartically to
-// the view distance. The centre snaps to the 0.5 m lattice so near vertices stay fixed in the world (no swimming).
+// Sea surface: 0.5 m cells to 40 m from the camera, then belts of cells of twice the size each up to the view distance. The
+// vertices lie on a lattice in the world: the waves keep their shape while one walks.
+// Inland water: GRID_QUADS^2 quads centred on the camera, cells growing quartically.
 // Gerstner displacement near the camera, fading to a flat plane by ~600 m (normal-map waves take over in water.frag).
 
 #include "scene_common.glsl"
@@ -29,7 +30,8 @@ layout (location = 6) flat out int outFalls;  // header of the list of falling w
 
 // sea: height of the storm waves; inland: of the waves of a pool
 layout (location = 7) out float outLift;
-layout (location = 5) out float outRiver; // inland grid: river / lake weight (drawn above 0.5)
+layout (location = 8) out float outShare; // sea: of a period of the waves at the shore that a cell takes
+layout (location = 5) out float outRiver; // inland grid: river / lake weight (drawn above 0.5); sea: share of the waves that a river leaves
 
 float gridCoordinate(int i, float radius) {
     float u = float(i) / float(GRID_QUADS / 2) - 1.0; // -1 .. 1
@@ -37,20 +39,18 @@ float gridCoordinate(int i, float radius) {
     return sign(u) * (linear * abs(u) + (radius - linear) * pow(abs(u), 4.0));
 }
 
-/** Size (m) of the cells of the grid at gridCoordinate(i, radius). */
-float gridCell(int i, float radius) {
-    float u = abs(float(i) / float(GRID_QUADS / 2) - 1.0);
-    return INNER_CELL + 4.0 * (radius - INNER_CELL * float(GRID_QUADS / 2)) * u * u * u / float(GRID_QUADS / 2);
-}
+// half the side of each belt in its own cells, all even: GPCWater::SEA_BELTS. The cells of belt i are INNER_CELL * 2^i wide
+const int SEA_BELTS[11] = int[](80, 56, 44, 36, 30, 26, 24, 24, 22, 18, 16);
+
+/** Size (m) of the cells of the sea at a point this far (m, along the longer axis) from the camera, without the steps between the belts. */
+float seaCellAt(float away) { return max(INNER_CELL, (away - 24.0) / 15.0); }
 
 /**
- * Lower corner of the k-th quad, relative to the middle: ring after ring from the outside inwards. The surface is blended
- * without writing depth, so what lies farther away has to come first; row after row the waves were cut into teeth. Rings
- * and not rows from both sides: the waves of a storm move the rows by metres.
+ * Lower corner of a quad, relative to the middle, left: number of the ones after it. Ring after ring from the outside inwards:
+ * the surface is blended without writing depth, so what lies farther away has to come first; row after row the waves were cut
+ * into teeth. Rings and not rows from both sides: the waves of a storm move the rows by metres.
  */
-ivec2 quadFromOutside(int k) {
-    int left = GRID_QUADS * GRID_QUADS - 1 - k;
-
+ivec2 quadFromOutside(int left) {
     // ring r holds 4 (2 r + 1) quads, the ones inside it 4 r^2. The root may be off by its last bit
     int r = int(sqrt(float(left)) * 0.5);
     if (4 * r * r > left) --r; else if (4 * (r + 1) * (r + 1) <= left) ++r;
@@ -62,27 +62,83 @@ ivec2 quadFromOutside(int k) {
     return ivec2(-r - 1, -along);
 }
 
+/** Middle of a belt with cells of this size: each of its edges lies on the lattice of the next belt. */
+vec2 beltMiddle(vec2 eye, float size) { return floor(eye / (2.0 * size) + 0.5) * 2.0 * size; }
+
+/** Whether a sphere around rel (from the camera) lies beside the picture. */
+bool besidePicture(vec3 rel, float around) {
+    mat4 rows = transpose(scene.viewProj);
+    for (int i = 0; i < 4; ++i) {
+        vec4 plane = rows[3] + ((i & 1) == 0 ? rows[i >> 1] : -rows[i >> 1]);
+        if (dot(plane, vec4(rel, 1.0)) < -around * length(plane.xyz)) return true;
+    }
+    return false;
+}
+
+/** Position of a corner of the k-th quad of the sea. false: this quad is not needed. radius: where the sea ends (m). */
+bool seaVertex(int k, ivec2 corner, vec3 eye, float radius, float sea, out vec2 xz) {
+    int belt = SEA_BELTS.length() - 1, inside = 0;
+    [[dont_unroll]] for (; belt > 0; --belt) {
+        // the finer belts inside fill the hole of this one, which lies up to one cell beside its middle
+        inside = SEA_BELTS[belt - 1] / 2 - 1;
+        int quads = 4 * (SEA_BELTS[belt] * SEA_BELTS[belt] - inside * inside);
+        if (k < quads) break;
+        k -= quads;
+    }
+    int reach = SEA_BELTS[belt];
+    ivec2 cell = quadFromOutside(4 * reach * reach - 1 - k);
+    float size = INNER_CELL * exp2(float(belt));
+    vec2 middle = beltMiddle(eye.xz, size);
+    xz = eye.xz;
+    if (belt > 0) {
+        ivec2 hole = cell - ivec2(round((beltMiddle(eye.xz, 0.5 * size) - middle) / size));
+        if (all(greaterThanEqual(hole, ivec2(-inside - 1))) && all(lessThanEqual(hole, ivec2(inside)))) return false;
+    }
+
+    // the waves move the water, those of a storm by metres
+    bool last = belt == SEA_BELTS.length() - 1;
+    vec2 rel = middle + (vec2(cell) + 0.5) * size - eye.xz;
+    if (!last && besidePicture(vec3(rel.x, SEA_LEVEL - eye.y, rel.y), 0.75 * size + (sea > 0.0 ? 18.0 : 3.0))) return false;
+
+    // no gaps to the belt around it, which has only every second of these corners
+    cell += corner;
+    ivec2 odd = cell & 1;
+    if (!last && abs(cell.x) == reach) cell.y -= odd.y;
+    if (!last && abs(cell.y) == reach) cell.x -= odd.x;
+    vec2 at = middle + vec2(cell) * size;
+    if (last) at = mix(at, eye.xz + sign(vec2(cell)) * radius, equal(abs(cell), ivec2(reach)));
+    xz = clamp(at, eye.xz - radius, eye.xz + radius);
+    return true;
+}
+
 void main() {
     const ivec2 CORNERS[6] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
     bool swamp = (gl_InstanceIndex & 1) == 1;
 
     // inland water is nearly flat and hides little of itself; row after row it is drawn faster
     int quad = gl_VertexIndex / 6;
-    ivec2 cell = (swamp ? ivec2(quad % GRID_QUADS, quad / GRID_QUADS) : GRID_QUADS / 2 + quadFromOutside(quad)) + CORNERS[gl_VertexIndex % 6];
+    ivec2 cell = ivec2(quad % GRID_QUADS, quad / GRID_QUADS) + CORNERS[gl_VertexIndex % 6];
     outFalls = fallingHeader(gl_InstanceIndex >> 1);
-    outLift = 0.0;
-    float radius = swamp ? SWAMP_RADIUS : detailReach(scene) * 1.55;
+    outLift = outShare = 0.0;
 
     vec3 cam = cameraWorld(scene);
-    vec2 centre = floor(cam.xz / INNER_CELL) * INNER_CELL;
-    vec2 xz = centre + vec2(gridCoordinate(cell.x, radius), gridCoordinate(cell.y, radius));
+    vec2 centre = floor(cam.xz / INNER_CELL) * INNER_CELL, xz;
+    if (swamp) {
+        xz = centre + vec2(gridCoordinate(cell.x, SWAMP_RADIUS), gridCoordinate(cell.y, SWAMP_RADIUS));
+    } else if (!seaVertex(quad, CORNERS[gl_VertexIndex % 6], cam, detailReach(scene) * 1.55, seaState(gl_InstanceIndex >> 1), xz)) {
+        outRelPos = outWorldPos = outNormal = vec3(0.0);
+        outWaveFade = outSwamp = outRiver = 0.0;
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
 
     float dist = length(xz - cam.xz);
     float fade = 1.0 - smoothstep(150.0, 600.0, dist);
     vec3 normal;
     vec3 world;
+    SurfaceSample column;
     if (swamp) {
-        SurfaceSample column = surfaceAt(xz);
+        column = surfaceAt(xz);
         InlandWater water = column.water;
         float base = column.height;
         float swampW = swampWeight(base, swampShare(column.zone));
@@ -138,40 +194,46 @@ void main() {
         // how much of the waves a river leaves
         float left = 1.0;
         if (dist < 600.0 + 2400.0 * step(0.001, sea)) {
-            SurfaceSample column = surfaceAt(xz);
+            column = surfaceAt(xz);
             depth = SEA_LEVEL - column.height;
             left = shoreAtRiver(column.water);
-            near *= left;
         }
 
         // at a cliff the water keeps its waves up to the wall and into it
         if (depth < shoreDepth(sea) && dist < 500.0) {
-            float ground = depth, lowest = depth;
+            float ground = depth, lowest = depth, rivers = column.water.kind == WATER_RIVER ? column.water.weight : 0.0;
             vec2 slope = vec2(0.0);
             [[dont_unroll]] for (int i = 0; i < 6; ++i) {
                 float a = 1.0472 * float(i);
                 vec2 side = vec2(cos(a), sin(a));
-                float beside = SEA_LEVEL - surfaceAt(xz + 7.0 * side).height;
+                SurfaceSample around = surfaceAt(xz + 7.0 * side);
+                float beside = SEA_LEVEL - around.height;
+                if (around.water.kind == WATER_RIVER) rivers += around.water.weight;
                 slope += beside * side / 21.0;
                 lowest = min(lowest, beside);
                 if (beside > max(ground, 0.0) + 5.0) depth = max(depth, beside);
             }
 
             // by how much of a period the phase of shorePhase changes over a cell, along the steeper of its sides
-            vec2 along = abs(slope) * vec2(gridCell(cell.x, radius), gridCell(cell.y, radius));
-            share = max(along.x, along.y) * (ground > 0.0 ? 5.3 / sqrt(max(ground, 0.4)) : 3.5) / SHORE_PERIOD;
+            vec2 away = abs(xz - cam.xz);
+            share = max(abs(slope.x), abs(slope.y)) * seaCellAt(max(away.x, away.y)) * shoreDelay(ground) / SHORE_PERIOD;
+
+            // the waves of a storm do not end at the edge of the river, which is a texel wide, like a wall
+            left = min(left, shoreAtRiver(rivers / 7.0 + 0.1));
 
             // no breakers at the foot of a wall
             if (depth > 0.0) near *= smoothstep(-9.0, -4.0, lowest);
         }
+        near *= left;
         float storm = left * stormShare(depth, sea);
         WaveSum waves = seaWaves(xz, scene.cameraFrac.w, left * fade * smoothstep(0.5, SHORE_DEPTH, depth), storm, dist);
         normal = waves.normal;
         outLift = storm > 0.0 ? waves.offset.y : 0.0;
-        if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWaveOnGrid(xz, depth, scene.cameraFrac.w, sea, share);
+        if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWave(xz, depth, scene.cameraFrac.w, sea, share).height;
         world = vec3(xz.x, SEA_LEVEL, xz.y) + waves.offset;
         outSwamp = -1.0;
-        outRiver = 0.0;
+        outRiver = left;
+        outShare = share;
     }
     vec3 rel = world - cam;
     outRelPos = rel;

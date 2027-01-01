@@ -9,6 +9,7 @@
 #include <vulkan-helper/engine/configurator/BufferlessGraphicsPipelineConfigurator.hpp>
 #include <vulkan-helper/engine/configurator/GeneralPostProcessGraphicsPipelineConfigurator.hpp>
 #include <algorithm>
+#include <array>
 #include <glm/glm.hpp>
 
 namespace merutilm::biome {
@@ -190,6 +191,17 @@ namespace merutilm::biome {
     public:
         static constexpr uint32_t SET_WATER = 0;
         static constexpr uint32_t GRID_QUADS = 192; // per side, must match water.vert
+
+        // half the side of the belts of cells of the sea, must match water.vert. Each has a hole for the finer ones, whose middle may lie a cell beside its own
+        static constexpr std::array<uint32_t, 11> SEA_BELTS = {80, 56, 44, 36, 30, 26, 24, 24, 22, 18, 16};
+        static constexpr uint32_t SEA_QUADS = [] {
+            uint32_t quads = 4 * SEA_BELTS[0] * SEA_BELTS[0];
+            for (size_t i = 1; i < SEA_BELTS.size(); ++i) {
+                const uint32_t inside = SEA_BELTS[i - 1] / 2 - 1;
+                quads += 4 * (SEA_BELTS[i] * SEA_BELTS[i] - inside * inside);
+            }
+            return quads;
+        }();
 
         explicit GPCWater(vkh::Engine &engine, vkh::WindowContext &wc) :
             GPCSceneBase(engine, wc, "water.vert", "water.frag") {}

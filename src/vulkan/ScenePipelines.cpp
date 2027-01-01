@@ -199,7 +199,7 @@ namespace merutilm::biome {
 
         // even instance: sea; odd: inland water (only when some is near the camera); half of it: the list of FallingWater
         const uint32_t instance = 2 * FallingWater::get().getList();
-        vkCmdDraw(cbh, GRID_QUADS * GRID_QUADS * 6, 1, 0, instance);
+        vkCmdDraw(cbh, SEA_QUADS * 6, 1, 0, instance);
         if (swampVisible) vkCmdDraw(cbh, GRID_QUADS * GRID_QUADS * 6, 1, 0, instance + 1);
     }
 
