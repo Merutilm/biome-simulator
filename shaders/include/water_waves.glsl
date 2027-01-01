@@ -164,10 +164,14 @@ float shoreSheetDepth(ShoreSheet sheet, float climb) {
     return mix(0.2, 0.05, sheet.back) * over + mix(0.05 + 0.05 * sheet.top, 0.012, sheet.back) * (1.0 - exp(-over / 0.06));
 }
 
-/** x: how white the sheet is, y: the foam that it has left on ground that is dry again, in a line where it turned and in patches below. */
-vec2 shoreSheetFoam(ShoreSheet sheet, float climb, float sea) {
+/**
+ * x: how white the sheet is, y: the foam that it has left on ground that is dry again, in a line where it turned and in patches below.
+ * gathers: 0 .. 1, how much foam comes together at this part of the edge: small waves push it along in thick and thin pieces
+ */
+vec2 shoreSheetFoam(ShoreSheet sheet, float climb, float gathers, float sea) {
     float over = sheet.line - climb, left = 1.0 - sheet.gone;
-    float edge = exp(-max(over, 0.0) / (0.03 + 0.05 * sheet.top)) * mix(1.0, 0.45, sheet.back);
+    float wide = mix(mix(0.3, 2.3, gathers), 1.0, sea), dense = mix(mix(0.5, 1.0, gathers), 1.0, sea);
+    float edge = dense * exp(-max(over, 0.0) / (wide * (0.03 + 0.05 * sheet.top))) * mix(1.0, 0.45, sheet.back);
     float churned = mix(mix(0.25, 0.62, sea) * (1.0 - 0.3 * sheet.back), 0.1, sheet.gone);
 
     // from above the line: lobes of the next place do not cut it off

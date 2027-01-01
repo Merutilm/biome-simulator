@@ -222,6 +222,7 @@ void main() {
     // 0 on the sand, 1 in the sea beside it
     float afloat = 1.0;
     ShoreSheet sheet = ShoreSheet(0.0, 0.0, 0.0, 0.0);
+    float gathers = 0.5;
     bool shallow = !inland && still < shoreDepth(sea) && still > -5.0 && inRiver > 0.0, beach = shallow && land > 0.0;
     if (shallow) {
         if (land > -SHEET_ENDS) sheet = shoreSheet(p.xz, breakers, inBreakers.w, still, sea);
@@ -232,11 +233,18 @@ void main() {
             climb = length(inRelPos) < SAND_REACH ? knownClimb(inRelPos.xz + scene.cameraFrac.xz) : -1.0;
             climb = climb < 0.0 ? inClimb : mix(climb, inClimb, smoothstep(SAND_REACH - 12.0, SAND_REACH, length(inRelPos)));
 
-            // the front breaks up at the bumps of the sand
-            if (length(inRelPos) < 60.0) climb += 0.07 * min(sheet.top, 1.0) * gradientNoise(vec3(p.xz * 0.9, 4.3), 224u);
+            // the front breaks up at the bumps of the sand, and its foam stays behind in the bays between them
+            if (length(inRelPos) < 60.0) {
+                float bumps = gradientNoise(vec3(p.xz * 0.9, 4.3), 224u);
+
+                // another one for each sheet, shoreSheet
+                float fine = gradientNoise(vec3(p.xz * 3.1, 0.618 * floor(breakers + 0.5 * shoreFront(sea))), 224u);
+                climb += 0.07 * min(sheet.top, 1.0) * bumps + 0.02 * fine;
+                gathers = smoothstep(-0.25, 0.45, bumps + 0.7 * fine);
+            }
             waterDepth = max(shoreSheetDepth(sheet, climb), 0.0);
         }
-        if (land > -SHEET_ENDS) washed = shoreSheetFoam(sheet, climb, sea);
+        if (land > -SHEET_ENDS) washed = shoreSheetFoam(sheet, climb, gathers, sea);
         afloat = smoothstep(0.0, 0.7, -land);
     }
 
