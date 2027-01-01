@@ -227,6 +227,9 @@ void main() {
         vec2 outward = from / max(length(from), 1e-3);
         outNormal.xz += (1.0 / squeezed - 1.0) * dot(outNormal.xz, outward) * outward;
         outNormal = normalize(outNormal * vec3(grown, 1.0, grown) - vec3(groundSlope.x, 0.0, groundSlope.y) * outNormal.y);
+
+        // a heap rises out of the ground without a crease: at its rim it is lit like that
+        if (heap) outNormal = normalize(mix(normalize(vec3(-groundSlope.x, 1.0, -groundSlope.y)), outNormal, smoothstep(-0.05, 0.45, v.position.y)));
     }
     vec3 albedo = unpackVegetationAlbedo(v.packed);
     outMaterial = v.packed >> 30;
