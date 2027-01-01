@@ -82,10 +82,13 @@ float rainVeil(vec2 xz, float humidity, float t, uint seed) {
 
     // the clouds without the shower
     float fair = by < 0.99 ? (fairCoverage(xz, humidity, t, seed) - 0.6 * by) / (1.0 - by) : 0.0;
-    float heart = max(smoothstep(0.32, 0.46, showerField(xz, t, seed)) * by, max(showerRain(fair), smoothstep(0.35, 0.75, stormAt(xz, humidity, t, seed))));
+    float heart = max(smoothstep(0.31, 0.50, showerField(xz, t, seed)) * by, max(showerRain(fair), smoothstep(0.35, 0.75, stormAt(xz, humidity, t, seed))));
     vec2 drift = xz + 0.6 * cloudWind(t);
     float strands = 0.45 * windNoise(drift / 4300.0 + 5.9) + 0.35 * windNoise(drift / 1700.0 + 3.1) + 0.2 * windNoise(drift / 610.0 + 9.7);
-    return rain * smoothstep(0.0, 1.0, 1.9 * heart - 0.9 * strands);
+    float falls = clamp(1.9 * heart - 0.9 * strands, 0.0, 1.0);
+
+    // kilometres of thin rain hide as much as some hundred metres of thick rain: only a slow beginning is seen as a soft border
+    return rain * falls * falls;
 }
 
 /**
