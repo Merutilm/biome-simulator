@@ -200,7 +200,7 @@ vec3 mirroredWorld(vec3 relPos, vec3 n, vec3 dir, float open) {
     rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, dir, 6000.0);
     while (rayQueryProceedEXT(query)) {
     }
-    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return skyColorNoDiscAt(dir, SKY_LIGHT, 0.0);
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return skyColorNoDiscAt(dir, SKY_LIGHT, 0.0) * deckShade(SKY_LIGHT);
     const vec3 SHADE = vec3(0.036, 0.055, 0.025);
     float t = rayQueryGetIntersectionTEXT(query, true);
     return sceneFog(SHADE * open * (KEY_COLOR * 0.05 + SKY_AMBIENT), dir * t, scene);

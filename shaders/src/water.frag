@@ -45,12 +45,12 @@ layout (location = 0) out vec4 outColor;
 
 const float REFLECTION_DISTANCE = 6000.0;
 
-/** The sky in the water. The deck of a storm hides the bright halo of the sun, darker parts stay as they are. */
+/** The sky in the water. The deck of a storm is dark and hides the bright halo of the sun. */
 vec3 mirroredSky(vec3 r, SkyLight sky) {
     vec3 color = skyColor(r, sky);
     if (sky.overcast <= 0.0) return color;
     float bright = dot(color, vec3(0.2126, 0.7152, 0.0722)), excess = max(bright - 0.2, 0.0);
-    return color * mix(1.0, (min(bright, 0.2) + 0.25 * excess / (0.25 + excess)) / max(bright, 1e-5), sky.overcast);
+    return color * deckShade(sky) * mix(1.0, (min(bright, 0.2) + 0.25 * excess / (0.25 + excess)) / max(bright, 1e-5), sky.overcast);
 }
 
 // reflected radiance along r from the water point (camera-relative position rel)

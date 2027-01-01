@@ -82,7 +82,7 @@ void main() {
         vec3 r = reflect(-v, n);
         r.y = abs(r.y) + 1e-3;
         float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-        vec3 river = mix(vec3(0.035, 0.06, 0.055) * skyLevel(SKY_LIGHT), skyColor(normalize(r), SKY_LIGHT), fresnel);
+        vec3 river = mix(vec3(0.035, 0.06, 0.055) * skyLevel(SKY_LIGHT), skyColor(normalize(r), SKY_LIGHT) * deckShade(SKY_LIGHT), fresnel);
         body = mix(body, river, calm);
         white *= 1.0 - calm;
     }
