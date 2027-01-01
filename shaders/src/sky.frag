@@ -26,7 +26,9 @@ void main() {
         return;
     }
     SkyLight sky = SKY_LIGHT;
-    vec3 color = skyColorAt(dir, sky, cameraWorld(scene).y);
+
+    // as dark as the deck of a storm before it: beside leaves and in the gaps of a crown a little of it shines past the clouds
+    vec3 color = skyColorAt(dir, sky, cameraWorld(scene).y) * (1.0 - 0.7 * sky.overcast);
     if (inVeil > 0.0) color *= 1.0 + moonHalo(dir, sky.moonDir, inVeil, scene.cameraFrac.w);
     color += nightSky(dir, sky, cameraWorld(scene).y, scene.cameraFrac.w);
     if (inMeteorLight.y > 0.0) {
