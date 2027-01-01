@@ -20,6 +20,7 @@ layout (set = 0, binding = 2) uniform accelerationStructureEXT tlas;
 #include "terrain_shading.glsl"
 #include "vegetation_common.glsl"
 #include "flowers.glsl"
+#include "ground_pieces.glsl"
 #include "wind.glsl"
 #include "plant_snow.glsl"
 #include "trunk_water.glsl"
@@ -145,6 +146,13 @@ void main() {
     uint card = inKind & 3u;
     int material = int((inKind >> 9) & 63u); // MAT_* of the bark or the rock
     uint flower = grass ? (inKind >> 9) & 7u : FLOWER_NONE;
+
+    // a leaf on the ground
+    uint outline = grass && flower == FLOWER_NONE ? (inKind >> 12) & 15u : 0u;
+    bool fallen = outline > 0u && outline < OUTLINE_SOLID;
+    vec2 uv = inUv;
+    float lot = fallen ? pieceLot(uv) : 0.0;
+
     // leaves carry crown-bent shading normals (both faces shade alike, the canopy reads as a volume): no flip
     vec3 albedo = inAlbedo * inAlbedo; // stored as sqrt (gamma 2)
     float roughness = leaf ? (grass ? 0.8 : 0.5) : 0.85;
@@ -179,8 +187,8 @@ void main() {
     }
     if (leaf && grass && near > 0.0) { // blades are folded along a pale midrib, the leaflets of a fern have one each
         bool fern = (inKind & 32u) != 0u;
-        float across = abs(inUv.x);
-        float leaflet = fract(inUv.y * 13.0 - across * 1.3 + (inUv.x < 0.0 ? 0.5 : 0.0)) - 0.5; // see grass_depth.frag
+        float across = abs(uv.x);
+        float leaflet = fract(uv.y * 13.0 - across * 1.3 + (inUv.x < 0.0 ? 0.5 : 0.0)) - 0.5; // see grass_depth.frag
         vec3 fold = fern ? vec3(0.0, -leaflet * 1.4, 1.0) : vec3(-0.55 * inUv.x, 0.0, 1.0);
         n = normalize(mix(n, perturbNormal(n, inRelPos, inUv, fold), near));
         float rib = 1.0 - smoothstep(0.05, 0.18, fern ? min(across, abs(leaflet)) : across);
@@ -412,8 +420,8 @@ void main() {
         if (grass && inKind >> 16 != 0u) {
             // rime whitens the ends and the edges first, dew is a grey breath
             float dew = float((inKind >> 16) & 255u) / 255.0 * (1.0 - wet), frost = float(inKind >> 24) / 255.0 * (1.0 - wet);
-            float share = leaf ? frost * (mix(0.35, 1.0, smoothstep(0.1, 0.9, inUv.y)) + 0.35 * smoothstep(0.55, 0.95, abs(inUv.x))) : 0.6 * frost;
-            albedo = mix(mix(albedo, vec3(0.40, 0.45, 0.44), 0.30 * dew * (leaf ? mix(0.5, 1.0, inUv.y) : 0.6)), vec3(0.70, 0.76, 0.84), min(share, 0.75));
+            float share = leaf ? frost * (mix(0.35, 1.0, smoothstep(0.1, 0.9, uv.y)) + 0.35 * smoothstep(0.55, 0.95, abs(uv.x))) : 0.6 * frost;
+            albedo = mix(mix(albedo, vec3(0.40, 0.45, 0.44), 0.30 * dew * (leaf ? mix(0.5, 1.0, uv.y) : 0.6)), vec3(0.70, 0.76, 0.84), min(share, 0.75));
             roughness = mix(roughness, 0.8, share);
         }
 

@@ -1,5 +1,6 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 //
 // Created by Claude Opus 5.6 on 2026-12-26.
 //
@@ -22,7 +23,9 @@ void main() {
     // bits 12-15 without a flower: the outline of a piece on the ground
     uint outline = (inKind >> 12) & 15u;
     if (((inKind >> 9) & 7u) == FLOWER_NONE && outline > 0u && outline < OUTLINE_SOLID) {
-        if (!leafCovers(outline, inUv, max(length(dFdx(inUv)), length(dFdy(inUv))))) discard;
+        vec2 uv = inUv;
+        float lot = pieceLot(uv);
+        if (!leafCovers(outline, uv, lot, max(length(dFdx(inUv)), length(dFdy(inUv))))) discard;
     }
     uint flower = (inKind >> 9) & 7u;
     if (flower != FLOWER_NONE) {

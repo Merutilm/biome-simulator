@@ -35,13 +35,49 @@ const uint OUTLINE_LANCE = 7u;
 const uint OUTLINE_OLIVE = 8u;
 const uint OUTLINE_SOLID = 14u;
 
+/** The uv of a leaf on the ground carry a number of their own, 0 .. 15: y + 4 x number. Takes it out of them. */
+float pieceLot(inout vec2 uv) {
+    float lot = floor((uv.y + 1.0) * 0.25);
+    uv.y -= 4.0 * lot;
+    return lot;
+}
+
 /**
- * Whether a leaf covers a place in its diamond. uv: x across -1 .. 1, y along 0 (stalk) .. 1 (tip), pixel: size of a pixel in it.
+ * Whether the needles of a fallen twig cover a place: each stands at its own angle, has its own length, place and thickness, some are bent,
+ * some are lost. x, t: -1 .. 1 across and along the twig, which is a little bent itself
+ */
+bool needlesCover(float x, float t, float lot, float pixel) {
+    const float ROWS = 11.0;
+    float bow = (fract(sin(lot * 91.7 + 3.1) * 437.58) - 0.5) * 0.7 * (1.0 - t * t);
+    float off = x - bow, across = abs(off), side = off < 0.0 ? 1.0 : 0.0;
+    if (across < 0.035 + 0.5 * pixel) return abs(t) < 0.96;
+
+    // up to the edge of the diamond
+    float reach = 0.97 * (1.0 - abs(t)) - bow * sign(off);
+    if (pixel > 0.20) return across < 0.8 * reach;
+    float row = ROWS * t;
+    [[dont_unroll]] for (float k = floor(row - 6.6 * across) - 1.0; k < row + 0.5; k += 1.0) {
+        float number = k + 61.0 * side + 127.0 * lot;
+        vec4 dice = fract(sin(number * vec4(12.99, 78.23, 37.72, 51.13)) * vec4(437.58, 226.14, 143.31, 331.77));
+        float slope = mix(1.5, 5.4, dice.x), bent = dice.w < 0.35 ? (dice.w - 0.175) * 8.0 : 0.0;
+
+        // where it is at this distance from the twig; rows are 6 mm apart, the needles 40 mm long
+        float away = row - k - 0.5 - 0.9 * (dice.y - 0.5) - across * (slope + bent * across);
+        float thick = mix(0.08, 0.15, dice.z) * sqrt(1.0 + 0.0225 * slope * slope) + 0.3 * ROWS * pixel;
+        float lengthOf = fract(dice.y * 17.0 + dice.z) < 0.12 ? 0.0 : mix(0.45, 1.0, fract(dice.x * 9.0 + dice.w));
+        if (abs(away) < thick * (1.0 - 0.6 * smoothstep(0.7, 1.0, across / max(reach * lengthOf, 1e-3))) && across < reach * lengthOf) return true;
+    }
+    return false;
+}
+
+/**
+ * Whether a leaf covers a place in its diamond. uv: x across -1 .. 1, y along 0 (stalk) .. 1 (tip), lot: its number (pieceLot), pixel: size of a pixel in it.
  * Far away the notches are finer than the pixels: the leaf stays whole there
  */
-bool leafCovers(uint outline, vec2 uv, float pixel) {
+bool leafCovers(uint outline, vec2 uv, float lot, float pixel) {
     float t = 2.0 * uv.y - 1.0, x = abs(uv.x), round = sqrt(max(1.0 - t * t, 0.0));
     float fine = 1.0 - smoothstep(0.10, 0.30, pixel);
+    if (outline == OUTLINE_NEEDLES) return needlesCover(uv.x, t, lot, pixel);
     if (outline != OUTLINE_PETAL && x < 0.05 + 0.5 * pixel) return true;
     switch (outline) {
         case OUTLINE_OAK: return x < 0.60 * round * (1.0 - 0.32 * fine * (0.5 + 0.5 * cos(13.0 * t + 1.0)));
@@ -55,13 +91,6 @@ bool leafCovers(uint outline, vec2 uv, float pixel) {
             vec2 q = vec2(uv.x, t + 0.95);
             float a = atan(x, max(q.y, 1e-3));
             return length(q) < 1.18 + 0.05 * fine * sin(26.0 * a) - 0.5 * fine * (1.0 - smoothstep(0.0, 0.10, a)) && a < 0.76 && q.y > 0.25;
-        }
-        case OUTLINE_NEEDLES: {
-            // every needle has its own length, place and thickness, some are lost; dice: for each of them, 0 .. 1
-            float s = 7.5 * t - 3.2 * x + (uv.x < 0.0 ? 0.5 : 0.0), needle = floor(s) + (uv.x < 0.0 ? 40.0 : 0.0);
-            vec3 dice = fract(sin(needle * vec3(12.99, 78.23, 37.72)) * vec3(437.58, 226.14, 143.31));
-            float reach = 0.95 * (1.0 - abs(t)) * mix(1.0, dice.x < 0.14 ? 0.0 : mix(0.40, 1.0, dice.x), fine);
-            return abs(s - floor(s) - 0.5 - 0.40 * fine * (dice.y - 0.5)) < mix(0.5, mix(0.09, 0.17, dice.z), fine) && x < reach;
         }
         case OUTLINE_PETAL: return x * x + t * t < 0.40 && !(t > 0.35 && x < 0.6 * (t - 0.35));
         case OUTLINE_OLIVE: return x < 0.24 * round * (1.0 - 0.15 * t);
