@@ -161,23 +161,16 @@ void main() {
 
     // not the seagrass, which is dark already
     if (leaf && grass && pw.y > SEA_LEVEL && ((inKind >> 12) & 15u) == 0u) albedo = grassReflectance(albedo);
-    if (leaf && !grass && card < 3u && (inKind & LEAF_BLOSSOM) != 0u) {
-        vec4 there = blossomAt(inUv, 0.0);
-        float petals = 1.0 - smoothstep(4.0, 18.0, distance);
-        float r = length(there.xy);
-
-        // paler toward the rim, a red heart with stamens; no two blossoms alike
-        vec3 tone = mix(vec3(1.0), mix(vec3(0.92, 0.62, 0.72), vec3(1.10, 1.12, 1.10), smoothstep(0.05, 0.75, r)), petals);
-        albedo = mix(albedo, vec3(0.80, 0.64, 0.69), 0.55) * tone * (0.86 + 0.28 * flowerHash(there.z + 3.0));
-        n = perturbNormal(n, inRelPos, inUv, vec3(-there.xy * 0.35 * petals, 1.0));
-        roughness = 0.6;
-    } else if (leaf && card < 3u) {
+    if (leaf && card < 3u) {
+        // a twig in flower has its own colours
+        bool petals = !grass && (inKind & LEAF_BLOSSOM) != 0u;
+        if (petals) albedo = mix(albedo, vec3(0.80, 0.64, 0.69), 0.55);
         int layer = leafLayer(inKind);
         leafTex = texture(matAlbedo, vec3(inUv, float(layer)));
         vec4 surf = texture(matSurface, vec3(inUv, float(layer)));
         n = perturbNormal(n, inRelPos, inUv, vec3(surf.xy * 2.0 - 1.0, 1.0) * vec3(0.8, 0.8, 1.0));
         vec3 detail = leafTex.rgb / max(materialMean(leafCardLayer(inKind)), vec3(0.02));
-        albedo *= mix(detail, vec3(dot(detail, vec3(0.2126, 0.7152, 0.0722))), blossom);
+        albedo *= mix(detail, vec3(dot(detail, vec3(0.2126, 0.7152, 0.0722))), petals ? 0.0 : blossom);
         roughness = surf.b;
         cavity = surf.a;
     }
@@ -555,6 +548,12 @@ void main() {
     // thin leaves also pass the light arriving on their back side (diffuse transmission of the sky / bounce)
     if (leaf && !grass) sky *= 1.0 + 0.35 * leafTex.a;
     if (!leaf && !grass) sky *= exposed;
+
+    // near the eye: petals are lit mostly by other petals, shaded ones stay pink above a green meadow
+    if (leaf && !grass && blossom > 0.0) {
+        float petals = smoothstep(1.06, 1.14, inAlbedo.b / max(inAlbedo.g, 0.02));
+        sky = mix(sky, dot(sky, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.07, 0.97, 1.03), 0.75 * petals * (1.0 - smoothstep(12.0, 50.0, distance)));
+    }
 
     // from afar: snow in a crown is lit mostly by other snow, not by the blue sky
     if (!grass && leaf && (inKind >> 23 & 63u) != 0u) {

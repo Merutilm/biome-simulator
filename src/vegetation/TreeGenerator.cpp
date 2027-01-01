@@ -2430,7 +2430,7 @@ namespace merutilm::biome {
     }
 
     bool opensTwigs(const TreeSpecies &species) {
-        // blossom has its outline from blossomAt, not from the card
+        // blossoms have cards of their own (MAT_BLOSSOMS)
         const bool blossom = species.leafColor.b > species.leafColor.g;
         return species.archetype == TreeArchetype::SPACE_COLONIZATION && species.leafShape != LeafShape::NEEDLES && !species.leafless && !blossom;
     }

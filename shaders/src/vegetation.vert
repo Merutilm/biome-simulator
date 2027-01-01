@@ -199,7 +199,10 @@ void main() {
         albedo.b = leafBlue(albedo);
 
         // pink: blossom (leaves under snow have as much blue as green)
-        if (outKind < 3u && albedo.b > 1.1 * albedo.g) outKind |= LEAF_BLOSSOM;
+        if (outKind < 3u && albedo.b > 1.1 * albedo.g) {
+            outKind |= LEAF_BLOSSOM;
+            outUv = blossomUv(outUv, uint(gl_VertexIndex) - corner);
+        }
     }
     if ((kind != KIND_PLANT && kind != KIND_MUSHROOM && kind < KIND_TIMBER) || kind == KIND_GROUND) outKind |= 4u;
     if (kind >= KIND_WET_ROCK && kind <= KIND_TIMBER) outKind |= 16u;
