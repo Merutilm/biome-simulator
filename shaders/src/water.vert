@@ -5,7 +5,7 @@
 // Created by Claude Opus 5.5 on 2026-12-22.
 // Modified by Claude Opus 5.6 on 2026-12-26.
 //
-// Sea surface: 0.5 m cells to 40 m from the camera, then belts of cells of twice the size each up to the view distance. The
+// Sea surface: 0.5 m cells to 16 m from the camera, then belts of cells of twice the size each up to the view distance. The
 // vertices lie on a lattice in the world: the waves keep their shape while one walks.
 // Inland water: GRID_QUADS^2 quads centred on the camera, cells growing quartically.
 // Gerstner displacement near the camera, fading to a flat plane by ~600 m (normal-map waves take over in water.frag).
@@ -31,6 +31,9 @@ layout (location = 6) flat out int outFalls;  // header of the list of falling w
 // sea: height of the storm waves; inland: of the waves of a pool
 layout (location = 7) out float outLift;
 layout (location = 8) out float outShare; // sea: of a period of the waves at the shore that a cell takes
+
+// shoreShift and shoreSet of the sea: wider than the cells, a pixel need not compute them
+layout (location = 9) out vec4 outBreakers;
 layout (location = 5) out float outRiver; // inland grid: river / lake weight (drawn above 0.5); sea: share of the waves that a river leaves
 
 float gridCoordinate(int i, float radius) {
@@ -40,10 +43,10 @@ float gridCoordinate(int i, float radius) {
 }
 
 // half the side of each belt in its own cells, all even: GPCWater::SEA_BELTS. The cells of belt i are INNER_CELL * 2^i wide
-const int SEA_BELTS[11] = int[](80, 56, 44, 36, 30, 26, 24, 24, 22, 18, 16);
+const int SEA_BELTS[11] = int[](32, 32, 32, 32, 28, 26, 24, 24, 22, 18, 16);
 
 /** Size (m) of the cells of the sea at a point this far (m, along the longer axis) from the camera, without the steps between the belts. */
-float seaCellAt(float away) { return max(INNER_CELL, (away - 24.0) / 15.0); }
+float seaCellAt(float away) { return max(INNER_CELL, away / 15.0); }
 
 /**
  * Lower corner of a quad, relative to the middle, left: number of the ones after it. Ring after ring from the outside inwards:
@@ -120,6 +123,7 @@ void main() {
     ivec2 cell = ivec2(quad % GRID_QUADS, quad / GRID_QUADS) + CORNERS[gl_VertexIndex % 6];
     outFalls = fallingHeader(gl_InstanceIndex >> 1);
     outLift = outShare = 0.0;
+    outBreakers = vec4(0.0);
 
     vec3 cam = cameraWorld(scene);
     vec2 centre = floor(cam.xz / INNER_CELL) * INNER_CELL, xz;
@@ -228,11 +232,12 @@ void main() {
             if (depth > 0.0) near *= smoothstep(-9.0, -4.0, lowest);
         }
         near *= left;
+        outBreakers = vec4(shoreShift(xz), shoreSet(xz, scene.cameraFrac.w));
         float storm = left * stormShare(depth, sea);
         WaveSum waves = seaWaves(xz, scene.cameraFrac.w, left * fade * smoothstep(0.5, SHORE_DEPTH, depth), storm, dist);
         normal = waves.normal;
         outLift = storm > 0.0 ? waves.offset.y : 0.0;
-        if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWave(xz, depth, depth - noise, scene.cameraFrac.w, sea, share).height;
+        if (near > 0.0 && depth < shoreDepth(sea) && depth > -4.0) waves.offset.y += near * shoreWave(outBreakers.z, outBreakers.w, depth, depth - noise, scene.cameraFrac.w, sea, share).height;
         world = vec3(xz.x, SEA_LEVEL, xz.y) + waves.offset;
         outSwamp = -1.0;
         outRiver = left;

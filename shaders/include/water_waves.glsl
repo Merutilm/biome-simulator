@@ -81,14 +81,21 @@ struct ShoreWave {
 /** s by which a wave comes later over a bottom that lies 1 m higher, depth: as in shorePhase. */
 float shoreDelay(float depth) { return 5.3 / sqrt(max(depth, 0.0) + 2.3); }
 
-/** 0 when a crest arrives, growing to 1 until the next one. depth: of the still water, < 0 on the beach. */
-float shorePhase(vec2 xz, float depth, float t) {
+/** Periods by which the crests come later or earlier along the shore, so that they are not straight. xy: slope per m, z: value. */
+vec3 shoreShift(vec2 xz) {
+    vec4 broad = gradientNoiseSlope(vec3(xz / 55.0, 1.5), 90u), fine = gradientNoiseSlope(vec3(xz / 9.0, 2.5), 91u);
+    return 0.28 * broad.xyw / vec3(55.0, 55.0, 1.0) + 0.08 * fine.xyw / vec3(9.0, 9.0, 1.0);
+}
+
+/** 0 when a crest arrives, growing to 1 until the next one. shift: shoreShift.z, depth: of the still water, < 0 on the beach. */
+float shorePhase(float shift, float depth, float t) {
     // waves slow down in shallow water: the crests bend until they run along the lines of equal depth, and close up.
     // The integral of shoreDelay: the wave itself deepens the water, it does not stand still at the edge
     float arrival = depth > 0.0 ? 10.6 * (sqrt(depth + 2.3) - sqrt(2.3)) : 1.5 * depth;
-    float ragged = 0.28 * gradientNoise(vec3(xz / 55.0, 1.5), 90u) + 0.08 * gradientNoise(vec3(xz / 9.0, 2.5), 91u);
-    return fract((t + arrival) / SHORE_PERIOD + ragged);
+    return fract((t + arrival) / SHORE_PERIOD + shift);
 }
+
+float shorePhase(vec2 xz, float depth, float t) { return shorePhase(shoreShift(xz).z, depth, t); }
 
 /** SHORE_DEPTH for a sea of the state 0 .. 1 (WeatherCycle). */
 float shoreDepth(float sea) { return SHORE_DEPTH + 9.0 * sea; }
@@ -103,11 +110,11 @@ float shoreSwell(vec2 xz, float t, float sea) { return shoreSet(xz, t) * (1.0 + 
  * Waves that rise on the shallow ground, break where they are higher than 0.8 of the depth and run up the beach. A
  * height field: steep fronts, no curling lip. share: of a period that a cell of the grid takes. A front steeper than the cells
  * would be cut into teeth, so it gets longer, and waves shorter than two cells stay flat. depth: without the noise of the ground,
- * which would crumple the crests, bottom: the real one.
+ * which would crumple the crests, bottom: the real one. shift: shoreShift.z,
+ * set: shoreSet.
  */
-ShoreWave shoreWave(vec2 xz, float depth, float bottom, float t, float sea, float share) {
-    float psi = shorePhase(xz, depth, t);
-    float set = shoreSet(xz, t);
+ShoreWave shoreWave(float shift, float set, float depth, float bottom, float t, float sea, float share) {
+    float psi = shorePhase(shift, depth, t);
     float swell = set * (1.0 + 5.0 * sea) * (1.0 - smoothstep(2.5 + 6.0 * sea, shoreDepth(sea), depth));
 
     // twice the height above the still water that they reach on the beach: the high ones of a set wet sand that the next ones leave to dry
@@ -140,6 +147,10 @@ ShoreWave shoreWave(vec2 xz, float depth, float bottom, float t, float sea, floa
     // the water that runs up the beach is clear again
     wave.foam = breaking * mix(0.30, 1.0, smoothstep(-0.05, 0.5, bottom)) * max(smoothstep(1.0 - 0.8 * front, 1.0 - 0.2 * front, psi), exp(-3.2 * psi));
     return wave;
+}
+
+ShoreWave shoreWave(vec2 xz, float depth, float bottom, float t, float sea, float share) {
+    return shoreWave(shoreShift(xz).z, shoreSet(xz, t), depth, bottom, t, sea, share);
 }
 
 /** Share of the waves of the shore that is left at a river: where it reaches the sea its own surface lies on the same level. weight: of the river. */
