@@ -5,12 +5,15 @@
 #include "ShoreWater.hpp"
 
 #include <chrono>
+#include "WeatherCycle.hpp"
 
 namespace merutilm::biome {
 
-    void ShoreWater::update(const double time, const float sea, const bool sunny) {
+    void ShoreWater::update(const double time, const float sea, const bool sunny, const glm::vec2 camera) {
         this->time = time;
         this->sea = sea;
+        if (glm::distance(camera, last) > WeatherCycle::JUMPED) breakers.leave();
+        last = camera;
         breakers.update(time, sea, sunny);
     }
 

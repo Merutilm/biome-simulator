@@ -1146,7 +1146,7 @@ namespace merutilm::biome {
         }
         cameraSpeed = static_cast<float>(glm::distance(before, camera.position)) / std::max(dt, 1e-3f);
         weather.update(dt, sceneTime, streamer->getSeed(), settings.world.weather, glm::vec2(camera.position.x, camera.position.z));
-        shoreWater.update(sceneTime, weather.getSea(), sunDirection().y > 0.0f);
+        shoreWater.update(sceneTime, weather.getSea(), sunDirection().y > 0.0f, glm::vec2(camera.position.x, camera.position.z));
 
         // capture hook: BIOME_SIM_LIGHTNING=<x>,<z>: a bolt that stays
         static const std::optional<glm::vec2> boltPlace = [] {

@@ -22,6 +22,7 @@ namespace merutilm::biome {
         Breakers breakers = {};
         float sea = 0;
         double time = 0;
+        glm::vec2 last = {};
 
         // of the sand under the camera: takes some ms, so it is looked for in the background
         Climb known = {.at = {1e9f, 0.0f}, .ground = 0.0f, .height = 99.0f};
@@ -30,8 +31,8 @@ namespace merutilm::biome {
     public:
         [[nodiscard]] const Breakers &getBreakers() const { return breakers; }
 
-        /** Once per frame. time: scene time (s), sea: WeatherCycle::getSea, sunny: the sun dries the beach */
-        void update(double time, float sea, bool sunny);
+        /** Once per frame. time: scene time (s), sea: WeatherCycle::getSea, sunny: the sun dries the beach, camera: its place (m) */
+        void update(double time, float sea, bool sunny, glm::vec2 camera);
 
         /** m that the breakers raise the water at a place, over the still sea; below the ground where the beach is dry. ground: its surface_height */
         float heightAt(const calc::TerrainColumn &column, float ground, uint32_t seed);

@@ -86,6 +86,12 @@ namespace {
         }
         check(falls && seconds > 90.0f && seconds < 400.0f, "after it the beach dries within some minutes");
 
+        // from a storm to a calm coast far away
+        for (uint32_t i = 0; i < 100; ++i) breakers.update(time += 0.1, 1.0f, true);
+        breakers.leave();
+        breakers.update(time += 0.1, 0.0f, true);
+        check(breakers.getTrace().y == calc::shore_reach(0.0f), "the wet beach does not travel with the camera");
+
         constexpr uint32_t SEED = 1337;
         uint32_t reached = 0, sheltered = 0;
         bool above = true;

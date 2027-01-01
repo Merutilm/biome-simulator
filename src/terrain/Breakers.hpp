@@ -164,6 +164,9 @@ namespace merutilm::biome {
         /** s until ground that the sea has left is dry, drying in near_water.comp is about that. */
         static float drying(const bool sunny) { return sunny ? 160.0f : 320.0f; }
 
+        /** The camera is on another coast: what the waves have wet lies far away. */
+        void leave() { damp = 0.0f; }
+
         /** time: scene time (s), sea: WeatherCycle::getSea */
         void update(const double time, const float sea, const bool sunny) {
             // s, more at once is another time of the world: nobody has seen the waves before it

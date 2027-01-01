@@ -22,9 +22,6 @@ namespace merutilm::biome {
     void WeatherCycle::update(const float dt, const double time, const uint32_t seed, const Choice choice, const glm::vec2 xz) {
         // s for the whole way
         constexpr float RISE = 15.0f, SEA_RISE = 50.0f, DRYING = 400.0f;
-
-        // m, more in one frame is a teleport: there the weather is another one at once
-        constexpr float JUMPED = 1500.0f;
         if (glm::distance(xz, last) > JUMPED) started = false;
         last = xz;
         const float wanted = levelAt(xz, time, seed, choice);

@@ -28,6 +28,9 @@ namespace merutilm::biome {
     public:
         using Choice = SimSettings::World::Weather;
 
+        // m, more in one frame is a teleport: there the weather is another one at once
+        static constexpr float JUMPED = 1500.0f;
+
         [[nodiscard]] float getLevel() const { return level; }
 
         [[nodiscard]] float getSea() const { return sea; }
