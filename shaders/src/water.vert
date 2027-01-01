@@ -218,7 +218,9 @@ void main() {
                 if (around.water.kind == WATER_RIVER) rivers += around.water.weight;
                 slope += beside * side / 21.0;
                 lowest = min(lowest, beside);
-                if (beside > max(ground, 0.0) + 5.0) depth = max(depth, beside);
+
+                // step by step: with a jump from shallow to deep the water stood in teeth before the wall
+                depth = max(depth, mix(ground, beside, smoothstep(2.0, 8.0, beside - max(ground, 0.0))));
             }
 
             // by how much of a period the phase of shorePhase changes over a cell, along the steeper of its sides
