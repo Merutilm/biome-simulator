@@ -336,6 +336,9 @@ namespace merutilm::biome {
             }
         }
 
+        // m: a leaf card of a cherry (buildLeaves), its layer holds two by two of them
+        constexpr glm::vec2 BLOSSOM_CARD = {0.46f, 0.61f};
+
         /** An empty layer for leaves. */
         void clearLeaves(Canvas &c) {
             std::ranges::fill(c.alpha, 0.0f);
@@ -406,6 +409,169 @@ namespace merutilm::biome {
                 const float len = rng.range(0.12f, 0.2f) * (1.0f - 0.35f * t);
                 const glm::vec3 col = glm::vec3(0.10f, 0.22f, 0.10f) * rng.range(0.75f, 1.35f);
                 drawLine(c, a, a + glm::vec2(std::cos(ang), std::sin(ang)) * len, 0.0035f, col, 0.4f + rng.next() * 0.5f, 0.5f);
+            }
+            dilateLeaves(c);
+        }
+
+        /** Calls f(i, q) for the texels around a place of a card of blossoms: q from there, in m, v up. corner: of the card in the layer. */
+        template<typename F>
+        void aroundBlossom(Canvas &c, const glm::vec2 corner, const glm::vec2 at, const float reach, F &&f) {
+            const glm::vec2 wide = reach / (BLOSSOM_CARD * 2.0f), origin = corner + 0.5f * at / BLOSSOM_CARD;
+            c.stamp(origin - glm::vec2(wide.x, 0), {1, 0}, 2.0f * wide.x, wide.y, [&](const int32_t i, const float s, const float t) {
+                f(i, glm::vec2(s - wide.x, t) * 2.0f * BLOSSOM_CARD);
+            });
+        }
+
+        /** A flower of a cherry of this radius (m). away: where it looks to, beside the eye, and how far: 0 .. 1; behind: seen from its stalk. */
+        void drawCherryBlossom(Canvas &c, Rng &rng, const glm::vec2 corner, const glm::vec2 at, const float radius, const glm::vec2 away, const bool behind,
+                               const float level) {
+            constexpr uint32_t PETALS = 5, STAMENS = 15;
+            const float turn = rng.range(0, 2 * PI), lean = glm::length(away), narrow = 1.0f - 0.62f * lean, light = rng.range(0.90f, 1.06f), pink = rng.next();
+            const glm::vec2 way = away / std::max(lean, 1e-4f);
+            std::array<float, PETALS> length, shade;
+            std::array<glm::vec2, STAMENS> anthers;
+            for (float &x: length) x = rng.range(0.86f, 1.0f);
+            for (float &x: shade) x = rng.range(0.93f, 1.04f);
+            for (uint32_t k = 0; k < STAMENS; ++k) {
+                const float a = 2 * PI * (static_cast<float>(k) + rng.range(-0.4f, 0.4f)) / STAMENS;
+                anthers[k] = rng.range(0.24f, 0.46f) * glm::vec2(std::cos(a), std::sin(a));
+            }
+            aroundBlossom(c, corner, at, 1.05f * radius, [&](const int32_t i, const glm::vec2 q) {
+                // round where the flower faces the eye; the heart of one that looks aside lies deeper
+                glm::vec2 p = (q + way * (glm::dot(q, way) * (1.0f / narrow - 1.0f))) / radius;
+                p += way * (0.35f * lean * std::max(1.0f - glm::dot(p, p), 0.0f));
+                const float r = glm::length(p), place = (std::atan2(p.y, p.x) + turn) / (2 * PI) * PETALS + 2 * PETALS;
+                const auto petal = static_cast<uint32_t>(place) % PETALS;
+                const float side = 2.0f * (place - std::floor(place)) - 1.0f, off = std::abs(side);
+
+                // broad toward the rim, with a notch in the middle of it
+                const float reach = length[petal] * (1.0f - 0.34f * off * off * off * off - 0.13f * smooth(0.22f, 0.0f, off)) * smooth(1.02f, 0.90f, off * (1.15f - 0.25f * std::min(r * 1.6f, 1.0f)));
+                const float covered = 1.0f - smooth(-0.045f, 0.045f, r - std::max(reach, 0.20f));
+                if (covered <= 0.0f || (covered < 0.5f && covered <= c.alpha[i])) return;
+                const float vein = 0.5f + 0.5f * std::cos(side * 19.0f);
+                glm::vec3 color = mix3(mix3({0.80f, 0.44f, 0.55f}, {0.84f, 0.55f, 0.64f}, pink), mix3({0.90f, 0.75f, 0.80f}, {0.93f, 0.85f, 0.86f}, pink), smooth(0.12f, 0.70f, r));
+                color *= light * shade[petal] * (1.0f - 0.07f * vein * smooth(0.9f, 0.3f, r)) * (1.0f - 0.24f * smooth(0.72f, 1.0f, off));
+                float height = level + 0.035f * r - 0.02f * smooth(0.7f, 1.0f, off);
+                glm::vec2 tilt = p / std::max(r, 1e-3f) * (-0.45f * r) + glm::vec2(-p.y, p.x) * (0.35f * side) + away * 0.7f;
+                float rough = 0.6f;
+                if (behind) {
+                    // the calyx with five sepals on its stalk
+                    tilt = away * 0.7f - tilt * 0.6f;
+                    const float star = 0.17f + 0.30f * std::pow(1.0f - off, 1.5f);
+                    color = mix3(color * 0.94f, glm::vec3(0.34f, 0.15f, 0.13f) * (0.8f + 0.4f * off), 1.0f - smooth(star - 0.04f, star + 0.04f, r));
+                } else {
+                    color = mix3(color, {0.52f, 0.17f, 0.22f}, 0.85f * (1.0f - smooth(0.06f, 0.17f, r)));
+                    for (const glm::vec2 &a: anthers) {
+                        const float along = std::clamp(glm::dot(p, a) / glm::dot(a, a), 0.0f, 1.0f);
+                        const float thread = 1.0f - smooth(0.012f, 0.032f, glm::length(p - a * along)), head = 1.0f - smooth(0.030f, 0.055f, glm::length(p - a));
+                        color = mix3(mix3(color, {0.88f, 0.72f, 0.74f}, 0.65f * thread), {0.74f, 0.52f, 0.16f}, head);
+                        height += 0.012f * std::max(head, 0.5f * thread);
+                    }
+                }
+                c.albedo[i] = color;
+                c.height[i] = height;
+                c.rough[i] = rough;
+                c.alpha[i] = std::max(c.alpha[i], covered);
+                c.normalExtra[i] = tilt;
+            });
+        }
+
+        /** A bud that has not opened yet: a drop, its tip toward way. */
+        void drawBud(Canvas &c, Rng &rng, const glm::vec2 corner, const glm::vec2 at, const float radius, const glm::vec2 way, const float level) {
+            const glm::vec3 rose = mix3({0.74f, 0.28f, 0.42f}, {0.84f, 0.52f, 0.62f}, rng.next());
+            aroundBlossom(c, corner, at, 1.7f * radius, [&](const int32_t i, const glm::vec2 q) {
+                const float s = glm::dot(q, way) / (1.5f * radius), t = glm::dot(q, glm::vec2(-way.y, way.x)) / radius;
+                const float r = std::hypot(s, t * (1.0f + 0.35f * s));
+                if (r > 1.0f) return;
+                c.albedo[i] = mix3({0.34f, 0.15f, 0.13f}, rose * (0.75f + 0.35f * (0.5f + 0.5f * s)), smooth(-0.55f, -0.25f, s));
+                c.height[i] = level + 0.05f * std::sqrt(1.0f - r * r);
+                c.alpha[i] = 1.0f;
+                c.rough[i] = 0.55f;
+                c.normalExtra[i] = glm::vec2(-way.y, way.x) * (0.7f * t) + way * (0.5f * s);
+            });
+        }
+
+        /** Four twigs of a cherry in flower (blossomUv in leaf_kind.glsl): umbels with long stalks, buds toward the ends, empty wood in between. */
+        void bakeBlossoms(Canvas &c) {
+            clearLeaves(c);
+            for (uint32_t cell = 0; cell < 4; ++cell) {
+                Rng rng{951u + 77u * cell};
+                const glm::vec2 corner = 0.5f * glm::vec2(cell % 2, cell / 2);
+                const auto line = [&](const glm::vec2 a, const glm::vec2 b, const float width, const glm::vec3 color, const float level) {
+                    drawLine(c, corner + 0.5f * a / BLOSSOM_CARD, corner + 0.5f * b / BLOSSOM_CARD, width, color, level, 0.8f);
+                };
+
+                struct Umbel {
+                    glm::vec2 at, way;
+                    float along;
+                };
+                std::vector<Umbel> umbels;
+                std::vector<glm::vec2> trunk;
+                const auto shoot = [&](const glm::vec2 from, const float angle, const float length, const float first, const float width) {
+                    constexpr uint32_t PIECES = 7;
+                    float heading = angle;
+                    glm::vec2 at = from;
+                    const float curl = rng.range(-0.06f, 0.06f);
+                    float next = first;
+                    const auto fits = [](const glm::vec2 p) { return p.x > 0.02f && p.x < BLOSSOM_CARD.x - 0.02f && p.y > 0.0f && p.y < BLOSSOM_CARD.y - 0.02f; };
+                    for (uint32_t k = 0; k < PIECES && fits(at); ++k) {
+                        trunk.push_back(at);
+                        heading += curl + rng.range(-0.13f, 0.13f);
+                        const glm::vec2 way = {std::cos(heading), std::sin(heading)}, to = at + way * (length / PIECES);
+                        if (!fits(to)) break;
+                        line(at, to, width * (1.0f - 0.08f * static_cast<float>(k)), {0.150f, 0.118f, 0.100f}, 0.20f);
+                        const float begin = static_cast<float>(k) * length / PIECES;
+                        while (next < begin + length / PIECES) {
+                            const float side = rng.next() < 0.5f ? 1.0f : -1.0f, off = side * rng.range(0.5f, 1.5f);
+                            const glm::vec2 place = at + way * (next - begin);
+                            umbels.push_back({place, {std::cos(heading + off), std::sin(heading + off)}, next / length});
+                            next += rng.next() < 0.16f ? rng.range(0.050f, 0.075f) : rng.range(0.014f, 0.030f);
+                        }
+                        at = to;
+                    }
+                };
+                const glm::vec2 foot = {0.5f * BLOSSOM_CARD.x, 0.012f};
+                const float trend = 0.5f * PI + rng.range(-0.10f, 0.10f);
+                shoot(foot, trend, 0.53f, 0.05f, 0.0034f);
+                const std::vector<glm::vec2> stem = trunk;
+                const uint32_t sides = 11 + cell % 2;
+                float hand = cell % 2 ? 1.0f : -1.0f;
+                for (uint32_t k = 0; k < sides; ++k, hand = -hand) {
+                    const float up = 0.8f + 4.9f * (static_cast<float>(k) + rng.range(0.0f, 0.7f)) / static_cast<float>(sides);
+                    const size_t piece = std::min(static_cast<size_t>(up), stem.size() - 2);
+                    const float length = rng.range(0.16f, 0.27f) * (1.10f - 0.06f * up);
+                    shoot(glm::mix(stem[piece], stem[piece + 1], std::min(up - static_cast<float>(piece), 1.0f)), trend + hand * rng.range(0.60f, 1.15f), length, 0.040f, 0.0022f);
+                }
+
+                // the stalks first: the flowers lie on them
+                struct Flower {
+                    glm::vec2 at, away;
+                    float radius, level;
+                    bool bud, behind;
+                };
+                std::vector<Flower> flowers;
+                for (const Umbel &u: umbels) {
+                    const uint32_t count = 3 + static_cast<uint32_t>(rng.next() * 3.9f);
+                    const float open = rng.range(0.75f, 1.12f);
+                    for (uint32_t k = 0; k < count; ++k) {
+                        const float turn = rng.range(-1.9f, 1.9f), far = rng.range(0.010f, 0.036f);
+                        const glm::vec2 way = glm::mat2(std::cos(turn), std::sin(turn), -std::sin(turn), std::cos(turn)) * u.way, at = u.at + way * far;
+                        const bool bud = rng.next() < 0.10f + 0.30f * u.along * u.along;
+                        const float radius = bud ? rng.range(0.0042f, 0.0065f) : open * rng.range(0.0170f, 0.0225f);
+                        const glm::vec2 border = glm::vec2(1.5f * radius + 0.012f);
+                        if (glm::any(glm::lessThan(at, border)) || glm::any(glm::greaterThan(at, BLOSSOM_CARD - border))) continue;
+                        line(u.at, at, 0.0015f, {0.34f, 0.27f, 0.13f}, 0.24f);
+                        flowers.push_back({at, way * rng.range(0.05f, 1.0f), radius, 0.28f + 0.30f * rng.next(), bud, !bud && rng.next() < 0.16f});
+                    }
+                }
+                std::ranges::sort(flowers, {}, &Flower::level);
+                for (const Flower &f: flowers) {
+                    if (f.bud) {
+                        drawBud(c, rng, corner, f.at, f.radius, glm::normalize(f.away), f.level);
+                    } else {
+                        drawCherryBlossom(c, rng, corner, f.at, f.radius, f.away, f.behind, f.level);
+                    }
+                }
             }
             dilateLeaves(c);
         }
@@ -498,6 +664,7 @@ namespace merutilm::biome {
             case MaterialLayer::NEEDLES: bakeNeedles(c); strength = 4.0f; break;
             case MaterialLayer::LEAF_BROAD: bakeLeafCard(c, LeafShape::OVATE); strength = 4.0f; break;
             case MaterialLayer::LEAF_SMALL: bakeLeafCard(c, LeafShape::SMALL); strength = 4.0f; break;
+            case MaterialLayer::BLOSSOMS: bakeBlossoms(c); strength = 2.5f; break;
             default:
                 if (layer < MaterialLayer::LEAF_ATLAS) {
                     bakeLeafCard(c, static_cast<LeafShape>(static_cast<uint32_t>(LeafShape::OAK) + layer - MaterialLayer::LEAF_CARDS));

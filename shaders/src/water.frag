@@ -48,12 +48,12 @@ layout (location = 0) out vec4 outColor;
 
 const float REFLECTION_DISTANCE = 6000.0;
 
-/** The sky in the water. The deck of a storm hides the bright halo of the sun, darker parts stay as they are. */
+/** The sky in the water. The deck of a storm is dark and hides the bright halo of the sun. */
 vec3 mirroredSky(vec3 r, SkyLight sky) {
     vec3 color = skyColor(r, sky);
     if (sky.overcast <= 0.0) return color;
     float bright = dot(color, vec3(0.2126, 0.7152, 0.0722)), excess = max(bright - 0.2, 0.0);
-    return color * mix(1.0, (min(bright, 0.2) + 0.25 * excess / (0.25 + excess)) / max(bright, 1e-5), sky.overcast);
+    return color * deckShade(sky) * mix(1.0, (min(bright, 0.2) + 0.25 * excess / (0.25 + excess)) / max(bright, 1e-5), sky.overcast);
 }
 
 // reflected radiance along r from the water point (camera-relative position rel)
@@ -97,20 +97,91 @@ vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
     return sceneFog(color, r * (length(rel) + t), scene);
 }
 
+/** m of water above a stone behind the water point, seen along -v; STONE_DEPTH: none there. */
+const float STONE_DEPTH = 1.5;
+float waterOverStone(vec3 rel, vec3 v) {
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, ROCK_RAY_MASK, rel + scene.cameraFrac.xyz, 0.0, -v, STONE_DEPTH / max(v.y, 0.3));
+    while (rayQueryProceedEXT(query)) {
+    }
+    bool none = rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT;
+    return none ? STONE_DEPTH : rayQueryGetIntersectionTEXT(query, true) * max(v.y, 0.3);
+}
+
+/**
+ * One straight piece of a crack from (0, 0) along x, thinner toward its end. q: along and across, width: m at its thick end,
+ * foot: what iceCracks gets, along the same axes. Adds to cracks: x: its opening, y: its face down in the ice.
+ */
+void addCrack(inout vec2 cracks, vec2 q, float reach, float width, float footAcross, float pixel) {
+    float u = abs(q.x) / reach;
+    if (u >= 1.0) return;
+    float taper = 1.0 - u * u, wide = width * taper;
+    cracks.x = max(cracks.x, (1.0 - smoothstep(0.5 * wide, 0.5 * wide + pixel, abs(q.y))) * min(1.0, wide / pixel));
+
+    // 0 at the surface, 1 at the foot
+    float down = q.y / (abs(footAcross) > 1e-3 ? footAcross : 1e-3);
+    if (down > 0.0 && down < taper) cracks.y = max(cracks.y, (1.0 - down / taper) * min(1.0, 20.0 * width) * min(1.0, abs(footAcross) / pixel));
+}
+
+/**
+ * Cracks in ice: long and slightly bent, some with branches, of two sizes. at: in the chunk of the camera, foot: m by which the
+ * foot of a crack seems to lie beside its opening, dx, dy: screen derivatives of at. x: openings, y: faces seen through the ice
+ */
+vec2 iceCracks(vec2 at, vec2 foot, vec2 dx, vec2 dy) {
+    vec2 cracks = vec2(0.0), world = at + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0;
+    vec2 bent = at + 0.7 * gradientNoiseSlope(vec3(world / 9.0, 3.1), 83u).xz + 0.06 * gradientNoiseSlope(vec3(world / 0.9, 4.1), 84u).xz;
+    [[dont_unroll]] for (int k = 0; k < 18; ++k) {
+        // cells of 32 and of 12.8 m, a crack reaches at most one cell beyond its own
+        int cells = k < 9 ? 2 : 5;
+        float size = CHUNK_SIZE0 / float(cells);
+        vec2 q = bent / size;
+        ivec2 cell = ivec2(floor(q)) + ivec2(k % 3, (k / 3) % 3) - 1;
+        uint h = hashLattice(ivec3(cell.x + scene.cameraChunk.x * cells, cells, cell.y + scene.cameraChunk.z * cells), 226u), g = finishHash(h ^ 0x9e3779b9u);
+        if ((h & 15u) >= 15u) continue;
+        float angle = 6.2831853 * float((h >> 4) & 255u) / 256.0, reach = size * (0.45 + 0.5 * float((h >> 12) & 15u) / 15.0);
+        float width = (k < 9 ? 0.085 : 0.035) * (0.35 + float((h >> 16) & 15u) / 15.0);
+        vec2 from = bent - (vec2(cell) + vec2((h >> 20) & 63u, h >> 26) / 63.0) * size;
+        vec2 along = vec2(cos(angle), sin(angle)), across = vec2(-along.y, along.x);
+        vec2 place = vec2(dot(from, along), dot(from, across));
+        if (abs(place.x) > reach * 1.3 || abs(place.y) > 0.8 * reach) continue;
+        float bow = 0.25 * (float(g & 15u) / 7.5 - 1.0) / reach;
+        place.y -= bow * place.x * place.x;
+        addCrack(cracks, place, reach, width, dot(foot, across), max(abs(dot(dx, across)) + abs(dot(dy, across)), 0.002));
+
+        // branches to one side each
+        [[dont_unroll]] for (int b = 0; b < 2; ++b) {
+            uint l = g >> (4 + 12 * b);
+            float start = reach * (float(l & 15u) / 10.0 - 0.75), turn = (0.35 + 0.6 * float((l >> 4) & 7u) / 7.0) * ((l & 128u) != 0u ? 1.0 : -1.0);
+            vec2 way = cos(turn) * along + sin(turn) * across, side = vec2(-way.y, way.x), past = place - vec2(start, 0.0);
+            vec2 local = vec2(cos(turn) * past.x + sin(turn) * past.y, cos(turn) * past.y - sin(turn) * past.x);
+            if (local.x > 0.0) addCrack(cracks, local, reach * (0.2 + 0.4 * float((l >> 8) & 7u) / 7.0), 0.6 * width, dot(foot, side), max(abs(dot(dx, side)) + abs(dot(dy, side)), 0.002));
+        }
+    }
+    return cracks;
+}
+
 // Ice: inland water freezes below LAKE_FREEZES (air temperature at the water level), the sea below -7 degC as floes
 // broken by leads of open water. Matte white-blue with pressure cracks and wind-blown snow, a faint clear-coat
 // reflection; lit like the ground (RT sun shadow, cloud shadow, GI ambient). The snow has the drifts, the texture and the
 // glints of the snow on land (terrain_shading.glsl). dpdx, dpdy: screen derivatives of rel
 vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow, vec3 dpdx, vec3 dpdy) {
-    float crack = 0.0, clear = 0.0;
+    vec2 cracks = vec2(0.0);
+    float clear = 0.0;
     if (snow < 1.0) {
-        crack = 1.0 - smoothstep(0.0, 0.035, abs(gradientNoise(vec3(p.xz * 0.07, 3.1), 83u)));
-        crack = max(crack, 0.6 * (1.0 - smoothstep(0.0, 0.025, abs(gradientNoise(vec3(p.xz * 0.23, 4.1), 84u)))));
-
         // black (clear) ice patches
         clear = smoothstep(0.1, 0.6, gradientNoise(vec3(p.xz * 0.012, 5.1), 85u));
+
+        // the foot of a crack 0.4 m deep as the eye sees it, refracted
+        vec2 foot = -rel.xz / max(length(rel), 1e-3);
+        cracks = iceCracks(rel.xz + scene.cameraFrac.xz, 0.4 * foot / sqrt(1.77 - dot(foot, foot)), dpdx.xz, dpdy.xz);
     }
     vec3 albedo = mix(vec3(0.55, 0.68, 0.78), vec3(0.20, 0.30, 0.36), clear * (1.0 - snow));
+
+    // white in the clear ice, dark water in the white one
+    cracks *= 1.0 - snow;
+    float shine = smoothstep(0.2, 0.6, clear);
+    albedo = mix(albedo, mix(vec3(0.40, 0.53, 0.62), vec3(0.70, 0.79, 0.83), shine), (0.3 + 0.3 * shine) * cracks.y);
+    albedo = mix(albedo, mix(vec3(0.17, 0.28, 0.35), vec3(0.76, 0.83, 0.86), shine), 0.9 * cracks.x);
     const vec3 UP = vec3(0.0, 1.0, 0.0);
     vec3 n = UP, chunkPos = rel + scene.cameraFrac.xyz, white = vec3(0.88, 0.90, 0.94);
     float away = length(rel);
@@ -128,17 +199,27 @@ vec3 shadeIce(vec3 p, vec3 rel, vec3 sunDir, float snow, vec3 dpdx, vec3 dpdy) {
         }
     }
     albedo = mix(albedo, white, snow);
-    albedo *= 1.0 - 0.35 * crack * (1.0 - snow);
     vec3 keyDir = KEY_DIR;
     float sun = KEY_ON ? max(dot(n, keyDir), 0.0) * sunVisibility(rel, UP, keyDir) * distantShadow(p, keyDir) : 0.0;
     vec3 lit = albedo * (KEY_COLOR * sun + ambientIrradiance(rel, n, n, 0.0));
+
+    // from below only what shines through it
+    if (rel.y > 0.0) return lit * iceLight(snow) * vec3(0.75, 1.0, 1.1);
     vec3 v = normalize(-rel);
     if (snow > 0.5 && sun > 0.0) lit += KEY_COLOR * sun * snow * glints(chunkPos, scene.cameraChunk.xyz, n, normalize(v + keyDir), away * PIXEL, SPARKLE_SNOW);
     float fresnel = 0.02 + 0.98 * pow(1.0 - max(v.y, 0.0), 5.0);
     vec3 r = reflect(-v, UP);
-    lit = mix(lit, skyColor(r, SKY_LIGHT), fresnel * (1.0 - snow) * 0.5);
-    float sparkle = pow(max(dot(normalize(v + sunDir), UP), 0.0), 400.0) * 8.0 * (1.0 - snow) * sun;
+    lit = mix(lit, skyColorNoDiscAt(r, SKY_LIGHT, 0.0) * deckShade(SKY_LIGHT), fresnel * (1.0 - snow) * 0.5);
+    float sparkle = pow(max(dot(normalize(v + sunDir), UP), 0.0), 400.0) * 1.5 * (1.0 - snow) * sun;
     return lit + SUN_COLOR * sparkle + headlampLight(rel, rel, n, n, v, albedo, 0.4, vec3(0.02), 0.0);
+}
+
+/** Slope of the smallest ripples, 20 and 9 cm long, about 1. at: in the chunk of the camera. */
+vec2 smallRipples(vec2 at, float t) {
+    const int LARGE = 320, SMALL = 720;
+    ivec3 chunk = ivec3(scene.cameraChunk.x, 0, scene.cameraChunk.z);
+    vec3 q = vec3(at.x, 0.0, at.y) * (float(LARGE) / 64.0) + vec3(0.0, 0.9 * t, 0.0), s = vec3(at.x, 0.0, at.y) * (float(SMALL) / 64.0) + vec3(0.0, 1.5 * t, 0.0);
+    return gradientNoiseSlope(chunk * LARGE + ivec3(floor(q)), fract(q), 224u).xz + 0.7 * gradientNoiseSlope(chunk * SMALL + ivec3(floor(s)), fract(s), 225u).xz;
 }
 
 /** Bubbles of two sizes, 6 and 15 per m. at: in the chunk of the camera, so fine a pattern needs it. */
@@ -147,6 +228,35 @@ float foamBubbles(vec2 at, float t) {
     ivec3 chunk = ivec3(scene.cameraChunk.x, 0, scene.cameraChunk.z);
     return chunkNoise(vec3(at.x, t * 0.5 * 64.0 / float(LARGE.y), at.y), chunk, LARGE, 221u) +
            0.6 * chunkNoise(vec3(at.x, t * 0.7 * 64.0 / float(SMALL.y), at.y), chunk, SMALL, 222u);
+}
+
+/**
+ * Slope of the rings that run away from drinking animals, beyond the reach of nearRipple. rel: relative to the camera,
+ * level: m, of the water, dx, dy: how far the next pixels are (m)
+ */
+vec2 drinkRings(vec3 rel, float level, vec2 dx, vec2 dy) {
+    const float NEAREST = 11.0, FARTHEST = 60.0, SPEED = 0.85;
+    float away = length(rel);
+    int count = int(fallingPlaces[inFalls].direction.x);
+    vec2 slope = vec2(0.0);
+    if (count == 0 || away < NEAREST || away > FARTHEST) return slope;
+
+    // what is seen from afar are the longer waves
+    float wave = 0.36 * clamp(away / 13.0, 1.0, 2.6);
+    [[dont_unroll]] for (int k = 0; k < count; ++k) {
+        FallingPlace ring = fallingPlaces[inFalls + FIRST_RING + k];
+        vec2 d = rel.xz - ring.lip.xz;
+        float r = length(d), begun = SPEED * ring.direction.x, over = SPEED * ring.direction.y;
+        if (r > 5.0 || r > begun || r < over || abs(level - ring.lip.y) > 0.3) continue;
+        vec2 out0 = d / max(r, 1e-3);
+
+        // one sip is stronger than the other
+        float along = r - begun, sips = 0.6 + 0.4 * sin(3.3 * along + 6.2831853 * ring.direction.z) * sin(1.3 * along);
+        float strong = smoothstep(0.0, 0.4, begun - r) * smoothstep(over, over + 0.4, r + 1e-3 + 0.4 * step(over, 0.0)) * smoothstep(5.0, 3.0, r) * exp(-r / 2.2);
+        float resolved = 1.0 - smoothstep(0.35, 0.8, (abs(dot(dx, out0)) + abs(dot(dy, out0))) / wave);
+        slope += out0 * ring.lip.w * sips * strong * resolved * cos(6.2831853 * along / wave);
+    }
+    return slope * 1.2 * smoothstep(NEAREST, 14.0, away) * (1.0 - smoothstep(45.0, FARTHEST, away));
 }
 
 void main() {
@@ -252,7 +362,8 @@ void main() {
     if (!swamp && waterDepth <= 0.0 && washed.y < 0.02 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) discard;
 
     // the river: slower over its shallow banks
-    vec2 flow = river ? flowAt(p.xz) * (0.35 + 0.65 * smoothstep(0.0, 1.2, p.y - inLift - column.height)) : vec2(0.0);
+    vec4 flood = river ? floodAt(p.xz) : DRY_LAND;
+    vec2 flow = river ? floodedFlow(flowAt(p.xz), flood, column.water.weight) * (0.35 + 0.65 * smoothstep(0.0, 1.2, p.y - inLift - column.height)) : vec2(0.0);
     float rapid = rapidShare(length(flow));
     bool flowing = dot(flow, flow) > 0.01;
 
@@ -277,7 +388,7 @@ void main() {
                                             0.12 * (-7.0 - airT)) > 0.5;
         }
         if (frozen && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
-            float snow = smoothstep(-0.2, 0.5, gradientNoise(vec3(p.xz * 0.02, 8.1), 88u) + 0.05 * (LAKE_FREEZES - airT));
+            float snow = snowOnIce(p.xz, airT);
             outColor = vec4(sceneFog(shadeIce(p, inRelPos, sunDir, snow, dpdx, dpdy), inRelPos, scene), 1.0);
             return;
         }
@@ -308,7 +419,7 @@ void main() {
 
     // the waves of the shore: normal from their slope, along the slope of the ground and across it
     ShoreWave shore = ShoreWave(0.0, 0.0);
-    float steep = 0.0;
+    float steepness = 0.0;
     if (shallow) {
         const float E = 0.35;
         int level = surfaceLevel(p.xz);
@@ -331,26 +442,35 @@ void main() {
         float trembles = (1.0 - afloat) * (1.0 - smoothstep(25.0, 60.0, length(inRelPos)));
         if (trembles > 0.0) slope += E * 0.045 * trembles * gradientNoiseSlope(vec3(p.xz * 1.7, t * 0.8), 224u).xy;
         shore.foam *= inRiver;
-        steep = length(slope) / E * inRiver;
-        n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * inRiver * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
+        slope *= inRiver / E;
+        steepness = length(slope);
+        n = normalize(n - vec3(slope.x, 0.0, slope.y) * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
     }
 
-    if (length(inRelPos) < 40.0 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
-        float rain = rainAt(p.xz).y * (1.0 - smoothstep(25.0, 40.0, length(inRelPos)));
+    float away = length(inRelPos);
+    if (away < 40.0 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
+        float rain = rainAt(p.xz).y * (1.0 - smoothstep(25.0, 40.0, away));
         vec2 ripples = rain > 0.0 ? rainRipples(p.xz, t, rain) : vec2(0.0);
         n = normalize(n - vec3(ripples.x, 0.0, ripples.y));
     }
 
     // rings, wakes and the water around the stones
-    float away = length(inRelPos), splashed = 0.0;
+    float splashed = 0.0;
     if (away < RIPPLE_REACH) {
         vec3 near = nearRipple(inRelPos + scene.cameraFrac.xyz, away);
         n = normalize(n - vec3(near.x, 0.0, near.y));
         splashed = near.z;
     }
+    if (river) {
+        vec2 rings = drinkRings(inRelPos, p.y - inLift, dx, dy);
+        n = normalize(n - vec3(rings.x, 0.0, rings.y));
+    }
 
     vec3 v = normalize(-inRelPos);
     float cosTheta = max(dot(n, v), 0.0);
+
+    // stones that rise near the surface stand in shallow water. Here, where the least is kept over the ray
+    float overStone = away < 40.0 && waterDepth < 1.2 ? mix(waterOverStone(inRelPos, v), STONE_DEPTH, smoothstep(25.0, 40.0, away)) : STONE_DEPTH;
     float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0);
     vec3 deep = (swamp ? vec3(0.018, 0.022, 0.010) : river ? vec3(0.018, 0.055, 0.060) : vec3(0.02, 0.09, 0.13)) * skyLevel(sky);
     vec3 color;
@@ -377,13 +497,15 @@ void main() {
     r = normalize(r);
 
     // no ray for a reflection that hardly shows: under foam or straight from above
-    bool traced = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) == 0u && fresnel * (1.0 - 0.9 * white) > 0.03;
+    bool traced = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) == 0u && fresnel * (1.0 - 0.9 * white) > mix(0.03, 0.10, flood.w);
 
-    // the steep waves of a pool, a rapid or a storm scatter the rays in all directions (4 ms): grey sky, at a pool dark banks
-    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(t * 60.0), 64.0), vec2(0.06711056, 0.00583715))));
-    bool scattered = broken > 0.08 + 0.1 * grain || rapid > 0.25 + 0.5 * grain || sea > 0.3 + 0.4 * grain;
-    vec3 reflection = traced && !scattered ? reflectedRadiance(inRelPos, r, sky) : mirroredSky(r, sky);
-    if (max(broken, rapid) > 0.0 && scattered) reflection = mix(vec3(0.05, 0.08, 0.04) * SKY_AMBIENT, reflection, smoothstep(0.12, 0.6, r.y));
+    // the steep waves of a pool, a rapid or a storm scatter the rays in all directions (4 ms): grey sky, at a pool dark banks.
+    // Between the two both are mixed: a choice for every pixel was seen as single light and dark ones
+    float pool = smoothstep(0.06, 0.13, broken), rough = smoothstep(0.2, 0.5, rapid);
+    float scattered = max(max(pool, rough), smoothstep(0.25, 0.5, sea));
+    vec3 reflection = traced && scattered <= 0.0 ? vec3(0.0) : mirroredSky(r, sky);
+    if (scattered > 0.0) reflection = mix(reflection, vec3(0.05, 0.08, 0.04) * SKY_AMBIENT, max(pool, 0.7 * rough) * (1.0 - smoothstep(0.12, 0.6, r.y)));
+    if (traced && scattered < 1.0) reflection = mix(reflectedRadiance(inRelPos, r, sky), reflection, scattered);
 
     // sun glint (GGX-ish lobe) gated by the sun's visibility from the water
     vec3 keyDir = KEY_DIR;
@@ -391,8 +513,19 @@ void main() {
 
     // the ripples that fade with the distance still scatter the light: a wider lobe of the same energy
     float unresolved = smoothstep(40.0, 250.0, length(inRelPos)) * (swamp ? 0.12 : river ? 0.45 : 1.0);
-    float sharpness = mix(900.0, 90.0, unresolved);
-    float glint = pow(max(dot(n, h), 0.0), sharpness) * 0.066 * (sharpness + 8.0);
+
+    // near the eye ripples that the mirror image leaves out break the image of the sun into flecks, the rough front of a breaker
+    // most of all; where they get too small for the pixels they only widen it
+    float glint = 0.0, steep = swamp ? 0.015 : river ? 0.055 + 0.04 * rapid : 0.06 + 0.3 * min(steepness, 0.6), resolved = 1.0 - smoothstep(14.0, 40.0, away);
+    if (dot(n, h) > 0.97) {
+        vec3 broken = n;
+        if (resolved > 0.0) {
+            vec2 small = smallRipples(inRelPos.xz + scene.cameraFrac.xz, t) * steep * resolved;
+            broken = normalize(n - vec3(small.x, 0.0, small.y));
+        }
+        float sharpness = 1.0 / mix(1.0 / 4000.0 + 0.5 * steep * steep * (1.0 - resolved), 1.0 / 90.0, unresolved);
+        glint = pow(max(dot(broken, h), 0.0), sharpness) * 0.066 * (sharpness + 8.0);
+    }
     // shallows: water depth over the terrain -> sediment turbidity, clearer water, shore foam
     float clear = 1.0 - smoothstep(0.0, 7.0, waterDepth);
     vec3 sediment = (swamp ? vec3(0.035, 0.032, 0.018) : river ? vec3(0.06, 0.07, 0.05) : vec3(0.075, 0.085, 0.060)) * skyLevel(sky);
@@ -402,11 +535,34 @@ void main() {
     float keyVis = distantShadow(p, keyDir); // clouds and far mountains in front of the sun, at night of the moon
     glint *= fresnel * keyVis * (1.0 - sky.overcast);
 
-    // no glitter in the shadow of cliffs, trees and bridges; the ray is only worth it where it would show
-    if (glint > 0.002 && KEY_ON) glint *= sunVisibility(inRelPos, vec3(0.0, 1.0, 0.0), keyDir);
+    // a shimmer, no dazzling spots
+    glint *= mix(0.1, 1.0, unresolved);
+    glint /= 1.0 + 1.5 * (1.0 - unresolved) * glint;
+
+    // no glitter in the shadow of cliffs, trees and bridges; the ray is only worth it where it would show. Shadows lie on muddy water, too
+    bool shaded = flood.w > 0.1 && fresnel < 0.5 && sky.overcast < 0.7 && length(inRelPos) < 300.0;
+    float sunlit = keyVis;
+    if (KEY_ON && keyVis > 0.0 && (glint > 0.002 || shaded)) {
+        float seen = sunVisibility(inRelPos, vec3(0.0, 1.0, 0.0), keyDir);
+        glint *= seen;
+        sunlit *= seen;
+    }
+
+    // the soil that a flood carries along: brown, and nothing of the ground is seen through it
+    vec3 lampLit = vec3(0.02, 0.05, 0.06);
+    if (flood.w > 0.0) {
+        vec3 soil = MUDDY_WATER * mix(0.73, 1.27, clamp(0.5 + 0.9 * swell.z, 0.0, 1.0));
+
+        // darker than by day, or the lamp would make a glowing sheet of it
+        lampLit = mix(lampLit, soil * vec3(0.55, 0.42, 0.26), flood.w);
+        deep = mix(deep, soil * skyLevel(sky) * mix(mix(0.28, 1.0, sunlit), 1.0, sky.overcast), flood.w);
+    }
     color = mix(deep, reflection, fresnel) + KEY_COLOR * glint;
-    color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02), 0.0);
+    color += headlampLight(inRelPos, inRelPos, n, n, v, lampLit, 0.15, vec3(0.02), 0.0);
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
+
+    // of the bed of the deep sea nothing is seen: it is drawn only up to some distance, which showed as a line in the water
+    if (!inland) alpha = mix(alpha, 1.0, smoothstep(12.0, 30.0, waterDepth));
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
 
     // the sheet on the sand: as clear as it is thin, but it mirrors like deep water
@@ -417,6 +573,10 @@ void main() {
         color = mix(film, color * alpha, afloat) / max(sheer, 0.001);
         alpha = sheer;
     }
+
+    // over a stone it is as clear as over the shore
+    alpha *= mix(0.45, 1.0, smoothstep(0.0, STONE_DEPTH, overStone));
+    if (flood.w > 0.0) alpha = mix(alpha, 1.0, 0.96 * flood.w * smoothstep(0.02, 0.45, waterDepth));
 
     // at a cliff the water boils when a wave arrives
     float wall = 0.0;
@@ -434,7 +594,7 @@ void main() {
 
     // not between the breakers, which have foam of their own, and not on their steep fronts: the patches were drawn out there and stood in the
     // water like fountains, cut off by the crest before them
-    float lies = smoothstep(3.0, 12.0, still) * (1.0 - smoothstep(0.1, 0.35, steep));
+    float lies = smoothstep(3.0, 12.0, still) * (1.0 - smoothstep(0.1, 0.35, steepness));
     if (sea > 0.0 && lies > 0.0) {
         const vec2 WIND = vec2(0.8, 0.6);
         vec2 q = vec2(dot(p.xz, WIND), dot(p.xz, vec2(-WIND.y, WIND.x)));
@@ -487,12 +647,18 @@ void main() {
             }
             foam = max(foam, 0.7 * smoothstep(0.0, 0.55, splashed - 0.62 + flecks));
         }
-        color = mix(color, vec3(0.85, 0.88, 0.9) * foamLight, foam * 0.9);
+        color = mix(color, mix(vec3(0.85, 0.88, 0.9), vec3(0.62, 0.55, 0.43), 0.8 * flood.w) * foamLight, foam * 0.9);
         alpha = mix(alpha, 1.0, foam);
     }
 
     // the last centimetres are a clear film: the edge follows the ground, not the triangles that the water cuts
     if (!swamp) alpha *= mix(1.0, smoothstep(0.0, mix(0.06, 0.15, sea), waterDepth), afloat);
+
+    // at a stone, too: it has larger triangles, torn by the small bumps that they lack
+    if (overStone < 0.15) {
+        vec2 at = inRelPos.xz + scene.cameraFrac.xz;
+        alpha *= smoothstep(0.0, 0.06, overStone - 0.035 * (0.5 + foamBubbles(at, 0.0)));
+    }
     color = sceneFog(color, inRelPos, scene);
     outColor = vec4(color, alpha);
 }

@@ -56,6 +56,12 @@ float flowStreaks(vec2 xz, vec2 flow, float scale, float t, FlowPhase phase, uin
     return 0.65 * sum;
 }
 
+/** Flow (flowAt) of a river in a flood, floodAt: swifter in its bed, slow where it stands on the land. weight: of InlandWater */
+vec2 floodedFlow(vec2 flow, vec4 flood, float weight) {
+    float muddy = min(4.0 * flood.w, 1.0);
+    return flow * ((1.0 + 0.7 * flood.w) * mix(1.0, mix(0.3, 1.0, smoothstep(0.0, 0.5, weight)), muddy));
+}
+
 /** 0 .. 1, how much a river is a rapid. */
 float rapidShare(float speed) { return smoothstep(1.7, 3.4, speed); }
 

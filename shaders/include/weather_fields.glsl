@@ -32,10 +32,14 @@ const float WEATHER_SPREAD = 2.5;
 /** Share of the bad weather that gets to a place, 0 .. 1: none in the deserts. */
 float moisture(float humidity) { return smoothstep(0.20, 0.38, humidity); }
 
+/** What the showers are made of: the higher, the nearer to the middle of one. */
+float showerField(vec2 xz, float t, uint seed) {
+    return gradientNoise(vec3((xz + cloudWind(t) * 0.6) / (9000.0 * WEATHER_SPREAD), t / 1500.0), seed + 302u);
+}
+
 /** Showers: patches some 10 km wide that drift with the clouds, grow and die within the hour, 0 .. 1. Not in dry places. */
 float shower(vec2 xz, float humidity, float t, uint seed) {
-    return smoothstep(0.26, 0.40, gradientNoise(vec3((xz + cloudWind(t) * 0.6) / (9000.0 * WEATHER_SPREAD), t / 1500.0), seed + 302u)) *
-           moisture(humidity);
+    return smoothstep(0.26, 0.40, showerField(xz, t, seed)) * moisture(humidity);
 }
 
 /** Without the bad weather of WeatherCycle. */

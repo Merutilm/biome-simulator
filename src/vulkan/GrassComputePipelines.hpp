@@ -6,6 +6,7 @@
 #pragma once
 #include <vulkan-helper/engine/configurator/ComputePipelineConfigurator.hpp>
 #include <vulkan-helper/engine/accel/ExternAccelerationStructure.hpp>
+#include "../render/SurfaceCache.hpp"
 #include "../terrain/TerrainLayout.hpp"
 
 namespace merutilm::biome {
@@ -26,7 +27,7 @@ namespace merutilm::biome {
         // 0 .. 1, WeatherCycle::getLevel
         float storm = 0;
 
-        // 1 where grass has been trodden down (TroddenMap)
+        // 1 where grass has been trodden down (TroddenMap), and 2 more while rivers are in flood or the land is still wet of it
         float trodden = 0;
 
         // 0 .. 1, dew and frost of the night (calc::rime_fall)
@@ -53,13 +54,16 @@ namespace merutilm::biome {
         uint32_t ssboCount;
         bool withTlas;
 
+        // the textures of SurfaceCache at the last bindings
+        bool withSurface;
+
     public:
         static constexpr uint32_t SET_BUFFERS = 0;
         static constexpr uint32_t PUSH_PARAMS = 0;
 
         CPCGrassBase(vkh::Engine &engine, vkh::WindowContext &wc, const std::string &compName, const uint32_t ssboCount,
-                     const bool withTlas) :
-            ComputePipelineConfigurator(engine, wc, compName), ssboCount(ssboCount), withTlas(withTlas) {}
+                     const bool withTlas, const bool withSurface = false) :
+            ComputePipelineConfigurator(engine, wc, compName), ssboCount(ssboCount), withTlas(withTlas), withSurface(withSurface) {}
 
         void updateQueue(vkh::DescriptorUpdateQueue &, uint32_t) override {}
 
@@ -97,6 +101,7 @@ namespace merutilm::biome {
                 manager.appendAccelerationStructure(ssboCount, VK_SHADER_STAGE_COMPUTE_BIT,
                                                     std::make_unique<vkh::ExternAccelerationStructure>());
             }
+            if (withSurface) SurfaceCache::get().appendInputs(manager, ssboCount, VK_SHADER_STAGE_COMPUTE_BIT);
             appendUniqueDescriptor(SET_BUFFERS, descriptors, std::move(manager));
         }
     };
@@ -109,8 +114,8 @@ namespace merutilm::biome {
     };
 
     /** 0 tufts, 1 slot chunks, 2 slot active (per frame), 3 slot counters, 4 visible list (write), 5 draw commands, 6 TroddenMap,
-     *  7 shadows of the mammals */
+     *  7 shadows of the mammals, 8 - 10 SurfaceCache */
     struct CPCGrassCull final : CPCGrassBase<GrassCullParams> {
-        CPCGrassCull(vkh::Engine &engine, vkh::WindowContext &wc) : CPCGrassBase(engine, wc, "grass_cull.comp", 8, false) {}
+        CPCGrassCull(vkh::Engine &engine, vkh::WindowContext &wc) : CPCGrassBase(engine, wc, "grass_cull.comp", 8, false, true) {}
     };
 } // namespace merutilm::biome

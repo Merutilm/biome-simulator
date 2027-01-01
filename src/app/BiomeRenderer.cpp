@@ -121,6 +121,8 @@ namespace merutilm::biome {
         presentGraph->present->bindExposure(exposureBuffer);
         surfaceFill = vkh::ComputePipelineConfigurator::createComputePipeline<CPCSurfaceFill>(computeConfigurators, engine, wc);
         surfaceFill->bindImages(waterNet->getBuffer());
+        floodPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCFlood>(computeConfigurators, engine, wc);
+        floodPass->bindImages();
         cloudShadow = vkh::ComputePipelineConfigurator::createComputePipeline<CPCCloudShadow>(computeConfigurators, engine, wc);
         cloudShadow->bindImages();
         nearWaterPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCNearWater>(computeConfigurators, engine, wc);
@@ -251,6 +253,17 @@ namespace merutilm::biome {
                                        streamer->getAccel().tlasHandles());
         giPass->bindBuffers(streamer->getVertexBuffer(), streamer->getIndexBuffer(), streamer->getTableBuffer(),
                             streamer->getAccel().tlasHandles());
+    }
+
+    void BiomeRenderer::setRings(const Wildlife &wildlife, const glm::dvec3 &camera) {
+        const std::vector<Herds::Drinker> &drinkers = wildlife.getHerds().getDrinkers();
+        rings.clear();
+        for (const Herds::Drinker &drinker: drinkers) {
+            rings.push_back({.lip = {drinker.at.x - camera.x, drinker.level, drinker.at.y - camera.z, drinker.strength},
+                             .direction = {drinker.since + drinker.over, drinker.over, drinker.dice, 0.0f}});
+        }
+        std::ranges::sort(rings, {}, [](const FallingWater::Place &ring) { return glm::length(glm::vec2(ring.lip.x, ring.lip.z)); });
+        if (rings.size() > FallingWater::MAX_RINGS) rings.resize(FallingWater::MAX_RINGS);
     }
 
     void BiomeRenderer::setWisps(const Wildlife &wildlife, const glm::dvec3 &camera, const float temperature, const float humidity, const glm::vec3 sun,
@@ -399,6 +412,9 @@ namespace merutilm::biome {
             fd.panelShape = glm::vec4(post.panel.width, post.panel.fade, 0.0f, 0.0f);
             fd.lightning = lightning;
             fd.lightningForm = lightningForm;
+            const glm::vec2 flash = {lightning.w, std::max(glm::length(glm::vec3(scene.sunDir)) - 1.0005f, 0.0f)};
+            fd.lightningRise = glm::vec4(flash - lightningBefore, 0.0f, 0.0f);
+            lightningBefore = flash;
             std::memcpy(framesBuffer.mappedMemory + FRAME_DATA_STRIDE * frameIndex, &fd, sizeof(fd));
             if (std::getenv("BIOME_SIM_DEBUG_TAA")) {
                 std::printf("[taa] frame %" PRIu64 " delta %.4f m valid %d jitter %.6f %.6f\n",
@@ -410,7 +426,8 @@ namespace merutilm::biome {
             historyReset = false;
             ++temporalFrame;
         }
-
+        volcanicSmoke->update(seedOf(scene), {cameraPosition.x, cameraPosition.z});
+        surfaceCache->cmdUpdate(cbh, frameIndex, scene, flood, *surfaceFill, *floodPass, *cloudShadow);
         if (streamer != nullptr) {
             // this frame's fence was waited: its slice of the draw buffer is free to overwrite
             const uint32_t drawCount = streamer->writeDraws(frameIndex, scene.viewProj, cameraPosition);
@@ -418,6 +435,7 @@ namespace merutilm::biome {
             // shadow rays: TLAS over every resident chunk, camera-chunk relative like the raster pass
             uint32_t instanceCount = streamer->writeInstances(frameIndex, glm::ivec3(scene.cameraChunk));
             if (vegetation != nullptr) {
+                vegetation->setAnimals(mammalBuffer->getBalls(), glm::normalize(glm::vec3(scene.sunDir)));
                 instanceCount += vegetation->writeFrame(
                         frameIndex, cameraPosition, glm::ivec3(scene.cameraChunk), scene.viewProj, scene.cameraFrac.w,
                         calc::gale_share(stormOf(scene)),
@@ -434,7 +452,7 @@ namespace merutilm::biome {
                 mammalBuffer->setLight(glm::normalize(glm::vec3(scene.sunDir)), static_cast<float>(static_cast<uint32_t>(scene.params.z) >> MOON_AGE_SHIFT & 4095u) / 4096.0f);
                 grass->cmdFrame(cbh, frameIndex, streamer->getSeed(), glm::ivec3(scene.cameraChunk),
                                 glm::vec3(scene.cameraFrac), scene.viewProj,
-                                {.time = scene.cameraFrac.w, .storm = stormOf(scene), .rime = calc::rime_fall(glm::normalize(glm::vec3(scene.sunDir)))});
+                                {.time = scene.cameraFrac.w, .storm = stormOf(scene), .trodden = flood.dry() ? 0.0f : 2.0f, .rime = calc::rime_fall(glm::normalize(glm::vec3(scene.sunDir)))});
                 sceneGraph->setGrassCommandOffset(static_cast<VkDeviceSize>(frameIndex) * GrassSystem::COMMAND_STRIDE);
             }
         }
@@ -447,10 +465,8 @@ namespace merutilm::biome {
                                 .direction = {fall.drift, fall.ground - static_cast<float>(fall.from.y), 2.0f + fall.age}});
             }
         }
-        fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea, breakers.getClock(), snow);
-        volcanicSmoke->update(seedOf(scene), {cameraPosition.x, cameraPosition.z});
-        surfaceCache->cmdUpdate(cbh, frameIndex, scene, *surfaceFill, *cloudShadow);
-        nearWater->cmdUpdate(cbh, frameIndex, scene, sea, breakers, *nearWaterPass);
+        fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea, breakers.getClock(), snow, rings);
+        nearWater->cmdUpdate(cbh, frameIndex, scene, sea, breakers, flood, *nearWaterPass);
         timestamps->cmdWrite(cbh, frameIndex, TS_PRE, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         if (streamer != nullptr && giPass->isBound() && (static_cast<uint32_t>(scene.params.z) & RENDER_NO_GI) == 0) {
             const uint32_t probes = giVolume->cmdBeginFrame(cbh, glm::ivec3(scene.cameraChunk), glm::vec3(scene.cameraFrac),

@@ -29,6 +29,9 @@ void main() {
     vec3 origin = chunk.w < 0 ? vec3(chunk.xyz - scene.cameraChunk.xyz * (1 << -chunk.w)) * (CHUNK_SIZE0 / float(1 << -chunk.w))
                               : vec3(chunk.xyz * (1 << chunk.w) - scene.cameraChunk.xyz) * CHUNK_SIZE0;
     vec3 rel = origin - scene.cameraFrac.xyz + v.local;
+
+    // below the finer ground, whose grass it would hide in every hollow; it still closes the seams to the chunks that wait
+    rel.y -= float(chunks[gl_InstanceIndex].mesh.w) * exp2(float(chunk.w)) * CHUNK_SIZE0 / float(CHUNK_CELLS);
     outRelPos = rel;
     outWorldPos = rel + cameraWorld(scene);
     outNormal = decodeNormal(v.normalOct);

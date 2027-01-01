@@ -7,6 +7,7 @@
 #include "CaveBiome.hpp"
 #include "Climate.hpp"
 #include "Density.hpp"
+#include "Flood.hpp"
 
 /** Shallow water that is no surface of its own but a look of the ground: the same patches as the shaders draw. */
 namespace merutilm::biome::calc {
@@ -69,9 +70,10 @@ namespace merutilm::biome::calc {
 
     /**
      * 0 .. 1, water on the ground at p that a foot steps into: the sea, rivers and lakes, swamps, puddles of the rain and of the caves.
-     * depth: m of rock above p, wetness: of open ground after rain, WeatherCycle::groundWetnessAt
+     * depth: m of rock above p, wetness: of open ground after rain, WeatherCycle::groundWetnessAt,
+     * flood: FloodHistory::getField
      */
-    inline float water_underfoot(const glm::vec3 p, const float depth, const float wetness, const uint32_t seed) {
+    inline float water_underfoot(const glm::vec3 p, const float depth, const float wetness, const uint32_t seed, const FloodField &flood = {}) {
         const TerrainColumn column = terrain_column({p.x, p.z}, seed);
         if (depth > 3.0f) {
             const float damp = cave_wetness(p, seed) * (1.0f - glm::smoothstep(6000.0f, 14700.0f, -p.y));
@@ -84,7 +86,7 @@ namespace merutilm::biome::calc {
 
         const BiomeSample sample = climate::sample({p.x, p.z}, p.y, 1.0f, seed);
         if (p.y < Constants::SEA_LEVEL + 0.1f) return freezes(Constants::SEA_LEVEL, sample.temperature) ? 0.0f : 1.0f;
-        const InlandWater &water = column.water;
+        const InlandWater water = flooded_water(column, flood, seed);
 
         // the slope below a waterfall lies far under the level of the river above it, but is dry
         const float above = p.y - water.level;

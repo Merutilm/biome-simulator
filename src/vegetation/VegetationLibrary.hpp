@@ -35,11 +35,12 @@ namespace merutilm::biome {
         // xy: slope of the ground, z: its height above the instance (m), w: biome 6 | biome 6 | blend 6 | moss 6 as a number; -1: no soil
         glm::vec4 foot = {0, 0, 0, -1};
 
-        // m sideways per m of height, rad: how the wind bends the instance of the TLAS
+        // m sideways per m of height, rad: how the wind bends the instance of the TLAS; x of a plant without flexibility: Plant::tilt.
+        // Roots and dried puddles: GroundPatch::bend, mounds: twist is the place of their GroundRelief in the buffer
         glm::vec2 lean = {0, 0};
         float twist = 0;
 
-        // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion, 25-31 how high it stands
+        // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion, 25-31 how high it stands; no cushions: 31 an animal may shade it
         uint32_t snow = 0;
     };
     static_assert(sizeof(VegetationInstanceGpu) == 64);
@@ -160,6 +161,9 @@ namespace merutilm::biome {
             uint8_t variant = 0;
             Layer layer = Layer::TREES;
             float stretch = 1; // vertical scale / scale
+
+            // Plant::tilt
+            float tilt = 0;
 
             // Plant::damp, Plant::temperature
             float damp = 0;
@@ -285,10 +289,17 @@ namespace merutilm::biome {
         std::vector<Draw> frameDraws = {};
         std::vector<SnowHost> snowHosts = {};
         BareBoughs bareBoughs = {};
+
+        // setAnimals
+        std::vector<glm::dvec4> animals = {};
+        glm::vec3 animalSun = {0, 1, 0};
         Stats stats = {};
 
         // what grows on the trees that have come near, by a number of the tree
         std::unordered_map<uint64_t, std::vector<TreePart>> treeParts = {};
+
+        // in the shrubs that may carry one and have come near, by their dice
+        std::unordered_map<uint32_t, std::optional<Web>> shrubWebs = {};
 
         // reach of the twigs in the last frame, where and when that was
         float twigReach = 0;
@@ -363,7 +374,7 @@ namespace merutilm::biome {
                             VkAccelerationStructureInstanceKHR *tlasInstances, uint32_t tlasCapacity);
 
         /** The webs of spiders within reach (m) of the camera, the nearest first. */
-        [[nodiscard]] std::vector<Web> websNear(const glm::dvec3 &camera, double reach = DEW_WEB_REACH) const;
+        [[nodiscard]] std::vector<Web> websNear(const glm::dvec3 &camera, double reach = DEW_WEB_REACH);
 
         [[nodiscard]] const std::vector<Draw> &getFrameDraws() const { return frameDraws; }
 
@@ -372,6 +383,12 @@ namespace merutilm::biome {
 
         /** Boughs without cushions, from the next writeFrame on. */
         void setBareBoughs(const BareBoughs &boughs) { bareBoughs = boughs; }
+
+        /** Balls around the animals near the camera (x, y, z, radius) and the direction of the sun, for the plants that they shade in the next frame. */
+        void setAnimals(const std::vector<glm::dvec4> &balls, const glm::vec3 &sunDir) {
+            animals = balls;
+            animalSun = sunDir;
+        }
 
         [[nodiscard]] const vkh::BufferContext &getVertexBuffer() const { return vertexBuffer; }
 

@@ -28,7 +28,7 @@ void main() {
     SkyLight sky = SKY_LIGHT;
 
     // as dark as the deck of a storm before it: beside leaves and in the gaps of a crown a little of it shines past the clouds
-    vec3 color = skyColorAt(dir, sky, cameraWorld(scene).y) * (1.0 - 0.7 * sky.overcast);
+    vec3 color = skyColorAt(dir, sky, cameraWorld(scene).y) * deckShade(sky);
     if (inVeil > 0.0) color *= 1.0 + moonHalo(dir, sky.moonDir, inVeil, scene.cameraFrac.w);
     color += nightSky(dir, sky, cameraWorld(scene).y, scene.cameraFrac.w);
     if (inMeteorLight.y > 0.0) {
@@ -36,7 +36,9 @@ void main() {
         color += meteorLight(dir, m, length(dFdy(dir))) * smoothstep(0.03, 0.2, dir.y);
     }
     if ((flags & CAMERA_IN_WATER) != 0u) {
-        color = waterGlow(dir, cameraWorld(scene).y, sky); // the water column ends nowhere: fully fogged
+        // the water column ends nowhere: fully fogged. The mud comes without a jump
+        float mud = waterMud(scene);
+        color = mix(color, submergedGlow(dir, scene, sky), mud > 0.0 ? smoothstep(0.0, 0.1, mud) : 1.0);
     }
 
     // alpha 0 marks the sky: present.frag measures the sun's visibility with it. Under water there is none

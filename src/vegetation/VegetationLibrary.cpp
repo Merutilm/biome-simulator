@@ -25,6 +25,7 @@
 #include "NestPlacement.hpp"
 #include "RuinPlacement.hpp"
 #include "WaterStonePlacement.hpp"
+#include "../wildlife/WildlifeMath.hpp"
 
 namespace merutilm::biome {
 
@@ -188,6 +189,7 @@ namespace merutilm::biome {
                            .species = p.species,
                            .variant = p.variant,
                            .layer = layer,
+                           .tilt = p.tilt,
 
                            .damp = p.damp,
                            .temperature = p.temperature,
@@ -360,6 +362,7 @@ namespace merutilm::biome {
         finished.clear();
         for (auto &c: cells) c.clear();
         for (auto &r: requested) r.clear();
+        shrubWebs.clear();
     }
 
     // ---------------- meshes ----------------
@@ -553,7 +556,7 @@ namespace merutilm::biome {
         }
     } // namespace
 
-    std::vector<Web> VegetationLibrary::websNear(const glm::dvec3 &camera, const double reach) const {
+    std::vector<Web> VegetationLibrary::websNear(const glm::dvec3 &camera, const double reach) {
         // m, from the middle of a stone or a shrub to its web
         constexpr double LONG = 3.0;
         const auto &species = defaultSpecies();
@@ -586,7 +589,14 @@ namespace merutilm::biome {
             const TreeSpecies &kind = species[in.species];
             const Mesh &m = meshes[meshIndex(in.species, in.variant, 0)];
             if (kind.seaFloor || kind.archetype != TreeArchetype::SPACE_COLONIZATION || kind.rock || !m.generated) return;
-            add(webInShrub(in.position, in.yaw, m.height * in.scale * in.stretch, m.radius * in.scale, diceOf(in)));
+            const WebShrub shrub = {.foot = in.position, .yaw = in.yaw, .scale = in.scale, .stretch = in.stretch, .height = m.height, .radius = m.radius};
+            const uint32_t dice = diceOf(in);
+            if (!m.cards || !carriesWeb(shrub, dice)) return;
+
+            // to look for the leaves takes long: once per shrub
+            auto known = shrubWebs.find(dice);
+            if (known == shrubWebs.end()) known = shrubWebs.emplace(dice, webInShrub(shrub, m.cards->all(), dice)).first;
+            add(known->second);
         });
         near(Layer::CAVES, [&](const Instance &in, const std::vector<Instance> &) {
             if (in.species == caveSpecies(CaveSpecies::TIMBER_FRAME)) add(webInFrame(in.position, in.yaw, diceOf(in)));
@@ -624,6 +634,9 @@ namespace merutilm::biome {
             uint32_t id = NO_TREE;
             uint32_t parent = NO_TREE;
 
+            // of a heap: the ground under it
+            const GroundRelief *relief = nullptr;
+            float reach = 1;
         };
         static thread_local std::vector<Visible> visible;
         visible.clear();
@@ -731,14 +744,17 @@ namespace merutilm::biome {
                 if (shadow.blas.valid()) {
                     const bool glowing = species.kind == InstanceKind::CRYSTAL || species.kind == InstanceKind::MUSHROOM;
                     const float c = std::cos(in.yaw + sway.twist) * in.scale, s = std::sin(in.yaw + sway.twist) * in.scale;
-                    const VkTransformMatrixKHR transform = {{{c, sway.lean.x * vertical, s, relChunk.x},
-                                                             {0, vertical, 0, relChunk.y},
-                                                             {-s, sway.lean.y * vertical, c, relChunk.z}}};
+
+                    // what is tilted does not lean: tiltRotation in vegetation_common.glsl
+                    const float flat = std::cos(in.tilt), rise = std::sin(in.tilt);
+                    const VkTransformMatrixKHR transform = {{{c * flat, sway.lean.x * vertical - c * rise, s, relChunk.x},
+                                                             {rise * in.scale, flat * vertical, 0, relChunk.y},
+                                                             {-s * flat, sway.lean.y * vertical + s * rise, c, relChunk.z}}};
                     tlasInstances[tlasCount++] = vkh::AccelerationStructureUtils::makeInstance(
                             shadow.blas, transform,
                             Constants::VEGETATION_INSTANCE_BIT | (species.rock ? Constants::ROCK_INSTANCE_BIT : 0u) |
                                     (glowing ? Constants::GLOW_INSTANCE_BIT : 0u) | tlasCount,
-                            Constants::VEGETATION_RAY_MASK);
+                            static_cast<uint8_t>(Constants::VEGETATION_RAY_MASK | (species.rock ? Constants::ROCK_RAY_MASK : 0u)));
                 }
             }
 
@@ -802,7 +818,7 @@ namespace merutilm::biome {
             const float lower = species.archetype == TreeArchetype::LOG ? 0.28f : 0.0f;
             if (in.soil != UINT32_MAX) gpu.foot = glm::vec4(in.slope, in.ground - lower, static_cast<float>(in.soil));
 
-            gpu.lean = sway.lean;
+            gpu.lean = in.tilt != 0.0f ? glm::vec2(in.tilt, 0.0f) : sway.lean;
             gpu.twist = sway.twist;
             gpu.snow = in.snow | (in.frozen ? 128u : 0u);
 
@@ -842,7 +858,10 @@ namespace merutilm::biome {
 
                     // the host bends them with it
                     const float stands = static_cast<float>(in.snow) * (1.0f - glm::smoothstep(CUSHIONS_FROM, CUSHIONS_GONE, distance));
-                    gpu.params.y = 1.0f;
+
+                    // on stones and logs it is shaded like the snow of the ground, in crowns like leaves
+                    const bool solid = species.rock || species.archetype == TreeArchetype::HEWN_STONE || species.archetype == TreeArchetype::LOG;
+                    gpu.params.y = solid ? 5.0f : 1.0f;
                     gpu.snow |= 1u << 24 | static_cast<uint32_t>(stands) << 25;
                     visible.push_back({distance, cushions, gpu});
                 }
@@ -864,7 +883,7 @@ namespace merutilm::biome {
 
                     // little snow falls through its twigs
                     host.gpu.snow = in.snow * in.snow / 127u | (in.frozen ? 128u : 0u);
-                    if (size > 0.0f) addChild(host, nestSpecies(), nest->variant, 0, nest->at, nest->turn, size / in.scale, 0.0f, 1.0f);
+                    if (size > 0.0f) addChild(host, nestSpecies(), nest->variant, 0, nest->at, nest->turn, size, 0.0f, 1.0f);
                 }
             }
 
@@ -927,6 +946,9 @@ namespace merutilm::biome {
                                 .lean = glm::vec2(thing.ground.bend),
                                 .twist = thing.ground.bend.z,
                                 .snow = snow}});
+            if (thing.part != GroundPart::MOUND) return;
+            visible.back().relief = &thing.relief;
+            visible.back().reach = std::min(1.0f, MOUND_REACH / (std::max(m.radius - 1.0f, 0.01f) * scale));
         };
 
         if (!explicitInstances.empty()) {
@@ -965,6 +987,22 @@ namespace merutilm::biome {
                 visible.push_back({glm::length(card.centre), meshIndex(twigSpecies(card.shape), card.first / 4 % 4, card.lengths < TWIG_LOD0_REACH ? 0 : 1), gpu});
                 visible.back().parent = card.tree;
             }
+        }
+
+        // near plants on which the shadow of an animal may fall. Twigs and parts ask their tree, cushions have no room for it
+        constexpr float SHADED_PLANTS = 60.0f;
+        for (Visible &one: visible) {
+            if (animals.empty() || one.distance > SHADED_PLANTS || one.parent != NO_TREE || (one.gpu.snow & 1u << 24) != 0) continue;
+            const Mesh &m = meshes[one.mesh];
+
+            // mounds and roots have other numbers in the place of the stretch
+            const float scale = one.gpu.params.x, high = m.height * scale * (one.gpu.params.z < static_cast<float>(InstanceKind::GROUND) ? std::max(one.gpu.params.w, 1.0f) : 1.0f);
+            const glm::vec3 middle = glm::vec3(one.gpu.positionYaw) + glm::vec3(0.0f, 0.5f * high, 0.0f);
+            const float wide = glm::length(glm::vec2(0.5f * high, m.radius * scale));
+            const bool beside = std::ranges::any_of(animals, [&](const glm::dvec4 &ball) {
+                return besideAnimal(middle - glm::vec3(glm::dvec3(ball) - chunkOrigin), wide, static_cast<float>(ball.w), animalSun);
+            });
+            if (beside) one.gpu.snow |= 1u << 31;
         }
 
         // near to far: the depth pass then rejects most of the hidden leaves before it cuts out their shapes
@@ -1014,6 +1052,21 @@ namespace merutilm::biome {
             // the tree was one too many: nothing is left of its child
             if (tree == NO_TREE) gpu[place].params.x = 0.0f;
             gpu[place].params.w = static_cast<float>(frameIndex * Constants::MAX_VEGETATION_DRAWS + (tree == NO_TREE ? place : tree));
+        }
+        // the ground under the heaps lies behind all instances, its place in VegetationInstanceGpu::twist
+        size_t last = n;
+        cursor.assign(counts.begin(), counts.end() - 1);
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t place = cursor[visible[i].mesh]++;
+            if (visible[i].relief == nullptr) continue;
+            if (last == Constants::MAX_VEGETATION_DRAWS) {
+                gpu[place].params.x = 0.0f;
+                continue;
+            }
+            GroundRelief relief = *visible[i].relief;
+            relief.reach = visible[i].reach;
+            std::memcpy(&gpu[last], &relief, sizeof(relief));
+            gpu[place].twist = static_cast<float>(frameIndex * Constants::MAX_VEGETATION_DRAWS + last++);
         }
         stats.drawn = static_cast<uint32_t>(n);
         stats.draws = static_cast<uint32_t>(frameDraws.size());

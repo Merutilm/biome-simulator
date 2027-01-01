@@ -84,9 +84,14 @@ namespace {
         float waterHeat = 0;
         float puddle = 0;
         float passage = 0;
+        float floodRise = 0;
+        float floodSpread = 0;
+        float floodMud = 0;
+        float floodDepth = 0;
+        float floodCover = 0;
         std::array<float, static_cast<size_t>(CaveBiome::COUNT)> caves = {};
     };
-    static_assert(sizeof(ColumnValues) == 33 * sizeof(float));
+    static_assert(sizeof(ColumnValues) == 38 * sizeof(float));
 
     struct ColumnPush {
         uint32_t seed;
@@ -207,6 +212,10 @@ namespace {
         const BiomeSample biome = climate::sample(weather, column.height, 1.0f, column.water);
         const CaveSurroundings above = climate::cave_surroundings(weather, column.height);
         const Passage passage = calc::passage_at(column, column.height - CAVE_DEPTH, seed);
+        const calc::FloodGround flood = calc::flood_ground(column, seed);
+
+        // as flood.comp takes it: no depth where the water hardly rises
+        const float flooded = glm::mix(-calc::FLOOD_SINK, std::max(calc::flood_depth(flood, column.height, 0.6f), -calc::FLOOD_SINK), calc::flood_begun(flood, 0.6f));
         return {.height = column.height,
                 .mountain = column.mountain,
                 .swamp = column.swamp,
@@ -233,6 +242,11 @@ namespace {
                 .passage = passage.kind == Passage::Kind::OPEN      ? passage.ground - (column.height - CAVE_DEPTH)
                            : passage.kind == Passage::Kind::OUTSIDE ? 2000.0f
                                                                     : 1000.0f,
+                .floodRise = flood.rise,
+                .floodSpread = flood.spread,
+                .floodMud = flood.mud,
+                .floodDepth = flooded,
+                .floodCover = calc::flood_cover(flood, flooded, 0.6f),
                 .caves = climate::cave_shares({xz.x, column.height - CAVE_DEPTH, xz.y}, CAVE_DEPTH, above, seed).shares};
     }
 
@@ -303,6 +317,11 @@ namespace {
             add("flow, z (m/s)", &ColumnValues::flowZ, 0.05f);
             differences["water kind"].add(static_cast<float>(cpu.waterKind), static_cast<float>(gpu.waterKind), place, p, 0.0f);
         }
+        add("rise of a flood (m)", &ColumnValues::floodRise, 0.02f);
+        add("reach of a flood", &ColumnValues::floodSpread, 0.02f);
+        add("mud of a flood", &ColumnValues::floodMud, 0.02f);
+        add("depth of a flood (m)", &ColumnValues::floodDepth, 0.1f);
+        add("cover of a flood", &ColumnValues::floodCover, 0.1f);
         add("cliff rise (m)", &ColumnValues::cliffRise, 0.1f);
         if (std::min(cpu.cliffRise, gpu.cliffRise) > 0.1f && std::abs(cpu.cliffDistance) < calc::CLIFF_REACH) {
             add("cliff foot (m)", &ColumnValues::cliffLow, 0.1f);

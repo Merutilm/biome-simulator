@@ -46,6 +46,9 @@ namespace merutilm::biome {
         /** The level at any place: stormAt in clouds.glsl. */
         static float levelAt(glm::vec2 xz, double time, uint32_t seed, Choice choice);
 
+        /** The same where the humidity (calc::climate_humidity) is known already. */
+        static float levelAt(glm::vec2 xz, double time, uint32_t seed, Choice choice, float humidity);
+
         /** Share of the bad weather that gets to a place, 0 .. 1: moisture in weather_fields.glsl */
         static float moisture(float humidity) { return glm::smoothstep(0.20f, 0.38f, humidity); }
 

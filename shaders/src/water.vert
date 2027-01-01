@@ -84,8 +84,14 @@ bool besidePicture(vec3 rel, float around) {
     return false;
 }
 
-/** Position of a corner of the k-th quad of the sea. false: this quad is not needed. radius: where the sea ends (m). */
-bool seaVertex(int k, ivec2 corner, vec3 eye, float radius, float sea, out vec2 xz) {
+/** The six corners of the two triangles of a quad, other: split along the other diagonal. */
+ivec2 cornerOf(int i, bool other) {
+    const ivec2 CORNERS[6] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
+    return other ? ivec2(1 - CORNERS[i].y, CORNERS[i].x) : CORNERS[i];
+}
+
+/** Position of the i-th corner of the k-th quad of the sea. false: this quad is not needed. radius: where the sea ends (m). */
+bool seaVertex(int k, int i, vec3 eye, float radius, float sea, out vec2 xz) {
     int belt = SEA_BELTS.length() - 1, inside = 0;
     [[dont_unroll]] for (; belt > 0; --belt) {
         // the finer belts inside fill the hole of this one, which lies up to one cell beside its middle
@@ -109,8 +115,14 @@ bool seaVertex(int k, ivec2 corner, vec3 eye, float radius, float sea, out vec2 
     vec2 rel = middle + (vec2(cell) + 0.5) * size - eye.xz;
     if (!last && besidePicture(vec3(rel.x, SEA_LEVEL - eye.y, rel.y), 0.75 * size + (sea > 0.0 ? 18.0 : 3.0))) return false;
 
+    // the crests of the waves of the shore run along the lines of equal depth: split across them, the quads would cut them into teeth
+    vec2 centre = eye.xz + rel;
+    int level = surfaceLevel(centre);
+    float apart = max(size, 2.0), ground = surfaceHeight(centre, level);
+    bool other = (surfaceHeight(centre + vec2(apart, 0.0), level) - ground) * (surfaceHeight(centre + vec2(0.0, apart), level) - ground) > 0.0;
+
     // no gaps to the belt around it, which has only every second of these corners
-    cell += corner;
+    cell += cornerOf(i, other);
     ivec2 odd = cell & 1;
     if (!last && abs(cell.x) == reach) cell.y -= odd.y;
     if (!last && abs(cell.y) == reach) cell.x -= odd.x;
@@ -121,12 +133,11 @@ bool seaVertex(int k, ivec2 corner, vec3 eye, float radius, float sea, out vec2 
 }
 
 void main() {
-    const ivec2 CORNERS[6] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
     bool swamp = (gl_InstanceIndex & 1) == 1;
 
     // inland water is nearly flat and hides little of itself; row after row it is drawn faster
     int quad = gl_VertexIndex / 6;
-    ivec2 cell = ivec2(quad % GRID_QUADS, quad / GRID_QUADS) + CORNERS[gl_VertexIndex % 6];
+    ivec2 cell = ivec2(quad % GRID_QUADS, quad / GRID_QUADS) + cornerOf(gl_VertexIndex % 6, false);
     outFalls = fallingHeader(gl_InstanceIndex >> 1);
     outLift = outShare = outClimb = 0.0;
     outBreakers = vec4(0.0);
@@ -138,7 +149,7 @@ void main() {
     vec2 centre = floor(cam.xz / INNER_CELL) * INNER_CELL, xz;
     if (swamp) {
         xz = centre + vec2(gridCoordinate(cell.x, SWAMP_RADIUS), gridCoordinate(cell.y, SWAMP_RADIUS));
-    } else if (!seaVertex(quad, CORNERS[gl_VertexIndex % 6], cam, detailReach(scene) * 1.55, seaState(gl_InstanceIndex >> 1), xz)) {
+    } else if (!seaVertex(quad, gl_VertexIndex % 6, cam, detailReach(scene) * 1.55, seaState(gl_InstanceIndex >> 1), xz)) {
         outRelPos = outWorldPos = outNormal = vec3(0.0);
         outWaveFade = outSwamp = outRiver = 0.0;
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -190,13 +201,16 @@ void main() {
 
         // the waves of the rapids near the camera; where they may be frozen the ice lies flat (water.frag)
         if (river && dist < 90.0 && column.temperature - 0.0065 * max(level, 0.0) > LAKE_FREEZES) {
-            float rapid = rapidShare(length(flowAt(xz))) * smoothstep(0.2, 1.0, level - base);
+            float rapid = rapidShare(length(floodedFlow(flowAt(xz), floodAt(xz), water.weight))) * smoothstep(0.2, 1.0, level - base);
             if (rapid > 0.0) outLift += rapidWave(xz, scene.cameraFrac.w, rapid).z * (1.0 - smoothstep(50.0, 90.0, dist));
         }
         world = vec3(xz.x, level + outLift, xz.y);
         normal = vec3(0.0, 1.0, 0.0);
         outSwamp = river ? min(swampW, 0.4) : swampW;
-        outRiver = river ? water.weight : swampW >= 0.5 ? 1.0 : 0.0;
+
+        // over its banks, too
+        float drawn = river && water.weight > 0.0 && water.weight < 0.5 ? max(water.weight, floodAt(xz).z) : water.weight;
+        outRiver = river ? drawn : swampW >= 0.5 ? 1.0 : 0.0;
         fade = 0.0;
     } else {
         // on the shallow ground the waves of the shore take over (water.frag computes their normals)
@@ -227,7 +241,9 @@ void main() {
                 if (around.water.kind == WATER_RIVER) rivers += around.water.weight;
                 slope += beside * side / 21.0;
                 lowest = min(lowest, beside);
-                if (beside > max(ground, 0.0) + 5.0) depth = max(depth, beside);
+
+                // step by step: with a jump from shallow to deep the water stood in teeth before the wall
+                depth = max(depth, mix(ground, beside, smoothstep(2.0, 8.0, beside - max(ground, 0.0))));
             }
 
             // by how much of a period the phase of shoreWaves changes over a cell, along the steeper of its sides

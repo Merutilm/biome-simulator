@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include "terrain/ChunkKey.hpp"
 #include "terrain/Density.hpp"
 #include "app/Footsteps.hpp"
 #include "terrain/Passages.hpp"
@@ -1282,6 +1283,45 @@ namespace {
         }
     }
 
+    /** What has to stay while chunks are still to come: whatever shares their place, finer or coarser. */
+    void testMissingChunks() {
+        MissingChunks missing(5);
+        missing.add({{-3, 2, 5}, 0, ChunkKey::NO_HOLE});
+        missing.add({{4, 0, -1}, 2, 7u});
+        check(missing.overlap({{-3, 2, 5}, 0, ChunkKey::NO_HOLE}) && missing.overlap({{-2, 1, 2}, 1, 9u}) && missing.overlap({{-1, 0, 0}, 4, ChunkKey::NO_HOLE}),
+              "a missing chunk keeps the coarser ones around it");
+        check(missing.overlap({{19, 3, -4}, 0, ChunkKey::NO_HOLE}) && missing.overlap({{9, 1, -1}, 1, ChunkKey::NO_HOLE}) && missing.overlap({{4, 0, -1}, 2, 12u}),
+              "and the finer ones in its place");
+        check(!missing.overlap({{-2, 2, 5}, 0, ChunkKey::NO_HOLE}) && !missing.overlap({{20, 0, -1}, 0, ChunkKey::NO_HOLE}) && !missing.overlap({{5, 0, -1}, 2, 7u}) &&
+              !missing.overlap({{-1, 1, 2}, 1, ChunkKey::NO_HOLE}), "but not their neighbours");
+    }
+
+    /** far_trees.vert takes the biome from the slope of the ground: as many trees as near the camera, also high on a flat mountain. */
+    void testFarDensity() {
+        constexpr uint32_t SEED = 1337;
+        constexpr int32_t AROUND = 5;
+        constexpr float SPAN = 8.0f, STEEPEST = 0.75f;
+        for (const glm::vec2 centre: {glm::vec2(-10439, -84190), glm::vec2(0, 6000), glm::vec2(96000, -111000)}) {
+            float placed = 0, expected = 0;
+            for (int32_t i = 0; i < (2 * AROUND + 1) * (2 * AROUND + 1); ++i) {
+                const glm::ivec2 cell = glm::ivec2(glm::floor(centre / static_cast<float>(PLANT_CELL))) +
+                                        glm::ivec2(i % (2 * AROUND + 1), i / (2 * AROUND + 1)) - AROUND;
+                placed += static_cast<float>(placePlants(SEED, cell, false).size());
+                const glm::vec2 at = (glm::vec2(cell) + 0.5f) * static_cast<float>(PLANT_CELL);
+                const auto rise = [&at](const glm::vec2 way) {
+                    return (calc::terrain_column(at + way, SEED).height - calc::terrain_column(at - way, SEED).height) / (2.0f * SPAN);
+                };
+                const float steep = glm::length(glm::vec2(rise({SPAN, 0}), rise({0, SPAN})));
+                const calc::TerrainColumn column = calc::terrain_column(at, SEED);
+                const BiomeSample s = climate::sample(climate::climate_column(at, SEED), column.height, 1.0f / std::sqrt(1.0f + steep * steep), column.water);
+                const float density = glm::mix(BIOME_VEGETATION[static_cast<size_t>(s.primary)].trees, BIOME_VEGETATION[static_cast<size_t>(s.secondary)].trees, s.blend);
+                expected += steep > STEEPEST ? 0.0f : density * static_cast<float>(PLANT_CELL * PLANT_CELL);
+            }
+            std::printf("     %.0f trees near the camera, %.0f in the distance\n", placed, expected);
+            check(std::abs(placed - expected) < 0.15f * placed, "as many trees in the distance as near the camera");
+        }
+    }
+
     /** Every stone of the ruins stands in the ground, lies on it, or rests on the standing ones; no tree among them. */
     void testRuins() {
         uint32_t sites = 0;
@@ -1313,6 +1353,11 @@ namespace {
         check(sites > 0 && stones > 0, "there are ruins");
         check(grounded, "the stones of the ruins touch the ground or lie on the others");
         check(clear, "no trees in the ruins");
+
+        // close above the sea, where the noise lifts the ground into the snow
+        uint32_t snowy = 0;
+        for (const Plant &p: placeRuins(1337, glm::ivec2(glm::floor(glm::dvec2(97408.5, -82476.4) / PLANT_CELL)))) snowy += p.snow > 100 ? 1 : 0;
+        check(snowy > 0, "a ruin on snow carries snow");
     }
 } // namespace
 
@@ -1555,6 +1600,7 @@ namespace {
 
 #include "trees_tests.hpp"
 
+#include "flood_tests.hpp"
 #include "water_tests.hpp"
 
 #include "life_tests.hpp"
@@ -1564,18 +1610,20 @@ namespace {
 #include "shore_tests.hpp"
 
 int main(const int32_t argc, const char *const *argv) {
-    constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testCliffs,
-                                  testRockWalls, testValleys, testRivers, testRiverMouths, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
+    constexpr std::array TESTS = {testSurface, testBiomes, testShapes, testBarkHues, testWaterfalls, testLips, testCaveBiomes, testContinent, testRuins, testMissingChunks, testCliffs,
+                                  testRockWalls, testValleys, testRivers, testRiverMouths, testHalls, testBorders, testWeather, testPits, testPlacement, testSwamps, testFarTrees, testFarDensity, testSmoke, testSeas, testCrossings, testLightning, testFootsteps, testPuddles, testPassages, testWalkMotion, testWildlife, testFlight, testStature, testMammals, testSounds, testDirections, testRecordings, testHearing, testTexts,
 
-                                  testGroundPieces, testMounds, testRoots, testTrunkFeet, testGroundSpots, testSoilOfDrawnHeight, testDrawnGround,
+                                  testGroundPieces, testMounds, testRoots, testTrunkFeet, testGroundSpots, testSoilOfDrawnHeight, testPlantsAtCliffs, testDrawnGround,
 
                                   testTrodden, testRime,
 
-                                  testLeafTwigs, testNearCards, testTreeParts, testBrokenLimbs, testPoolSize,
+                                  testLeafTwigs, testNearCards, testTreeParts, testBrokenLimbs, testBlossoms, testPoolSize,
 
                                   testWaterStones, testWaterLevel, testWaterWeed, testRippleWaves,
+                                  testFloodOverTime, testFloodField, testFloodedLand, testFloodedHollows, testFloodAlongRivers,
 
-                                  testInsects, testFidgets, testDrinking, testFleeing, testCircling, testFeet, testTrails, testTrailLookup, testBurrows, testNests, testWebs,
+                                  testInsects, testFidgets, testDrinking, testRings, testFleeing, testRisingRiver, testCircling, testObstacles,
+                                  testAnimalShades, testGallop, testGrazing, testFeet, testTrails, testTrailLookup, testBurrows, testNests, testWebs,
 
                                   testWind, testTreeSway, testThirdBiome, testSnowLoad, testSnowMesh, testSnowFalls,
 

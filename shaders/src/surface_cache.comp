@@ -11,6 +11,7 @@
 #include "climate.glsl"
 #include "surface_cache.glsl"
 #include "trails.glsl"
+#include "flood.glsl"
 
 layout (local_size_x = 8, local_size_y = 8) in;
 
@@ -46,6 +47,7 @@ void main() {
     float mountain;
     InlandWater water;
     float height = baseHeightWater(xz, seed, mountain, water);
+    InlandWater found = water;
     if (water.kind == WATER_NONE || water.weight <= 0.0) { // below the ground: the filter mixes it in along the banks
         water.level = height - 3.0;
         water.weight = 0.0;
@@ -67,11 +69,20 @@ void main() {
     imageStore(outClimate, ivec3(slot, 2 * SURFACE_LEVELS + level), vec4(water.flow, lake ? 0.0 : riverShare(xz, float(1 << level)), lake ? 1.0 : 0.0));
     BiomeZone zone = zoneAt(xz, landLevel, seed);
     imageStore(outClimate, ivec3(slot, SURFACE_LEVELS + level), vec4(float(zone.first + (water.kind == WATER_CRATER ? CRATER_TEXEL : 0u)), float(zone.second), zone.blend, zone.level));
+    float swamp = swampWeight(height, swampShare(zone));
+    if (level < FLOOD_LEVELS) {
+        // flood.comp moves the level of the water from here on
+        FloodGround flood = floodGround(xz, height, mountain, swamp, calmShare(zone), found, temperatureSea, seed);
+        imageStore(outHeights, ivec3(slot, DRY_LEVEL_LAYER + level), vec4(water.level));
+        imageStore(outClimate, ivec3(slot, FLOOD_GROUND_LAYER + level), vec4(max(flood.rise, flood.mud) > 0.0 ? flood.level - height : 0.0, flood.rise, flood.spread, flood.mud));
+        imageStore(outHeights, ivec3(slot, LIFT_LAYER + level), vec4(flood.lift));
+        imageStore(outClimate, ivec3(slot, FLOOD_LAYER + level), DRY_LAND);
+    }
     if (level > 0) return;
 
     // the paths of the animals and their warrens; whether they show, the ground decides (trailShare). None on the bed of the waters
     vec3 trail = vec3(TRAIL_EDGE, 0.0, 0.0);
-    if (water.kind != WATER_LAVA && swampWeight(height, swampShare(zone)) < 0.5 && (water.weight <= 0.5 || height > water.level)) {
+    if (water.kind != WATER_LAVA && swamp < 0.5 && (water.weight <= 0.5 || height > water.level)) {
         TrailPoint path = trailAt(xz, seed);
         trail = vec3(path.distance, path.wear, warrenAt(xz, seed));
     }

@@ -59,7 +59,7 @@ vec3 waterFar(vec3 p, float depth, bool sea, float hot, vec3 v, float lit) {
     float seen = distance(p, cameraWorld(scene));
     bool open = (cameraFlags(scene) & RENDER_NO_REFLECTIONS) != 0u || fresnel < 0.06 || seen > 50000.0;
     if (open || !mirroredLand(p, r, seen, mirrored)) {
-        mirrored = skyColorNoDiscAt(r, sky, 0.0);
+        mirrored = skyColorNoDiscAt(r, sky, 0.0) * deckShade(sky);
     }
     return mix(deep, mirrored, fresnel) + KEY_COLOR * glint;
 }

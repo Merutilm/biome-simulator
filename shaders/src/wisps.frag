@@ -13,6 +13,7 @@
 layout (push_constant) uniform Push { ScenePush scene; };
 #define HEADLAMP_BEAM_ONLY
 #include "headlamp.glsl"
+#include "wisps.glsl"
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec2 inCorner;
@@ -21,12 +22,10 @@ layout (location = 3) in vec3 inLamp;
 layout (location = 4) flat in vec3 inAcross;
 layout (location = 5) flat in vec3 inUp;
 layout (location = 6) flat in vec4 inKind;
+layout (location = 7) flat in vec4 inHolds[3];
 layout (location = 0) out vec4 outColor;
 
 const float TWO_PI = 6.2831853;
-
-/** 0 .. 1 of a number and the dice of the web. */
-float lot(float n, float dice) { return windHash(floatBitsToInt(vec2(n * 0.731 + 3.7, dice * 91.7 + 1.3))); }
 
 /** Scattering of droplets and threads, most of it forward; 1 on average over all directions. */
 float forward(float mu, float g) { return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5); }
@@ -44,8 +43,8 @@ void breath() {
     vec3 v = normalize(inRelPos), l = KEY_DIR;
     float toLamp = forward(-0.9, 0.35);
 
-    // the droplets are white: only a part of the blue of the sky is left in the sum over all directions
-    vec3 sky = mix(SKY_AMBIENT, vec3(dot(SKY_AMBIENT, vec3(0.2126, 0.7152, 0.0722))), 0.6);
+    // the droplets are white, and the snow, the trees and the clouds around them are not blue: a pale grey in the shade
+    vec3 sky = mix(SKY_AMBIENT, vec3(dot(SKY_AMBIENT, vec3(0.2126, 0.7152, 0.0722))), 0.93);
     vec3 light = KEY_COLOR * 0.22 * inReach.x * forward(dot(v, l), 0.35) + sky * 2.0 * mix(0.06, 1.0, inReach.y) + inLamp * 0.45 * toLamp;
     outColor = vec4(sceneFog(light, inRelPos, scene), inKind.z * dense);
 }
@@ -63,15 +62,14 @@ void main() {
     float pixel = max(length(fwidth(p)) * 0.7071 * size, 1e-5);
 
     // the frame: five or six threads between the points where it is fastened, the web in it hangs a little
-    p.y += 0.05;
+    p.y += WEB_SAG;
     float r = length(p), angle = atan(p.y, p.x) / TWO_PI + 0.5;
-    const int HOLDS = 5;
     float inside = 1e3, hold = 1e3;
     vec2 frameWay = vec2(1.0, 0.0), holdWay = vec2(1.0, 0.0);
-    [[unroll]] for (int k = 0; k < HOLDS; ++k) {
-        float a = (float(k) + 0.62 * (lot(float(k), dice) - 0.5)) / float(HOLDS) * TWO_PI;
-        float b = (float(k + 1) + 0.62 * (lot(float((k + 1) % HOLDS), dice) - 0.5)) / float(HOLDS) * TWO_PI;
-        vec2 A = vec2(cos(a), sin(a)) * (1.12 + 0.16 * lot(float(k) + 9.0, dice)), B = vec2(cos(b), sin(b)) * (1.12 + 0.16 * lot(float((k + 1) % HOLDS) + 9.0, dice));
+    vec2 A = webCorner(0, dice);
+    vec2 first = A;
+    [[unroll]] for (int k = 0; k < WEB_HOLDS; ++k) {
+        vec2 B = k + 1 < WEB_HOLDS ? webCorner(k + 1, dice) : first;
         vec2 along = normalize(B - A);
         float off = dot(p - A, vec2(-along.y, along.x));
         if (off < inside) {
@@ -79,21 +77,22 @@ void main() {
             frameWay = along;
         }
 
-        // from the corner on outward
-        vec2 out2 = normalize(A);
-        float beside = dot(p, out2) > length(A) ? abs(dot(p, vec2(-out2.y, out2.x))) : length(p - A);
+        // from the corner on outward, to where it is fastened
+        vec4 pair = inHolds[k / 2];
+        vec2 end = (k & 1) == 0 ? pair.xy : pair.zw, runs = end - A, out2 = normalize(runs);
+        float far = clamp(dot(p - A, out2), 0.0, length(runs));
+        float beside = dot(end, end) > 0.0 ? length(p - A - far * out2) : 1e3;
         if (beside < hold) {
             hold = beside;
             holdWay = out2;
         }
+        A = B;
     }
     float width = mix(0.00022, 0.00075, dew);
     float cover = covered(abs(inside) * size, 1.6 * width, pixel) * step(0.0, 1.35 - r);
     vec2 way = frameWay;
 
-    // these end in the leaves, upward earlier: the crown of a shrub is narrow there
-    float reach = mix(1.6, 1.36, smoothstep(0.2, 0.8, holdWay.y));
-    float held = covered(hold * size, 1.6 * width, pixel) * step(inside, 0.0) * (1.0 - smoothstep(reach - 0.2, reach, r));
+    float held = covered(hold * size, 1.6 * width, pixel) * step(inside, 0.0);
     if (held > cover) way = holdWay;
     cover = max(cover, held);
     if (inside > 0.0) {

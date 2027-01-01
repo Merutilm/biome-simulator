@@ -4,6 +4,7 @@
 
 #include "ChunkKey.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 
@@ -13,6 +14,19 @@ namespace merutilm::biome {
         // debug switch for before/after comparisons: BIOME_SIM_NO_TRANSITIONS=1 disables transition cells
         const bool TRANSITIONS_ENABLED = std::getenv("BIOME_SIM_NO_TRANSITIONS") == nullptr;
     } // namespace
+
+    void MissingChunks::add(const ChunkKey &chunk) {
+        places.insert({chunk.coord, chunk.level, ChunkKey::NO_HOLE});
+        coarsest = std::max(coarsest, chunk.level);
+        for (int32_t up = 0; chunk.level + up < levels; ++up) holders.insert({chunk.coord >> up, chunk.level + up, ChunkKey::NO_HOLE});
+    }
+
+    bool MissingChunks::overlap(const ChunkKey &chunk) const {
+        if (holders.contains({chunk.coord, chunk.level, ChunkKey::NO_HOLE})) return true;
+        bool within = false;
+        for (int32_t up = 1; chunk.level + up <= coarsest; ++up) within = within || places.contains({chunk.coord >> up, chunk.level + up, ChunkKey::NO_HOLE});
+        return within;
+    }
 
     int32_t holeRelationAxis(const uint32_t relation, const int32_t axis) {
         return static_cast<int32_t>((relation >> (3 * axis)) & 7u) - 1;

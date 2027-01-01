@@ -47,6 +47,9 @@ namespace merutilm::biome {
 
             // m for scale 1, that the ground under each foot lies above the plane under the body: left, right, in front first
             std::array<float, 4> floors = {};
+
+            // m for scale 1, the same under its mouth while it grazes
+            float turf = 0;
         };
 
         /** Turns and moves the points of a bone from their place at rest. */
@@ -108,9 +111,20 @@ namespace merutilm::biome {
         const MammalPlan &plan;
         std::array<Limb, 2> limbs = {};
 
-        // rad, that brings the mouth to the ground, and how far the chest sinks for it (m)
-        float eating = 0;
-        float kneeling = 0;
+        /** How a neck that is too short gets to the ground on a slope. */
+        struct Grazing {
+            // m that the chest sinks
+            float kneels = 0;
+
+            // m, where the mouth is then: toward the head
+            float ahead = 0;
+        };
+
+        // steeper than that they do not graze, up or down
+        static constexpr float STEEPEST = 0.9f;
+
+        // for slopes from -STEEPEST to STEEPEST
+        std::array<Grazing, 13> grazing = {};
         bool reaches = false;
 
         /** Where a foot is. */
@@ -136,8 +150,14 @@ namespace merutilm::biome {
         /** How far the eyes are closed, 0 .. 1. */
         [[nodiscard]] static float lidsOf(const State &state);
 
+        /** m from the middle of the body toward the head, where the mouth of one that grazes on a slope is. */
+        [[nodiscard]] float mouthAt(const float slope) const { return grazingAt(slope).ahead; }
+
         /** Whether the mouth reaches water beside the feet. */
         [[nodiscard]] bool drinksStanding() const { return reaches; }
+
+        /** 0 .. 1, how far a trunk is at the mouth instead of at the ground or in the water. eats, drinks, time, luck: as in State */
+        [[nodiscard]] static float trunkLifted(float eats, float drinks, float time, float luck);
 
         /** Between two of the gaits of the plan. */
         [[nodiscard]] static GaitPlan gaitAt(const MammalPlan &plan, float speed);
@@ -176,8 +196,10 @@ namespace merutilm::biome {
 
         void bendNeck(const State &state, float moving, float running, Pose &pose) const;
 
-        /** How far down the neck goes for the mouth to be at a height (m). chest: its bone as it stands */
-        [[nodiscard]] float neckDown(const Move &chest, float height) const;
+        [[nodiscard]] Grazing grazingAt(float slope) const;
+
+        /** How far down the neck goes for the mouth to be at a height over ground that rises with a slope (m). chest: its bone as it stands */
+        [[nodiscard]] float neckDown(const Move &chest, float height, float slope = 0.0f) const;
 
         /** Angles of the neck, its upper half and the head for a head that is so far down. */
         [[nodiscard]] glm::vec3 neckAngles(float down) const;

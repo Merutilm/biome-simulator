@@ -40,7 +40,8 @@ const uint FORM_TIERS = 5u;
 float rand(uint h, uint k) { return float((h >> k) & 255u) / 255.0; }
 
 // signed coverage (> 0 inside) and the local normal (x across, y up, z towards the camera)
-float crown(vec2 uv, uint form, vec2 centre, vec2 size, out vec3 n) {
+// above: 0 seen from the side .. 1 from above, where a cone is round
+float crown(vec2 uv, uint form, vec2 centre, vec2 size, float above, out vec3 n) {
     vec2 q = (uv - centre) / size;
     if (form == FORM_CONE) { // conifer: cone with drooping tiers, apex at the top
         float v = clamp((uv.y - centre.y + size.y) / (2.0 * size.y), 0.0, 1.0); // 0 bottom .. 1 apex
@@ -48,7 +49,8 @@ float crown(vec2 uv, uint form, vec2 centre, vec2 size, out vec3 n) {
         float r = (1.0 - v) * (0.85 + 0.25 * tier);
         float cover = r - abs(q.x);
         n = normalize(vec3(q.x / max(r, 0.05), 0.45 + 0.3 * tier, sqrt(max(1.0 - (q.x * q.x) / max(r * r, 1e-3), 0.0))));
-        return min(cover, min(v, 1.0 - v + 0.02) * 4.0);
+        cover = min(cover, min(v, 1.0 - v + 0.02) * 4.0);
+        return mix(cover, 1.0 - length(q), above);
     }
     if (form == FORM_COLUMN) { // CrownShape::COLUMN in TreeGenerator.cpp
         float v = clamp(0.5 * q.y + 0.5, 0.0, 1.0);
@@ -65,11 +67,18 @@ void main() {
     uint form = inInfo.x, h = inInfo.y;
     float clump = float(inInfo.z);
     vec2 uv = vec2(inUV.x, inUV.y);
+
+    // places on the twigs and how far they lie apart in the picture. Here and not where they are needed: the pixels beside the card,
+    // which only this keeps alive, trace no ray then
+    vec2 twigs = uv * vec2(4.5 * sqrt(clump), 16.0) / 1.6;
+    float spread = max(fwidth(twigs.x), fwidth(twigs.y));
+
     // leafy breakup: the silhouette edge is noise-eroded (scale relative to the impostor)
     float leaf = gradientNoise(vec3(uv * vec2(7.0, 9.0), float(h & 63u)), 140u) * 0.5 +
                  gradientNoise(vec3(uv * vec2(17.0, 21.0), float(h & 63u) + 3.0), 141u) * 0.25;
 
     vec3 n = vec3(0.0, 0.0, 1.0);
+    float above = smoothstep(0.45, 0.9, normalize(-inRelPos).y);
     float cover = -1.0;
     float trunk = -1.0;
     bool several = clump > 1.5;
@@ -94,7 +103,7 @@ void main() {
             centre = vec2(side * (1.0 - size.x) * (1.0 - 0.45 * u) * (0.4 + 0.6 * rand(hi, 3u)), mix(base + size.y, 1.0 - size.y, u));
         }
         vec3 nc;
-        float c = crown(uv, form, centre, size, nc);
+        float c = crown(uv, form, centre, size, above, nc);
 
         // pads grow on one trunk, the other crowns have one each
         float foot = form == FORM_TIERS && !several ? 0.0 : centre.x;
@@ -133,8 +142,6 @@ void main() {
     }
 
     // sunlit twigs with the shade of the crown between them, some 3 m wide; the mean where they get too small to see
-    vec2 twigs = uv * vec2(4.5 * sqrt(clump), 16.0) / 1.6;
-    float spread = max(fwidth(twigs.x), fwidth(twigs.y));
     float lit = smoothstep(-0.12, 0.12, gradientNoise(vec3(twigs, float(h & 127u)), 142u));
     float sunlit = mix(0.15, 1.65, mix(lit, 0.5, smoothstep(0.7, 1.6, spread)));
     float selfShade = mix(0.45, 1.0, clamp(inUV.y * 1.2 + 1.5 * max(view.y, 0.0), 0.0, 1.0)); // inner / lower canopy is darker

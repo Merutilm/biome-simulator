@@ -119,30 +119,43 @@ namespace merutilm::biome {
         return count;
     }
 
-    uint32_t NearWater::writeStones(const uint32_t frameIndex, const ScenePush &scene, const glm::dvec2 camera, const double eye, const uint32_t seed) {
+    uint32_t NearWater::writeStones(const uint32_t frameIndex, const ScenePush &scene, const glm::dvec2 camera, const double eye, const float flood, const uint32_t seed) {
         // m, and how far below the surface a stone still moves it
         constexpr double FARTHEST = 16.5;
         constexpr float FELT = -0.22f;
-        stoneCells.settle(camera, [seed](const glm::ivec2 cell) { return StoneCell{.cell = cell, .stones = placeWaterStones(seed, cell)}; });
-        std::vector<const WaterStone *> near;
+        stoneCells.settle(camera, [seed](const glm::ivec2 cell) {
+            StoneCell result = {.cell = cell, .stones = placeWaterStones(seed, cell), .rises = {}};
+            for (const WaterStone &stone: result.stones) {
+                result.rises.push_back(stone.sea ? 0.0f : calc::flood_ground(calc::terrain_column(glm::vec2(stone.at), seed), seed).rise);
+            }
+            return result;
+        });
+
+        // a flood covers them
+        std::vector<WaterStone> near;
         for (const StoneCell &cell: stoneCells.getGroups()) {
-            for (const WaterStone &stone: cell.stones) {
-                if (stone.above > FELT && std::abs(stone.level - eye) < FARTHEST && glm::distance(stone.at, camera) < FARTHEST) near.push_back(&stone);
+            for (size_t i = 0; i < cell.stones.size(); ++i) {
+                WaterStone stone = cell.stones[i];
+                stone.above -= cell.rises[i] * flood;
+                stone.level += cell.rises[i] * flood;
+                stone.flow *= 1.0f + 0.6f * std::min(cell.rises[i], 1.0f) * flood;
+                if (stone.above > FELT && std::abs(stone.level - eye) < FARTHEST && glm::distance(stone.at, camera) < FARTHEST) near.push_back(stone);
             }
         }
-        std::ranges::sort(near, {}, [camera](const WaterStone *stone) { return glm::distance(stone->at, camera) - 2.0 * stone->radius; });
+        std::ranges::sort(near, {}, [camera](const WaterStone &stone) { return glm::distance(stone.at, camera) - 2.0 * stone.radius; });
         const auto count = static_cast<uint32_t>(std::min<size_t>(near.size(), MAX_STONES));
         const glm::dvec2 chunk = glm::dvec2(scene.cameraChunk.x, scene.cameraChunk.z) * static_cast<double>(Constants::CHUNK_SIZE0);
         auto *target = static_cast<glm::vec4 *>(static_cast<void *>(sources.mappedMemory)) + static_cast<size_t>(frameIndex) * SOURCES + MAX_TOUCHES;
         for (uint32_t i = 0; i < count; ++i) {
-            const WaterStone &stone = *near[i];
+            const WaterStone &stone = near[i];
             target[2 * i] = {glm::vec2(stone.at - chunk), stone.radius, stone.sea ? 1.0f : 0.0f};
             target[2 * i + 1] = {stone.flow, 6.0f * stone.plant.yaw, 1.0f - glm::smoothstep(0.0f, -FELT, -stone.above)};
         }
         return count;
     }
 
-    void NearWater::cmdUpdate(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene, const float sea, const Breakers &breakers, CPCNearWater &pass) {
+    void NearWater::cmdUpdate(const VkCommandBuffer cbh, const uint32_t frameIndex, const ScenePush &scene, const float sea, const Breakers &breakers,
+                              const calc::FloodField &field, CPCNearWater &pass) {
         // s until the rings have run out
         constexpr float CALMS = 9.0f;
 
@@ -155,7 +168,7 @@ namespace merutilm::biome {
         const double eye = scene.cameraChunk.y * static_cast<double>(Constants::CHUNK_SIZE0) + scene.cameraFrac.y;
         const uint32_t seed = seedOf(scene);
         if (seed != probedSeed) stoneCells.clear();
-        const uint32_t stones = writeStones(frameIndex, scene, camera, eye, seed);
+        const uint32_t stones = writeStones(frameIndex, scene, camera, eye, field.at(glm::vec2(camera)).x, seed);
         const uint32_t moved = writeTouches(frameIndex, scene, std::min(dt, 0.04f));
         calmFor = moved > 0 ? 0.0f : calmFor + dt;
         const bool wasRippling = rippling, wasSandy = sandy;

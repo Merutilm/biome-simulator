@@ -30,8 +30,11 @@ layout (location = 5) flat out vec3 outUp;
 // x: 0 breath, 1 + how wet with dew web; y: radius (m); z: how much there is of it; w: Wisp.up.w
 layout (location = 6) flat out vec4 outKind;
 
-// as far as the threads that hold a web reach, in radii of its spiral
-const float HOLD = 1.6;
+// where the threads end that hold a web, from the hub in radii of its spiral, two in one; (0, 0): none, there is nothing to hold on to
+layout (location = 7) flat out vec4 outHolds[3];
+
+// as far as the threads that hold a web may reach, in radii of its spiral: to the leaves beside it, the next wall or the ground
+const float HOLD_LONGEST = 7.0;
 
 float openTo(vec3 rel, vec3 way) {
     rayQueryEXT q;
@@ -41,6 +44,15 @@ float openTo(vec3 rel, vec3 way) {
     return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
 
+/** m to what a thread meets, longest if there is nothing. */
+float meets(vec3 rel, vec3 way, float longest) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, tlas, gl_RayFlagsOpaqueEXT, 0xFF, rel + scene.cameraFrac.xyz, 0.0, way, longest);
+    while (rayQueryProceedEXT(q)) {
+    }
+    return rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT ? longest : rayQueryGetIntersectionTEXT(q, true);
+}
+
 void main() {
     const vec2 CORNERS[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
     Wisp it = wisps[gl_InstanceIndex];
@@ -48,8 +60,39 @@ void main() {
     vec2 corner = CORNERS[gl_VertexIndex % 6];
     vec3 middle = vec3(it.chunk.xyz - scene.cameraChunk.xyz) * 64.0 + it.place.xyz - scene.cameraFrac.xyz;
     vec3 across = it.across.xyz, up = it.up.xyz;
+    vec2 holds[WEB_HOLDS] = vec2[](it.ends[0].xy, it.ends[0].zw, it.ends[1].xy, it.ends[1].zw, it.ends[2].xy);
+    float whole = it.across.w;
     if (web) {
-        corner *= HOLD;
+        // in a mine and between stones the threads end where they meet something
+        float farthest = 1.3, size = it.place.w;
+        int held = 0, above = 0;
+        bool known = it.ends[2].w > 0.5;
+        for (int k = 0; k < WEB_HOLDS && !known; ++k) {
+            vec2 from = webCorner(k, it.up.w);
+            float longest = HOLD_LONGEST - length(from), least = longest, straight = atan(from.y, from.x);
+
+            // straight out from the hub, or aside to where the way is shorter
+            for (int i = 0; i < 5; ++i) {
+                float angle = straight + 0.28 * float((i & 1) == 0 ? i / 2 : -(i + 1) / 2);
+                vec2 way = vec2(cos(angle), sin(angle));
+                float runs = meets(middle + size * (from.x * across + (from.y - WEB_SAG) * up), normalize(way.x * across + way.y * up), least * size) / size;
+                if (runs < least * (i == 0 ? 1.0 : 0.8)) {
+                    least = runs;
+                    holds[k] = from + (runs + 0.03) * way;
+                }
+            }
+            if (least >= longest) continue;
+            ++held;
+            above += holds[k].y > 0.1 ? 1 : 0;
+        }
+
+        // it would hang in the air
+        if (!known && (held < 3 || above == 0)) whole = 0.0;
+        for (int k = 0; k < WEB_HOLDS; ++k) {
+            if (known && dot(holds[k], holds[k]) > 0.0) holds[k].y += WEB_SAG;
+            farthest = max(farthest, length(holds[k]) + WEB_SAG);
+        }
+        corner *= farthest;
 
         // it breathes with the wind
         vec2 world = middle.xz + scene.cameraFrac.xz + vec2(scene.cameraChunk.xz) * 64.0;
@@ -65,10 +108,11 @@ void main() {
     outCorner = corner;
     outAcross = across;
     outUp = up;
-    outKind = vec4(web ? 1.0 + float(it.chunk.w - 1) / 63.0 : 0.0, it.place.w, it.across.w, it.up.w);
+    outKind = vec4(web ? 1.0 + float(it.chunk.w - 1) / 63.0 : 0.0, it.place.w, whole, it.up.w);
+    outHolds = vec4[](vec4(holds[0], holds[1]), vec4(holds[2], holds[3]), vec4(holds[4], 0.0, 0.0));
 
     // the leaves that hold a web shall not decide about all of it
-    vec3 at = mix(middle, rel, web ? 0.5 : 0.3);
+    vec3 at = mix(middle, rel, web ? 0.5 * min(1.6 / max(abs(corner.x), 1e-3), 1.0) : 0.3);
     outReach = vec2(KEY_ON ? openTo(at, KEY_DIR) : 0.0, openTo(at, normalize(vec3(0.15, 1.0, 0.1))));
     vec3 l;
     float d;

@@ -259,7 +259,7 @@ vec3 canopyColor(uint biome) {
     if (biome == BIOME_AUTUMN) return vec3(0.23, 0.095, 0.025);
     if (biome == BIOME_CHERRY) return vec3(0.46, 0.33, 0.35);
     if (biome == BIOME_BAMBOO) return vec3(0.12, 0.17, 0.045);
-    if (biome == BIOME_SNOWY_TAIGA) return vec3(0.28, 0.31, 0.32);
+    if (biome == BIOME_SNOWY_TAIGA) return vec3(0.16, 0.175, 0.185);
     if (biome == BIOME_BIRCH) return vec3(0.12, 0.17, 0.05);
     if (biome == BIOME_REDWOOD || biome == BIOME_TEMPERATE_RAINFOREST) return vec3(0.045, 0.085, 0.035);
     if (biome == BIOME_MOSS_FOREST) return vec3(0.075, 0.13, 0.03);
@@ -278,11 +278,28 @@ float groundShare(BiomeSample s, uint biome) {
     return s.primary == BIOME_ALPINE ? 1.0 : s.blend;
 }
 
-/** Snow that lies on the trees and the stones of a place, 0 .. 1: climate::snow_load. height: of the ground, heat: SurfaceSample.heat */
-float snowLoad(BiomeSample there, float height, float heat) {
-    float load = max(1.0 - smoothstep(-11.0, -6.0, there.temperature), 0.92 * groundShare(there, BIOME_SNOWY_TAIGA));
-    return load * (1.0 - 0.9 * groundShare(there, BIOME_VOLCANIC)) * (1.0 - 0.7 * groundShare(there, BIOME_POLAR_DESERT)) *
-           (1.0 - 0.6 * smoothstep(4000.0, 6000.0, height)) * (1.0 - smoothstep(0.10, 0.45, heat));
+/**
+ * Share of the ground under snow, 0 .. 1: climate::snow_cover, as snowOnGround in surface_colors.glsl has it on level ground. p: on the
+ * ground (world), heat: SurfaceSample.heat
+ */
+float snowCoverAt(BiomeSample there, vec3 p, float heat) {
+    float cover = max(1.0 - smoothstep(-11.0, -6.0, there.temperature), 0.92 * groundShare(there, BIOME_SNOWY_TAIGA));
+    if (cover <= 0.0) return 0.0;
+    float volcanic = groundShare(there, BIOME_VOLCANIC), dry = groundShare(there, BIOME_POLAR_DESERT);
+    if (volcanic > 0.0) cover *= 1.0 - volcanic * mix(0.75, 1.0, smoothstep(0.35, 0.65, gradientNoise(vec3(p.xz / 26.0, 9.8), 162u) * 0.5 + 0.5));
+    if (dry > 0.0) cover *= 1.0 - dry * smoothstep(-0.30, 0.05, gradientNoise(vec3(p.xz / 34.0, 8.3), 158u) + 0.4 * gradientNoise(vec3(p.xz / 7.0, 8.7), 159u));
+    return cover * (1.0 - 0.6 * smoothstep(4000.0, 6000.0, p.y)) * (1.0 - smoothstep(0.10, 0.45, heat));
+}
+
+/**
+ * Snow that lies on the trees and the stones of a place, 0 .. 1: climate::snow_load. The ground shows the material that is ahead of
+ * the others (triplanarMaterials), so that a third of snow is hardly seen on it: then these carry hardly any either. up: height of the
+ * normal of the ground
+ */
+float snowLoad(BiomeSample there, vec3 p, float up, float heat) {
+    float cover = snowCoverAt(there, p, heat), rock = smoothstep(0.35, 0.55, 1.0 - up);
+    float ahead = cover * (1.0 - 0.5 * rock) - max((1.0 - cover) * (1.0 - rock) * max(1.0 - there.blend, there.blend), rock);
+    return cover * smoothstep(-0.5, 0.2, ahead);
 }
 
 /** Share of the ground with the red beds. */

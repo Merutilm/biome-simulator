@@ -19,6 +19,7 @@
 #include "density.glsl"
 #include "climate.glsl"
 #include "underwater.glsl"
+#include "quarter_depth.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
 #define SURFACE_BINDING 2
@@ -109,7 +110,7 @@ void main() {
         outScatter = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
-    float depth = textureLod(sceneDepth, inUV, 0.0).r;
+    float depth = quarterDepth(sceneDepth, inUV);
     vec4 hp = inInvViewProj * vec4(inUV * 2.0 - 1.0, depth, 1.0);
     vec3 rel = hp.xyz / hp.w;
     float dist = length(rel);
@@ -130,7 +131,7 @@ void main() {
     float len = min(dist, MAX_DISTANCE);
     if ((cameraFlags(scene) & CAMERA_IN_WATER) != 0u) {
         float jitter = interleavedGradientNoise(gl_FragCoord.xy + 5.588238 * mod(floor(scene.cameraFrac.w * 60.0), 64.0));
-        outScatter = vec4(waterShafts(dir, dist, cameraWorld(scene), sunDir, jitter) * max(strength, 0.0), 1.0);
+        outScatter = vec4(waterShafts(dir, dist, cameraWorld(scene), sunDir, jitter) * max(strength, 0.0) * step(waterMud(scene), 0.0), 1.0);
         return;
     }
     // the halo matters toward the sun only, in front of surfaces (the sky keeps its own), and not in cave air

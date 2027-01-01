@@ -28,7 +28,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight; // canopy occlusion term (m above the root)
 layout (location = 5) out vec2 outUv;      // leaf cards: card uv (u across, v base -> tip)
-layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, 9-14 MAT_* of the bark or the rock, 15-17 LeafShape, 18-21 moss, 22 LEAF_SINGLE, 23-28 load of snow, 29 frozen, 30 mound; mounds: 15-20 MAT_* of the ground + 1, 21 snow covers it, 23-28 how much of it is covered
+layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, 9-14 MAT_* of the bark or the rock, 15-17 LeafShape, 18-21 moss, 22 LEAF_SINGLE, 23-28 load of snow, 29 frozen, 30 mound, 31 beside an animal; mounds: 15-20 MAT_* of the ground + 1, 21 snow covers it, 23-28 how much of it is covered
 layout (location = 7) out vec3 outRestPos; // where the TLAS has this point: as the tree leans as a whole, without the bending of the branches
 
 layout (location = 8) out vec2 outFlow; // MF_FLOW
@@ -75,6 +75,33 @@ vec3 plantSway(VegetationVertex v, VegetationInstance inst, vec2 worldXZ, float 
 
 #include "tree_details.glsl"
 
+/** m: a corner of the ground under a mound above the plane through its middle (GroundRelief in GroundPlacement.hpp). */
+float reliefCorner(uint relief, ivec2 corner) {
+    corner = clamp(corner, ivec2(0), ivec2(5));
+    int k = corner.y * 6 + corner.x, word = k / 3;
+    VegetationInstance r = instances[relief];
+    float three = word < 4 ? r.positionYaw[word] : word < 8 ? r.params[word - 4] : r.foot[word - 8];
+    return 0.005 * float(int(floatBitsToUint(three) >> uint(10 * (k % 3)) & 1023u) - 516);
+}
+
+/** The ground under a mound above that plane, from: m beside the middle. The slope is as smooth as that of the drawn ground. */
+float reliefUnder(uint relief, vec2 from, out vec2 slope) {
+    const float VOXEL = 2.0;
+    vec2 place = (from + instances[relief].lean) / VOXEL;
+    ivec2 cell = clamp(ivec2(floor(place)), ivec2(0), ivec2(4));
+    vec2 f = place - vec2(cell);
+    float height = 0.0;
+    slope = vec2(0.0);
+    [[dont_unroll]] for (int i = 0; i < 4; ++i) {
+        ivec2 side = ivec2(i & 1, i >> 1), at = cell + side;
+        float share = mix(1.0 - f.x, f.x, float(side.x)) * mix(1.0 - f.y, f.y, float(side.y));
+        height += share * reliefCorner(relief, at);
+        slope += share / (2.0 * VOXEL) * vec2(reliefCorner(relief, at + ivec2(1, 0)) - reliefCorner(relief, at - ivec2(1, 0)),
+                                              reliefCorner(relief, at + ivec2(0, 1)) - reliefCorner(relief, at - ivec2(0, 1)));
+    }
+    return height;
+}
+
 // far_plants.vert is this file with FAR_PLANTS (compile.sh), for the coarse plants of GPCVegetationOpaque: nothing lies or hangs there
 #ifdef FAR_PLANTS
 const bool FAR = true;
@@ -85,7 +112,7 @@ const bool FAR = false;
 void main() {
     VegetationVertex v = vertices[gl_VertexIndex];
     VegetationInstance inst = instances[gl_InstanceIndex];
-    mat3 rotation = yawRotation(inst.positionYaw.w);
+    mat3 rotation = yawRotation(inst.positionYaw.w) * tiltRotation(plantTilt(inst));
     vec3 stretch = vec3(1.0, verticalScale(inst), 1.0);
     uint kind = instanceKind(inst);
 
@@ -98,6 +125,18 @@ void main() {
     bool lying = !FAR && (kind == KIND_GROUND || kind == KIND_ROOT) && inst.foot.w >= 0.0;
     vec3 base = inst.positionYaw.xyz - scene.cameraFrac.xyz;
     vec2 from = rest.xz - base.xz;
+
+    // a mound reaches over folds of the ground: that is known by its corners
+    bool heap = lying && kind == KIND_GROUND && inst.params.y >= 256.0;
+    uint relief = heap ? uint(inst.twist) : 0u;
+    float squeezed = 1.0;
+    if (heap) {
+        // beyond the foot of a large thing it is narrower than its mesh
+        float beyond = length(v.position.xz) - 1.0;
+        squeezed = beyond > 0.0 ? instances[relief].twist : 1.0;
+        from *= (1.0 + max(beyond, 0.0) * squeezed) / (1.0 + max(beyond, 0.0));
+        rest.xz = base.xz + from;
+    }
     vec2 groundSlope = inst.foot.xy;
     float foot = FAR || inst.foot.w < 0.0 || lying || length(base) > 45.0 ? 100.0 : rest.y - base.y - inst.foot.z - dot(inst.foot.xy, from) + 3.0 * smoothstep(33.0, 45.0, length(base));
 
@@ -108,15 +147,16 @@ void main() {
         // thin things: the soil only on their lowest parts
         if (kind == KIND_ROOT) foot = 7.0 * (rest.y - base.y) + 0.10;
 
-        // what slides down is held up above the trunk or the rock and missing below it
+        // what slides down is held up above the trunk or the rock and missing below it; in the middle neither, where no wall may stand
         if (kind == KIND_GROUND && rest.y > base.y) {
-            float away = max(length(from), 0.01), uphill = 1.2 * dot(from, inst.foot.xy) / away, up = rest.y - base.y;
+            float side = length(from), away = max(side, inst.params.x), uphill = 1.2 * dot(from, inst.foot.xy) / away, up = rest.y - base.y;
             grown += clamp(uphill, -0.7, 0.8);
-            if (abs(uphill - 0.05) < 0.75) grownSlope = up * (1.2 * inst.foot.xy - from * uphill / away) / away;
+            if (abs(uphill - 0.05) < 0.75) grownSlope = up * (1.2 * inst.foot.xy - (side < away ? vec2(0.0) : from * uphill / away)) / away;
             rest.y = base.y + up * grown;
         }
-        rest.y += dot(inst.foot.xy, from) + inst.lean.x * from.x * from.x + inst.lean.y * from.y * from.y + inst.twist * from.x * from.y;
-        groundSlope += 2.0 * inst.lean * from + inst.twist * from.yx;
+        vec2 bent = 2.0 * inst.lean * from + inst.twist * from.yx;
+        rest.y += dot(inst.foot.xy, from) + (heap ? reliefUnder(relief, from, bent) : 0.5 * dot(bent, from));
+        groundSlope += bent;
         float gone = smoothstep(0.0, 8.0, length(base) - mod(inst.foot.z, 64.0));
 
         rest.y -= 0.01 * floor(inst.foot.z / 64.0) * gone;
@@ -184,7 +224,12 @@ void main() {
     outNormal = rotation * normalize(unpackVegetationNormal(v.packed) / stretch);
     if (lying) {
         groundSlope += grownSlope;
+        vec2 outward = from / max(length(from), 1e-3);
+        outNormal.xz += (1.0 / squeezed - 1.0) * dot(outNormal.xz, outward) * outward;
         outNormal = normalize(outNormal * vec3(grown, 1.0, grown) - vec3(groundSlope.x, 0.0, groundSlope.y) * outNormal.y);
+
+        // a heap rises out of the ground without a crease: at its rim it is lit like that
+        if (heap) outNormal = normalize(mix(normalize(vec3(-groundSlope.x, 1.0, -groundSlope.y)), outNormal, smoothstep(-0.05, 0.45, v.position.y)));
     }
     vec3 albedo = unpackVegetationAlbedo(v.packed);
     outMaterial = v.packed >> 30;
@@ -199,7 +244,10 @@ void main() {
         albedo.b = leafBlue(albedo);
 
         // pink: blossom (leaves under snow have as much blue as green)
-        if (outKind < 3u && albedo.b > 1.1 * albedo.g) outKind |= LEAF_BLOSSOM;
+        if (outKind < 3u && albedo.b > 1.1 * albedo.g) {
+            outKind |= LEAF_BLOSSOM;
+            outUv = blossomUv(outUv, uint(gl_VertexIndex) - corner);
+        }
     }
     if ((kind != KIND_PLANT && kind != KIND_MUSHROOM && kind < KIND_TIMBER) || kind == KIND_GROUND) outKind |= 4u;
     if (kind >= KIND_WET_ROCK && kind <= KIND_TIMBER) outKind |= 16u;
@@ -239,6 +287,9 @@ void main() {
         outKind |= LEAF_SINGLE;
     } else if (kind == KIND_PART && inst.foot.x > 0.0) {
         albedo *= sqrt(inst.foot.xyz);
+
+        // which way the trunk beside it looks here
+        outUv = vec2(TRUNK_BESIDE, turned + inst.positionYaw.w);
     }
 
     // no two trees have quite the same green
@@ -247,12 +298,16 @@ void main() {
     }
 
     if (cushion) {
-        // lit like the needles around it
-        outMaterial = 1u;
-        outKind = SNOW_CUSHION;
-        outUv = vec2(float(v.packed >> 21 & 31u) / 31.0 * SNOW_THICKEST * inst.params.x, 0.0);
+        // lit like the needles around it, on a stone or a log like a heap of snow on the ground
+        bool solid = inst.params.y >= 4.0;
+        outMaterial = solid ? 0u : 1u;
+        outKind = solid ? SNOW_BANK : SNOW_CUSHION;
+        outUv = vec2(101.0, float(v.packed >> 21 & 31u) / 31.0 * SNOW_THICKEST * inst.params.x);
     } else {
         outKind |= (inst.snow >> 1 & 63u) << 23 | (inst.snow >> 7 & 1u) << 29;
+
+        // an animal may shade it
+        outKind |= (attached ? instances[uint(inst.params.w)].snow : inst.snow) & 1u << 31;
     }
 
     // the soil at the foot; a mound is of the ground around it, the brightness of its vertices is 0.5 where it is plain
@@ -267,15 +322,15 @@ void main() {
 
             // how much of the ground is covered around it: by snow (that is in the instance), by leaves where trees stand
             float trees = mix(TREE_COVER[soil & 63u], TREE_COVER[(soil >> 6) & 63u], float((soil >> 12) & 63u) / 63.0);
-            outKind |= inst.snow == 0u ? uint(63.0 * trees + 0.5) << 23 : 1u << 21;
+            outKind |= (inst.snow & 255u) == 0u ? uint(63.0 * trees + 0.5) << 23 : 1u << 21;
         }
 
         // leaves: the shading takes LEAF_REFLECTANCE off again; blades have the corner 1
         vec3 there = outMaterial == 1u ? leafLitterColor(soil, ((v.packed >> 26) & 3u) == 1u, fract(albedo.g * 31.0 * 0.618)) / LEAF_REFLECTANCE : soilColor(soil, below == 0u ? 0u : below - 1u, rest + cameraWorld(scene), length(base));
         albedo = sqrt(there * 2.0) * albedo.g;
-    } else if (outMaterial == 0u) {
+    } else if (outMaterial == 0u && !cushion) {
         // what is no leaf has no texture coordinates: m above the ground instead, and its colour (packSoil)
-        outUv.x = foot;
+        if (outUv.x != TRUNK_BESIDE) outUv.x = foot;
 
         // one colour for a whole triangle: the longest reach from the lowest 1.4 m, where it is seen, to here (ground_tests.hpp)
         if (foot < SOIL_CARRIED) {

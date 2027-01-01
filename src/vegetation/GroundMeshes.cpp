@@ -392,8 +392,10 @@ namespace merutilm::biome {
                 return glm::vec3(radius * std::cos(angle), heap.height(radius, angle), radius * std::sin(angle));
             };
 
-            // hollow in the middle: the thing stands there, or nobody sees it
-            const uint32_t middle = mb.vertex({0, heap.height(0, 0), 0}, UP, glm::vec3(0.45f), VegetationMaterial::BARK);
+            // the middle is as high as what is around it: beside a stone that does not fill it a pit or a peak would be seen
+            float level = 0.0f;
+            for (uint32_t k = 0; k < sides; ++k) level += heap.height(rings[0], 2 * PI * static_cast<float>(k) / static_cast<float>(sides)) / static_cast<float>(sides);
+            const uint32_t middle = mb.vertex({0, level, 0}, UP, glm::vec3(0.45f), VegetationMaterial::BARK);
             const auto base = static_cast<uint32_t>(mb.mesh.vertices.size());
             for (const float ring: rings) {
                 for (uint32_t k = 0; k < sides; ++k) {

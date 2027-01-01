@@ -50,6 +50,9 @@ namespace merutilm::biome {
 
             // Breakers::getClock
             float waves = 0;
+
+            // 0 .. 1, how high the rivers stand: FloodField
+            float flood = 0;
         };
 
         /** What sounds on the land around a point. The directions are horizontal and point there, their length is the strength. */

@@ -130,6 +130,9 @@ namespace merutilm::biome {
         std::unique_ptr<NearWater> nearWater = nullptr;
         std::unique_ptr<FallingWater> fallingWater = nullptr;
         SnowFalls snowFalls = {};
+
+        // of the animals that drink, for the water
+        std::vector<FallingWater::Place> rings = {};
         std::unique_ptr<VolcanicSmoke> volcanicSmoke = nullptr;
         std::unique_ptr<Footprints> footprints = nullptr;
         std::unique_ptr<AnimalBuffer> animalBuffer = nullptr;
@@ -139,11 +142,16 @@ namespace merutilm::biome {
         std::unique_ptr<FarTreeBuffer> farTreeBuffer = nullptr;
         float sea = 0;
         Breakers breakers = {};
+        calc::FloodField flood = {};
 
         // FrameData::lightning, ::lightningForm
         glm::vec4 lightning = {};
         glm::vec4 lightningForm = {};
+
+        // of the frame before, x: lightning.w, y: the light of the flash on the land (ScenePush::sunDir)
+        glm::vec2 lightningBefore = {};
         CPCSurfaceFill *surfaceFill = nullptr;
+        CPCFlood *floodPass = nullptr;
         CPCCloudShadow *cloudShadow = nullptr;
         CPCNearWater *nearWaterPass = nullptr;
         std::unique_ptr<WorldMap> worldMap = nullptr;
@@ -179,6 +187,9 @@ namespace merutilm::biome {
         void attachDlss(DlssUpscaler &upscaler);
 
     private:
+        /** The nearest mouths that drink, for the water of the next frame. */
+        void setRings(const Wildlife &wildlife, const glm::dvec3 &camera);
+
         void cmdDlss(VkCommandBuffer cbh, uint32_t frameIndex, VkExtent2D internal, glm::vec2 jitterNdc,
                      const PostSettings &post);
 
@@ -193,7 +204,8 @@ namespace merutilm::biome {
         [[nodiscard]] Footprints &getFootprints() const { return *footprints; }
 
         /** The animals of the next frame. forward: where the camera looks; time: scene time (s) */
-        void setAnimals(const Wildlife &wildlife, const glm::dvec3 &camera, const glm::vec3 &forward, const double time) const {
+        void setAnimals(const Wildlife &wildlife, const glm::dvec3 &camera, const glm::vec3 &forward, const double time) {
+            setRings(wildlife, camera);
             animalBuffer->write(wildlife.getAnimals());
             mammalBuffer->write(wildlife.getHerds().getBeasts(), camera, forward, time);
         }
@@ -207,6 +219,9 @@ namespace merutilm::biome {
             breakers = waves;
             footprints->setShore(waves.getTrace());
         }
+
+        /** How high the rivers stand: FloodHistory::getField */
+        void setFlood(const calc::FloodField &field) { flood = field; }
 
         [[nodiscard]] NearWater &getNearWater() const { return *nearWater; }
 

@@ -16,6 +16,7 @@
 #include "SimSettings.hpp"
 #include "SoundDirector.hpp"
 #include "WalkMotion.hpp"
+#include "FloodHistory.hpp"
 #include "WeatherCycle.hpp"
 #include "../terrain/Puddles.hpp"
 #include "../terrain/RegionSearch.hpp"
@@ -108,11 +109,20 @@ namespace merutilm::biome {
         double cameraDepth = 0;      // surfaceHeight - camera y: > 0 underground, < 0 above / in water
         uint32_t cameraFlags = 0;    // CAMERA_IN_ROCK | CAMERA_IN_WATER (ScenePipelines.hpp)
         float mistLevel = 0;         // height of the mist in the valleys of a plateau (m), 0: none
+
+        // m over the ground that the flood of a river carries a walker
+        float floating = 0;
+
+        // 0 .. 1, how brown a flood has turned the water there
+        float waterMud = 0;
+
         WeatherCycle weather = {};
         ShoreWater shoreWater = {};
 
         // m, what the breakers add to the sea in the camera's column
         float breakerHeight = 0;
+
+        FloodHistory flood = {};
         Lightning lightning = {};
         Footsteps footsteps = {};
         Gait gait = WALK;

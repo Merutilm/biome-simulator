@@ -12,6 +12,7 @@
 #include "MammalPlan.hpp"
 #include "MammalRig.hpp"
 #include "NearGround.hpp"
+#include "Obstacles.hpp"
 #include "SettledCells.hpp"
 #include "terrain/BiomeTable.hpp"
 
@@ -32,6 +33,12 @@ namespace merutilm::biome {
 
         // false: they look at whoever walks there but do not run away (debug mode)
         bool frightens = true;
+
+        // s, MammalRig::State::time
+        float time = 0;
+
+        // FloodHistory::getField
+        calc::FloodField flood = {};
     };
 
     /** One mammal as it is drawn. */
@@ -62,6 +69,7 @@ namespace merutilm::biome {
         float breath = 0;
         float effort = 0;
         std::array<float, 4> floors = {};
+        float turf = 0;
         float scale = 1;
 
         // its own share of the colours, and 0 .. 1 how white it is in winter
@@ -108,6 +116,22 @@ namespace merutilm::biome {
             float strength;
         };
 
+        /** A mouth that drinks, or has just done so: one ring after the other runs away from there. */
+        struct Drinker {
+            glm::dvec2 at;
+
+            // m, of the water, and m/s as the strength of Ripple
+            float level;
+            float strength;
+
+            // s, for which it has drunk, and since it stopped
+            float since;
+            float over;
+
+            // 0 .. 1, its own rhythm
+            float dice;
+        };
+
         /** Warm breath in the cold air. */
         struct Puff {
             glm::dvec3 at;
@@ -128,6 +152,9 @@ namespace merutilm::biome {
 
         static constexpr size_t MAX_BEASTS = 240;
         static constexpr size_t MAX_PUFFS = 80;
+
+        // s, after which the rings of one that has stopped are gone
+        static constexpr float RINGS_LAST = 5.0f;
 
         // s, that a puff is seen
         static constexpr float PUFF_LIFE = 1.6f;
@@ -217,9 +244,10 @@ namespace merutilm::biome {
             float height = 0;
             float slope = 0;
 
-            // m, of the water over its front feet, and MammalRig::State::floors
+            // m, of the water over its front feet, and MammalRig::State::floors and turf
             float deep = 0;
             std::array<float, 4> floors = {};
+            float turf = 0;
 
             // s, that its feet have been on the ground without a step
             float rested = 0;
@@ -247,6 +275,11 @@ namespace merutilm::biome {
             float busy = 0;
             float drinks = 0;
 
+            // whether its mouth or trunk is in the water now; Drinker::since and over
+            bool sips = false;
+            float since = 0;
+            float over = 1e9f;
+
             // s until it looks at the path again, or while it goes around something
             float renew = 0;
             float detour = 0;
@@ -255,11 +288,26 @@ namespace merutilm::biome {
             float breath = 0;
             float effort = 0;
 
+            // it stands in no stone or trunk; rad, how far it turns aside for the one before it, and s until it looks again
+            bool clear = false;
+            float bypass = 0;
+            float peek = 0;
+
+            // s, for which something has been in its way
+            float stuck = 0;
+
+            // how often that was of late
+            float hemmed = 0;
+
+            // s that it has stood while the rivers are high, since it looked at its feet
+            float waited = 0;
+
             // m walked since the ground was looked at
             float walked = 1e9f;
 
-            // where that look found no deep water and no wall
+            // where that look found no deep water and no wall, and how high it stood there (m)
             glm::dvec2 safe = {};
+            float stood = 0;
 
             // the ground was that of the mesh, not of the world
             bool drawn = false;
@@ -310,9 +358,14 @@ namespace merutilm::biome {
         std::vector<Footfall> footfalls = {};
         std::vector<Cry> cries = {};
         std::vector<Ripple> ripples = {};
+        std::vector<Drinker> drinkers = {};
         std::vector<Puff> puffs = {};
         std::vector<glm::dvec2> wolves = {};
+
+        // s that whoever is there has stood still
+        float still = 0;
         NearGround land = {};
+        Obstacles obstacles = {};
 
         // m, how much farther up the beach the waves run than in calm weather
         float surge = 0;
@@ -337,6 +390,9 @@ namespace merutilm::biome {
 
         /** Of the last update, where one drinks. */
         [[nodiscard]] const std::vector<Ripple> &getRipples() const { return ripples; }
+
+        /** All of the moment, as far as their rings are seen. */
+        [[nodiscard]] const std::vector<Drinker> &getDrinkers() const { return drinkers; }
 
         [[nodiscard]] const std::vector<Puff> &getPuffs() const { return puffs; }
 
@@ -375,7 +431,10 @@ namespace merutilm::biome {
         void decide(Member &member, const Herd &herd, glm::dvec2 middle, float dt, uint32_t seed, const WildlifeSurroundings &around);
 
         /** One step of DRINK: goes to the bank, looks around, drinks with a pause or two. */
-        void drink(Member &member, const Herd &herd, float dt);
+        void drink(Member &member, const Herd &herd, float dt, float time);
+
+        /** Keeps account of the rings around its mouth. away: m from the camera */
+        void ring(Member &member, const Herd &herd, float dt, double away);
 
         /** Follows the path under it, a little faster than it strolls. */
         void followPath(Member &member, float dt, uint32_t seed);
@@ -383,6 +442,12 @@ namespace merutilm::biome {
         void breathe(Member &member, const Herd &herd, float dt, double away);
 
         void walk(Member &member, const Herd &herd, float dt, uint32_t seed, glm::dvec2 eye);
+
+        /** Turns aside before a stone or a trunk, while those around it are known. */
+        void avoid(Member &member, const Herd &herd, float dt);
+
+        /** The way (m) that it has to give way to the stones and trunks it touches. */
+        [[nodiscard]] glm::dvec2 pushed(Member &member, const Herd &herd, float dt);
 
         /** Puts each foot on the ground under it, where that is seen. away: m to the camera */
         void stand(Member &member, Mammal mammal, float dt, double away);

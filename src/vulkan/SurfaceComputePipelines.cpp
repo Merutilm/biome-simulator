@@ -4,7 +4,9 @@
 
 #include "SurfaceComputePipelines.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <glm/gtc/packing.hpp>
 #include <vulkan-helper/engine/img/StorageImage.hpp>
 #include "render/NearWater.hpp"
 #include "render/SurfaceCache.hpp"
@@ -48,6 +50,37 @@ namespace merutilm::biome {
 
     void CPCSurfaceFill::setRectangle(const SurfaceFillPush &rectangle) {
         push->getHostObject().set<SurfaceFillPush>(PUSH_RECTANGLE, rectangle);
+        setGroupCount({static_cast<uint32_t>(rectangle.size.x + 7) / 8, static_cast<uint32_t>(rectangle.size.y + 7) / 8, 1});
+    }
+
+    // ---------------- flood of the rivers ----------------
+
+    void CPCFlood::configurePushConstant(vkh::PipelineLayoutManager &manager) {
+        vkh::HostDataObjectManager host;
+        host.reserve<FloodPush>(PUSH_RECTANGLE);
+        push = std::make_unique<vkh::PushConstant>(VK_SHADER_STAGE_COMPUTE_BIT, std::move(host));
+        manager.appendPushConstantManager(push.get());
+    }
+
+    void CPCFlood::configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) {
+        const SurfaceCache &cache = SurfaceCache::get();
+        vkh::DescriptorManager manager;
+        manager.appendStorageImage(0, VK_SHADER_STAGE_COMPUTE_BIT, storageImage(wc.core, cache.getHeights()));
+        manager.appendStorageImage(1, VK_SHADER_STAGE_COMPUTE_BIT, storageImage(wc.core, cache.getClimate()));
+        appendUniqueDescriptor(SET_IMAGES, descriptors, std::move(manager));
+    }
+
+    void CPCFlood::bindImages() {
+        vkh::Descriptor &descriptor = getDescriptor(SET_IMAGES);
+        writeDescriptorMF([&descriptor](vkh::DescriptorUpdateQueue &queue, const uint32_t frameIndex) {
+            descriptor.queue(queue, frameIndex, {}, {});
+        });
+    }
+
+    void CPCFlood::setRectangle(const SurfaceFillPush &rectangle, const calc::FloodField &field) {
+        FloodPush flood = {.first = rectangle.first, .size = rectangle.size, .origin = field.first, .level = rectangle.level, .unused = 0, .corners = {}};
+        std::ranges::transform(field.corners, flood.corners.begin(), [](const glm::vec2 &corner) { return glm::packUnorm2x16(corner); });
+        push->getHostObject().set<FloodPush>(PUSH_RECTANGLE, flood);
         setGroupCount({static_cast<uint32_t>(rectangle.size.x + 7) / 8, static_cast<uint32_t>(rectangle.size.y + 7) / 8, 1});
     }
 

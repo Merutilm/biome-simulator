@@ -7,6 +7,7 @@
 // parallel-transport frames along branch chains. Leaves: small opaque polygons (no alpha test: RT shadows stay opaque).
 
 #include "TreeGenerator.hpp"
+#include "NestPlacement.hpp"
 #include "GroundMeshes.hpp"
 #include "MeshBuilder.hpp"
 #include "SnowMesh.hpp"
@@ -341,17 +342,15 @@ namespace merutilm::biome {
             }
 
             // evenly over the crown
-            std::vector<TrunkForm::Point> limbs, forks;
+            std::vector<TrunkForm::Point> limbs;
             for (const Node &node: sk.nodes) {
                 const float away = glm::length(glm::vec2(node.position.x, node.position.z));
                 if (node.radius > 0.05f && node.radius < 0.25f && away > 1.0f && node.position.y > 3.5f) limbs.push_back({node.position, node.radius});
-                if (node.radius > 0.02f && node.radius < 0.06f && node.children.size() > 1) forks.push_back({node.position, node.radius});
             }
             constexpr size_t MOST = 12;
-            for (const auto &[all, some]: {std::pair{&limbs, &form.limbs}, std::pair{&forks, &form.forks}}) {
-                const size_t count = std::min(all->size(), MOST);
-                for (size_t k = 0; k < count; ++k) some->push_back((*all)[k * all->size() / count]);
-            }
+            const size_t count = std::min(limbs.size(), MOST);
+            for (size_t k = 0; k < count; ++k) form.limbs.push_back(limbs[k * limbs.size() / count]);
+            form.seats = nestSeats(species, sk);
         }
 
         /** Tubes along chains: each node continues with its thickest child; other children start new chains. */
@@ -512,6 +511,12 @@ namespace merutilm::biome {
             return fresh;
         }
 
+        /** Packed colour of a petal as leafBlue (vegetation_common.glsl) expects it: 1.25 - 1.44 times as much red as green, also where it is dark. */
+        uint32_t keepPink(const uint32_t packed) {
+            const uint32_t green = std::clamp(packed >> 21 & 31u, 3u, 24u), red = std::clamp(packed >> 16 & 31u, (5 * green + 3) / 4, 36 * green / 25);
+            return (packed & ~(1023u << 16)) | red << 16 | green << 21;
+        }
+
         void buildLeaves(MeshBuilder &mb, const Skeleton &sk, const TreeSpecies &s, Rng &rng, bool needles,
                          const uint32_t lod = 0) {
             if (s.leafless) return;
@@ -539,6 +544,7 @@ namespace merutilm::biome {
                                                                   1.0f, 7.0f);
             const glm::vec3 centre = {0, mb.mesh.height * 0.6f, 0};
             const Crown crown(sk, carriers);
+            const size_t firstLeaf = mb.mesh.vertices.size();
             for (const int32_t i : carriers) {
                 const Node &n = sk.nodes[i];
                 const glm::vec3 branchDir = glm::normalize(n.position - sk.nodes[n.parent].position);
@@ -578,6 +584,7 @@ namespace merutilm::biome {
                     }
                 }
             }
+            for (size_t k = firstLeaf; s.leafColor.b > s.leafColor.g && k < mb.mesh.vertices.size(); ++k) mb.mesh.vertices[k].packed = keepPink(mb.mesh.vertices[k].packed);
         }
 
         // ---------------- palm ----------------
@@ -1428,16 +1435,25 @@ namespace merutilm::biome {
 
         // ---------------- fallen log / driftwood ----------------
 
+        /** rng: behind the draw of the length. */
+        FallenTrunk drawTrunk(Rng &rng, const float length) {
+            FallenTrunk trunk = {.length = length};
+            trunk.radius = length * rng.uniform(0.035f, 0.05f);
+            trunk.bend = rng.uniform(-0.06f, 0.06f) * length;
+            return trunk;
+        }
+
         /** A fallen trunk lying along x: tapered, slightly bent cylinder (bark), broken ends, 0-3 branch stubs. The
          *  species height range is the length; the radius follows it. */
         void buildLog(MeshBuilder &mb, const TreeSpecies &s, Rng &rng, const float length, const uint32_t lod) {
             Rng story = rng;
             const int32_t sides = lod == 0 ? 10 : (lod == 1 ? 7 : 5);
             const int32_t rings = lod == 0 ? 9 : 4;
-            const float r0 = length * rng.uniform(0.035f, 0.05f);
-            const float bend = rng.uniform(-0.06f, 0.06f) * length;
-            const auto centre = [&](const float u) {
-                return glm::vec3((u - 0.5f) * length, 0.0f, bend * 4.0f * u * (1.0f - u));
+            const FallenTrunk trunk = drawTrunk(rng, length);
+            const float r0 = trunk.radius;
+            const auto centre = [&trunk](const float u) {
+                const glm::vec2 there = trunk.axis(u);
+                return glm::vec3(there.x, 0.0f, there.y);
             };
             const uint32_t base = static_cast<uint32_t>(mb.mesh.vertices.size());
             for (int32_t i = 0; i <= rings; ++i) {
@@ -2430,7 +2446,7 @@ namespace merutilm::biome {
     }
 
     bool opensTwigs(const TreeSpecies &species) {
-        // blossom has its outline from blossomAt, not from the card
+        // blossoms have cards of their own (MAT_BLOSSOMS)
         const bool blossom = species.leafColor.b > species.leafColor.g;
         return species.archetype == TreeArchetype::SPACE_COLONIZATION && species.leafShape != LeafShape::NEEDLES && !species.leafless && !blossom;
     }
@@ -2510,6 +2526,12 @@ namespace merutilm::biome {
             }
         }
         return std::move(mb.mesh);
+    }
+
+    FallenTrunk fallenTrunk(const TreeSpecies &species, const uint32_t worldSeed, const uint32_t speciesIndex, const uint32_t variant) {
+        Rng rng(seedOf(worldSeed, speciesIndex, variant));
+        const float length = rng.uniform(species.height.x, species.height.y);
+        return drawTrunk(rng, length);
     }
 
     VegetationMesh generateTree(const TreeSpecies &species, const uint32_t worldSeed, const uint32_t speciesIndex,

@@ -86,6 +86,9 @@ namespace merutilm::biome {
         vkh::BufferContext bones{};
         vkh::BufferContext shades{};
         std::vector<Draw> draws = {};
+
+        // around each animal of the newest list of shades: its middle in the world, w: radius (m)
+        std::vector<glm::dvec4> balls = {};
         uint32_t list = 0;
         static MammalBuffer *current;
 
@@ -110,6 +113,8 @@ namespace merutilm::biome {
         [[nodiscard]] const vkh::BufferContext &getShades() const { return shades; }
 
         [[nodiscard]] const std::vector<Draw> &getDraws() const { return draws; }
+
+        [[nodiscard]] const std::vector<glm::dvec4> &getBalls() const { return balls; }
 
         /** Once per frame. forward: where the camera looks; time: scene time (s) */
         void write(const std::vector<Beast> &beasts, const glm::dvec3 &camera, const glm::vec3 &forward, double time);

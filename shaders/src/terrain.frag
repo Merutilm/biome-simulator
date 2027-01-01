@@ -37,5 +37,5 @@ void main() {
     // the side that is seen is the outer one
     vec3 n = supportedNormal(normalize(inNormal), dot(across, inRelPos) > 0.0 ? -across : across);
     vec3 color = shadeTerrainEx(inRelPos, n, dpdx, dpdy, true, final);
-    outColor = vec4(final ? color : sceneFog(color, inRelPos, scene), 1.0);
+    outColor = vec4(final ? color : sceneFog(color, inRelPos, scene), shadowAlpha);
 }

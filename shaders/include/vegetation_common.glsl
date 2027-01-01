@@ -37,11 +37,12 @@ struct VegetationInstance {
     // Parts: xyz colour of the bark they are made of, 0: the mesh has colours of its own
     vec4 foot;
 
-    // m sideways per m of height, rad: how the wind bends the instance of the TLAS
+    // m sideways per m of height, rad: how the wind bends the instance of the TLAS; x of a plant without flexibility: plantTilt.
+    // Roots and dried puddles: GroundPatch.bend, mounds: twist is the place of their GroundRelief in the buffer
     vec2 lean;
     float twist;
 
-    // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion, 25-31 how high it stands
+    // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion, 25-31 how high it stands; no cushions: 31 an animal may shade it
     uint snow;
 };
 
@@ -91,6 +92,9 @@ float leafBlue(vec3 albedo) {
 const vec3 LEAF_REFLECTANCE = vec3(0.49, 0.49, 0.50);
 const vec3 BLOSSOM_REFLECTANCE = vec3(0.72);
 
+/** uv.x of what is left of a limb; uv.y: yaw (rad) of the trunk it stands on */
+const float TRUNK_BESIDE = 200.0;
+
 /** Whether leaves are blossom or under snow (leafBlue), 0 .. 1; albedo: sqrt-stored. */
 float blossomShare(vec3 albedo) { return smoothstep(0.75, 1.0, albedo.b / max(albedo.g, 0.02)); }
 
@@ -109,6 +113,10 @@ const float SNOW_THICKEST = 0.16;
 
 // outKind of the cushions: neither a card nor blossom
 const uint SNOW_CUSHION = 3u | 1u << 5;
+
+// snow on a stone or a log: bits 5 and 30 (mound), all MAT_SNOW under a full cover of snow
+const uint SNOW_BANK = 4u | 1u << 5 | 4u << 9 | 5u << 15 | 1u << 21 | 63u << 23 | 1u << 30;
+
 /** Colour of the soil at the foot and the share of moss there, as a number that stays exact when it is interpolated between equal values. */
 // m above the ground up to which the vertices of a trunk know the soil
 const float SOIL_CARRIED = 5.0;
@@ -128,3 +136,12 @@ mat3 yawRotation(float yaw) {
     float c = cos(yaw), s = sin(yaw);
     return mat3(vec3(c, 0, -s), vec3(0, 1, 0), vec3(s, 0, c)); // x' = c x + s z, z' = -s x + c z
 }
+
+/** The mesh turned so that its x axis rises by an angle. */
+mat3 tiltRotation(float tilt) {
+    float c = cos(tilt), s = sin(tilt);
+    return mat3(vec3(c, s, 0), vec3(-s, c, 0), vec3(0, 0, 1));
+}
+
+/** rad, how steeply the x axis of a fallen trunk rises (Plant::tilt); only what does not bend in the wind has one. */
+float plantTilt(VegetationInstance inst) { return inst.params.z == float(KIND_PLANT) ? inst.lean.x : 0.0; }

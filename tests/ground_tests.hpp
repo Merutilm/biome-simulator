@@ -39,7 +39,7 @@ namespace {
     /** Mounds go down into the ground all around, reach their height and stay cheap. */
     void testMounds() {
         const auto &all = defaultSpecies();
-        bool shaped = true, buried = true, cheap = true;
+        bool shaped = true, buried = true, cheap = true, closed = true, even = true;
         uint32_t vertices = 0;
         for (uint32_t kind = 0; kind < static_cast<uint32_t>(MoundKind::COUNT); ++kind) {
             for (const float foot: {0.15f, 0.4f, 1.0f}) {
@@ -54,10 +54,22 @@ namespace {
 
                         // the outermost ring, before what lies on it
                         const uint32_t sides = lod > 0 ? 13 : kind == static_cast<uint32_t>(MoundKind::DRIFT) ? 30 : 20, rim = 1 + (lod == 0 ? 5 : 3) * sides;
-                        float highest = -1;
+                        float highest = -1, inner = 0;
                         for (uint32_t k = 0; k < sides; ++k) buried &= mesh.vertices[rim + k].position.y < -0.25f;
                         for (uint32_t k = 0; k < rim; ++k) highest = std::max(highest, mesh.vertices[k].position.y);
                         shaped &= highest > 0.35f && highest < 1.5f;
+                        for (uint32_t k = 0; k < sides; ++k) inner += mesh.vertices[1 + k].position.y / static_cast<float>(sides);
+                        even &= std::abs(mesh.vertices[0].position.y - inner) < 0.25f;
+
+                        // along each way from the middle it goes below the ground once: a dent down to it would be seen as a hole with an edge
+                        for (uint32_t k = 0; k < sides; ++k) {
+                            bool above = true;
+                            for (uint32_t ring = 0; 1 + ring * sides <= rim; ++ring) {
+                                const bool now = mesh.vertices[1 + ring * sides + k].position.y > 0.0f;
+                                closed &= above || !now;
+                                above &= now;
+                            }
+                        }
                     }
                 }
             }
@@ -71,6 +83,8 @@ namespace {
         std::printf("       %u vertices\n", vertices);
         check(shaped, "mounds and plates have their shape");
         check(buried, "the rim of a mound lies below the ground");
+        check(closed, "and nothing else of it between that and its top");
+        check(even, "no mound has a pit or a peak in the middle");
         check(cheap && vertices < 150000, "they are cheap");
 
         // a round post cut anywhere has its own radius
@@ -142,9 +156,10 @@ namespace {
         float worst = 0;
         bool fits = true, same = true;
 
-        // logs: on steeper ground, all, with an end or the middle below the ground, and the farthest that one end hangs over the ground
-        uint32_t steepLogs = 0, logs = 0, buried = 0;
+        // logs: across steep ground, all, more than two thirds below the ground at some part, and the farthest that a part hangs over the ground (m)
+        uint32_t steepLogs = 0, logs = 0, buried = 0, tilted = 0;
         float hangs = -1e9f, along = 0;
+        DrawnGround drawn(SEED);
         for (const auto &[at, wooded]: {Place{{-154573, -41455}, true}, Place{{-32486, -219741}, false}, Place{{-82677, -96967}, true}}) {
             const glm::ivec2 middle = glm::floor(at / static_cast<float>(PLANT_CELL));
             uint32_t trees = 0;
@@ -156,21 +171,23 @@ namespace {
                     const TreeSpecies &species = defaultSpecies()[p.species];
                     if (species.archetype != TreeArchetype::LOG) continue;
                     ++logs;
-                    const glm::vec2 way = {std::cos(p.yaw), -std::sin(p.yaw)}, foot = {static_cast<float>(p.position.x), static_cast<float>(p.position.z)};
-                    const float half = 0.9f * generateTree(species, SEED, p.species, p.variant, 1).radius * p.scale;
-                    for (const float u: {-half, half}) {
-                        const glm::vec2 end = foot + u * way;
-                        hangs = std::max(hangs, static_cast<float>(p.position.y) - calc::surface_height(end.x, end.y, SEED));
+                    tilted += std::abs(p.tilt) > 0.09f ? 1 : 0;
+                    const FallenTrunk trunk = fallenTrunk(species, SEED, p.species, p.variant);
+                    bool deep = false;
+                    for (const float u: {0.0f, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1.0f}) {
+                        // the axis as vegetation.vert turns it
+                        const float thick = trunk.radiusAt(u) * p.scale, c = std::cos(p.tilt), s = std::sin(p.tilt);
+                        const glm::vec2 o = trunk.axis(u) * p.scale;
+                        const float x = c * o.x - s * FallenTrunk::RISE * thick, y = s * o.x + c * FallenTrunk::RISE * thick;
+                        const glm::dvec2 there = {p.position.x + std::cos(p.yaw) * x + std::sin(p.yaw) * o.y, p.position.z - std::sin(p.yaw) * x + std::cos(p.yaw) * o.y};
+                        const float above = static_cast<float>(p.position.y) + y - drawn.height(there);
+                        hangs = std::max(hangs, above - thick);
+                        deep |= above < -0.34f * thick;
                     }
-
-                    // as thick as 0.04 of its length at least, and 1.8 radii high
-                    buried += std::ranges::any_of(std::array{-half, 0.0f, half}, [&](const float u) {
-                        const glm::vec2 there = foot + u * way;
-                        return calc::surface_height(there.x, there.y, SEED) > static_cast<float>(p.position.y) + 1.8f * 0.08f * half;
-                    }) ? 1 : 0;
-                    if (glm::length(p.slope) < 0.1f) continue;
+                    buried += deep ? 1 : 0;
+                    if (glm::length(p.slope) < 0.55f) continue;
                     ++steepLogs;
-                    along = std::max(along, std::abs(glm::dot(way, glm::normalize(p.slope))));
+                    along = std::max(along, std::abs(glm::dot(glm::vec2(std::cos(p.yaw), -std::sin(p.yaw)), glm::normalize(p.slope))));
                 }
                 for (size_t i = 0; i < things.size(); ++i) {
                     const GroundThing &thing = things[i];
@@ -181,9 +198,12 @@ namespace {
                     if (thing.part == GroundPart::MUD_PLATES) fits &= steep < 0.2f;
 
                     // beside its middle: the patch against the drawn density
-                    if (i % 16 == 0) {
-                        const glm::vec2 o = {0.5f, -0.4f};
-                        const float expected = thing.ground.height(o);
+                    const bool mound = thing.part == GroundPart::MOUND;
+                    for (const glm::vec2 o: {glm::vec2(0.5f, -0.4f), glm::vec2(-1.3f, 1.5f)}) {
+                        if (i % 16 != 0 || (!mound && o.x < 0.0f)) continue;
+
+                        // a mound reaches farther, over the folds of the ground
+                        const float expected = thing.ground.height(o) + (mound ? thing.relief.height(o) : 0.0f);
                         float low = expected - 1.0f, high = expected + 1.0f;
                         for (uint32_t b = 0; b < 12; ++b) {
                             const float y = 0.5f * (low + high);
@@ -199,8 +219,9 @@ namespace {
         check(same && fits, "things on the ground lie where they belong");
         check(worst < 0.12f, "and follow the ground that is drawn");
         check(counts[2] > 0, "dried puddles in the badlands");
-        std::printf("       %u logs, %u of them on a slope, %u buried, an end %.2f m over the ground at most\n", logs, steepLogs, buried, hangs);
-        check(steepLogs > 3 && along < 0.3f && hangs < 0.3f, "logs lie across the slope and do not hang in the air");
+        std::printf("       %u logs, %u tilted, %u on steep ground, %u buried, a part %.2f m over the ground at most\n", logs, tilted, steepLogs, buried, hangs);
+        check(steepLogs > 3 && along < 0.3f, "logs lie across steep slopes");
+        check(logs > 170 && tilted > logs / 5 && hangs < 0.15f, "tilted as the ground beneath them, no part of them hangs in the air");
         check(buried == 0, "nor are they buried");
     }
 
@@ -232,6 +253,27 @@ namespace {
         }
         std::printf("       %u mounds and %u plants on a red coast, %u with the soil of another height\n", mounds, plants, other);
         check(mounds > 5 && plants > 20 && other * 50 <= mounds + plants, "the soil at a foot is the one that is drawn there");
+    }
+
+    /** At cliffs: every plant has its foot on the mesh, none at a rim that the mesh cuts away or over the foot of an overhang. */
+    void testPlantsAtCliffs() {
+        constexpr uint32_t SEED = 1337;
+        DrawnGround drawn(SEED);
+        uint32_t plants = 0, loose = 0;
+        for (const glm::vec2 at: {glm::vec2(-79603, 35403), glm::vec2(-60141, -39616), glm::vec2(-24761, -104282), glm::vec2(-44720, -142685), glm::vec2(96776, -120695)}) {
+            for (int32_t k = 0; k < 18; ++k) {
+                const glm::ivec2 cell = glm::ivec2(glm::floor(at / static_cast<float>(PLANT_CELL))) + glm::ivec2(k % 3 - 1, k / 3 % 3 - 1);
+                for (const Plant &p: placePlants(SEED, cell, k >= 9)) {
+                    const glm::vec2 xz = {static_cast<float>(p.position.x), static_cast<float>(p.position.z)};
+                    if (calc::terrain_column(xz, SEED).cliff.rise <= 0.0f || defaultSpecies()[p.species].archetype == TreeArchetype::LOG || defaultSpecies()[p.species].afloat) continue;
+                    ++plants;
+                    const float gap = static_cast<float>(p.position.y) + p.ground - drawn.height({p.position.x, p.position.z});
+                    loose += std::abs(gap) < 0.25f ? 0 : 1;
+                }
+            }
+        }
+        std::printf("       %u plants at cliffs, %u without a footing\n", plants, loose);
+        check(plants > 300 && loose == 0, "plants at cliffs stand on the ground that is drawn");
     }
 
     /** A plane and a bowl are found again. */

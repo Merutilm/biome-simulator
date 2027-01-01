@@ -4,6 +4,7 @@
 // Where the small things on the ground stand: mounds and roots at the foot of the plants, dried puddles.
 
 #pragma once
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -31,6 +32,36 @@ namespace merutilm::biome {
     };
 
     /**
+     * The drawn ground under a heap, which reaches over its folds: heights at 6 x 6 corners of the smallest voxels around its middle
+     * (reliefUnder in vegetation.vert reads it in place of an instance).
+     */
+    struct GroundRelief {
+        static constexpr int32_t ACROSS = 6, BEFORE = 2;
+
+        // three of 10 bits each, STEP above the plane through the middle; 8 .. 1023, so that no word is a strange float
+        std::array<uint32_t, ACROSS * ACROSS / 3> heights = {};
+
+        // m from the first corner to the middle of the heap
+        glm::vec2 middle = {0, 0};
+
+        // how far the heap goes beyond its foot, 1: as far as its mesh
+        float reach = 1;
+        uint32_t unused = 0;
+
+        void set(glm::ivec2 corner, float above);
+
+        /** m above the plane through the middle. o: m beside it */
+        [[nodiscard]] float height(glm::vec2 o) const;
+
+    private:
+        static constexpr float STEP = 0.005f;
+        static constexpr int32_t PLANE = 516;
+
+        [[nodiscard]] float at(glm::ivec2 corner) const;
+    };
+    static_assert(sizeof(GroundRelief) == 64);
+
+    /**
      * The ground as it is drawn near the camera: the density at the corners of the smallest voxels and straight lines between
      * them, some cm beside calc::surface_height. Remembers what it has worked out.
      */
@@ -49,6 +80,9 @@ namespace merutilm::biome {
 
         /** The patch that fits best up to reach (m) along an axis and up to across beside it. */
         [[nodiscard]] std::optional<GroundPatch> patch(glm::dvec2 centre, glm::vec2 axis, float reach, float across);
+
+        /** The ground up to reach (m) around a place against the plane with a slope through it, nothing where it hangs over. */
+        [[nodiscard]] std::optional<GroundRelief> relief(glm::dvec2 centre, glm::vec2 slope, float reach);
 
     private:
         [[nodiscard]] float corner(glm::ivec2 at);
@@ -89,7 +123,10 @@ namespace merutilm::biome {
         // like Plant::snow. ROOTS: of the tree, MOUND: of the ground there
         uint8_t snow = 0;
         bool frozen = false;
+
+        // MOUND: level and slope only, the rest is in relief
         GroundPatch ground = {};
+        GroundRelief relief = {};
     };
 
     /** The two biomes of the ground (6 bits each), the share of the second (0 .. 63) and of moss (0 .. 63): VegetationInstanceGpu::foot.w. */

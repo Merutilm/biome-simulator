@@ -34,6 +34,9 @@ layout (location = 5) out float outIce;
 // against the flow of the river above it, unit length
 layout (location = 6) flat out vec2 outInto;
 
+// 0 .. 1, how brown a flood has turned the river: floodAt
+layout (location = 7) flat out float outMud;
+
 // GPCFallingWater
 const int ACROSS = 48;
 const int DOWN = 28;
@@ -204,7 +207,11 @@ void puff(int id, FallingPlace place, vec2 corner) {
     // the side toward the sun or the moon is brighter
     vec3 keyDir = KEY_DIR;
     float facing = KEY_ON && !drops ? dot(corner, vec2(dot(right, keyDir), dot(up, keyDir))) : 0.0;
-    outLight = sceneFog(waterLight(rel + vec3(0.0, 0.5, 0.0)) * (0.9 + 0.25 * facing), rel, scene);
+
+    // the spray of muddy water, not the surf
+    float mud = place.direction.w > 0.5 ? 0.0 : floodAt(place.lip.xz).w;
+    vec3 tint = mix(vec3(1.0), vec3(0.86, 0.79, 0.66), (drops ? 0.8 : 0.4) * mud);
+    outLight = sceneFog(waterLight(rel + vec3(0.0, 0.5, 0.0)) * tint * (0.9 + 0.25 * facing), rel, scene);
     rel += (right * corner.x + up * corner.y) * radius;
     outRelPos = rel;
     outKind = drops ? 2.0 : 1.0;
@@ -222,6 +229,7 @@ void main() {
     outCorner = vec2(0.0);
     outIce = 0.0;
     outInto = vec2(0.0);
+    outMud = 0.0;
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // culled unless drawn
     if ((cameraFlags(scene) & CAMERA_IN_ROCK) != 0u) return;
     FallingPlace place = fallingPlaces[gl_InstanceIndex];
@@ -233,6 +241,7 @@ void main() {
         return;
     }
     if (place.direction.w > 0.5) return;
+    outMud = floodAt(place.lip.xz).w;
     vec2 grid = (vec2(quad % ACROSS, quad / ACROSS) + corner) / vec2(ACROSS, DOWN);
     float drop = place.lip.y - place.direction.z;
     float reach = fallingReach(drop);

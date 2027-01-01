@@ -3,10 +3,12 @@
 //
 
 #pragma once
+#include <array>
 #include <cstdint>
 #include <vulkan-helper/engine/configurator/ComputePipelineConfigurator.hpp>
 #include "ScenePipelines.hpp"
 #include "render/WorldMap.hpp"
+#include "terrain/Flood.hpp"
 
 namespace merutilm::biome {
 
@@ -39,6 +41,44 @@ namespace merutilm::biome {
         void bindImages(const vkh::BufferContext &waterNet);
 
         void setRectangle(const SurfaceFillPush &rectangle);
+
+    protected:
+        void configurePushConstant(vkh::PipelineLayoutManager &manager) override;
+
+        void configureDescriptors(std::vector<vkh::Descriptor *> &descriptors) override;
+    };
+
+    /** flood.comp push constants: a rectangle as in SurfaceFillPush, and the flood in it (FloodField). */
+    struct FloodPush {
+        glm::ivec2 first;
+        glm::ivec2 size;
+        glm::ivec2 origin;
+        int32_t level;
+        int32_t unused;
+        std::array<uint32_t, static_cast<size_t>(calc::FloodField::SIDE) * calc::FloodField::SIDE> corners;
+    };
+
+    /** flood.comp: raises the rivers in a rectangle of the surface cache. Bindings: 0 heights, 1 climate (storage images). */
+    class CPCFlood final : public vkh::ComputePipelineConfigurator {
+        std::unique_ptr<vkh::PushConstant> push = nullptr;
+
+    public:
+        static constexpr uint32_t SET_IMAGES = 0;
+        static constexpr uint32_t PUSH_RECTANGLE = 0;
+
+        CPCFlood(vkh::Engine &engine, vkh::WindowContext &wc) :
+            ComputePipelineConfigurator(engine, wc, "flood.comp") {}
+
+        void updateQueue(vkh::DescriptorUpdateQueue &, uint32_t) override {}
+
+        void pipelineInitialized() override {}
+
+        void renderContextRefreshed() override {}
+
+        /** Writes the descriptors (the images of the cache never change). */
+        void bindImages();
+
+        void setRectangle(const SurfaceFillPush &rectangle, const calc::FloodField &field);
 
     protected:
         void configurePushConstant(vkh::PipelineLayoutManager &manager) override;

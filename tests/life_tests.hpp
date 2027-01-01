@@ -7,10 +7,12 @@
 #include <array>
 #include <cinttypes>
 #include <future>
+#include <map>
 #include "terrain/Trails.hpp"
 #include "vegetation/BurrowPlacement.hpp"
 #include "vegetation/NestPlacement.hpp"
 #include "vegetation/TraceMeshes.hpp"
+#include "vegetation/TreeGenerator.hpp"
 #include "vegetation/Webs.hpp"
 #include "wildlife/Insects.hpp"
 #include "wildlife/WildlifeMath.hpp"
@@ -188,6 +190,54 @@ namespace {
         check(grazes * 500 <= seen, "nobody grazes under water");
     }
 
+    /** Rings run away from the mouths and trunks that are in the water, from no others, and animals drink near someone who stands still. */
+    void testRings() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 20.0f;
+
+        // deer at a pond 20 m from someone on the ground, and elephants far below
+        uint32_t rings = 0, trunks = 0, wrong = 0, gone = 0;
+        double first = 1e9;
+        for (const bool elephants: {false, true}) {
+            const glm::dvec2 place = elephants ? glm::dvec2(-91510.0, -177805.0) : glm::dvec2(-71515.5, -39071.4);
+            const double above = elephants ? 200.0 : 1.7;
+            glm::dvec3 camera = {place.x, calc::surface_height(static_cast<float>(place.x), static_cast<float>(place.y), SEED) + above, place.y};
+            Herds herds;
+            settle(herds, SEED, camera);
+            for (uint32_t i = 0; i < 12000; ++i) {
+                const float time = FRAME * static_cast<float>(i);
+                herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f, .time = time});
+                const auto drinking = std::ranges::find_if(herds.getBeasts(), [&](const Beast &beast) { return beast.drinks > 0.5f && !planOf(beast.mammal).trunk.empty() == elephants; });
+                if (elephants && drinking != herds.getBeasts().end()) camera = {drinking->at.x, camera.y, drinking->at.z};
+                for (const Herds::Drinker &drinker: herds.getDrinkers()) {
+                    gone += drinker.over > Herds::RINGS_LAST ? 1 : 0;
+                    if (drinker.over > 0.0f || i % 5 != 0) continue;
+                    if (!elephants) first = std::min(first, static_cast<double>(time));
+
+                    // the lowest mouth or trunk beside it
+                    float lowest = 1e9f;
+                    bool trunk = false;
+                    for (const Beast &beast: herds.getBeasts()) {
+                        const MammalPlan &plan = planOf(beast.mammal);
+                        if (glm::distance(glm::dvec2(beast.at.x, beast.at.z), drinker.at) > 2.0 * beast.scale * plan.muzzle().z + 1.0) continue;
+                        const bool long0 = !plan.trunk.empty();
+                        const MammalRig::Pose pose = MammalRig::of(beast.mammal).pose(beast.stateAt(time));
+                        const float y = static_cast<float>(beast.at.y) + beast.scale * pose[static_cast<size_t>(long0 ? Bone::TRUNK_TIP : Bone::HEAD)](long0 ? plan.trunk.back() : plan.muzzle()).y;
+                        trunk = y < lowest ? long0 : trunk;
+                        lowest = std::min(lowest, y);
+                    }
+                    ++rings;
+                    trunks += trunk ? 1 : 0;
+                    wrong += lowest > drinker.level + 0.12f ? 1 : 0;
+                }
+            }
+        }
+        std::printf("       %u looks at rings, %u of trunks, %u without a mouth in the water; the first drink 20 m from someone who stands still after %.0f s\n", rings, trunks, wrong, first);
+        check(rings > 100 && trunks > 20, "rings run away from mouths and trunks");
+        check(wrong * 50 <= rings && gone == 0, "no rings without a mouth in the water");
+        check(first < 420.0, "animals drink near someone who stands still");
+    }
+
     /** A herd that is driven toward the sea, a lake or the edge of a cliff above them runs along it, not into it. */
     void testFleeing() {
         constexpr uint32_t SEED = 1337;
@@ -240,6 +290,38 @@ namespace {
         check(sunk * 500 <= runs, "nobody flees into the sea or a lake");
     }
 
+    /** When the river beside a herd rises, all of it leaves the land that the water covers. */
+    void testRisingRiver() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 20.0f;
+        constexpr std::array PLACES = {glm::vec2(-7939.0f, 35587.0f), glm::vec2(3378.0f, 25422.0f)};
+
+        // s, in which the river rises as in a storm, and in which the last ones may find a way out
+        constexpr float RISES = 300.0f, LEAVES = 40.0f;
+        uint32_t seen = 0, reached = 0, sunk = 0;
+        for (const glm::vec2 place: PLACES) {
+            Herds herds;
+            const glm::dvec3 camera = {place.x, calc::surface_height(place.x, place.y, SEED) + 30.0, place.y};
+            settle(herds, SEED, camera);
+            calc::FloodField flood = {.first = glm::ivec2(glm::floor(place / calc::FloodField::CELL)) - 1};
+            std::vector<glm::dvec2> homes;
+            for (const Beast &beast: herds.getBeasts()) homes.emplace_back(beast.at.x, beast.at.z);
+            for (float time = 0; time < RISES + LEAVES; time += FRAME) {
+                flood.corners.fill(glm::vec2(std::min(time / RISES, 1.0f)));
+                herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f, .flood = flood});
+            }
+            const auto depthAt = [&](const glm::dvec2 at) { return NearGround::lookAt(at, SEED, flood).water - NearGround::lookAt(at, SEED).height; };
+            for (const glm::dvec2 home: homes) reached += depthAt(home) > 0.3f;
+            for (const Beast &beast: herds.getBeasts()) {
+                if (glm::distance(glm::dvec2(beast.at.x, beast.at.z), glm::dvec2(camera.x, camera.z)) > 100.0) continue;
+                ++seen;
+                sunk += depthAt({beast.at.x, beast.at.z}) > 0.5f * planOf(beast.mammal).pelvis.y * beast.scale + 0.2f;
+            }
+        }
+        std::printf("       %u animals beside rising rivers, the water reached the places of %u, %u stand in it\n", seen, reached, sunk);
+        check(seen > 10 && reached > 0 && sunk * 20 <= seen, "animals leave the land that a flood covers");
+    }
+
     /** Calm animals on broken, steep ground find a way on: nobody turns round and round on the same spot. */
     void testCircling() {
         constexpr uint32_t SEED = 1337;
@@ -274,6 +356,179 @@ namespace {
         }
         std::printf("       %zu animals, in circles for %.2f %% of their time\n", tracks.size(), 100.0 * circling / std::max(seen, 1u));
         check(tracks.size() > 20 && circling * 100ull < seen, "nobody walks in circles on steep ground");
+    }
+
+    /** Nobody stands in a boulder, a log or a trunk, and a herd that is chased through a forest full of them gets on. */
+    void testObstacles() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 30.0f;
+
+        // the blocks are as large as what is drawn
+        uint32_t points = 0, outside = 0, blocks = 0;
+        const auto inside = [](const glm::dvec2 &at, const std::vector<Obstacles::Block> &all, const double more) {
+            return std::ranges::any_of(all, [&](const Obstacles::Block &block) {
+                const glm::dvec2 line = block.to - block.from;
+                const double part = glm::dot(line, line) > 1e-9 ? std::clamp(glm::dot(at - block.from, line) / glm::dot(line, line), 0.0, 1.0) : 0.0;
+                return glm::distance(at, block.from + part * line) < block.radius + more;
+            });
+        };
+        const glm::ivec2 taiga = glm::floor(glm::dvec2(-10440.0, -84130.0) / PLANT_CELL);
+        const std::vector<Obstacles::Block> known = Obstacles::blocksIn(SEED, taiga);
+        blocks += static_cast<uint32_t>(known.size());
+        for (const bool understory: {false, true}) {
+            for (const Plant &plant: placePlants(SEED, taiga, understory)) {
+                const TreeSpecies &species = defaultSpecies()[plant.species];
+                if (species.archetype != TreeArchetype::ROCK && species.archetype != TreeArchetype::LOG) continue;
+                const VegetationMesh mesh = generateTree(species, SEED, plant.species, plant.variant, 1);
+                const double c = std::cos(plant.yaw), s = std::sin(plant.yaw);
+                if (mesh.height * plant.scale < 0.45f) continue;
+                for (const VegetationVertex &v: mesh.vertices) {
+                    if (v.position.y * plant.scale < 0.25f) continue;
+                    const glm::dvec2 at = {c * v.position.x + s * v.position.z, c * v.position.z - s * v.position.x};
+                    ++points;
+                    outside += inside(glm::dvec2(plant.position.x, plant.position.z) + static_cast<double>(plant.scale) * at, known, 0.15) ? 0 : 1;
+                }
+            }
+        }
+        std::printf("       %u blocks in a cell of the taiga; %u of %u points of stones and logs lie outside of them\n", blocks, outside, points);
+        check(points > 300 && outside * 40 <= points, "the obstacles are as large as the stones and logs");
+
+        // among trees and boulders, left alone and chased
+        uint32_t seen = 0, stuck = 0, elsewhere = 0;
+
+        // in the forest, and between the rocks of a mountain
+        std::array<uint32_t, 2> runs = {}, held = {};
+        for (const bool chased: {false, true}) {
+            for (const uint32_t rocks: {0u, 1u}) {
+                const glm::dvec2 place = rocks == 0 ? glm::dvec2(-10440.0, -84130.0) : glm::dvec2(-183760.0, -57640.0);
+                Herds herds;
+                std::map<std::pair<int32_t, int32_t>, std::vector<Obstacles::Block>> cells;
+                glm::dvec3 camera = {place.x, calc::surface_height(static_cast<float>(place.x), static_cast<float>(place.y), SEED) + 45.0, place.y};
+                settle(herds, SEED, camera);
+                std::map<float, std::pair<glm::dvec2, float>> before;
+                for (uint32_t i = 0; i < 2400; ++i) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(i < 600 ? 8 : 4));
+                    if (chased && i > 300 && !herds.getBeasts().empty()) {
+                        const Beast &next = *std::ranges::min_element(herds.getBeasts(), {}, [&](const Beast &beast) { return glm::distance(beast.at, camera); });
+                        const glm::dvec2 way = glm::dvec2(next.at.x - camera.x, next.at.z - camera.z);
+                        camera += std::min(7.0 * FRAME / std::max(glm::length(way), 1e-3), 1.0) * glm::dvec3(way.x, 0.0, way.y);
+                        camera.y = next.at.y + 1.7;
+                    }
+                    herds.update(FRAME, SEED, {.camera = camera, .speed = chased ? 7.0f : 0.0f, .sun = 0.6f});
+                    if (i < 600 || i % 15 != 0) continue;
+                    for (const Beast &beast: herds.getBeasts()) {
+                        if (std::hypot(beast.at.x - camera.x, beast.at.z - camera.z) > 60.0) continue;
+                        const glm::dvec2 at = {beast.at.x, beast.at.z}, forward = {std::sin(beast.yaw), std::cos(beast.yaw)};
+                        const glm::ivec2 cell = glm::floor(at / PLANT_CELL);
+                        const auto found = cells.find({cell.x, cell.y});
+                        const std::vector<Obstacles::Block> &near = found != cells.end() ? found->second : cells[{cell.x, cell.y}] = Obstacles::blocksIn(SEED, cell);
+                        const MammalPlan &plan = planOf(beast.mammal);
+                        ++seen;
+                        bool touches = false;
+                        for (const float z: {plan.spine.front().at.z, 0.0f, plan.muzzle().z}) touches = touches || inside(at + forward * static_cast<double>(z * beast.scale), near, 0.0);
+                        stuck += touches ? 1 : 0;
+
+                        // one that ran a quarter of a second ago: how slow it is now does not matter, a trunk may have stopped it
+                        const auto last = before.find(beast.luck);
+                        if (last != before.end() && last->second.second > 3.0f) {
+                            const bool stays = glm::distance(last->second.first, at) < 0.4 * last->second.second * 15.0 * FRAME;
+
+                            // the edge of a cliff or the shore turns it, too: then nothing stands beside it
+                            const bool beside = inside(at, near, 1.5 + 0.5 * plan.muzzle().z * beast.scale);
+                            ++runs[rocks];
+                            held[rocks] += stays && beside ? 1 : 0;
+                            elsewhere += stays && !beside ? 1 : 0;
+                        }
+                        before[beast.luck] = {at, beast.speed * beast.scale};
+                    }
+                }
+            }
+        }
+        std::printf("       %u of %u looks at animals found one in a stone or a trunk; of the runners %u of %u in the forest and %u of %u between rocks were held by one, and %u by something else\n", stuck, seen, held[0], runs[0], held[1], runs[1], elsewhere);
+        check(seen > 1000 && stuck * 500 <= seen, "nobody stands in a stone or a trunk");
+        check(runs[0] > 100 && held[0] * 100 <= runs[0], "a herd that flees through a forest gets on");
+        check(runs[1] > 50 && held[1] * 50 <= runs[1], "a herd that flees between rocks gets on");
+    }
+
+    /** Each plant on a point of which the shadow of an animal falls is marked, and hardly any that is far away from it. */
+    void testAnimalShades() {
+        std::minstd_rand random(5u);
+        std::uniform_real_distribution<float> any(-1.0f, 1.0f);
+        const auto vector = [&] { return glm::vec3(any(random), any(random), any(random)); };
+        uint32_t shaded = 0, missed = 0, marked = 0;
+        constexpr uint32_t COUNT = 400000;
+        for (uint32_t i = 0; i < COUNT; ++i) {
+            glm::vec3 sun = glm::normalize(vector() + glm::vec3(0, 0.9f, 0));
+            sun.y = std::abs(sun.y);
+            const float animal = 0.9f + 0.7f * any(random), wide = 2.2f + 2.0f * any(random);
+            const glm::vec3 at = 20.0f * vector() * glm::vec3(1, 0.25f, 1), point = at + wide * vector() / std::sqrt(3.0f);
+            const bool mark = besideAnimal(at, wide, animal, sun);
+            marked += mark ? 1 : 0;
+
+            // as mammalShadow in mammal_shades.glsl looks at a point
+            const float ahead = std::max(-glm::dot(point, sun), 0.0f);
+            const bool falls = (ahead < 9.0f * animal && glm::length(point + sun * ahead) < animal) || glm::length(point) < 1.58f * animal;
+            shaded += falls ? 1 : 0;
+            missed += falls && !mark ? 1 : 0;
+        }
+        std::printf("       %u of %u places beside an animal, %u not marked; %.1f %% of all plants marked\n", shaded, COUNT, missed, 100.0 * marked / COUNT);
+        check(shaded > 500 && missed == 0, "every plant that an animal shades is marked");
+        check(marked * 2 < COUNT, "plants far away from an animal are not marked");
+    }
+
+    /** At a run the ground carries the body for most of the time, and the feet come down one after the other. Only a hare flies. */
+    void testGallop() {
+        bool carried = true, inTurn = true;
+        for (size_t i = 0; i < MAMMALS; ++i) {
+            const auto mammal = static_cast<Mammal>(i);
+            const MammalPlan &plan = planOf(mammal);
+            float most = 0.0f, nearest = 1.0f;
+            for (float speed = plan.gaits[1].speed; speed <= plan.gaits.back().speed; speed += 0.25f) {
+                const GaitPlan gait = MammalRig::gaitAt(plan, speed);
+                constexpr uint32_t STEPS = 500;
+                uint32_t flies = 0;
+                for (uint32_t k = 0; k < STEPS; ++k) {
+                    const float phase = static_cast<float>(k) / STEPS;
+                    flies += std::ranges::none_of(gait.starts, [&](const float start) { return phase - start - std::floor(phase - start) < gait.duty; }) ? 1 : 0;
+                }
+                most = std::max(most, static_cast<float>(flies) / STEPS);
+                if (speed < 0.7f * plan.gaits.back().speed || plan.gaits.back().bounces > 1.0f) continue;
+                for (size_t a = 0; a < 4; ++a) {
+                    for (size_t b = 0; b < a; ++b) nearest = std::min(nearest, std::abs(wrapped(6.2831853f * (gait.starts[a] - gait.starts[b]))) / 6.2831853f);
+                }
+            }
+            std::printf("       %s: up to %.0f %% of a cycle in the air, feet at least %.2f of one apart\n", plan.name.data(), 100.0f * most, nearest);
+            if (mammal != Mammal::HARE) carried = carried && most < 0.5f;
+            inTurn = inTurn && nearest > (mammal == Mammal::HARE ? 0.03f : 0.1f);
+        }
+        check(carried, "no running animal but the hare is in the air for half of the time");
+        check(inTurn, "the feet of a gallop come down one after the other");
+    }
+
+    /** The mouth of one that grazes touches the ground, uphill and downhill, in a hollow and on a hump, and it is never in it. */
+    void testGrazing() {
+        float deepest = 1e9f, highest = -1e9f;
+        bool stands = true;
+        for (size_t i = 0; i < MAMMALS; ++i) {
+            const auto mammal = static_cast<Mammal>(i);
+            const MammalPlan &plan = planOf(mammal);
+            if (!plan.trunk.empty() || plan.reach.browse > 0.0f) continue;
+            for (float slope = -0.8f; slope < 0.85f; slope += 0.1f) {
+                for (const float turf: {-0.03f, 0.0f, 0.05f}) {
+                    MammalRig::Strain strain;
+                    const float lies = turf * plan.pelvis.y;
+                    const MammalRig::Pose pose = MammalRig::of(mammal).pose({.head = 1.0f, .slope = slope, .turf = lies}, &strain);
+                    const glm::vec3 mouth = pose[static_cast<size_t>(Bone::HEAD)](plan.muzzle());
+                    const float gap = (mouth.y - slope * mouth.z - lies - plan.head.back().high) / plan.pelvis.y;
+                    deepest = std::min(deepest, gap);
+                    highest = std::max(highest, gap);
+                    stands = stands && strain.missed < 0.03f * plan.pelvis.y;
+                }
+            }
+        }
+        std::printf("       mouths %.3f to %.3f heights of the hips over the ground\n", deepest, highest);
+        check(deepest > -0.02f && highest < 0.05f, "on any slope the mouth of one that grazes is at the ground");
+        check(stands, "its feet stay where they are");
     }
 
     /** Near the camera each foot of a standing animal is on the ground as it is drawn, and a leg reaches it. */
@@ -499,6 +754,7 @@ namespace {
         // in how many trees, and does each lie on wood
         uint32_t trees = 0, nests = 0, large = 0;
         bool held = true;
+        float closest = 1e9f, farthest = 0;
         for (const char *name: {"참나무", "단풍나무", "소나무", "고사목", "야자수"}) {
             const auto kind = static_cast<uint32_t>(std::ranges::find(species, std::string(name), &TreeSpecies::name) - species.begin());
             const VegetationMesh tree = generateTree(species[kind], SEED, kind, 1, 0);
@@ -510,40 +766,82 @@ namespace {
                 if (!nest) continue;
                 ++nests;
                 large += nest->size > 1.5f ? 1 : 0;
-                held = held && nest->at.y > 0.2f * height && nest->at.y < 0.95f * height &&
-                       std::ranges::any_of(tree.form.forks, [&](const TrunkForm::Point &fork) { return glm::distance(fork.at, nest->at) < 0.18f * nest->size + fork.radius; });
+                held = held && nest->at.y > 0.2f * height && nest->at.y < 0.95f * height;
+
+                // how close the next wood is, 1: at the wall of the nest
+                float nearest = 1e9f;
+                for (const VegetationVertex &v: tree.vertices) {
+                    if (v.packed >> 30 != static_cast<uint32_t>(VegetationMaterial::BARK)) continue;
+                    nearest = std::min(nearest, glm::length((v.position - nest->at - glm::vec3(0, 0.072f * nest->size, 0)) / (nest->size * glm::vec3(0.16f, 0.076f, 0.16f))));
+                }
+                closest = std::min(closest, nearest);
+                farthest = std::max(farthest, nearest);
             }
         }
-        std::printf("       %u nests in %u trees, %u of them large\n", nests, trees, large);
+        std::printf("       %u nests in %u trees, %u of them large, the next wood at %.2f - %.2f of its wall\n", nests, trees, large, closest, farthest);
         check(held && nests > trees / 40 && nests < trees / 10 && large > 0, "some trees carry a nest in a fork");
+        check(closest > 0.85f, "no branch runs through a nest");
+        check(farthest < 2.0f, "every nest lies on wood");
     }
 
-    /** Webs hang where something holds them, few of them. */
+    /** Few shrubs carry webs; each thread ends in a leaf, and no web hangs in the air. */
     void testWebs() {
-        uint32_t shrubs = 0, frames = 0, lintels = 0;
+        uint32_t frames = 0, lintels = 0;
         bool inside = true, unit = true, tiny = true;
         constexpr uint32_t COUNT = 40000;
         for (uint32_t i = 0; i < COUNT; ++i) {
             const uint32_t dice = calc::hash_lattice({static_cast<int32_t>(i), 3, 4}, 7u);
             const glm::dvec3 foot = {1000.0 + i, 20.0, -500.0};
-            const float yaw = 0.01f * static_cast<float>(i % 628), height = 0.8f + 0.0001f * static_cast<float>(i % 20000), radius = 0.6f * height;
-            if (const auto web = webInShrub(foot, yaw, height, radius, dice)) {
-                ++shrubs;
-                const glm::vec3 way = web->at - foot;
-                inside = inside && std::hypot(way.x, way.z) < radius && way.y - web->radius > 0.05f && way.y + web->radius < 1.02f * height && web->radius < 0.24f;
-                unit = unit && std::abs(glm::length(web->across) - 1.0f) < 1e-3f && std::abs(glm::length(web->up) - 1.0f) < 1e-3f && std::abs(glm::dot(web->across, web->up)) < 0.02f;
-            }
+            const float yaw = 0.01f * static_cast<float>(i % 628);
             if (const auto web = webInFrame(foot, yaw, dice)) {
                 ++frames;
                 const glm::vec3 way = web->at - foot;
                 inside = inside && std::hypot(way.x, way.z) + 0.9f * web->radius < 1.0f && way.y + web->radius < 2.42f && !web->outside;
             }
             if (webUnderLintel(foot, yaw, 1.2f, dice)) ++lintels;
-            tiny = tiny && !webInShrub(foot, yaw, 0.4f, 0.4f, dice);
+            tiny = tiny && !carriesWeb({.foot = foot, .yaw = yaw, .scale = 1.0f, .stretch = 1.0f, .height = 0.4f, .radius = 0.4f}, dice);
         }
-        std::printf("       webs in %.1f %% of the shrubs, %.1f %% of the frames, %.1f %% of the lintels\n", 100.0 * shrubs / COUNT, 100.0 * frames / COUNT, 100.0 * lintels / COUNT);
-        check(shrubs > COUNT / 40 && shrubs < COUNT / 20 && frames > COUNT / 9 && frames < COUNT / 5, "few shrubs and some frames carry webs");
+
+        // in the real shrubs
+        const auto &species = defaultSpecies();
+        uint32_t shrubs = 0, carry = 0, built = 0, threads = 0, loose = 0, few = 0;
+        for (uint32_t index = 0; index < species.size(); ++index) {
+            const TreeSpecies &kind = species[index];
+            if (kind.seaFloor || kind.rock || kind.archetype != TreeArchetype::SPACE_COLONIZATION || kind.height.y > 4.0f) continue;
+            const VegetationMesh mesh = generateTree(kind, 1337, index, 0, 0);
+            const NearCards cards(mesh);
+            for (uint32_t i = 0; i < 3000; ++i) {
+                const uint32_t dice = calc::hash_lattice({static_cast<int32_t>(i), static_cast<int32_t>(index), 4}, 7u);
+                const WebShrub shrub = {.foot = {1000.0 + i, 20.0, -500.0}, .yaw = 0.01f * static_cast<float>(i % 628), .scale = 1.0f, .stretch = 0.9f, .height = mesh.height, .radius = mesh.radius};
+                ++shrubs;
+                if (!carriesWeb(shrub, dice)) continue;
+                ++carry;
+                const std::optional<Web> web = webInShrub(shrub, cards.all(), dice);
+                if (!web) continue;
+                ++built;
+                const glm::vec3 way = web->at - shrub.foot;
+                inside = inside && std::hypot(way.x, way.z) < shrub.radius && way.y - web->radius > 0.05f && way.y + web->radius < 1.02f * shrub.height && web->radius < 0.24f;
+                unit = unit && std::abs(glm::length(web->across) - 1.0f) < 1e-3f && std::abs(glm::length(web->up) - 1.0f) < 1e-3f && std::abs(glm::dot(web->across, web->up)) < 0.02f;
+                uint32_t held = 0;
+                for (const glm::vec2 &end: *web->ends) {
+                    if (end == glm::vec2(0)) continue;
+                    ++held;
+                    const glm::vec3 there = way + web->radius * (end.x * web->across + end.y * web->up);
+                    loose += std::ranges::none_of(cards.all(), [&](const NearCards::Card &card) {
+                        const float c = std::cos(shrub.yaw), s = std::sin(shrub.yaw);
+                        const glm::vec3 leaf = {c * card.centre.x + s * card.centre.z, shrub.stretch * card.centre.y, -s * card.centre.x + c * card.centre.z};
+                        return glm::distance(leaf, there) < 0.25f * card.length;
+                    }) ? 1 : 0;
+                }
+                threads += held;
+                few += held < 3 || std::ranges::none_of(*web->ends, [](const glm::vec2 &end) { return end.y > 0; }) ? 1 : 0;
+            }
+        }
+        std::printf("       webs in %.1f %% of the shrubs, %.1f %% of the frames, %.1f %% of the lintels; %u of %u places hold one, %.1f threads each\n", 100.0 * carry / shrubs, 100.0 * frames / COUNT,
+                    100.0 * lintels / COUNT, built, carry, static_cast<double>(threads) / built);
+        check(carry > shrubs / 40 && carry < shrubs / 20 && frames > COUNT / 9 && frames < COUNT / 5, "few shrubs and some frames carry webs");
         check(inside && tiny, "webs hang between what holds them");
+        check(loose == 0 && few == 0 && built * 10 > carry * 9, "each thread of a web in a shrub ends in a leaf");
         check(unit, "webs are flat");
     }
 } // namespace

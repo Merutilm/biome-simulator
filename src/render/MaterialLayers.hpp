@@ -9,7 +9,7 @@ namespace merutilm::biome {
 
     /**
      * Layers of the two material arrays (MaterialSet), equal to MAT_* in shaders/include/materials.glsl. BARK, the leaf
-     * cards and atlases, SALT, MOSS and BIRCH_BARK are computed, CINDERS is mixed of two scans, the others are scans (tools/material_pack).
+     * cards and atlases, SALT, MOSS, BIRCH_BARK and BLOSSOMS are computed, CINDERS is mixed of two scans, the others are scans (tools/material_pack).
      */
     namespace MaterialLayer {
         constexpr uint32_t ROCK = 0;
@@ -51,6 +51,9 @@ namespace merutilm::biome {
         // from here on: leaf cards of single shapes (LeafShape from OAK on), then their single leaves, two shapes per layer
         constexpr uint32_t LEAF_CARDS = 33;
         constexpr uint32_t LEAF_ATLAS = 38;
-        constexpr uint32_t COUNT = 42;
+
+        // four cards of blossoms of a cherry
+        constexpr uint32_t BLOSSOMS = 42;
+        constexpr uint32_t COUNT = 43;
     } // namespace MaterialLayer
 } // namespace merutilm::biome

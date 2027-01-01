@@ -16,6 +16,7 @@
 #ifndef TERRAIN_SHADING_GLSL
 #define TERRAIN_SHADING_GLSL
 
+#include "terrain_common.glsl"
 #include "scene_common.glsl"
 #include "density.glsl"
 #include "climate.glsl"
@@ -165,30 +166,46 @@ vec3 strataAlbedo(vec3 p, CaveShares cave) {
 const float KEY_LIGHT_RADIUS = 0.014;
 
 /**
- * Direction to a random point of the sun's (moon's) disc, another one in every pixel,
- * evenly spread over the frames (R2 sequence): TAA averages the hard shadows
- * to a penumbra as wide as the distance to what casts it demands.
+ * Direction to a random point of the sun's (moon's) disc, another one in every block of 2x2 pixels, evenly spread over the four of
+ * them and the frames (R2 sequence): TAA averages the hard shadows to a penumbra as wide as the distance to what casts it demands.
  */
 vec3 keyLightSample(vec3 lightDir) {
-    float frame = floor(scene.cameraFrac.w * 60.0);
-    float radius = KEY_LIGHT_RADIUS * sqrt(fract(interleavedGradientNoise(gl_FragCoord.xy + 31.0, 0.0) + mod(frame, 1024.0) * 0.7548777));
-    float angle = 6.2831853 * fract(interleavedGradientNoise(gl_FragCoord.yx + 71.0, 0.0) + mod(frame, 1024.0) * 0.5698403);
+    uvec2 pixel = uvec2(gl_FragCoord.xy);
+    vec2 block = vec2(pixel >> 1u);
+    float k = mod(floor(scene.cameraFrac.w * 60.0), 1024.0) * 4.0 + float((pixel.x & 1u) + 2u * (pixel.y & 1u));
+    float radius = KEY_LIGHT_RADIUS * sqrt(fract(interleavedGradientNoise(block + 31.5, 0.0) + k * 0.7548777));
+    float angle = 6.2831853 * fract(interleavedGradientNoise(block.yx + 71.5, 0.0) + k * 0.5698403);
     vec3 side = normalize(cross(lightDir, abs(lightDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     return normalize(lightDir + radius * (cos(angle) * side + sin(angle) * cross(lightDir, side)));
 }
 
+// For the alpha of the picture, set by sunVisibility: 1, and in a shadow 1.5 .. 2, the more the wider its soft edge is there. taa.frag
+// smooths that edge
+float shadowAlpha = 1.0;
+
 // 1 lit, 0 shadowed (see keyLightSample for the soft edges). TLAS space = relative to the camera's LOD-0 chunk origin (relPos + cameraFrac): small numbers.
-float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
+// over: m, up to there the terrain casts no shadow on what lies over its folds
+float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir, float over) {
+    const float PIXEL = 0.001;
     float dist = length(relPos);
     // float precision of km-scale positions plus the shading normal / facet mismatch on coarse LODs
     vec3 origin = relPos + scene.cameraFrac.xyz + n * (0.03 + dist * 2e-4) + sunDir * (0.02 + dist * 1e-4);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0,
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | (over > 0.0 ? gl_RayFlagsNoOpaqueEXT : gl_RayFlagsOpaqueEXT), 0xFF, origin, 0.0,
                           keyLightSample(sunDir), 40000.0);
     while (rayQueryProceedEXT(query)) {
+        bool plant = over > 0.0 && uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)) >= VEGETATION_INSTANCE_BIT;
+        if (over > 0.0 && (plant || rayQueryGetIntersectionTEXT(query, false) > over)) rayQueryConfirmIntersectionEXT(query);
     }
-    return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return 1.0;
+
+    // pixels across the penumbra of what is in front of the light
+    float wide = 2.0 * KEY_LIGHT_RADIUS * rayQueryGetIntersectionTEXT(query, true) / (PIXEL * dist + 1e-4);
+    shadowAlpha = 1.5 + 0.5 * smoothstep(1.5, 4.0, wide);
+    return 0.0;
 }
+
+float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) { return sunVisibility(relPos, n, sunDir, 0.0); }
 
 /**
  * What a puddle mirrors along dir: the sky, or the dark side of the plants and slopes around it in the haze of their distance.
@@ -200,10 +217,20 @@ vec3 mirroredWorld(vec3 relPos, vec3 n, vec3 dir, float open) {
     rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, dir, 6000.0);
     while (rayQueryProceedEXT(query)) {
     }
-    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return skyColorNoDiscAt(dir, SKY_LIGHT, 0.0);
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return skyColorNoDiscAt(dir, SKY_LIGHT, 0.0) * deckShade(SKY_LIGHT);
     const vec3 SHADE = vec3(0.036, 0.055, 0.025);
     float t = rayQueryGetIntersectionTEXT(query, true);
     return sceneFog(SHADE * open * (KEY_COLOR * 0.05 + SKY_AMBIENT), dir * t, scene);
+}
+
+/**
+ * Temperature for the ice on inland water of this level: below LAKE_FREEZES it is closed. Hot springs are warmer, and over the
+ * rapids of a river ice has gaps until they freeze, too.
+ */
+float iceTemperature(vec2 xz, SurfaceSample column, float level) {
+    float airT = column.temperature - 0.0065 * level;
+    if (airT >= LAKE_FREEZES || column.water.kind == WATER_CRATER) return airT;
+    return airT + mix(11.0, SPRING_WARMTH * smoothstep(0.35, 0.65, volcanicShare(column.zone)), riversAndLakes(xz, surfaceLevel(xz)).y);
 }
 
 // Lit colour of a terrain point before fog. relPos: camera-relative position, n: unit normal.
@@ -221,12 +248,25 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float t = scene.cameraFrac.w;
     SurfaceSample column = surfaceAt(p.xz);
     InlandWater inland = column.water;
+
+    // from above closed ice hides the bed of a lake; the dark colour is seen in the pool of a waterfall alone, which stays open
+    if (textured && inland.weight > 0.5 && inland.level > max(p.y + 0.5, SEA_LEVEL) && p.y > column.height - 3.0 && cameraWorld(scene).y > inland.level &&
+        iceTemperature(p.xz, column, inland.level) < LAKE_FREEZES) return vec3(0.02, 0.05, 0.06) * skyLevel(scene);
     float depth = surfaceDepth(p, n, surfaceReach(length(relPos)), column, inland, seed);
     float underground = smoothstep(6.0, 18.0, depth);
 
     // the noise digs hollows beside a river that lie below its level. Water is drawn in them only up to a weight of 0.5, and far away only
     // where the base height is lower (water.frag). The others are damp at their rim and dry at their bottom
     if (depth < 4.0 && inland.level > p.y) {
+        vec4 flood = inland.kind != WATER_NONE ? floodAt(p.xz) : DRY_LAND;
+
+        // from above nothing of the ground is seen through the mud of a flood (water.frag). No flood at the walls of a waterfall
+        if (textured && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u && flood.w > 0.97 && flood.x > 0.05 && inland.level - p.y > 0.7 && inland.level - column.height > 0.3) {
+            return vec3(0.040, 0.033, 0.020) * (SKY_AMBIENT + 0.3 * KEY_COLOR);
+        }
+
+        // a river in flood covers the land beside it, too
+        if (flood.z > 0.5) inland.weight = 1.0;
         float drawn = inland.weight > 0.5 ? 1.0 - smoothstep(200.0, 300.0, length(relPos)) : 0.0;
         float dryLevel = p.y - min(inland.level - p.y, 0.4);
         inland.level = mix(dryLevel, inland.level, max(drawn, smoothstep(0.0, 0.3, inland.level - column.height)));
@@ -248,6 +288,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
     float relDistance = length(relPos);
 
+    // how fast the slope changes (1 / m)
+    float bends = textured ? max(abs(dFdx(n.y)) / max(length(dpdx), 1e-4), abs(dFdy(n.y)) / max(length(dpdy), 1e-4)) : 0.0;
+
     // ---- material weights: biome ground (two nearest biomes), slope rock, snow, litter / silt ----
     bool deep = underground >= 1.0; // bare strata: every surface material below has weight 0
     BiomeSample bs = BiomeSample(BIOME_OCEAN, BIOME_OCEAN, 0.0, 0.0, 0.0);
@@ -256,7 +299,20 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float melted = 0.0;
     if (!deep) {
         melted = meltedShare(p, column.heat, relDistance * PIXEL);
-        bs = meltedGround(biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone, column.water), melted);
+
+        // no snow under water
+        if (inland.weight > 0.5 && inland.level > p.y) melted = 1.0;
+
+        // the triangles of the ground are so large that the border of bare rock and snow, which follows its slope (scree in biomeSample),
+        // is dead straight: torn by some decimetres, where the slope changes slowly as well as at a fold. Only there, the noise costs time
+        float torn = 0.0, reach = 0.035 + 0.6 * min(bends, 0.3);
+        if (textured && relDistance < 60.0 && column.temperature - 0.0065 * p.y < 4.0 && abs(n.y - 0.93) < 0.03 + 0.7 * reach) {
+            vec3 chunkPos = relPos + scene.cameraFrac.xyz;
+            float ragged = 0.0;
+            [[dont_unroll]] for (int k = 0; k < 2; ++k) ragged += (k == 0 ? 1.0 : 0.4) * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(k == 0 ? 96 : 384), 242u + uint(k));
+            torn = ragged * reach * (1.0 - smoothstep(40.0, 60.0, relDistance));
+        }
+        bs = meltedGround(biomeSample(p.y, n.y + torn, column.temperature, column.humidity, column.zone, column.water), melted);
         GroundNoise noise = groundNoise(p, relDistance);
         tint0 = biomeGround(bs.primary, noise, relDistance);
         tint1 = biomeGround(bs.secondary, noise, relDistance);
@@ -317,8 +373,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         trail.yz *= trailShare(bs, geomN.y) * (1.0 - siltW) * (1.0 - snowCover) * (1.0 - smoothstep(0.75 * TRAIL_REACH, TRAIL_REACH, relDistance));
         if (max(trail.y, trail.z) > 0.0) litter *= (1.0 - smoothstep(0.004, 0.02, trail.y) * smoothstep(1.4, 0.7, trail.x)) * (1.0 - smoothstep(0.1, 0.4, trail.z));
 
+        // fallen leaves lie loose: the fewer animals walk the more of them are left, down to single ones
+        bool leafy = layer0 == MAT_LITTER || layer1 == MAT_LITTER;
+
         // nothing to do beside the middle of a path and away from the holes
-        float worn = trail.y * (1.0 - 5.0 * trail.x * trail.x), core = smoothstep(0.02, 0.12, max(worn, trail.z - 0.5));
+        float worn = trail.y * (1.0 - 5.0 * trail.x * trail.x), core = smoothstep(0.02, leafy ? 0.30 : 0.12, max(worn, trail.z - 0.5));
         if (core > 0.0) {
             // grass comes in from the sides, in tufts of 0.7 m and of 15 cm: where fewer animals walk only patches are bare
             vec3 local = vec3(relPos.x + scene.cameraFrac.x, 3.3, relPos.z + scene.cameraFrac.z);
@@ -330,7 +389,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
                 float share = i == 0 ? 1.0 : 0.5 * (1.0 - smoothstep(25.0, 60.0, relDistance));
                 tufts += share * gradientNoise(ivec3(cell) + chunk * cells, place - cell, 236u + uint(i));
             }
-            bare = core * max(smoothstep(0.12, 0.62, worn + 0.85 * tufts), smoothstep(0.55, 0.95, trail.z + 0.5 * tufts) * step(0.51, trail.z));
+            float free = worn + 0.85 * tufts;
+
+            // about as much earth as leaves over a wide range: then the height of each leaf decides, and single ones are left
+            free = leafy ? mix(0.34, 0.68, smoothstep(-0.3, 1.5, free)) : smoothstep(0.12, 0.62, free);
+            bare = core * max(free, smoothstep(0.55, 0.95, trail.z + 0.5 * tufts) * step(0.51, trail.z));
         }
     }
 #endif
@@ -514,6 +577,17 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         wet = max(wet, bank * (1.0 - smoothstep(0.15, 1.1, above)));
     }
 
+    // what a flood has covered stays wet and muddy up to the line that the water had reached, longer than the rain wets the land
+    float wetLine = inland.kind != WATER_NONE && geomN.y > 0.3 ? floodAt(p.xz).y : DRY_LAND.y;
+    if (wetLine > DRY_LAND.y) {
+        float silted = 1.0 - smoothstep(-0.06, 0.10, p.y - column.height - wetLine + 0.07 * gradientNoise(vec3(p.xz / 1.3, 6.1), 224u));
+        wet = max(wet, 1.5 * silted);
+
+        // mud does not shine
+        film *= 1.0 - 0.9 * silted * ground;
+        albedo = mix(albedo, vec3(0.052, 0.040, 0.026), silted * ground * (0.45 + 0.35 * gradientNoise(vec3(p.xz / 3.1, 8.3), 225u)));
+    }
+
     // rain: open ground facing the sky turns wet (snowfall leaves it as it is)
     vec2 rain = vec2(0.0);
     if (underground < 1.0 && bs.temperature > 0.0) rain = rainAt(p.xz) * (1.0 - underground) * smoothstep(0.0, 1.0, bs.temperature);
@@ -533,10 +607,16 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     roughness = min(roughness, mix(1.0, mix(0.8, 0.5, rockW), rainWet));
     vec3 poolNormal = vec3(0.0, 1.0, 0.0);
     if (pool > 0.0) {
+        // soaked soil
+        albedo *= mix(1.0, 0.6, pool);
+
+        // water ends in a line, also where the ground falls to it so slowly that the soil around it is soaked far and wide.
+        // In this branch the slope costs nothing on dry land (0.4 ms else); at its rim it may be wrong, hence the limit
+        float across = min(fwidth(pool) * (0.5 + 0.02 / max(relDistance * PIXEL, 0.002)), 0.499);
+        pool = smoothstep(0.5 - across, 0.5 + across, pool);
         vec2 ripples = relDistance < 25.0 && rain.y > 0.0 ? rainRipples(p.xz, t, rain.y) * (1.0 - smoothstep(15.0, 25.0, relDistance)) : vec2(0.0);
         poolNormal = normalize(vec3(-ripples.x, 1.0, -ripples.y));
         n = normalize(mix(n, poolNormal, pool));
-        albedo *= mix(1.0, 0.6, pool);
         roughness = mix(roughness, 0.08, pool);
         cavity = mix(cavity, 1.0, pool);
     }
@@ -571,6 +651,18 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     }
 #endif
 
+    // Light below the ice of a lake: dim, and a trace of `underground` keeps the waves away. Only values that are there already: one more
+    // over the ray queries below costs a fifth of the time of all terrain
+    if (inland.weight > 0.5 && inland.level > p.y && bs.temperature < LAKE_FREEZES && underground <= 0.0) {
+        float lid = iceLight(snowOnIce(p.xz, bs.temperature));
+        trodden = lid;
+        cavity *= lid;
+        underground = 1e-4;
+
+        // the ice scatters the sun: nothing shines
+        roughness = 1.0;
+    }
+
     if (textured) n = visibleNormal(n, -relPos / max(relDistance, 1e-3));
 
     vec3 sunDir = KEY_DIR; // the moon at night
@@ -601,7 +693,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // light absorbed on the way down through it; caves are sealed from the water
     vec3 waterAbsorb = mix(waterAbsorption(waterLevel - p.y), vec3(1.0), underground);
     if (textured && visibility * ndl > 0.0 && underground <= 0.0) {
-        if (p.y < waterLevel) visibility *= caustics(p, waterLevel, sunDir, t, relDistance) * rippleLight(chunkPos, waterLevel - p.y, sunDir, relDistance);
+        if (p.y < waterLevel) visibility *= mix(caustics(p, waterLevel, sunDir, t, relDistance) * rippleLight(chunkPos, waterLevel - p.y, sunDir, relDistance), 0.25, waterMud(scene));
     }
     vec3 surfaceAmbient = ambientIrradiance(inRelPos, n, geomN, underground) * waterAbsorb;
     // the mantle lava sea lights the cavern ceiling from below

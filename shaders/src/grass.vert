@@ -36,7 +36,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight;
 layout (location = 5) out vec2 outUv;
-layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 4 and 6-8 shadow of an animal, 5 fern, 9-11 FLOWER_*, 12-15 seed of the flower, 16-23 dew, 24-31 frost
+layout (location = 6) flat out uint outKind; // vegetation.frag: bits 0-1 leaf card (3 none), 2 rock, 3 grass, 4 and 6-8 shadow of an animal, 5 fern, 9-11 FLOWER_*, 12-15 seed of the flower, 16-23 dew (pieces on the ground: snow), 24-31 frost
 layout (location = 7) out vec3 outRestPos; // before the wind (steady shadow rays)
 
 const uint VERTICES_PER_TUFT = 45u; // GRASS_TUFT_TRIANGLES * 3
@@ -200,7 +200,7 @@ void main() {
 
         // corners of a leaf: base, side, tip, side, middle
         uint corner = card & 7u;
-        outUv = !blade ? vec2(0.0) : vec2(corner == 1u ? 1.0 : corner == 3u ? -1.0 : 0.0, corner == 0u ? 0.0 : corner == 2u ? 1.0 : 0.5);
+        outUv = !blade ? vec2(0.0) : vec2(corner == 1u ? 1.0 : corner == 3u ? -1.0 : 0.0, (corner == 0u ? 0.0 : corner == 2u ? 1.0 : 0.5) + 4.0 * floor(shade * 15.99));
         outKind = 3u | 8u | (blade ? pieceOutline(kind, biome, (t.ground >> 24) & 3u) : OUTLINE_SOLID) << 12;
         if ((kind >= PIECE_PEBBLES && kind <= PIECE_SNAILS) || kind == PIECE_CONES || kind == PIECE_BARK) outKind |= 4u;
 
@@ -211,7 +211,7 @@ void main() {
     if (weed) outKind |= 15u << 12;
 
     // bits 16-23 dew, 24-31 frost
-    outKind |= seen.rime << 16;
+    if (!seen.silted) outKind |= seen.rime << 16;
 
     // lying blades show their flat side to the sky and to where they were pushed from
     if (seen.lying > 0.0) {
@@ -222,6 +222,12 @@ void main() {
         // nothing above shades them, and they show their paler undersides
         outHeight = mix(outHeight, max(outHeight, 6.5), seen.lying);
         if (blade) outAlbedo *= mix(vec3(1.0), vec3(1.32, 1.24, 1.40), seen.lying);
+    }
+
+    // mud as far up as the flood stood
+    if (seen.silted) {
+        float top = float(seen.rime & 255u) / 255.0;
+        outAlbedo = mix(outAlbedo, sqrt(vec3(0.062, 0.054, 0.040)), 0.8 * (1.0 - smoothstep(top - 0.25, top + 0.05, v.position.y)) * smoothstep(0.0, 0.2, top));
     }
 
     // once for a triangle, they are so small

@@ -35,6 +35,9 @@ namespace merutilm::biome {
         return static_cast<float>(view << 16 | mist);
     }
 
+    // stands for the height of the mist while the camera is in water: entirely muddy (waterMud in scene_common.glsl)
+    inline constexpr float MUD_LEVEL = 10000.0f;
+
     /** ScenePush::cameraChunk.w: the seed (bits 0-23) and how far one sees at sea level in dull weather (m, in steps of 250). */
     inline int32_t packSeedAndSight(const uint32_t seed, const float sight) {
         const auto range = static_cast<uint32_t>(std::clamp(sight / 250.0f + 0.5f, 1.0f, 255.0f));
@@ -549,8 +552,11 @@ namespace merutilm::biome {
         // x: random number of the bolt, y: 1 it reaches the ground, z: brightness, w: bottom of the clouds there (m)
         glm::vec4 lightningForm;
 
+        // how much brighter than in the frame before, x: the bolt, y: its light on the land and the sky
+        glm::vec4 lightningRise;
+
         // std430 array stride = sizeof: padded to the slot stride
-        glm::vec4 reserved[15];
+        glm::vec4 reserved[14];
     };
     static constexpr uint32_t FRAME_DATA_STRIDE = 512;
     static_assert(sizeof(FrameData) == FRAME_DATA_STRIDE, "the shaders index frames[] with stride sizeof(FrameData)");

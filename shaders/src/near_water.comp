@@ -48,7 +48,7 @@ int windowNumber(ivec2 texel, float texelsPerMetre) {
 vec2 waterAt(vec2 xz) {
     SurfaceSample s = surfaceAt(xz);
     float level = SEA_LEVEL;
-    if (s.water.kind != WATER_NONE && s.water.weight > 0.5) {
+    if (watered(xz, s.water)) {
         level = s.water.level;
     } else if (swampWeight(s.height, swampShare(s.zone)) >= 0.5) {
         level = max(level, swampLevel(s.height, swampStandingAt(xz)));
@@ -116,6 +116,13 @@ void ripples(ivec2 slot) {
     // b: 2 number + 1 on dry ground
     bool known = !forget && state.b >= 0.0 && int(state.b) / 2 == number;
     float t = scene.cameraFrac.w, dt = min(scene.viewProj[0].z, 0.04);
+
+    // the shore moves while the river rises or sinks: every row looks again within a second
+    bool turned = ((slot.y ^ int(t * 60.0)) & 63) == 0 && floodAt(place + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0).y > DRY_LAND.y;
+    if (known && turned) {
+        vec2 water = waterAt(place + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0);
+        state.ba = vec2(float(2 * number) + water.x, water.y);
+    }
     if (!known) {
         vec2 water = waterAt(place + vec2(scene.cameraChunk.xz) * CHUNK_SIZE0);
         state = vec4(0.0, 0.0, float(2 * number) + water.x, water.y);

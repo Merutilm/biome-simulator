@@ -35,6 +35,10 @@ namespace merutilm::biome {
     }
 
     float WeatherCycle::levelAt(const glm::vec2 xz, const double time, const uint32_t seed, const Choice choice) {
+        return levelAt(xz, time, seed, choice, choice == Choice::CYCLE ? calc::climate_humidity(xz, seed) : 0.0f);
+    }
+
+    float WeatherCycle::levelAt(const glm::vec2 xz, const double time, const uint32_t seed, const Choice choice, const float humidity) {
         if (choice != Choice::CYCLE) return choice == Choice::STORM ? 1.0f : 0.0f;
         const auto t = static_cast<float>(time);
         const glm::vec2 at = xz + drift(t);
@@ -42,7 +46,7 @@ namespace merutilm::biome {
         const glm::vec2 bent = at + system * SPREAD * glm::vec2(38000.0f, -27000.0f);
         const float front = 0.75f * system + 0.55f * calc::gradient_noise({bent / (21000.0f * SPREAD), t / 1000.0f}, seed + 305u) +
                             0.25f * calc::gradient_noise({bent / (7300.0f * SPREAD), t / 700.0f}, seed + 306u);
-        const float humidity = calc::climate_humidity(xz, seed), more = 0.20f * glm::smoothstep(0.75f, 1.0f, humidity);
+        const float more = 0.20f * glm::smoothstep(0.75f, 1.0f, humidity);
         return glm::smoothstep(0.05f - more, 0.42f - more, front) * moisture(humidity);
     }
 
