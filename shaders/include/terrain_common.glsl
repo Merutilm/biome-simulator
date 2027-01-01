@@ -27,6 +27,9 @@ const uint TERRAIN_RAY_MASK = 0x01u;
 
 // rays that look only for boulders (Constants::ROCK_RAY_MASK)
 const uint ROCK_RAY_MASK = 0x04u;
+
+// of the terrain only the chunks that stay (Constants::PLANNED_RAY_MASK)
+const uint PLANNED_RAY_MASK = 0x08u;
 const uint VEGETATION_INSTANCE_BIT = 0x800000u; // TLAS instanceCustomIndex of trees (Constants::VEGETATION_INSTANCE_BIT)
 // transition cell depth in voxels: the half-resolution face sits this far inside the chunk
 const float TRANSITION_WIDTH = 0.5;
@@ -42,7 +45,7 @@ struct ChunkPassParams {
 
 struct ChunkEntry {
     ivec4 coordLevel; // chunk coordinate in its level, level
-    uvec4 mesh;       // base vertex, first triangle, triangle count
+    uvec4 mesh;       // base vertex, first triangle, triangle count, 1: sunk by a voxel, as the chunks that replace it are there
 };
 
 struct PackedVertex {

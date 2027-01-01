@@ -188,6 +188,7 @@ namespace merutilm::biome {
                            .species = p.species,
                            .variant = p.variant,
                            .layer = layer,
+                           .tilt = p.tilt,
 
                            .damp = p.damp,
                            .temperature = p.temperature,
@@ -734,9 +735,12 @@ namespace merutilm::biome {
                 if (shadow.blas.valid()) {
                     const bool glowing = species.kind == InstanceKind::CRYSTAL || species.kind == InstanceKind::MUSHROOM;
                     const float c = std::cos(in.yaw + sway.twist) * in.scale, s = std::sin(in.yaw + sway.twist) * in.scale;
-                    const VkTransformMatrixKHR transform = {{{c, sway.lean.x * vertical, s, relChunk.x},
-                                                             {0, vertical, 0, relChunk.y},
-                                                             {-s, sway.lean.y * vertical, c, relChunk.z}}};
+
+                    // what is tilted does not lean: tiltRotation in vegetation_common.glsl
+                    const float flat = std::cos(in.tilt), rise = std::sin(in.tilt);
+                    const VkTransformMatrixKHR transform = {{{c * flat, sway.lean.x * vertical - c * rise, s, relChunk.x},
+                                                             {rise * in.scale, flat * vertical, 0, relChunk.y},
+                                                             {-s * flat, sway.lean.y * vertical + s * rise, c, relChunk.z}}};
                     tlasInstances[tlasCount++] = vkh::AccelerationStructureUtils::makeInstance(
                             shadow.blas, transform,
                             Constants::VEGETATION_INSTANCE_BIT | (species.rock ? Constants::ROCK_INSTANCE_BIT : 0u) |
@@ -805,7 +809,7 @@ namespace merutilm::biome {
             const float lower = species.archetype == TreeArchetype::LOG ? 0.28f : 0.0f;
             if (in.soil != UINT32_MAX) gpu.foot = glm::vec4(in.slope, in.ground - lower, static_cast<float>(in.soil));
 
-            gpu.lean = sway.lean;
+            gpu.lean = in.tilt != 0.0f ? glm::vec2(in.tilt, 0.0f) : sway.lean;
             gpu.twist = sway.twist;
             gpu.snow = in.snow | (in.frozen ? 128u : 0u);
 

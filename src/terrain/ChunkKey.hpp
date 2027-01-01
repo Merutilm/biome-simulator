@@ -5,6 +5,7 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <unordered_set>
 #include "TerrainLayout.hpp"
 
 namespace merutilm::biome {
@@ -34,6 +35,26 @@ namespace merutilm::biome {
             h ^= static_cast<size_t>(k.holeRelation) * 0x9E3779B97F4A7C15ull;
             return h;
         }
+    };
+
+    /** Chunks that are still to come. Tells where the ones that they replace have to stay. */
+    class MissingChunks {
+        int32_t levels;
+
+        // without hole relation: the chunks themselves, and every place that holds one of them
+        std::unordered_set<ChunkKey, ChunkKeyHasher> places = {};
+        std::unordered_set<ChunkKey, ChunkKeyHasher> holders = {};
+
+        // level of the coarsest one, -1: none
+        int32_t coarsest = -1;
+
+    public:
+        explicit MissingChunks(const int32_t levels) : levels(levels) {}
+
+        void add(const ChunkKey &chunk);
+
+        /** Is one of them still to come somewhere in the box of a chunk? */
+        [[nodiscard]] bool overlap(const ChunkKey &chunk) const;
     };
 
     [[nodiscard]] inline int32_t floorDiv(const double v, const double unit) { return static_cast<int32_t>(std::floor(v / unit)); }

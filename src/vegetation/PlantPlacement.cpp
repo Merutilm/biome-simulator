@@ -4,7 +4,6 @@
 
 #include "PlantPlacement.hpp"
 #include "GroundPlacement.hpp"
-#include "MeshBuilder.hpp"
 #include "RuinPlacement.hpp"
 
 #include <algorithm>
@@ -69,30 +68,102 @@ namespace merutilm::biome {
             return weights[chosen] > 0 ? std::optional(chosen) : std::nullopt;
         }
 
-        /** A fallen trunk comes to rest across the slope on the highest ground beneath it. False: its ends would hang in the air. */
-        bool liesDown(Plant &log, const uint32_t seed) {
-            constexpr float SCATTER = 0.52f, STEEP = 0.08f, HANGS = 0.2f;
+        // places along a fallen trunk at which the ground beneath it is known
+        constexpr uint32_t TRUNK_SPOTS = 9;
+        using TrunkSpots = std::array<float, TRUNK_SPOTS>;
 
-            // of its radius at the foot: how deep it has sunk in, how high the ground reaches up its side at most
-            constexpr float SINKS = 0.3f, BURIED = 1.1f;
-            if (glm::length(log.slope) > STEEP) {
-                // the trunk lies along (cos yaw, -sin yaw); its own yaw says how far it is off and where its foot is
-                const float turn = log.yaw / 6.2831853f, across = std::atan2(log.slope.x, log.slope.y);
-                log.yaw = across + SCATTER * (glm::fract(16.0f * turn) - 0.5f) + (turn < 0.5f ? 0.0f : 3.1415927f);
+        /** A line above heights (m) at places along a trunk, as close to them as it gets. */
+        struct RestLine {
+            // at along = 0, and how far the lowest height lies below the line
+            float level = 0;
+            float slope = 0;
+            float spread = 1e9f;
+        };
+
+        RestLine restLine(const TrunkSpots &along, const TrunkSpots &heights, const float steepest) {
+            RestLine best;
+            for (uint32_t pair = 0; pair < TRUNK_SPOTS * TRUNK_SPOTS; ++pair) {
+                const uint32_t i = pair / TRUNK_SPOTS, j = pair % TRUNK_SPOTS;
+                const float slope = i < j ? (heights[j] - heights[i]) / (along[j] - along[i]) : 1e9f;
+                if (!(std::abs(slope) <= steepest)) continue;
+                float low = 1e9f, high = -1e9f;
+                for (uint32_t k = 0; k < TRUNK_SPOTS; ++k) {
+                    const float over = heights[k] - slope * along[k];
+                    low = std::min(low, over);
+                    high = std::max(high, over);
+                }
+                if (high - low < best.spread) best = {high, slope, high - low};
             }
-            const TreeSpecies &species = defaultSpecies()[log.species];
-            mesh::Rng rng(mesh::seedOf(seed, log.species, log.variant));
-            const float length = rng.uniform(species.height.x, species.height.y) * log.scale, radius = length * rng.uniform(0.035f, 0.05f);
-            const glm::vec2 way = {std::cos(log.yaw), -std::sin(log.yaw)}, at = {static_cast<float>(log.position.x), static_cast<float>(log.position.z)};
-            std::array<float, 5> ground = {};
-            for (size_t k = 0; k < ground.size(); ++k) {
-                const glm::vec2 there = at + 0.225f * length * (static_cast<float>(k) - 2.0f) * way;
-                ground[k] = calc::surface_height(there.x, there.y, seed);
+            return best;
+        }
+
+        /**
+         * A fallen trunk comes to rest on the ground that is drawn: turned across steep slopes, tilted as the ground beneath it, and sunk
+         * in until no part hangs in the air. False: the ground is too uneven for it.
+         */
+        bool liesDown(Plant &log, const uint32_t seed) {
+            constexpr uint32_t TURNS = 6;
+
+            // up to the first slope a trunk stays however it has fallen, from the second one on only across; rad off that at most
+            constexpr float GENTLE = 0.12f, STEEP = 0.55f, ANY = 1.5707963f, ACROSS = 0.22f;
+
+            // of its radius: how deep it has sunk in where it rests, how deep it may lie where the ground rises
+            constexpr float SINKS = 0.3f, DEEPEST = 1.2f;
+
+            // m, how high a part may hang over the ground, and its slope at most
+            constexpr float HANGS = 0.05f, STEEPEST = 0.55f;
+            const FallenTrunk trunk = fallenTrunk(defaultSpecies()[log.species], seed, log.species, log.variant);
+
+            // its own yaw says where it begins to look for a place, and where its foot is
+            const float turn = log.yaw / 6.2831853f, across = std::atan2(log.slope.x, log.slope.y), thin = trunk.radiusAt(1.0f) * log.scale;
+            const float reach = glm::mix(ANY, ACROSS, glm::smoothstep(GENTLE, STEEP, glm::length(log.slope))), end = turn < 0.5f ? 0.0f : 3.1415927f;
+            const glm::dvec2 at = {log.position.x, log.position.z};
+            DrawnGround drawn(seed);
+            const float middle = drawn.height(at);
+            for (uint32_t k = 0; k < TURNS; ++k) {
+                const float yaw = across + reach * (2.0f * glm::fract(16.0f * turn + 0.381966f * static_cast<float>(k)) - 1.0f) + end;
+                const float c = std::cos(yaw), s = std::sin(yaw), climbs = c * log.slope.x - s * log.slope.y;
+
+                // where its foot would be if this part lay on the ground. A tilted trunk reaches less far
+                TrunkSpots along = {}, heights = {};
+                for (uint32_t i = 0; i < TRUNK_SPOTS; ++i) {
+                    const float u = static_cast<float>(i) / (TRUNK_SPOTS - 1);
+                    const glm::vec2 o = trunk.axis(u) * glm::vec2(log.scale / std::sqrt(1.0f + climbs * climbs), log.scale);
+                    along[i] = o.x;
+                    heights[i] = drawn.height(at + glm::dvec2(c * o.x + s * o.y, -s * o.x + c * o.y)) + (1.0f - SINKS - FallenTrunk::RISE) * trunk.radiusAt(u) * log.scale;
+                }
+                const bool closed = std::ranges::all_of(heights, [](const float y) { return std::isfinite(y); });
+                const RestLine line = restLine(along, heights, STEEPEST);
+
+                // deeper where a part would hang: the soil has given way
+                const float deeper = std::max(line.spread - SINKS * thin - HANGS, 0.0f);
+                if (!closed || !std::isfinite(middle) || deeper > (DEEPEST - SINKS) * thin) continue;
+                log.yaw = yaw;
+                log.tilt = std::atan(line.slope);
+                log.position.y = line.level - deeper;
+                log.ground = middle - (line.level - deeper);
+                return true;
             }
-            const float lies = std::max(ground[2] - SINKS * radius, *std::ranges::max_element(ground) - BURIED * radius);
-            log.position.y = lies;
-            log.ground = ground[2] - lies;
-            return std::min(ground.front(), ground.back()) > lies - HANGS;
+            return false;
+        }
+
+        /**
+         * Does a plant find a footing on the ground that is drawn? At the rim of a cliff the mesh cuts the corner away, or hangs over its
+         * foot. y: height of the exact surface
+         */
+        bool standsFast(const glm::dvec2 xz, const float y, const float steepest, const uint32_t seed) {
+            // m, and how deep the drawn ground may lie below the exact one
+            constexpr double AROUND = 1.0;
+            constexpr float GAP = 0.2f;
+            DrawnGround drawn(seed);
+
+            // NaN is no footing
+            const float foot = drawn.height(xz);
+            if (!(std::abs(foot - y) < GAP)) return false;
+            constexpr glm::dvec2 SIDES[] = {{-AROUND, 0}, {AROUND, 0}, {0, -AROUND}, {0, AROUND}};
+            return std::ranges::all_of(SIDES, [&](const glm::dvec2 side) {
+                return std::abs(drawn.height(xz + side) - foot) < static_cast<float>(AROUND) * steepest;
+            });
         }
 
         /** The plant at (x, z), if one grows there. h: random bits of the spot, maxDensity: of all biomes (1 / m^2), local: climate of the cell. */
@@ -154,6 +225,7 @@ namespace merutilm::biome {
             const float sz = calc::surface_height(xz.x, xz.y + 1.5f, seed) - y;
             const float maxSlope = species.mountainOnly ? 1.5f : understory ? 1.0f : 0.75f;
             if (!species.afloat && std::sqrt(sx * sx + sz * sz) / 1.5f > maxSlope) return std::nullopt;
+            if (!species.afloat && column.cliff.rise > 0.0f && !standsFast({x, z}, y, maxSlope, seed)) return std::nullopt;
 
             const uint32_t h2 = hash32(h ^ 0xABCDEFu);
             Plant plant = {.position = {x, y - 0.25, z},

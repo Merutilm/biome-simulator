@@ -353,8 +353,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         trail.yz *= trailShare(bs, geomN.y) * (1.0 - siltW) * (1.0 - snowCover) * (1.0 - smoothstep(0.75 * TRAIL_REACH, TRAIL_REACH, relDistance));
         if (max(trail.y, trail.z) > 0.0) litter *= (1.0 - smoothstep(0.004, 0.02, trail.y) * smoothstep(1.4, 0.7, trail.x)) * (1.0 - smoothstep(0.1, 0.4, trail.z));
 
+        // fallen leaves lie loose: the fewer animals walk the more of them are left, down to single ones
+        bool leafy = layer0 == MAT_LITTER || layer1 == MAT_LITTER;
+
         // nothing to do beside the middle of a path and away from the holes
-        float worn = trail.y * (1.0 - 5.0 * trail.x * trail.x), core = smoothstep(0.02, 0.12, max(worn, trail.z - 0.5));
+        float worn = trail.y * (1.0 - 5.0 * trail.x * trail.x), core = smoothstep(0.02, leafy ? 0.30 : 0.12, max(worn, trail.z - 0.5));
         if (core > 0.0) {
             // grass comes in from the sides, in tufts of 0.7 m and of 15 cm: where fewer animals walk only patches are bare
             vec3 local = vec3(relPos.x + scene.cameraFrac.x, 3.3, relPos.z + scene.cameraFrac.z);
@@ -366,7 +369,11 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
                 float share = i == 0 ? 1.0 : 0.5 * (1.0 - smoothstep(25.0, 60.0, relDistance));
                 tufts += share * gradientNoise(ivec3(cell) + chunk * cells, place - cell, 236u + uint(i));
             }
-            bare = core * max(smoothstep(0.12, 0.62, worn + 0.85 * tufts), smoothstep(0.55, 0.95, trail.z + 0.5 * tufts) * step(0.51, trail.z));
+            float free = worn + 0.85 * tufts;
+
+            // about as much earth as leaves over a wide range: then the height of each leaf decides, and single ones are left
+            free = leafy ? mix(0.34, 0.68, smoothstep(-0.3, 1.5, free)) : smoothstep(0.12, 0.62, free);
+            bare = core * max(free, smoothstep(0.55, 0.95, trail.z + 0.5 * tufts) * step(0.51, trail.z));
         }
     }
 #endif
@@ -563,10 +570,16 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     roughness = min(roughness, mix(1.0, mix(0.8, 0.5, rockW), rainWet));
     vec3 poolNormal = vec3(0.0, 1.0, 0.0);
     if (pool > 0.0) {
+        // soaked soil
+        albedo *= mix(1.0, 0.6, pool);
+
+        // water ends in a line, also where the ground falls to it so slowly that the soil around it is soaked far and wide.
+        // In this branch the slope costs nothing on dry land (0.4 ms else); at its rim it may be wrong, hence the limit
+        float across = min(fwidth(pool) * (0.5 + 0.02 / max(relDistance * PIXEL, 0.002)), 0.499);
+        pool = smoothstep(0.5 - across, 0.5 + across, pool);
         vec2 ripples = relDistance < 25.0 && rain.y > 0.0 ? rainRipples(p.xz, t, rain.y) * (1.0 - smoothstep(15.0, 25.0, relDistance)) : vec2(0.0);
         poolNormal = normalize(vec3(-ripples.x, 1.0, -ripples.y));
         n = normalize(mix(n, poolNormal, pool));
-        albedo *= mix(1.0, 0.6, pool);
         roughness = mix(roughness, 0.08, pool);
         cavity = mix(cavity, 1.0, pool);
     }

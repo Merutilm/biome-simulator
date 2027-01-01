@@ -209,6 +209,23 @@ namespace merutilm::biome {
     VegetationMesh generateTree(const TreeSpecies &species, uint32_t worldSeed, uint32_t speciesIndex, uint32_t variant,
                                 uint32_t lod = 0);
 
+    /** The shape of a fallen trunk (TreeArchetype::LOG) along x, its foot at y = 0: m, without the scale of the plant. */
+    struct FallenTrunk {
+        // of its radius: how high the axis lies above the foot
+        static constexpr float RISE = 0.8f;
+        float length = 0;
+        float radius = 0;
+        float bend = 0;
+
+        /** x, z of the axis, u: 0 .. 1 along it. */
+        [[nodiscard]] glm::vec2 axis(const float u) const { return {(u - 0.5f) * length, bend * 4.0f * u * (1.0f - u)}; }
+
+        [[nodiscard]] float radiusAt(const float u) const { return radius * (1.0f - 0.35f * u); }
+    };
+
+    /** The one that generateTree makes of the same species and variant. */
+    FallenTrunk fallenTrunk(const TreeSpecies &species, uint32_t worldSeed, uint32_t speciesIndex, uint32_t variant);
+
     /**
      * The cushions of snow on the LOD 0 of generateTree; empty for a species that never stands in snow. The colour of a vertex: red
      * the bough it lies on (0 .. 15, 31: none), green its thickness (31: 0.16 m).

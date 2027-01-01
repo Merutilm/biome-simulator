@@ -227,11 +227,10 @@ namespace merutilm::biome {
 
                 // both sides of a log, the edges of a hewn stone
                 if (log) {
-                    mesh::Rng rng(mesh::seedOf(seed, p.species, p.variant));
-                    const float length = rng.uniform(species.height.x, species.height.y), radius = length * rng.uniform(0.035f, 0.05f), bend = rng.uniform(-0.06f, 0.06f) * length;
+                    const FallenTrunk trunk = fallenTrunk(species, seed, p.species, p.variant);
                     for (uint32_t k = 0; k < 7; ++k) {
                         const float u = (static_cast<float>(k) + lots.next()) / 7.0f, side = lots.next() < 0.5f ? -1.0f : 1.0f;
-                        const glm::vec2 at = {(u - 0.5f) * length, bend * 4.0f * u * (1.0f - u) + side * radius * lots.between(0.8f, 1.15f)};
+                        const glm::vec2 at = trunk.axis(u) * glm::vec2(std::cos(p.tilt), 1.0f) + glm::vec2(0.0f, side * trunk.radius * lots.between(0.8f, 1.15f));
                         if (lots.next() < 0.75f) atFoot(mound, heapAt, p, at * p.scale, lots.between(0.22f, 0.5f), heap.height * lots.between(0.5f, 1.1f), lots);
                     }
                 }

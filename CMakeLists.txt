@@ -100,6 +100,7 @@ add_executable(BiomeSimTests EXCLUDE_FROM_ALL
         ${CMAKE_SOURCE_DIR}/tests/placement_tests.cpp
         ${CMAKE_SOURCE_DIR}/src/app/WeatherCycle.cpp
         ${CMAKE_SOURCE_DIR}/src/localization/Localization.cpp
+        ${CMAKE_SOURCE_DIR}/src/terrain/ChunkKey.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/Drainage.cpp
         ${CMAKE_SOURCE_DIR}/src/terrain/SmokePlumes.cpp
         ${CMAKE_SOURCE_DIR}/src/app/Lightning.cpp
