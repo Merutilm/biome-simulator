@@ -5,6 +5,7 @@
 #include "TraceMeshes.hpp"
 
 #include <array>
+#include <span>
 #include "terrain/Density.hpp"
 
 namespace merutilm::biome::mesh {
@@ -123,12 +124,17 @@ namespace merutilm::biome::mesh {
     }
 
     void buildNest(MeshBuilder &mb, Rng &rng, const glm::vec3 color) {
-        constexpr uint32_t SIDES = 14, TWIGS = 110, LOW = 26;
+        constexpr uint32_t SIDES = 14, STALKS = 152, TWIGS = 60, LOW = 24;
         const auto noiseSeed = static_cast<uint32_t>(rng.uniform(0, 1e6f));
 
         // how far it bulges toward a side at a height (m), the twigs on it as well
         const auto uneven = [noiseSeed](const glm::vec2 around, const float height) {
             return 1.0f + 0.30f * calc::gradient_noise({around.x * 1.7f, 9.0f * height, around.y * 1.7f}, noiseSeed);
+        };
+
+        // and how far it is raised there
+        const auto uplift = [noiseSeed](const glm::vec2 around, const float height) {
+            return 0.022f * calc::gradient_noise({around.x * 2.3f, 9.0f * height + 4.0f, around.y * 2.3f}, noiseSeed);
         };
 
         // the body from the middle of the underside over the rim to the middle of the hollow: m from the axis and up
@@ -139,19 +145,61 @@ namespace merutilm::biome::mesh {
                 const float angle = 2.0f * PI * static_cast<float>(s) / SIDES;
                 const glm::vec2 around = {std::cos(angle), std::sin(angle)};
                 const float bulge = uneven(around, ring.y) + 0.14f * calc::gradient_noise({around.x * 5.3f, 31.0f * ring.y, around.y * 5.3f}, noiseSeed);
-                const float lifted = 0.022f * calc::gradient_noise({around.x * 2.3f, 9.0f * ring.y + 4.0f, around.y * 2.3f}, noiseSeed) * std::min(ring.x / 0.1f, 1.0f);
+                const float lifted = uplift(around, ring.y) * std::min(ring.x / 0.1f, 1.0f);
                 points.push_back({ring.x * bulge * around.x, ring.y * (0.6f + 0.4f * bulge) + lifted, ring.x * bulge * around.y});
             }
         }
         const std::vector<glm::vec3> normals = ringNormals(points, PROFILE.size(), SIDES);
         const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
         for (size_t i = 0; i < points.size(); ++i) {
-            // lined with dry grass, dark in the depth of it and between the twigs
+            // what one sees of it between the stalks and the twigs is their shade
             const size_t ring = i / SIDES;
-            const glm::vec3 tone = ring >= 5 ? glm::vec3(0.21f, 0.165f, 0.095f) * (ring == 7 ? 0.30f : ring == 6 ? 0.45f : 0.60f) : color * 0.35f;
+            const glm::vec3 tone = ring >= 5 ? glm::vec3(0.21f, 0.165f, 0.095f) * (ring == 7 ? 0.24f : ring == 6 ? 0.28f : 0.32f) : color * 0.11f;
             mb.vertex(points[i], glm::length(normals[i]) > 0.0f ? normals[i] : glm::vec3(0, 1, 0), tone * rng.uniform(0.75f, 1.2f), VegetationMaterial::BARK);
         }
         joinRings(mb, first, PROFILE.size(), SIDES);
+
+        // woven of dry stalks and roots, flat strips that run around it, over and under each other, a third of them in the hollow, some on the rim
+        for (uint32_t t = 0; t < STALKS; ++t) {
+            const bool within = t % 3 == 0, onRim = t % 6 == 1;
+            const float level = (static_cast<float>(t / 3) + rng.uniform()) / (STALKS / 3.0f), start = rng.uniform(0, 2.0f * PI);
+
+            // where the body is at this height, from the underside to the rim
+            const auto wall = [&](const float height) {
+                constexpr std::array<glm::vec2, 5> OUTSIDE = {{{0.0f, 0.045f}, {0.012f, 0.078f}, {0.030f, 0.110f}, {0.085f, 0.152f}, {0.130f, 0.146f}}};
+                constexpr std::array<glm::vec2, 3> HOLLOW = {{{0.050f, 0.030f}, {0.070f, 0.071f}, {0.126f, 0.110f}}};
+                const std::span<const glm::vec2> line = within ? std::span<const glm::vec2>(HOLLOW) : std::span<const glm::vec2>(OUTSIDE);
+                size_t k = 1;
+                while (k + 1 < line.size() && line[k].x < height) ++k;
+                return glm::mix(line[k - 1].y, line[k].y, std::clamp((height - line[k - 1].x) / (line[k].x - line[k - 1].x), 0.0f, 1.0f));
+            };
+            const float middle = within ? glm::mix(0.056f, 0.126f, level) : glm::mix(0.004f, 0.130f, std::pow(level, 0.8f));
+            const float length = rng.uniform(0.11f, 0.26f) * (within ? 0.7f : 1.0f), lean = rng.uniform(-0.28f, 0.28f) + (rng.uniform() < 0.15f ? 0.5f : 0.0f);
+            const float wide = rng.uniform(0.0016f, 0.0044f), off = rng.uniform(0.001f, 0.011f) * (within ? -1.0f : 1.0f), twisted = rng.uniform(-0.5f, 0.5f);
+            const glm::vec3 pale = rng.uniform() < 0.45f ? glm::vec3(0.27f, 0.215f, 0.125f) : color;
+            const glm::vec3 tone = pale * rng.uniform(0.45f, 1.45f) * (within ? glm::mix(0.5f, 1.0f, level) : 1.0f);
+            const auto base = static_cast<uint32_t>(mb.mesh.vertices.size());
+            for (int32_t k = -1; k <= 1; ++k) {
+                const float along = 0.5f * static_cast<float>(k) * length, height = std::clamp(middle + lean * along, within ? 0.052f : 0.0f, 0.140f);
+                const float angle = start + along / std::max(wall(middle), 0.06f);
+                const glm::vec3 out = {std::cos(angle), 0, std::sin(angle)};
+
+                // the ends stand off a little
+                const float reach = wall(height) * uneven({out.x, out.z}, height) + off + (k == 0 ? 0.0f : rng.uniform(-0.002f, 0.010f) * (within ? -1.0f : 1.0f));
+                const glm::vec3 above = glm::normalize(glm::vec3(0, 1, 0) + 0.3f * out);
+                const glm::vec3 at = onRim ? out * (glm::mix(0.106f, 0.148f, level) * uneven({out.x, out.z}, 0.120f)) + glm::vec3(0, 0.121f + 0.6f * off + uplift({out.x, out.z}, 0.120f), 0)
+                                           : out * reach + glm::vec3(0, height, 0);
+                const glm::vec3 face = onRim ? above : glm::normalize((within ? -out : out) + glm::vec3(0, within ? 0.8f : height < 0.05f ? -0.8f : 0.1f, 0));
+                const glm::vec3 across = glm::normalize(glm::cross(face, glm::vec3(-out.z, lean, out.x)) + twisted * face);
+                const glm::vec3 end = tone * (k == 0 ? 1.0f : 0.8f);
+                mb.vertex(at - across * wide, glm::normalize(face - 0.5f * across), end, VegetationMaterial::BARK);
+                mb.vertex(at + across * wide, glm::normalize(face + 0.5f * across), end, VegetationMaterial::BARK);
+            }
+            for (uint32_t r = 0; r < 2; ++r) {
+                mb.triangle(base + 2 * r, base + 2 * r + 2, base + 2 * r + 1);
+                mb.triangle(base + 2 * r + 1, base + 2 * r + 2, base + 2 * r + 3);
+            }
+        }
 
         // the twigs lie around it, each a piece of a circle that leans and does not quite fit; the first ones are straight and carry it
         for (uint32_t t = 0; t < TWIGS; ++t) {

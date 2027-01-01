@@ -7,6 +7,7 @@
 // parallel-transport frames along branch chains. Leaves: small opaque polygons (no alpha test: RT shadows stay opaque).
 
 #include "TreeGenerator.hpp"
+#include "NestPlacement.hpp"
 #include "GroundMeshes.hpp"
 #include "MeshBuilder.hpp"
 #include "SnowMesh.hpp"
@@ -341,17 +342,15 @@ namespace merutilm::biome {
             }
 
             // evenly over the crown
-            std::vector<TrunkForm::Point> limbs, forks;
+            std::vector<TrunkForm::Point> limbs;
             for (const Node &node: sk.nodes) {
                 const float away = glm::length(glm::vec2(node.position.x, node.position.z));
                 if (node.radius > 0.05f && node.radius < 0.25f && away > 1.0f && node.position.y > 3.5f) limbs.push_back({node.position, node.radius});
-                if (node.radius > 0.02f && node.radius < 0.06f && node.children.size() > 1) forks.push_back({node.position, node.radius});
             }
             constexpr size_t MOST = 12;
-            for (const auto &[all, some]: {std::pair{&limbs, &form.limbs}, std::pair{&forks, &form.forks}}) {
-                const size_t count = std::min(all->size(), MOST);
-                for (size_t k = 0; k < count; ++k) some->push_back((*all)[k * all->size() / count]);
-            }
+            const size_t count = std::min(limbs.size(), MOST);
+            for (size_t k = 0; k < count; ++k) form.limbs.push_back(limbs[k * limbs.size() / count]);
+            form.seats = nestSeats(species, sk);
         }
 
         /** Tubes along chains: each node continues with its thickest child; other children start new chains. */
