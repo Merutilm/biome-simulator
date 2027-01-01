@@ -15,13 +15,13 @@ layout (location = 0) in vec3 inRelPos;
 // the place on the host (m)
 layout (location = 2) in vec3 inAlbedo;
 
-// x: thickness (m)
+// y: thickness (m)
 layout (location = 5) in vec2 inUv;
 
 void main() {
     float away = length(inRelPos);
     if (away < 14.0) {
         float torn = 0.6 + 1.6 * gradientNoise(inAlbedo * 17.0, 229u) + 0.8 * gradientNoise(inAlbedo * 61.0, 230u);
-        if (inUv.x < 0.009 * torn * (1.0 - smoothstep(8.0, 14.0, away))) discard;
+        if (inUv.y < 0.009 * torn * (1.0 - smoothstep(8.0, 14.0, away))) discard;
     }
 }

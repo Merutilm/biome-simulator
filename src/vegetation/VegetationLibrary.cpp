@@ -845,7 +845,10 @@ namespace merutilm::biome {
 
                     // the host bends them with it
                     const float stands = static_cast<float>(in.snow) * (1.0f - glm::smoothstep(CUSHIONS_FROM, CUSHIONS_GONE, distance));
-                    gpu.params.y = 1.0f;
+
+                    // on stones and logs it is shaded like the snow of the ground, in crowns like leaves
+                    const bool solid = species.rock || species.archetype == TreeArchetype::HEWN_STONE || species.archetype == TreeArchetype::LOG;
+                    gpu.params.y = solid ? 5.0f : 1.0f;
                     gpu.snow |= 1u << 24 | static_cast<uint32_t>(stands) << 25;
                     visible.push_back({distance, cushions, gpu});
                 }

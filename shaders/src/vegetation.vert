@@ -289,10 +289,11 @@ void main() {
     }
 
     if (cushion) {
-        // lit like the needles around it
-        outMaterial = 1u;
-        outKind = SNOW_CUSHION;
-        outUv = vec2(float(v.packed >> 21 & 31u) / 31.0 * SNOW_THICKEST * inst.params.x, 0.0);
+        // lit like the needles around it, on a stone or a log like a heap of snow on the ground
+        bool solid = inst.params.y >= 4.0;
+        outMaterial = solid ? 0u : 1u;
+        outKind = solid ? SNOW_BANK : SNOW_CUSHION;
+        outUv = vec2(101.0, float(v.packed >> 21 & 31u) / 31.0 * SNOW_THICKEST * inst.params.x);
     } else {
         outKind |= (inst.snow >> 1 & 63u) << 23 | (inst.snow >> 7 & 1u) << 29;
     }
@@ -315,7 +316,7 @@ void main() {
         // leaves: the shading takes LEAF_REFLECTANCE off again; blades have the corner 1
         vec3 there = outMaterial == 1u ? leafLitterColor(soil, ((v.packed >> 26) & 3u) == 1u, fract(albedo.g * 31.0 * 0.618)) / LEAF_REFLECTANCE : soilColor(soil, below == 0u ? 0u : below - 1u, rest + cameraWorld(scene), length(base));
         albedo = sqrt(there * 2.0) * albedo.g;
-    } else if (outMaterial == 0u) {
+    } else if (outMaterial == 0u && !cushion) {
         // what is no leaf has no texture coordinates: m above the ground instead, and its colour (packSoil)
         outUv.x = foot;
 
