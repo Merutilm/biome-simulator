@@ -78,8 +78,14 @@ bool besidePicture(vec3 rel, float around) {
     return false;
 }
 
-/** Position of a corner of the k-th quad of the sea. false: this quad is not needed. radius: where the sea ends (m). */
-bool seaVertex(int k, ivec2 corner, vec3 eye, float radius, float sea, out vec2 xz) {
+/** The six corners of the two triangles of a quad, other: split along the other diagonal. */
+ivec2 cornerOf(int i, bool other) {
+    const ivec2 CORNERS[6] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
+    return other ? ivec2(1 - CORNERS[i].y, CORNERS[i].x) : CORNERS[i];
+}
+
+/** Position of the i-th corner of the k-th quad of the sea. false: this quad is not needed. radius: where the sea ends (m). */
+bool seaVertex(int k, int i, vec3 eye, float radius, float sea, out vec2 xz) {
     int belt = SEA_BELTS.length() - 1, inside = 0;
     [[dont_unroll]] for (; belt > 0; --belt) {
         // the finer belts inside fill the hole of this one, which lies up to one cell beside its middle
@@ -103,8 +109,14 @@ bool seaVertex(int k, ivec2 corner, vec3 eye, float radius, float sea, out vec2 
     vec2 rel = middle + (vec2(cell) + 0.5) * size - eye.xz;
     if (!last && besidePicture(vec3(rel.x, SEA_LEVEL - eye.y, rel.y), 0.75 * size + (sea > 0.0 ? 18.0 : 3.0))) return false;
 
+    // the crests of the waves of the shore run along the lines of equal depth: split across them, the quads would cut them into teeth
+    vec2 centre = eye.xz + rel;
+    int level = surfaceLevel(centre);
+    float apart = max(size, 2.0), ground = surfaceHeight(centre, level);
+    bool other = (surfaceHeight(centre + vec2(apart, 0.0), level) - ground) * (surfaceHeight(centre + vec2(0.0, apart), level) - ground) > 0.0;
+
     // no gaps to the belt around it, which has only every second of these corners
-    cell += corner;
+    cell += cornerOf(i, other);
     ivec2 odd = cell & 1;
     if (!last && abs(cell.x) == reach) cell.y -= odd.y;
     if (!last && abs(cell.y) == reach) cell.x -= odd.x;
@@ -115,12 +127,11 @@ bool seaVertex(int k, ivec2 corner, vec3 eye, float radius, float sea, out vec2 
 }
 
 void main() {
-    const ivec2 CORNERS[6] = ivec2[](ivec2(0, 0), ivec2(1, 0), ivec2(1, 1), ivec2(0, 0), ivec2(1, 1), ivec2(0, 1));
     bool swamp = (gl_InstanceIndex & 1) == 1;
 
     // inland water is nearly flat and hides little of itself; row after row it is drawn faster
     int quad = gl_VertexIndex / 6;
-    ivec2 cell = ivec2(quad % GRID_QUADS, quad / GRID_QUADS) + CORNERS[gl_VertexIndex % 6];
+    ivec2 cell = ivec2(quad % GRID_QUADS, quad / GRID_QUADS) + cornerOf(gl_VertexIndex % 6, false);
     outFalls = fallingHeader(gl_InstanceIndex >> 1);
     outLift = outShare = 0.0;
     outBreakers = vec4(0.0);
@@ -129,7 +140,7 @@ void main() {
     vec2 centre = floor(cam.xz / INNER_CELL) * INNER_CELL, xz;
     if (swamp) {
         xz = centre + vec2(gridCoordinate(cell.x, SWAMP_RADIUS), gridCoordinate(cell.y, SWAMP_RADIUS));
-    } else if (!seaVertex(quad, CORNERS[gl_VertexIndex % 6], cam, detailReach(scene) * 1.55, seaState(gl_InstanceIndex >> 1), xz)) {
+    } else if (!seaVertex(quad, gl_VertexIndex % 6, cam, detailReach(scene) * 1.55, seaState(gl_InstanceIndex >> 1), xz)) {
         outRelPos = outWorldPos = outNormal = vec3(0.0);
         outWaveFade = outSwamp = outRiver = 0.0;
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
