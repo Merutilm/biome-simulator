@@ -905,14 +905,15 @@ namespace {
                 placed = placed && away > Lightning::NEAREST - 1.0 && away < Lightning::FARTHEST + 1.0 && strike->foot.y >= 0.0;
             }
             const float light = storm.brightness(time);
-            bounded = bounded && light >= 0.0f && light <= 1.0f && storm.ambient(time, camera) <= light && storm.ambient(time, {camera.x, 6000.0, camera.z}) == 0.0f;
+            bounded = bounded && light >= 0.0f && light <= 1.0f && storm.ambient(time, camera) <= light && storm.ambient(time, {camera.x, 13000.0, camera.z}) == 0.0f;
         }
         std::printf("       %u strikes in 20 minutes of storm\n", strikes);
         check(strikes > 80 && strikes < 300, "a storm strikes every few seconds");
         check(!shower.getStrike(), "no lightning in a mere shower");
         check(placed, "strikes stay within their distance and above the sea");
         check(bounded, "a flash lies between 0 and 1 and does not reach the sky above the clouds");
-        check(storm.belowClouds(100.0) == 1.0f && storm.belowClouds(6000.0) == 0.0f, "thunder is heard below the clouds only");
+        check(storm.belowClouds(100.0) == 1.0f && storm.belowClouds(13000.0) == 0.0f, "thunder is heard below the clouds only");
+        check(storm.belowClouds(4700.0) > 0.7f && shower.belowClouds(4700.0) == 0.0f, "a mountain in a thundercloud lies below most of it, in a shower above the clouds");
 
         // among the peaks: the ground there reaches into the clouds and above them
         const auto peak = findHighestPeak(SEED, {0.0f, 0.0f}, 1.7f);

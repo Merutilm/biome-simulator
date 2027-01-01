@@ -101,7 +101,7 @@ struct VeilLight {
 struct Veil {
     vec3 scatter;
     float transmittance;
-    float first;    // m to it, < 0: nothing
+    float first;    // m to it (of clouds and rain: to the middle of what is seen), < 0: nothing
 };
 
 VeilLight veilLight(vec3 dir, vec3 cam) {
@@ -168,9 +168,9 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
     float growth = pow((t1 + START) / (t0 + START), 1.0 / float(steps)), from = t0, reach = cloudReach();
     vec3 scatter = vec3(0.0);
     float transmittance = 1.0;
-    float top, coverage = cloudCoverage(cam.xz + dir.xz * (t0 + 0.5 * span), time, seed, top);
+    float top = CLOUD_TOP, coverage = 0.0;
     int every = stormy() ? 2 : 7;
-    float firstHit = -1.0;
+    float middle = 0.0;
     vec4 lightning = frames[frameSlot].lightning;
     vec3 flashAt = vec3(cam.x + lightning.x, frames[frameSlot].lightningForm.w + 500.0, cam.z + lightning.z);
     vec3 flashLight = vec3(2.6, 2.8, 4.0) * lightning.w;
@@ -178,23 +178,24 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
         float dt = (from + START) * (growth - 1.0), t = from + jitter * dt;
         from += dt;
         vec3 p = cam + dir * t;
-        // coverage changes slowly: refresh it every 7 steps, the edge of a tower is steeper
-        if (i % every == every - 1 || dt > COARSE) coverage = cloudCoverage(p.xz, time, seed, top);
-        float lift = cloudLift(p.xz), room = cloudRoom(p.xz, lift);
-        if (room <= 0.0) continue;
+        // coverage changes slowly: refresh it every 7 steps, the edge of a tower is steeper. From the first step on: that of a far
+        // tower would put a cloud before the camera
+        if (i % every == 0 || dt > COARSE) coverage = cloudCoverage(p.xz, time, seed, top);
+        float lift = cloudLift(p.xz);
 
         // cloudSpace
         vec3 q = vec3(p.x, p.y - lift + earthDrop(t * length(dir.xz)), p.z);
-        float d = room * cloudDensity(q, time, seed, coverage, top, dt > COARSE ? 1 : 2) * (1.0 - smoothstep(0.75, 1.0, t / reach));
+        float room = cloudRoom(cloudGround(p.xz, lift), q.y, top);
+        if (room <= 0.0) continue;
+        float d = cloudDensity(q, time, seed, coverage, top, room, dt > COARSE ? 1 : 2) * (1.0 - smoothstep(0.75, 1.0, t / reach));
         if (d <= 0.0) continue;
-        if (firstHit < 0.0) firstHit = t;
         float sigma = d * CLOUD_EXTINCTION;
         // light march toward the sun (shape only)
         float tau = 0.0;
         if (light.dir.y > -0.05) {
             float ls = min(mix(220.0, 700.0, towering(top)), (top - q.y) / max(light.dir.y, 0.05) / float(LIGHT_STEPS));
             for (int j = 0; j < LIGHT_STEPS; ++j) {
-                tau += room * cloudDensity(q + light.dir * ls * (float(j) + 0.5), time, seed, coverage, top, 1) * ls * CLOUD_EXTINCTION;
+                tau += cloudDensity(q + light.dir * ls * (float(j) + 0.5), time, seed, coverage, top, room, 1) * ls * CLOUD_EXTINCTION;
             }
         }
         // multiple scattering octaves: extinction a^n, phase contrast c^n, contribution b^n
@@ -223,10 +224,13 @@ Veil marchClouds(vec3 cam, vec3 dir, vec2 between, float jitter, VeilLight light
         // energy-conserving integration (Hillaire 2015)
         float stepT = exp(-sigma * dt);
         scatter += transmittance * (luminance - luminance * stepT) / max(sigma, 1e-6);
+        middle += t * transmittance * (1.0 - stepT);
         transmittance *= stepT;
         if (transmittance < 0.01) break;
     }
-    return Veil(scatter, transmittance, firstHit);
+
+    // m, where most of it is seen: a few thin shreds near the camera do not take away the air in front of a far cloud
+    return Veil(scatter, transmittance, transmittance < 0.999 ? middle / (1.0 - transmittance) : -1.0);
 }
 
 /**

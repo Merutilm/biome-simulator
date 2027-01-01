@@ -102,7 +102,8 @@ void precipitationParticle(uint id, vec2 corner) {
     bool driven = storm > 0.3; // flakes racing by instead of falling
 
     // above the clouds nothing falls
-    float amount = max(rainAt(cam.xz).y * (1.0 - smoothstep(CLOUD_BOTTOM, CLOUD_TOP, above)), storm);
+    float top = stormy() ? cloudTop(stormMap(cam.xz)) : CLOUD_TOP;
+    float amount = max(rainAt(cam.xz).y * (1.0 - smoothstep(CLOUD_BOTTOM, top, above)), storm);
     vec3 h = hash3(id ^ 0x2545F491u);
     if (h.z > amount) return;
     bool snow = temperature < 0.5;

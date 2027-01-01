@@ -68,7 +68,8 @@ void main() {
 
         // no rain where the mountains keep the clouds away
         if (level == RAIN_VEIL_LAYER && value > 0.0) {
-            value *= (1.0 + 0.5 * smoothstep(0.5, 1.0, stormAt(place, humidity, t, seed))) * cloudRoom(place, cloudLift(place));
+            value *= (1.0 + 0.5 * smoothstep(0.5, 1.0, stormAt(place, humidity, t, seed))) *
+                     cloudRoom(cloudGround(place, cloudLift(place)), CLOUD_BOTTOM, CLOUD_TOP);
         }
         imageStore(outShadow, ivec3(slot, level), vec4(value));
         return;

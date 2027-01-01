@@ -64,19 +64,29 @@ float frontLevel(vec2 xz, float humidity, float t, uint seed) {
 /** Bad weather closes the deck. */
 float stormyCoverage(float coverage, float storm) { return max(coverage, mix(coverage, 0.9, smoothstep(0.0, 0.5, storm))); }
 
-/** m, how high the clouds reach at a level of the weather (stormAt): in the heart of a storm they grow into towers. */
+/** m, how high the clouds reach at a level of the weather (stormAt): in the heart of a storm they grow into towers. Also in Lightning. */
 float cloudTop(float storm) { return mix(CLOUD_TOP, TOWER_TOP, smoothstep(0.55, 0.95, storm)); }
 
 /** 0 .. 1, how much of a thundercloud a cloud with this top is. */
 float towering(float top) { return (top - CLOUD_TOP) / (TOWER_TOP - CLOUD_TOP); }
 
 /**
- * Density 0..1 (times CLOUD_EXTINCTION). p.y: height above cloudLift, top: cloudTop. detail: 2 = full (raymarch), 1 = shape only
- * (shadows).
+ * 1, 0 where mountains stand in the way: the clouds do not reach into the ground but end in front of it. A thundercloud closes
+ * again above a mountain, the higher the farther up its slope: ended by the line where its bottom meets the ground alone, it
+ * would stand there as a wall of 10 km.
+ * ground: m, cloudGround, height: m, of the cloud in cloudSpace, top: cloudTop
  */
-float cloudDensity(vec3 p, float t, uint seed, float coverage, float top, int detail) {
+float cloudRoom(float ground, float height, float top) {
+    return 1.0 - cloudsBlocked(ground - 0.75 * towering(top) * max(height - CLOUD_BOTTOM, 0.0));
+}
+
+/**
+ * Density 0..1 (times CLOUD_EXTINCTION). p.y: height above cloudLift, top: cloudTop, room: cloudRoom. detail: 2 = full (raymarch),
+ * 1 = shape only (shadows).
+ */
+float cloudDensity(vec3 p, float t, uint seed, float coverage, float top, float room, int detail) {
     float h = (p.y - CLOUD_BOTTOM) / (top - CLOUD_BOTTOM);
-    if (h <= 0.0 || h >= 1.0 || coverage <= 0.01) return 0.0;
+    if (h <= 0.0 || h >= 1.0 || coverage <= 0.01 || room <= 0.0) return 0.0;
     float tower = towering(top);
     vec2 w = cloudWind(t);
     vec3 q = p + vec3(w.x, 0.0, w.y);
@@ -93,14 +103,15 @@ float cloudDensity(vec3 p, float t, uint seed, float coverage, float top, int de
     // distinct clouds with clear sky between: a narrow density ramp above a coverage-driven threshold (a wide ramp
     // turns the 2.8 km slab into an opaque grey veil)
     // A tower is one body: its billows lie on the outside only
-    float threshold = 0.72 - 0.4 * coverage - 0.10 * tower;
+    // Toward a mountain the billows get smaller and part, so that no cut edge follows the line of the ground
+    float threshold = 0.72 - 0.4 * coverage - 0.10 * tower + 0.35 * (1.0 - room);
     float d = clamp((shape - threshold) / 0.12, 0.0, 1.0);
     if (detail > 1 && d > 0.0) {
         float fine = fbm(q / 420.0 + vec3(0.0, t * 0.004, 0.0), 3, seed + 303u) * 0.5 + 0.5;
         // erode the thin parts most (wispy edges, solid cores); billows on the tops
         d = clamp(d - (1.0 - d) * fine * 0.75 - 0.08 * fine * h, 0.0, 1.0);
     }
-    return d * sqrt(d); // thin edges stay thin
+    return d * sqrt(d) * smoothstep(0.0, 0.3, room); // thin edges stay thin
 }
 
 #endif

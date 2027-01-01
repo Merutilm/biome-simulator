@@ -28,10 +28,10 @@ vec3 cloudSpace(vec3 p) {
     return vec3(p.x, p.y - cloudLift(p.xz) + earthDrop(distance(p.xz, cameraWorld(scene).xz)), p.z);
 }
 
-/** 1, 0 where mountains stand in the way: the clouds do not reach into the ground but end in front of it. */
-float cloudRoom(vec2 xz, float lift) {
+/** m, height of the ground over xz in cloudSpace, for cloudRoom. lift: cloudLift there */
+float cloudGround(vec2 xz, float lift) {
     // always the coarsest level: the same clouds from everywhere
-    return 1.0 - cloudsBlocked(surfaceHeight(xz, SURFACE_LEVELS - 1) - lift);
+    return surfaceHeight(xz, SURFACE_LEVELS - 1) - lift;
 }
 
 /** Bad weather at a place, 0 none, 0.5 rain, 1 storm; stormLevel(scene) is that at the camera, none above the clouds. */
@@ -40,11 +40,16 @@ float stormAt(vec2 xz, float humidity, float t, uint seed) {
     return (cameraFlags(scene) & RENDER_FRONTS) != 0u ? frontLevel(xz, humidity, t, seed) : 0.0;
 }
 
-/** stormAt for the clouds in the sky: from the map within 51 km. */
+/** stormAt from the map, which reaches 51 km. */
+float stormMap(vec2 xz) {
+    return textureLod(cloudShadowMap, vec3(fract((xz / RAIN_VEIL_TEXEL + 0.5) / float(SURFACE_SIZE)), float(STORM_LAYER)), 0.0).r;
+}
+
+/** stormAt for the clouds in the sky: from the map where it reaches. */
 float stormAround(vec2 xz, float humidity, float t, uint seed) {
     vec2 d = abs(xz - cameraWorld(scene).xz);
     if (max(d.x, d.y) > RAIN_REACH * RAIN_VEIL_TEXEL) return stormAt(xz, humidity, t, seed);
-    return textureLod(cloudShadowMap, vec3(fract((xz / RAIN_VEIL_TEXEL + 0.5) / float(SURFACE_SIZE)), float(STORM_LAYER)), 0.0).r;
+    return stormMap(xz);
 }
 
 /** Rain of a shower, 0 .. 1, at a coverage (fairCoverage): under the densest clouds only. */
@@ -116,23 +121,24 @@ float cloudTransmittance(vec3 p, vec3 sunDir) {
     float time = scene.cameraFrac.w;
     vec2 middle = p.xz + sunDir.xz * (0.5 * t1);
     float top, coverage = cloudCoverage(middle, time, seed, top);
-    float room = coverage <= 0.01 ? 0.0 : cloudRoom(middle, cloudLift(middle));
-    if (room <= 0.0) return 1.0;
+    float ground = coverage <= 0.01 ? 1e5 : cloudGround(middle, cloudLift(middle));
+    if (cloudRoom(ground, top, top) <= 0.0) return 1.0;
     const int STEPS = 4;
     t1 *= (top - CLOUD_BOTTOM) / (CLOUD_TOP - CLOUD_BOTTOM);
     float seg = t1 / float(STEPS);
     float tau = 0.0;
     for (int i = 0; i < STEPS; ++i) {
-        tau += cloudDensity(p + sunDir * (seg * (float(i) + 0.5)), time, seed, coverage, top, 1) * seg * CLOUD_EXTINCTION;
+        vec3 at = p + sunDir * (seg * (float(i) + 0.5));
+        tau += cloudDensity(at, time, seed, coverage, top, cloudRoom(ground, at.y, top), 1) * seg * CLOUD_EXTINCTION;
     }
-    return exp(-tau * room);
+    return exp(-tau);
 }
 
 /** Direct-sun transmittance through the cloud layer above p (world position), from the shadow map. sunDir: KEY_DIR */
 float cloudShadow(vec3 p, vec3 sunDir) {
     if ((cameraFlags(scene) & RENDER_NO_CLOUDS) != 0u || sunDir.y < CLOUD_SHADOW_MIN_SUN) return 1.0;
     float height = p.y - cloudLift(p.xz);
-    if (height > CLOUD_TOP) return 1.0;
+    if (height > TOWER_TOP) return 1.0;
     vec2 q = cloudShadowPlane(p, sunDir);
     vec2 d = abs(q - cloudShadowPlane(cameraWorld(scene), sunDir));
     float distance = max(d.x, d.y);
@@ -141,10 +147,19 @@ float cloudShadow(vec3 p, vec3 sunDir) {
                                                           float(level)), 0.0).r;
     // no map beyond its last level (25 km)
     transmittance = mix(transmittance, 1.0, smoothstep(0.8, 1.0, distance / (CLOUD_SHADOW_REACH * CLOUD_SHADOW_TEXEL[1])));
-    // inside of the layer only the part above
-    if (height > CLOUD_BOTTOM) transmittance = pow(max(transmittance, 1e-6), (CLOUD_TOP - height) / (CLOUD_TOP - CLOUD_BOTTOM));
+
     // forward scattering keeps a little direct light under thin clouds
-    return max(transmittance, 0.03);
+    float scattered = 0.03;
+
+    // inside of the layer only the part above, which is most of a thundercloud even high up on a mountain
+    if (height > CLOUD_BOTTOM) {
+        float top = stormy() ? cloudTop(stormMap(q)) : CLOUD_TOP;
+        transmittance = pow(max(transmittance, 1e-6), max(top - height, 0.0) / (top - CLOUD_BOTTOM));
+
+        // the thundercloud around a mountain scatters the light down to it, the more the higher up: no black snow in front of it
+        scattered += 0.5 * towering(top) * smoothstep(0.0, 0.4, (height - CLOUD_BOTTOM) / (top - CLOUD_BOTTOM));
+    }
+    return max(transmittance, scattered);
 }
 
 /**

@@ -17,6 +17,7 @@ namespace merutilm::biome {
         // from this level of the weather on
         constexpr float THUNDERSTORM = 0.72f;
         lift = cloudLift({camera.x, camera.z}, seed);
+        top = cloudTop(levelAt({camera.x, camera.z}));
         if (place && strike) {
             strike->start = time;
             return;
@@ -70,8 +71,10 @@ namespace merutilm::biome {
         return std::max(level, 0.0f);
     }
 
+    float Lightning::cloudTop(const float level) { return glm::mix(CLOUD_TOP, TOWER_TOP, glm::smoothstep(0.55f, 0.95f, level)); }
+
     float Lightning::belowClouds(const double height) const {
-        return 1.0f - glm::smoothstep(CLOUD_BOTTOM + 400.0f, CLOUD_TOP - 200.0f, inClouds(height));
+        return 1.0f - glm::smoothstep(CLOUD_BOTTOM + 400.0f, top - 200.0f, static_cast<float>(height) - lift);
     }
 
     float Lightning::ambient(const double time, const glm::dvec3 &camera) const {

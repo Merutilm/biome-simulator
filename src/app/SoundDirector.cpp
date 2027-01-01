@@ -174,7 +174,7 @@ namespace merutilm::biome {
         state.leaves = survey.leaves * below;
 
         // above the clouds it is dry
-        state.rain = rain * (1.0f - glm::smoothstep(2000.0f, 4000.0f, lightning.inClouds(listener.at.y)));
+        state.rain = rain * lightning.belowClouds(listener.at.y);
         state.grit = isBare(survey.biome) ? below : 0.0f;
         state.lava = source(survey.lava);
         state.cicadas = std::max(survey.leaves - 0.15f, 0.0f) * glm::smoothstep(19.0f, 26.0f, survey.temperature) *
