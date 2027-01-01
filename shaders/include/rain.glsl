@@ -15,7 +15,9 @@ float puddle(vec3 p, float upY, float wetness) {
     if (level <= 0.0) return 0.0;
     float hollow = gradientNoise(vec3(p.xz / 5.5, 2.7), 170u) + 0.6 * gradientNoise(vec3(p.xz / 1.7, 5.2), 171u) +
                    0.12 * gradientNoise(vec3(p.xz / 0.5, 8.4), 172u);
-    return smoothstep(0.0, 0.10, hollow + 0.42 * level - 0.58);
+
+    // the last of the water stands only in the deepest places, otherwise it would end in a line where the level is 0
+    return smoothstep(0.0, 0.10, hollow + 0.42 * level - 0.58 - 0.8 * max(1.0 - 5.0 * level, 0.0));
 }
 
 /** Slope of a water surface under falling drops: every cell of 0.4 m sends out a ring at its own time. rain: share of the cells hit. */

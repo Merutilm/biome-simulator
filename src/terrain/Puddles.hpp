@@ -50,7 +50,9 @@ namespace merutilm::biome::calc {
         if (level <= 0.0f) return 0.0f;
         const float hollow = gradient_noise({p.x / 5.5f, p.z / 5.5f, 2.7f}, 170u) + 0.6f * gradient_noise({p.x / 1.7f, p.z / 1.7f, 5.2f}, 171u) +
                              0.12f * gradient_noise({p.x / 0.5f, p.z / 0.5f, 8.4f}, 172u);
-        return glm::smoothstep(0.0f, 0.10f, hollow + 0.42f * level - 0.58f);
+
+        // the last of the water stands only in the deepest places, otherwise it would end in a line where the level is 0
+        return glm::smoothstep(0.0f, 0.10f, hollow + 0.42f * level - 0.58f - 0.8f * std::max(1.0f - 5.0f * level, 0.0f));
     }
 
     /** swampFilm in surface_colors.glsl. */
