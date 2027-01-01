@@ -3,6 +3,7 @@
 //
 
 #pragma once
+#include <array>
 #include <vector>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/BufferContext.hpp>
@@ -38,8 +39,11 @@ namespace merutilm::biome {
 
             // web: unit vector in its plane; w: its dice, 0 .. 1
             glm::vec4 up;
+
+            // web: Web::ends, two in one; w of the last: 1 if they are given
+            std::array<glm::vec4, 3> ends;
         };
-        static_assert(sizeof(Wisp) == 64, "stride of wisps.glsl");
+        static_assert(sizeof(Wisp) == 112, "stride of wisps.glsl");
         static constexpr uint32_t LISTS = 4;
         vkh::Core &core;
         vkh::BufferContext buffer{};

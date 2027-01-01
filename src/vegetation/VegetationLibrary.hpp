@@ -290,6 +290,9 @@ namespace merutilm::biome {
         // what grows on the trees that have come near, by a number of the tree
         std::unordered_map<uint64_t, std::vector<TreePart>> treeParts = {};
 
+        // in the shrubs that may carry one and have come near, by their dice
+        std::unordered_map<uint32_t, std::optional<Web>> shrubWebs = {};
+
         // reach of the twigs in the last frame, where and when that was
         float twigReach = 0;
         glm::dvec3 twigEye = {1e9, 0, 0};
@@ -363,7 +366,7 @@ namespace merutilm::biome {
                             VkAccelerationStructureInstanceKHR *tlasInstances, uint32_t tlasCapacity);
 
         /** The webs of spiders within reach (m) of the camera, the nearest first. */
-        [[nodiscard]] std::vector<Web> websNear(const glm::dvec3 &camera, double reach = DEW_WEB_REACH) const;
+        [[nodiscard]] std::vector<Web> websNear(const glm::dvec3 &camera, double reach = DEW_WEB_REACH);
 
         [[nodiscard]] const std::vector<Draw> &getFrameDraws() const { return frameDraws; }
 

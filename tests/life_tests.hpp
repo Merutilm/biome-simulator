@@ -12,6 +12,7 @@
 #include "vegetation/BurrowPlacement.hpp"
 #include "vegetation/NestPlacement.hpp"
 #include "vegetation/TraceMeshes.hpp"
+#include "vegetation/TreeGenerator.hpp"
 #include "vegetation/Webs.hpp"
 #include "wildlife/Insects.hpp"
 #include "wildlife/WildlifeMath.hpp"
@@ -714,32 +715,64 @@ namespace {
         check(held && nests > trees / 40 && nests < trees / 10 && large > 0, "some trees carry a nest in a fork");
     }
 
-    /** Webs hang where something holds them, few of them. */
+    /** Few shrubs carry webs; each thread ends in a leaf, and no web hangs in the air. */
     void testWebs() {
-        uint32_t shrubs = 0, frames = 0, lintels = 0;
+        uint32_t frames = 0, lintels = 0;
         bool inside = true, unit = true, tiny = true;
         constexpr uint32_t COUNT = 40000;
         for (uint32_t i = 0; i < COUNT; ++i) {
             const uint32_t dice = calc::hash_lattice({static_cast<int32_t>(i), 3, 4}, 7u);
             const glm::dvec3 foot = {1000.0 + i, 20.0, -500.0};
-            const float yaw = 0.01f * static_cast<float>(i % 628), height = 0.8f + 0.0001f * static_cast<float>(i % 20000), radius = 0.6f * height;
-            if (const auto web = webInShrub(foot, yaw, height, radius, dice)) {
-                ++shrubs;
-                const glm::vec3 way = web->at - foot;
-                inside = inside && std::hypot(way.x, way.z) < radius && way.y - web->radius > 0.05f && way.y + web->radius < 1.02f * height && web->radius < 0.24f;
-                unit = unit && std::abs(glm::length(web->across) - 1.0f) < 1e-3f && std::abs(glm::length(web->up) - 1.0f) < 1e-3f && std::abs(glm::dot(web->across, web->up)) < 0.02f;
-            }
+            const float yaw = 0.01f * static_cast<float>(i % 628);
             if (const auto web = webInFrame(foot, yaw, dice)) {
                 ++frames;
                 const glm::vec3 way = web->at - foot;
                 inside = inside && std::hypot(way.x, way.z) + 0.9f * web->radius < 1.0f && way.y + web->radius < 2.42f && !web->outside;
             }
             if (webUnderLintel(foot, yaw, 1.2f, dice)) ++lintels;
-            tiny = tiny && !webInShrub(foot, yaw, 0.4f, 0.4f, dice);
+            tiny = tiny && !carriesWeb({.foot = foot, .yaw = yaw, .scale = 1.0f, .stretch = 1.0f, .height = 0.4f, .radius = 0.4f}, dice);
         }
-        std::printf("       webs in %.1f %% of the shrubs, %.1f %% of the frames, %.1f %% of the lintels\n", 100.0 * shrubs / COUNT, 100.0 * frames / COUNT, 100.0 * lintels / COUNT);
-        check(shrubs > COUNT / 40 && shrubs < COUNT / 20 && frames > COUNT / 9 && frames < COUNT / 5, "few shrubs and some frames carry webs");
+
+        // in the real shrubs
+        const auto &species = defaultSpecies();
+        uint32_t shrubs = 0, carry = 0, built = 0, threads = 0, loose = 0, few = 0;
+        for (uint32_t index = 0; index < species.size(); ++index) {
+            const TreeSpecies &kind = species[index];
+            if (kind.seaFloor || kind.rock || kind.archetype != TreeArchetype::SPACE_COLONIZATION || kind.height.y > 4.0f) continue;
+            const VegetationMesh mesh = generateTree(kind, 1337, index, 0, 0);
+            const NearCards cards(mesh);
+            for (uint32_t i = 0; i < 3000; ++i) {
+                const uint32_t dice = calc::hash_lattice({static_cast<int32_t>(i), static_cast<int32_t>(index), 4}, 7u);
+                const WebShrub shrub = {.foot = {1000.0 + i, 20.0, -500.0}, .yaw = 0.01f * static_cast<float>(i % 628), .scale = 1.0f, .stretch = 0.9f, .height = mesh.height, .radius = mesh.radius};
+                ++shrubs;
+                if (!carriesWeb(shrub, dice)) continue;
+                ++carry;
+                const std::optional<Web> web = webInShrub(shrub, cards.all(), dice);
+                if (!web) continue;
+                ++built;
+                const glm::vec3 way = web->at - shrub.foot;
+                inside = inside && std::hypot(way.x, way.z) < shrub.radius && way.y - web->radius > 0.05f && way.y + web->radius < 1.02f * shrub.height && web->radius < 0.24f;
+                unit = unit && std::abs(glm::length(web->across) - 1.0f) < 1e-3f && std::abs(glm::length(web->up) - 1.0f) < 1e-3f && std::abs(glm::dot(web->across, web->up)) < 0.02f;
+                uint32_t held = 0;
+                for (const glm::vec2 &end: *web->ends) {
+                    if (end == glm::vec2(0)) continue;
+                    ++held;
+                    const glm::vec3 there = way + web->radius * (end.x * web->across + end.y * web->up);
+                    loose += std::ranges::none_of(cards.all(), [&](const NearCards::Card &card) {
+                        const float c = std::cos(shrub.yaw), s = std::sin(shrub.yaw);
+                        const glm::vec3 leaf = {c * card.centre.x + s * card.centre.z, shrub.stretch * card.centre.y, -s * card.centre.x + c * card.centre.z};
+                        return glm::distance(leaf, there) < 0.25f * card.length;
+                    }) ? 1 : 0;
+                }
+                threads += held;
+                few += held < 3 || std::ranges::none_of(*web->ends, [](const glm::vec2 &end) { return end.y > 0; }) ? 1 : 0;
+            }
+        }
+        std::printf("       webs in %.1f %% of the shrubs, %.1f %% of the frames, %.1f %% of the lintels; %u of %u places hold one, %.1f threads each\n", 100.0 * carry / shrubs, 100.0 * frames / COUNT,
+                    100.0 * lintels / COUNT, built, carry, static_cast<double>(threads) / built);
+        check(carry > shrubs / 40 && carry < shrubs / 20 && frames > COUNT / 9 && frames < COUNT / 5, "few shrubs and some frames carry webs");
         check(inside && tiny, "webs hang between what holds them");
+        check(loose == 0 && few == 0 && built * 10 > carry * 9, "each thread of a web in a shrub ends in a leaf");
         check(unit, "webs are flat");
     }
 } // namespace

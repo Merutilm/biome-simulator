@@ -360,6 +360,7 @@ namespace merutilm::biome {
         finished.clear();
         for (auto &c: cells) c.clear();
         for (auto &r: requested) r.clear();
+        shrubWebs.clear();
     }
 
     // ---------------- meshes ----------------
@@ -553,7 +554,7 @@ namespace merutilm::biome {
         }
     } // namespace
 
-    std::vector<Web> VegetationLibrary::websNear(const glm::dvec3 &camera, const double reach) const {
+    std::vector<Web> VegetationLibrary::websNear(const glm::dvec3 &camera, const double reach) {
         // m, from the middle of a stone or a shrub to its web
         constexpr double LONG = 3.0;
         const auto &species = defaultSpecies();
@@ -586,7 +587,14 @@ namespace merutilm::biome {
             const TreeSpecies &kind = species[in.species];
             const Mesh &m = meshes[meshIndex(in.species, in.variant, 0)];
             if (kind.seaFloor || kind.archetype != TreeArchetype::SPACE_COLONIZATION || kind.rock || !m.generated) return;
-            add(webInShrub(in.position, in.yaw, m.height * in.scale * in.stretch, m.radius * in.scale, diceOf(in)));
+            const WebShrub shrub = {.foot = in.position, .yaw = in.yaw, .scale = in.scale, .stretch = in.stretch, .height = m.height, .radius = m.radius};
+            const uint32_t dice = diceOf(in);
+            if (!m.cards || !carriesWeb(shrub, dice)) return;
+
+            // to look for the leaves takes long: once per shrub
+            auto known = shrubWebs.find(dice);
+            if (known == shrubWebs.end()) known = shrubWebs.emplace(dice, webInShrub(shrub, m.cards->all(), dice)).first;
+            add(known->second);
         });
         near(Layer::CAVES, [&](const Instance &in, const std::vector<Instance> &) {
             if (in.species == caveSpecies(CaveSpecies::TIMBER_FRAME)) add(webInFrame(in.position, in.yaw, diceOf(in)));
