@@ -569,6 +569,15 @@ namespace {
         check(wide > 10 && wet * 10 > wide * 8, "water above and below the falls");
     }
 
+    /** Waits until all herds around a place are born, however busy the computer is. */
+    void settle(Herds &herds, const uint32_t seed, const glm::dvec3 &camera) {
+        const auto start = std::chrono::steady_clock::now();
+        do {
+            herds.update(1.0f / 60.0f, seed, {.camera = camera, .speed = 0, .sun = 0.6f});
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        } while (!herds.isSettled() && std::chrono::steady_clock::now() - start < std::chrono::seconds(60));
+    }
+
     /** Herds, flocks and schools live where they belong. */
     void testWildlife() {
         constexpr uint32_t SEED = 1337;
@@ -643,10 +652,7 @@ namespace {
         Herds herds;
         glm::dvec3 camera = {97685.0, 0.0, -56451.0};
         camera.y = calc::surface_height(97685.0f, -56451.0f, SEED) + 1.7;
-        for (uint32_t i = 0; i < 250; ++i) {
-            herds.update(FRAME, SEED, {.camera = camera});
-            std::this_thread::sleep_for(std::chrono::milliseconds(8));
-        }
+        settle(herds, SEED, camera);
         const auto shy = std::ranges::find_if(herds.getBeasts(), [](const Beast &beast) { return beast.mammal == Mammal::REINDEER; });
         check(shy != herds.getBeasts().end(), "reindeer live in the tundra");
         if (shy == herds.getBeasts().end()) return;

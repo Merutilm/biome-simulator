@@ -317,6 +317,9 @@ namespace merutilm::biome {
 
         [[nodiscard]] const std::vector<Beast> &getBeasts() const { return beasts; }
 
+        /** Whether all herds around the camera of the last update are born: they are in the background, one after the other. */
+        [[nodiscard]] bool isSettled() const { return close.isSettled() && wide.isSettled(); }
+
         /** Of the last update, near the camera. */
         [[nodiscard]] const std::vector<Footfall> &getFootfalls() const { return footfalls; }
 

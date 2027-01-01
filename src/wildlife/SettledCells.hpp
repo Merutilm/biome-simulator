@@ -25,6 +25,9 @@ namespace merutilm::biome {
         std::vector<Group> groups = {};
         std::future<Group> birth = {};
 
+        // no cell was missing at the last look
+        bool settled = false;
+
     public:
         SettledCells(const double edge, const double reach) : edge(edge), reach(reach) {}
 
@@ -32,11 +35,15 @@ namespace merutilm::biome {
 
         [[nodiscard]] const std::vector<Group> &getGroups() const { return groups; }
 
+        /** Whether every cell around the camera of the last settle() has its group. */
+        [[nodiscard]] bool isSettled() const { return settled; }
+
         /** Forgets all of them, as in another world. */
         void clear() {
             if (birth.valid()) birth.wait();
             birth = {};
             groups.clear();
+            settled = false;
         }
 
         /** Forgets the groups that are far away and settles the nearest new cell. born: Group(glm::ivec2), called on another thread */
@@ -45,6 +52,7 @@ namespace merutilm::biome {
             const auto away = [&](const glm::ivec2 cell) { return glm::distance((glm::dvec2(cell) + 0.5) * edge, eye); };
             std::erase_if(groups, [&](const Group &group) { return away(group.cell) > 1.25 * reach + edge; });
             if (birth.valid() && birth.wait_for(std::chrono::seconds(0)) == std::future_status::ready) groups.push_back(birth.get());
+            settled = false;
             if (birth.valid()) return;
 
             // the nearest cell that is not known yet
@@ -56,6 +64,7 @@ namespace merutilm::biome {
                 const bool nearer = away(cell) < reach && (!next || away(cell) < away(*next));
                 if (nearer && std::ranges::none_of(groups, [&](const Group &group) { return group.cell == cell; })) next = cell;
             }
+            settled = !next;
             if (next) birth = std::async(std::launch::async, born, *next);
         }
     };

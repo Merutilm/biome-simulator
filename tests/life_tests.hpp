@@ -138,9 +138,9 @@ namespace {
         float worst = 0;
         for (const glm::vec2 place: PLACES) {
             Herds herds;
-            glm::dvec3 camera = {place.x, calc::surface_height(place.x, place.y, SEED) + 60.0, place.y};
+            const glm::dvec3 camera = {place.x, calc::surface_height(place.x, place.y, SEED) + 60.0, place.y};
+            settle(herds, SEED, camera);
             for (uint32_t i = 0; i < 9000; ++i) {
-                if (i < 260) std::this_thread::sleep_for(std::chrono::milliseconds(12));
                 herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f});
                 if (i % 20 != 0) continue;
                 for (const Beast &beast: herds.getBeasts()) {
@@ -203,10 +203,11 @@ namespace {
             Herds herds;
             Count count;
             glm::dvec3 camera = {water.x, 300.0, water.y};
-            for (uint32_t i = 0; i < 1200; ++i) {
+            settle(herds, SEED, camera);
+            for (uint32_t i = 0; i < 1000; ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(8));
-                herds.update(FRAME, SEED, {.camera = camera, .speed = i < 200 ? 0.0f : 7.0f, .sun = 0.6f});
-                if (i < 200 || i % 5 != 0 || herds.getBeasts().empty()) continue;
+                herds.update(FRAME, SEED, {.camera = camera, .speed = 7.0f, .sun = 0.6f});
+                if (i % 5 != 0 || herds.getBeasts().empty()) continue;
 
                 // the person walks behind the one that is the closest to the water
                 const auto off = [&](const Beast &beast) { return glm::distance(glm::dvec2(beast.at.x, beast.at.z), water); };
@@ -264,10 +265,7 @@ namespace {
         Herds herds;
         DrawnGround ground(SEED);
         glm::dvec3 camera = {-10440.0, 860.0, -84130.0};
-        for (uint32_t i = 0; i < 260; ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(12));
-            herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f});
-        }
+        settle(herds, SEED, camera);
         check(!herds.getBeasts().empty(), "a herd lives there");
         if (herds.getBeasts().empty()) return;
         camera = std::ranges::min_element(herds.getBeasts(), {}, [&](const Beast &beast) { return glm::distance(beast.at, camera); })->at;
