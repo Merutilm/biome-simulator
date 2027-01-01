@@ -7,7 +7,7 @@
 // Composite + temporal upscaling (TAAU). The scene is rendered with a sub-pixel Halton jitter; here the light shafts /
 // forest air (quarter resolution) and the clouds (quarter resolution) are composited, then blended with the
 // reprojected history (previous TAA output, camera reprojection from depth). History rejection: clip to the YCoCg
-// colour box (mean +- 1.25 sigma) of the current 3x3 neighbourhood; luma-weighted blend (no HDR fireflies).
+// colour box (mean +- 1.25 sigma) of the current 3x3 neighbourhood and eight places around it; luma-weighted blend (no HDR fireflies).
 // alpha: sun visibility for the flare (0 = sky with the sun unobstructed), from scene alpha and cloud transmittance.
 
 #include "frame_data.glsl"
@@ -131,8 +131,22 @@ void main() {
         outColor = vec4(current, 1.0 - sunVisibility);
         return;
     }
-    m1 /= 9.0;
-    vec3 sigma = sqrt(max(m2 / 9.0 - m1 * m1, vec3(0.0)));
+
+    // in the soft edge of a shadow few rays of a frame meet the sun: where none of the nine did, the history would be cut back to
+    // black. Places of the same surface further out know better
+    float count = 9.0;
+    for (int i = 0; i < 9; ++i) {
+        ivec2 c = clamp(pixel + 3 * (ivec2(i % 3, i / 3) - 1), ivec2(0), inSize - 1);
+        float zc = viewDepth(texelFetch(sceneDepth, c, 0).r);
+        if (i != 4 && min(z, zc) > 0.9 * max(z, zc)) {
+            vec3 yc = toYCoCg(tonemapWeight(compositeAir(texelFetch(sceneColor, c, 0).rgb, cloud, shafts)));
+            m1 += yc;
+            m2 += yc * yc;
+            count += 1.0;
+        }
+    }
+    m1 /= count;
+    vec3 sigma = sqrt(max(m2 / count - m1 * m1, vec3(0.0)));
     vec3 boxMin = m1 - 1.25 * sigma, boxMax = m1 + 1.25 * sigma;
 
     // motion of the nearest sample: its camera-relative position (jittered inverse at the sample's own ndc), the
@@ -170,12 +184,14 @@ void main() {
     vec3 extent = max(boxMax - m1, vec3(1e-5));
     vec3 unit = abs(toHist / extent);
     float maxUnit = max(unit.x, max(unit.y, unit.z));
-    if (maxUnit > 1.0) hist = m1 + toHist / maxUnit;
+    float motion = length((prevUV - inUV) * outSize);
+
+    // in a picture that stands still not all at once: a ghost is gone within some frames, the last rays of a soft shadow stay
+    if (maxUnit > 1.0) hist = m1 + toHist * mix(1.0 / maxUnit, 1.0, 0.6 * (1.0 - smoothstep(0.1, 1.0, motion)));
 
     vec3 cur = toYCoCg(tonemapWeight(current));
     // faster convergence when the pixel moved a lot (less smearing); upscaled: the current frame counts more when
     // one of its samples lies close to this output pixel (sample distance in output pixels)
-    float motion = length((prevUV - inUV) * outSize);
     float alpha = mix(0.1, 0.25, clamp(motion / 8.0, 0.0, 1.0));
     float scale = outSize.x / float(inSize.x);
     float confidence = exp(-2.0 * nearest * scale * scale);

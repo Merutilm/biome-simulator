@@ -165,16 +165,30 @@ vec3 strataAlbedo(vec3 p, CaveShares cave) {
 const float KEY_LIGHT_RADIUS = 0.014;
 
 /**
- * Direction to a random point of the sun's (moon's) disc, another one in every pixel,
- * evenly spread over the frames (R2 sequence): TAA averages the hard shadows
- * to a penumbra as wide as the distance to what casts it demands.
+ * Direction to a random point of the sun's (moon's) disc, another one in every block of 2x2 pixels, evenly spread over the four of
+ * them and the frames (R2 sequence): TAA averages the hard shadows to a penumbra as wide as the distance to what casts it demands.
  */
 vec3 keyLightSample(vec3 lightDir) {
-    float frame = floor(scene.cameraFrac.w * 60.0);
-    float radius = KEY_LIGHT_RADIUS * sqrt(fract(interleavedGradientNoise(gl_FragCoord.xy + 31.0, 0.0) + mod(frame, 1024.0) * 0.7548777));
-    float angle = 6.2831853 * fract(interleavedGradientNoise(gl_FragCoord.yx + 71.0, 0.0) + mod(frame, 1024.0) * 0.5698403);
+    uvec2 pixel = uvec2(gl_FragCoord.xy);
+    vec2 block = vec2(pixel >> 1u);
+    float k = mod(floor(scene.cameraFrac.w * 60.0), 1024.0) * 4.0 + float((pixel.x & 1u) + 2u * (pixel.y & 1u));
+    float radius = KEY_LIGHT_RADIUS * sqrt(fract(interleavedGradientNoise(block + 31.5, 0.0) + k * 0.7548777));
+    float angle = 6.2831853 * fract(interleavedGradientNoise(block.yx + 71.5, 0.0) + k * 0.5698403);
     vec3 side = normalize(cross(lightDir, abs(lightDir.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     return normalize(lightDir + radius * (cos(angle) * side + sin(angle) * cross(lightDir, side)));
+}
+
+/**
+ * lit (0 or 1): what the ray of this pixel met, way: m to it, distance: m from the eye. In a penumbra several pixels wide: the mean of
+ * the block of 2x2 pixels, four rays for one. Single pixels would leave a lattice of dots that TAA does not average away.
+ */
+float softShadow(float lit, float way, float distance) {
+    const float PIXEL = 0.001;
+    vec2 block = vec2(lit, (1.0 - lit) * smoothstep(1.5, 4.0, 2.0 * KEY_LIGHT_RADIUS * way / (PIXEL * distance + 1e-4)));
+    vec2 inward = 0.5 - vec2(uvec2(gl_FragCoord.xy) & 1u);
+    block += inward.x * dFdxFine(block);
+    block += inward.y * dFdyFine(block);
+    return clamp(mix(lit, block.x, clamp(block.y / max(1.0 - block.x, 0.25), 0.0, 1.0)), 0.0, 1.0);
 }
 
 // 1 lit, 0 shadowed (see keyLightSample for the soft edges). TLAS space = relative to the camera's LOD-0 chunk origin (relPos + cameraFrac): small numbers.
@@ -187,7 +201,9 @@ float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
                           keyLightSample(sunDir), 40000.0);
     while (rayQueryProceedEXT(query)) {
     }
-    return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+    bool lit = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT;
+    float way = lit ? 0.0 : rayQueryGetIntersectionTEXT(query, true);
+    return softShadow(lit ? 1.0 : 0.0, way, dist);
 }
 
 /**
