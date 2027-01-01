@@ -517,7 +517,12 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float pool = 0.0;
     if (textured && rain.x > 0.0 && relDistance < 160.0) {
         float seepage = mix(sandy(bs.primary) ? 1.0 : 0.0, sandy(bs.secondary) ? 1.0 : 0.0, bs.blend);
-        pool = puddle(p, geomN.y, rain.x * (1.0 - seepage) * (1.0 - melt.cover)) * (1.0 - smoothstep(110.0, 160.0, relDistance));
+        float soaked = puddle(p, geomN.y, rain.x * (1.0 - seepage) * (1.0 - melt.cover)) * (1.0 - smoothstep(110.0, 160.0, relDistance));
+        albedo *= mix(1.0, 0.6, soaked);
+
+        // water ends in a line, also where the ground falls to it so slowly that the soil around it is soaked far and wide
+        float across = fwidth(soaked) * (0.5 + 0.02 / max(relDistance * PIXEL, 0.002));
+        pool = smoothstep(0.5 - across, 0.5 + across + 0.001, soaked);
     }
     wet *= 1.0 - underground;
     albedo *= (1.0 - 0.35 * wet) * (1.0 - 0.5 * rainWet);
@@ -530,7 +535,6 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         vec2 ripples = relDistance < 25.0 && rain.y > 0.0 ? rainRipples(p.xz, t, rain.y) * (1.0 - smoothstep(15.0, 25.0, relDistance)) : vec2(0.0);
         poolNormal = normalize(vec3(-ripples.x, 1.0, -ripples.y));
         n = normalize(mix(n, poolNormal, pool));
-        albedo *= mix(1.0, 0.6, pool);
         roughness = mix(roughness, 0.08, pool);
         cavity = mix(cavity, 1.0, pool);
     }
