@@ -353,6 +353,9 @@ void main() {
     color = mix(deep, reflection, fresnel) + KEY_COLOR * glint;
     color += headlampLight(inRelPos, inRelPos, n, n, v, vec3(0.02, 0.05, 0.06), 0.15, vec3(0.02), 0.0);
     float alpha = mix(swamp ? 0.9 : 0.80, 1.0, fresnel);
+
+    // of the bed of the deep sea nothing is seen: it is drawn only up to some distance, which showed as a line in the water
+    if (!inland) alpha = mix(alpha, 1.0, smoothstep(12.0, 30.0, waterDepth));
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
 
     // at a cliff the water boils when a wave arrives
