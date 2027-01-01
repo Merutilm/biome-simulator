@@ -216,7 +216,7 @@ void sand(ivec2 slot) {
         float bumps = 0.05 * gradientNoise(vec3(xz / 1.3, 3.7), 221u) + 0.02 * gradientNoise(vec3(xz / 0.45, 5.7), 222u);
 
         // at a river the waves of the sea are gone (water.vert)
-        float set = shoreSet(xz, t), waves = shoreWaves(shoreShift(xz).z, SEA_LEVEL - s.height, scene.viewProj[2].y, sea), left = thaw * shoreAtRiver(s.water);
+        float set = shoreSet(xz, t), waves = shoreWaves(shoreShift(xz).z, SEA_LEVEL - s.height, scene.viewProj[2].y, sea), left = thaw * shoreAtRiver(s.water, floodAt(xz).z);
         ShoreSheet sheet = shoreSheet(xz, waves, set, SEA_LEVEL - s.height, sea);
         sheet.line *= left;
 

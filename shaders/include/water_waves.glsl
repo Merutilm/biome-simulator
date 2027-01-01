@@ -217,7 +217,8 @@ ShoreWave shoreWave(float waves, float set, ShoreSheet sheet, float depth, float
 /** Share of the waves of the shore that is left at a river: where it reaches the sea its own surface lies on the same level. weight: of the river. */
 float shoreAtRiver(float weight) { return 1.0 - smoothstep(0.2, 0.6, weight); }
 
-float shoreAtRiver(InlandWater water) { return shoreAtRiver(water.kind == WATER_RIVER ? water.weight : 0.0); }
+/** flooded: 0 .. 1, whether the river covers the place now, floodAt(xz).z */
+float shoreAtRiver(InlandWater water, float flooded) { return shoreAtRiver(water.kind == WATER_RIVER ? max(water.weight, flooded) : 0.0); }
 #endif
 
 #endif

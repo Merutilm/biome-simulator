@@ -223,7 +223,7 @@ void main() {
         if (dist < 600.0 + 2400.0 * step(0.001, sea)) {
             column = surfaceAt(xz);
             depth = SEA_LEVEL - column.height;
-            left = shoreAtRiver(column.water);
+            left = shoreAtRiver(column.water, floodAt(xz).z);
 
             // the water runs up the ground that is drawn (water.frag)
             if (depth > -5.0 && depth < 9.0 && dist < 300.0) noise = (1.0 - smoothstep(5.0, 9.0, depth)) * (1.0 - smoothstep(200.0, 300.0, dist)) * groundNoise(vec3(xz.x, SEA_LEVEL, xz.y), column, worldSeed(scene));
@@ -231,14 +231,14 @@ void main() {
 
         // at a cliff the water keeps its waves up to the wall and into it
         if (depth < shoreDepth(sea) && dist < 500.0) {
-            float ground = depth, lowest = depth, rivers = column.water.kind == WATER_RIVER ? column.water.weight : 0.0;
+            float ground = depth, lowest = depth, rivers = column.water.kind == WATER_RIVER ? max(column.water.weight, floodAt(xz).z) : 0.0;
             vec2 slope = vec2(0.0);
             [[dont_unroll]] for (int i = 0; i < 6; ++i) {
                 float a = 1.0472 * float(i);
                 vec2 side = vec2(cos(a), sin(a));
                 SurfaceSample around = surfaceAt(xz + 7.0 * side);
                 float beside = SEA_LEVEL - around.height;
-                if (around.water.kind == WATER_RIVER) rivers += around.water.weight;
+                if (around.water.kind == WATER_RIVER) rivers += max(around.water.weight, floodAt(xz + 7.0 * side).z);
                 slope += beside * side / 21.0;
                 lowest = min(lowest, beside);
 
