@@ -247,26 +247,28 @@ void main() {
         normal = waves.normal;
         outLift = storm > 0.0 ? waves.offset.y : 0.0;
         if (near > 0.0 && depth < shoreDepth(sea) && depth > -5.0) {
-            float ground = noise - depth, reach = shoreReach(sea);
+            float ground = noise - depth;
 
             // the noise of the ground at its own height, as the mesh has it
             if (ground > 0.3 && dist < 300.0) ground = mix(-depth, groundNear(xz, column, ground), (1.0 - smoothstep(5.0, 9.0, depth)) * (1.0 - smoothstep(200.0, 300.0, dist)));
             float breakers = shoreWaves(outBreakers.z, depth, seaClock(gl_InstanceIndex >> 1), sea);
+            ShoreSheet sheet = ground > -SHEET_ENDS ? shoreSheet(xz, breakers, outBreakers.w, depth, sea) : ShoreSheet(0.0, 0.0, 0.0, 0.0);
+
+            // m, higher up this wave leaves nothing that could be seen; the way up is looked for only below it
+            float cellSize = seaCellAt(max(abs(xz.x - cam.x), abs(xz.y - cam.z))), highest = 1.05 * sheet.top + 0.15 + 0.35 * cellSize;
             if (ground > 0.0) {
-                outClimb = ground < 1.3 * reach + 0.2 && dist < SAND_REACH ? knownClimb(scene.cameraFrac.xz + xz - cam.xz) : -1.0;
-                if (outClimb < 0.0) outClimb = ground < 1.3 * reach + 0.2 ? shoreClimb(xz, ground) : ground;
+                outClimb = ground < highest && dist < SAND_REACH ? knownClimb(scene.cameraFrac.xz + xz - cam.xz) : -1.0;
+                if (outClimb < 0.0) outClimb = ground < highest ? shoreClimb(xz, ground) : ground;
             }
-            ShoreSheet sheet = shoreSheet(xz, breakers, outBreakers.w, sea);
             float height = shoreWave(breakers, outBreakers.w, sheet, depth, -ground, outClimb, sea, share).height;
             if (ground > 0.0) {
                 // a skin over all the sand that waves may reach, a little above it: each pixel finds out by itself how much water
                 // stands there (water.frag), the triangles would cut so thin a sheet into pieces
-                height = ground + max(shoreSheetDepth(sheet, outClimb), 0.0) + 0.03 + 0.03 * seaCellAt(max(abs(xz.x - cam.x), abs(xz.y - cam.z)));
-
+                height = max(height, ground) + 0.03 + 0.03 * cellSize;
 
                 // the crowns of small dunes would become spikes between cells that are wider than they
                 height = min(height, mix(9.0, 1.2, smoothstep(50.0, 90.0, dist)) - depth);
-                height -= 0.6 * max(min(outClimb, ground + 1.5) - 1.25 * reach - 0.15, 0.0);
+                height -= 3.0 * max(min(outClimb, ground + 1.5) - highest, 0.0);
             }
             waves.offset.y += near * height;
 

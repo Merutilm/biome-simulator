@@ -208,7 +208,7 @@ void sand(ivec2 slot) {
 
         // at a river the waves of the sea are gone (water.vert)
         float set = shoreSet(xz, t), waves = shoreWaves(shoreShift(xz).z, SEA_LEVEL - s.height, scene.viewProj[2].y, sea), left = shoreAtRiver(s.water);
-        ShoreSheet sheet = shoreSheet(xz, waves, set, sea);
+        ShoreSheet sheet = shoreSheet(xz, waves, set, SEA_LEVEL - s.height, sea);
         sheet.line *= left;
 
         // at its edge the water reaches only a part of the sand in a texel

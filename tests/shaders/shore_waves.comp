@@ -22,5 +22,5 @@ void main() {
     if (i >= count) return;
     vec4 at = inputs[2u * i], sea = inputs[2u * i + 1u];
     float set = shoreSet(at.xy, sea.y), waves = shoreWaves(shoreShift(at.xy).z, at.z, sea.z, sea.w);
-    outputs[i] = shoreWave(waves, set, shoreSheet(at.xy, waves, set, sea.w), at.z, -at.w, sea.x, sea.w, 0.0).height;
+    outputs[i] = shoreWave(waves, set, shoreSheet(at.xy, waves, set, at.z, sea.w), at.z, -at.w, sea.x, sea.w, 0.0).height;
 }

@@ -49,7 +49,7 @@ namespace {
                 const float set = calc::shore_set(xz, 5.0f * static_cast<float>(i)), first = static_cast<float>(i % 1000) - 0.5f * calc::shore_front(sea);
                 float before = 0.0f;
                 for (uint32_t k = 0; k < STEPS; ++k) {
-                    const calc::ShoreSheet sheet = calc::shore_sheet(xz, first + (static_cast<float>(k) + 0.01f) / STEPS, set, sea);
+                    const calc::ShoreSheet sheet = calc::shore_sheet(xz, first + (static_cast<float>(k) + 0.01f) / STEPS, set, 0.0f, sea);
                     upward += sheet.line > before ? 1.0f : 0.0f;
                     downward += sheet.line < before ? 1.0f : 0.0f;
                     before = sheet.line;

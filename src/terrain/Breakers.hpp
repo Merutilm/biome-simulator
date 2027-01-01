@@ -61,12 +61,15 @@ namespace merutilm::biome::calc {
         float gone;
     };
 
-    /** waves: shore_waves, set: shore_set */
-    inline ShoreSheet shore_sheet(const glm::vec2 xz, const float waves, const float set, const float sea) {
+    /** waves: shore_waves, set: shore_set, depth: of the still water over the base height, < 0 on the beach */
+    inline ShoreSheet shore_sheet(const glm::vec2 xz, const float waves, const float set, const float depth, const float sea) {
         const float running = waves + 0.5f * shore_front(sea), number = glm::mod(std::floor(running), SHORE_WAVES), s = running - std::floor(running);
         const float dice = gradient_noise({xz.x / 34.0f, xz.y / 34.0f, 0.618f * number}, 93u), lobes = gradient_noise({xz.x / 4.5f, xz.y / 4.5f, 0.618f * number}, 94u);
         ShoreSheet sheet{};
         sheet.top = shore_reach(sea) * glm::clamp(0.08f + 0.62f * set + 0.55f * dice, 0.25f, 1.0f) * (1.0f + 0.22f * lobes);
+
+        // on a bank off the shore the water runs off to all sides
+        sheet.top *= 1.0f - 0.7f * glm::smoothstep(1.5f, 4.0f, depth);
         const float before = 1.0f - std::min(s / SHORE_UP, 1.0f);
         sheet.gone = glm::clamp((s - SHORE_UP) / (SHORE_BACK - SHORE_UP), 0.0f, 1.0f);
         sheet.line = sheet.top * (1.0f - before * before) * (1.0f - std::pow(sheet.gone, 1.6f));
@@ -107,7 +110,7 @@ namespace merutilm::biome::calc {
     inline float shore_sheet_depth(const ShoreSheet &sheet, const float climb) {
         const float over = sheet.line - climb;
         if (over <= 0.0f) return over;
-        return glm::mix(0.28f, 0.05f, sheet.back) * over + glm::mix(0.05f + 0.05f * sheet.top, 0.012f, sheet.back) * (1.0f - std::exp(-over / 0.06f));
+        return glm::mix(0.2f, 0.05f, sheet.back) * over + glm::mix(0.05f + 0.05f * sheet.top, 0.012f, sheet.back) * (1.0f - std::exp(-over / 0.06f));
     }
 
     /**
@@ -116,7 +119,7 @@ namespace merutilm::biome::calc {
      */
     inline float shore_height(const glm::vec2 xz, const float depth, const float ground, const float climb, const float t, const float clock, const float sea) {
         const float set = shore_set(xz, t), waves = shore_waves(shore_shift(xz), depth, clock, sea), psi = waves - std::floor(waves);
-        const ShoreSheet sheet = shore_sheet(xz, waves, set, sea);
+        const ShoreSheet sheet = shore_sheet(xz, waves, set, depth, sea);
         const float land = std::max(ground, 0.0f), bottom = std::max(-ground, 0.0f), sheetHeight = land + shore_sheet_depth(sheet, climb);
         const float swell = set * (1.0f + 5.0f * sea) * (1.0f - glm::smoothstep(2.5f + 6.0f * sea, 11.0f + 9.0f * sea, depth));
         const float edge = 1.0f - glm::smoothstep(0.0f, 2.5f, bottom);
@@ -124,7 +127,10 @@ namespace merutilm::biome::calc {
         const float breaking = glm::smoothstep(0.6f, 1.0f, swell / std::max(highest, 0.05f));
         const float front = glm::mix(0.40f, shore_front(sea), breaking);
         const float profile = std::max(glm::smoothstep(1.0f - front, 1.0f, psi), std::exp(-4.5f * psi));
-        return glm::mix(std::min(swell, highest) * (profile - 0.25f), sheetHeight, edge);
+
+        // nor does a sheet stand on a bank under water
+        const float beach = edge * (1.0f - glm::smoothstep(1.0f, 3.0f, depth) * glm::smoothstep(0.0f, 0.6f, bottom));
+        return glm::mix(std::min(swell, highest) * (profile - 0.25f), sheetHeight, beach);
     }
 } // namespace merutilm::biome::calc
 

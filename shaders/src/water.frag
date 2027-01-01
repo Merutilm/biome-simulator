@@ -206,6 +206,43 @@ void main() {
     vec2 stirredSlope = vec2(dFdx(stirred) * dy.y - dFdy(stirred) * dx.y, dFdy(stirred) * dx.x - dFdx(stirred) * dy.x);
     stirredSlope = clamp(stirredSlope / (abs(area) > 1e-9 ? area : 1e-9), -1.5, 1.5) * (1.0 - smoothstep(150.0, 600.0, length(inRelPos)));
 
+    // the ground that is drawn lies up to metres beside its base height: without its noise the water ended far from the
+    // sand. Not where the water is deep in any case, and not far away
+    float ground = column.height, over = p.y - ground;
+    float exact = swamp ? 0.0 : (1.0 - smoothstep(5.0, 9.0, over)) * (1.0 - smoothstep(200.0, 300.0, length(inRelPos)));
+    if (exact > 0.0) ground += exact * groundNoise(vec3(p.x, p.y - inLift, p.z), column, worldSeed(scene));
+    float waterDepth = max(p.y - ground, 0.0);
+
+    // the waves of the shore
+    float sea = inland ? 0.0 : fallingPlaces[inFalls].lip.z, clock = fallingPlaces[inFalls].lip.w;
+    float still = SEA_LEVEL - column.height, raised = ground - column.height, land = ground - SEA_LEVEL, climb = 0.0;
+    float breakers = inland ? 0.0 : shoreWaves(inBreakers.z, still, clock, sea);
+    vec2 washed = vec2(0.0);
+
+    // 0 on the sand, 1 in the sea beside it
+    float afloat = 1.0;
+    ShoreSheet sheet = ShoreSheet(0.0, 0.0, 0.0, 0.0);
+    bool shallow = !inland && still < shoreDepth(sea) && still > -5.0 && inRiver > 0.0, beach = shallow && land > 0.0;
+    if (shallow) {
+        if (land > -SHEET_ENDS) sheet = shoreSheet(p.xz, breakers, inBreakers.w, still, sea);
+        sheet.line *= inRiver;
+        sheet.top *= inRiver;
+        if (beach) {
+            // on the sand the triangles carry only a skin: how much water stands there follows from how high the wave has climbed
+            climb = length(inRelPos) < SAND_REACH ? knownClimb(inRelPos.xz + scene.cameraFrac.xz) : -1.0;
+            if (climb < 0.0) climb = inClimb;
+
+            // the front breaks up at the bumps of the sand
+            if (length(inRelPos) < 60.0) climb += 0.07 * min(sheet.top, 1.0) * gradientNoise(vec3(p.xz * 0.9, 4.3), 224u);
+            waterDepth = max(shoreSheetDepth(sheet, climb), 0.0);
+        }
+        if (land > -SHEET_ENDS) washed = shoreSheetFoam(sheet, climb, sea);
+        afloat = smoothstep(0.0, 0.7, -land);
+    }
+
+    // no water stands here, nor foam that a wave has left
+    if (!swamp && waterDepth <= 0.0 && washed.y < 0.02 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) discard;
+
     // the river: slower over its shallow banks
     vec2 flow = river ? flowAt(p.xz) * (0.35 + 0.65 * smoothstep(0.0, 1.2, p.y - inLift - column.height)) : vec2(0.0);
     float rapid = rapidShare(length(flow));
@@ -223,56 +260,20 @@ void main() {
     }
     {
         float airT = column.temperature - 0.0065 * max(p.y, 0.0) + SPRING_WARMTH * hot;
-        float floes = inland ? 1.0 : smoothstep(0.05, 0.25, gradientNoise(vec3(p.xz * 0.004, 6.1), 86u) +
-                                                             0.35 * gradientNoise(vec3(p.xz * 0.03, 7.1), 87u) +
-                                                             0.12 * (-7.0 - airT));
 
         // swift water and the pool of a waterfall stay open longer
         float freezes = river ? LAKE_FREEZES - 5.0 * rapid - 6.0 * smoothstep(0.05, 0.4, broken) : inland ? LAKE_FREEZES : -7.0;
-        bool frozen = airT < freezes && floes > 0.5;
+        bool frozen = airT < freezes;
+        if (frozen && !inland) {
+            frozen = smoothstep(0.05, 0.25, gradientNoise(vec3(p.xz * 0.004, 6.1), 86u) + 0.35 * gradientNoise(vec3(p.xz * 0.03, 7.1), 87u) +
+                                            0.12 * (-7.0 - airT)) > 0.5;
+        }
         if (frozen && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) {
             float snow = smoothstep(-0.2, 0.5, gradientNoise(vec3(p.xz * 0.02, 8.1), 88u) + 0.05 * (LAKE_FREEZES - airT));
             outColor = vec4(sceneFog(shadeIce(p, inRelPos, sunDir, snow, dpdx, dpdy), inRelPos, scene), 1.0);
             return;
         }
     }
-
-    // the ground that is drawn lies up to metres beside its base height: without its noise the water ended far from the
-    // sand. Not where the water is deep in any case, and not far away
-    float ground = column.height, over = p.y - ground;
-    float exact = swamp ? 0.0 : (1.0 - smoothstep(5.0, 9.0, over)) * (1.0 - smoothstep(200.0, 300.0, length(inRelPos)));
-    if (exact > 0.0) ground += exact * groundNoise(vec3(p.x, p.y - inLift, p.z), column, worldSeed(scene));
-    float waterDepth = max(p.y - ground, 0.0);
-
-    // the waves of the shore
-    float sea = inland ? 0.0 : fallingPlaces[inFalls].lip.z, clock = fallingPlaces[inFalls].lip.w;
-    float still = SEA_LEVEL - column.height, raised = ground - column.height, land = ground - SEA_LEVEL, climb = 0.0;
-    float breakers = inland ? 0.0 : shoreWaves(inBreakers.z, still, clock, sea);
-    vec2 washed = vec2(0.0);
-
-    // 0 on the sand, 1 in the sea beside it
-    float afloat = 1.0;
-    ShoreSheet sheet = ShoreSheet(0.0, 0.0, 0.0, 0.0);
-    bool shallow = !inland && still < shoreDepth(sea) && still > -5.0, beach = shallow && land > 0.0;
-    if (shallow) {
-        sheet = shoreSheet(p.xz, breakers, inBreakers.w, sea);
-        sheet.line *= inRiver;
-        sheet.top *= inRiver;
-        if (beach) {
-            // on the sand the triangles carry only a skin: how much water stands there follows from how high the wave has climbed
-            climb = length(inRelPos) < SAND_REACH ? knownClimb(inRelPos.xz + scene.cameraFrac.xz) : -1.0;
-            if (climb < 0.0) climb = inClimb;
-
-            // the front breaks up at the bumps of the sand
-            if (length(inRelPos) < 60.0) climb += 0.07 * min(sheet.top, 1.0) * gradientNoise(vec3(p.xz * 0.9, 4.3), 224u);
-            waterDepth = max(shoreSheetDepth(sheet, climb), 0.0);
-        }
-        washed = shoreSheetFoam(sheet, climb, sea);
-        afloat = smoothstep(0.0, 0.7, -land);
-    }
-
-    // no water stands here, nor foam that a wave has left
-    if (!swamp && waterDepth <= 0.0 && washed.y < 0.02 && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u) discard;
 
     // fine ripples on top of the Gerstner swell, fading with distance (no filtering: avoids horizon sparkle)
     FlowPhase phase;
@@ -317,6 +318,10 @@ void main() {
             slope = mix(slope, carried, afloat);
             shore.foam = mix(washed.x, shore.foam, afloat);
         }
+
+        // the water on the sand trembles: else it is a mirror in which the dunes stand with sharp edges
+        float trembles = (1.0 - afloat) * (1.0 - smoothstep(25.0, 60.0, length(inRelPos)));
+        if (trembles > 0.0) slope += E * 0.045 * trembles * gradientNoiseSlope(vec3(p.xz * 1.7, t * 0.8), 224u).xy;
         shore.foam *= inRiver;
         steep = length(slope) / E * inRiver;
         n = normalize(n - vec3(slope.x, 0.0, slope.y) / E * inRiver * (1.0 - smoothstep(150.0, 800.0, length(inRelPos))));
