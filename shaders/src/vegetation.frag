@@ -312,7 +312,7 @@ void main() {
 
             // the lumps of the layer stand in rows like pillows on a trunk: only a little of them
             if (layered > 0.0) albedo = mix(albedo, MOSS_COLOR * (1.0 + 0.5 * torn), 0.6 * layered);
-            n = normalize(mix(srf.normal, geomN, 0.65 * layered));
+            n = normalize(mix(srf.normal, geomN, 0.82 * layered));
             cavity = mix(srf.ao, 1.0, 0.6 * layered);
             roughness = mix(0.9, srf.roughness, texDetail);
 
