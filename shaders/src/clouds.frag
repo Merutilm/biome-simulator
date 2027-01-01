@@ -19,6 +19,7 @@
 #include "scene_common.glsl"
 #include "density.glsl"
 #include "frame_data.glsl"
+#include "quarter_depth.glsl"
 
 layout (push_constant) uniform Push { ScenePush scene; };
 layout (set = 0, binding = 0) uniform sampler2D sceneDepth;
@@ -78,7 +79,7 @@ vec4 accumulate(vec4 current, vec3 dir, float distance, vec3 velocity, float dep
     for (int i = 0; i < 4; ++i) {
         ivec2 o = ivec2(i & 1, i >> 1);
         ivec2 texel = clamp(first + o, ivec2(0), ivec2(size) - 1);
-        float before = min(viewDepth(textureLod(previousDepth, (vec2(texel) + 0.5) / size, 0.0).r), farthest);
+        float before = min(viewDepth(quarterDepth(previousDepth, (vec2(texel) + 0.5) / size)), farthest);
         float weight = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
         if (min(z, before) < 0.6 * max(z, before)) weight = 0.0;
         sum += texelFetch(previousClouds, texel, 0) * weight;
@@ -396,7 +397,7 @@ void main() {
     vec2 uv = centre + (vec2(fract(frame * 0.618034), fract(frame * 0.754878)) - 0.5) * texel;
 
     // not jittered: the depth by which quarterBilateral tells the texels in front of the sky from those in front of a tree
-    float depth = textureLod(sceneDepth, inUV, 0.0).r;
+    float depth = quarterDepth(sceneDepth, inUV);
 
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * counted,
                                                 vec2(0.06711056, 0.00583715))));

@@ -97,10 +97,23 @@ void main() {
     // texels; at 100 % scale this is close to the nearest sample), neighbourhood statistics from the same samples
     vec3 sum = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0);
     float wSum = 0.0, nearest = 1e9;
+
+    // the clouds before the samples much farther away than this one, or nearer: the sky beside a leaf, or the leaf beside the sky
+    float z = viewDepth(pixelDepth), depths[9], closest = pixelDepth, farthest = pixelDepth;
+    for (int i = 0; i < 9; ++i) {
+        depths[i] = texelFetch(sceneDepth, clamp(pixel + ivec2(i % 3, i / 3) - 1, ivec2(0), inSize - 1), 0).r;
+        closest = min(closest, depths[i]);
+        farthest = max(farthest, depths[i]);
+    }
+    float other = z < 0.6 * viewDepth(farthest) ? farthest : viewDepth(closest) < 0.6 * z ? closest : pixelDepth;
+    float zOther = viewDepth(other);
+    vec4 otherCloud = other != pixelDepth ? quarterBilateral(clouds, inUV, other) : cloud;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             ivec2 c = clamp(pixel + ivec2(x, y), ivec2(0), inSize - 1);
-            vec3 col = compositeAir(texelFetch(sceneColor, c, 0).rgb, cloud, shafts);
+            float zc = viewDepth(depths[3 * y + x + 4]);
+            bool nearOther = max(zc, zOther) * min(zc, z) < max(zc, z) * min(zc, zOther);
+            vec3 col = compositeAir(texelFetch(sceneColor, c, 0).rgb, nearOther ? otherCloud : cloud, shafts);
             vec2 d = vec2(pixel + ivec2(x, y)) - pIn;
             float d2 = dot(d, d);
             nearest = min(nearest, d2);
