@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <future>
 #include <glm/glm.hpp>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -52,8 +53,8 @@ namespace merutilm::biome {
         /** The way (m) out of the blocks that a body stands in: a line from its rump to its muzzle, half as wide as wide. */
         [[nodiscard]] glm::dvec2 wayOut(const glm::dvec2 &rump, const glm::dvec2 &muzzle, float wide) const;
 
-        /** The direction closest to yaw in which a body can walk so far (m) from a place. side: > 0 where it went around to the left before, 0 straight on */
-        [[nodiscard]] float wayAround(const glm::dvec2 &at, float yaw, double far, float wide, float side) const;
+        /** The direction closest to yaw in which a body can walk so far (m) from a place, if there is one. side: > 0 where it went around to the left before, 0 straight on */
+        [[nodiscard]] std::optional<float> wayAround(const glm::dvec2 &at, float yaw, double far, float wide, float side) const;
 
         /** Pure, thread-safe: the blocks whose middle lies in a cell (PLANT_CELL). */
         [[nodiscard]] static std::vector<Block> blocksIn(uint32_t seed, const glm::ivec2 &cell);

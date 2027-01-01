@@ -313,16 +313,20 @@ namespace {
         check(points > 300 && outside * 40 <= points, "the obstacles are as large as the stones and logs");
 
         // among trees and boulders, left alone and chased
-        uint32_t seen = 0, stuck = 0, runs = 0, held = 0;
+        uint32_t seen = 0, stuck = 0, elsewhere = 0;
+
+        // in the forest, and between the rocks of a mountain
+        std::array<uint32_t, 2> runs = {}, held = {};
         for (const bool chased: {false, true}) {
-            for (const glm::dvec2 place: {glm::dvec2(-10440.0, -84130.0), glm::dvec2(-183760.0, -57640.0)}) {
+            for (const uint32_t rocks: {0u, 1u}) {
+                const glm::dvec2 place = rocks == 0 ? glm::dvec2(-10440.0, -84130.0) : glm::dvec2(-183760.0, -57640.0);
                 Herds herds;
                 std::map<std::pair<int32_t, int32_t>, std::vector<Obstacles::Block>> cells;
                 glm::dvec3 camera = {place.x, calc::surface_height(static_cast<float>(place.x), static_cast<float>(place.y), SEED) + 45.0, place.y};
                 settle(herds, SEED, camera);
-                std::map<float, glm::dvec2> before;
+                std::map<float, std::pair<glm::dvec2, float>> before;
                 for (uint32_t i = 0; i < 2400; ++i) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(i < 600 ? 8 : 1));
+                    std::this_thread::sleep_for(std::chrono::milliseconds(i < 600 ? 8 : 4));
                     if (chased && i > 300 && !herds.getBeasts().empty()) {
                         const Beast &next = *std::ranges::min_element(herds.getBeasts(), {}, [&](const Beast &beast) { return glm::distance(beast.at, camera); });
                         const glm::dvec2 way = glm::dvec2(next.at.x - camera.x, next.at.z - camera.z);
@@ -343,20 +347,26 @@ namespace {
                         for (const float z: {plan.spine.front().at.z, 0.0f, plan.muzzle().z}) touches = touches || inside(at + forward * static_cast<double>(z * beast.scale), near, 0.0);
                         stuck += touches ? 1 : 0;
 
-                        // the same one half a second ago
+                        // one that ran a quarter of a second ago: how slow it is now does not matter, a trunk may have stopped it
                         const auto last = before.find(beast.luck);
-                        if (last != before.end() && beast.speed * beast.scale > 3.0f) {
-                            ++runs;
-                            held += glm::distance(last->second, at) < 0.4 * beast.speed * beast.scale * 15.0 * FRAME ? 1 : 0;
+                        if (last != before.end() && last->second.second > 3.0f) {
+                            const bool stays = glm::distance(last->second.first, at) < 0.4 * last->second.second * 15.0 * FRAME;
+
+                            // the edge of a cliff or the shore turns it, too: then nothing stands beside it
+                            const bool beside = inside(at, near, 1.5 + 0.5 * plan.muzzle().z * beast.scale);
+                            ++runs[rocks];
+                            held[rocks] += stays && beside ? 1 : 0;
+                            elsewhere += stays && !beside ? 1 : 0;
                         }
-                        before[beast.luck] = at;
+                        before[beast.luck] = {at, beast.speed * beast.scale};
                     }
                 }
             }
         }
-        std::printf("       %u of %u looks at animals found one in a stone or a trunk; %u of %u runners did not get on\n", stuck, seen, held, runs);
+        std::printf("       %u of %u looks at animals found one in a stone or a trunk; of the runners %u of %u in the forest and %u of %u between rocks were held by one, and %u by something else\n", stuck, seen, held[0], runs[0], held[1], runs[1], elsewhere);
         check(seen > 1000 && stuck * 500 <= seen, "nobody stands in a stone or a trunk");
-        check(runs > 100 && held * 20 <= runs, "a herd that flees through a forest gets on");
+        check(runs[0] > 100 && held[0] * 100 <= runs[0], "a herd that flees through a forest gets on");
+        check(runs[1] > 50 && held[1] * 50 <= runs[1], "a herd that flees between rocks gets on");
     }
 
     /** Near the camera each foot of a standing animal is on the ground as it is drawn, and a leg reaches it. */

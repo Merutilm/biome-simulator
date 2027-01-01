@@ -788,7 +788,12 @@ namespace merutilm::biome {
         const bool arrives = member.errand == Errand::DRINK && member.stage > 0;
         const double far = std::min(arrives ? plan.muzzle().z * member.scale + 0.1f : ahead + 0.3f * member.scale, static_cast<float>(STONES_SEEN));
         const float wide = 1.15f * girthOf(herd.mammal) * member.scale + 0.06f, side = member.bypass != 0.0f ? member.bypass : part(member.dice, 24) - 0.5f;
-        member.bypass = wrapped(obstacles.wayAround(member.at, member.wantedYaw, far, wide, side) - member.wantedYaw);
+
+        // among dense trees no way is free as far as a runner looks: then the one that is free for the next steps
+        const double least = std::min(far, static_cast<double>(1.3f * plan.muzzle().z * member.scale));
+        std::optional<float> way;
+        for (double reach = far; !way && reach > 0.0; reach = reach > least ? std::max(0.5 * reach, least) : 0.0) way = obstacles.wayAround(member.at, member.wantedYaw, reach, wide, side);
+        member.bypass = way ? wrapped(*way - member.wantedYaw) : 0.0f;
     }
 
     glm::dvec2 Herds::pushed(Member &member, const Herd &herd, const float dt) {
@@ -804,6 +809,10 @@ namespace merutilm::biome {
         const double back = -glm::dot(out, forward), goes = member.speed * dt;
         if (back > 0.3 * goes && goes > 0.0) {
             member.stuck += dt;
+
+            // along the stone instead of against it
+            const float along = glm::dot(out, glm::dvec2(forward.y, -forward.x)) < 0.0 ? -1.0f : 1.0f;
+            member.yaw = wrapped(member.yaw + along * 2.5f * dt);
 
             // the feet do not run on
             member.speed = std::max(member.speed * (1.0f - 0.5f * std::min(static_cast<float>(back / goes), 1.0f)), std::min(member.speed, 0.4f * strolling(herd.mammal) * member.scale));

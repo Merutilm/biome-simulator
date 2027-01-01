@@ -213,7 +213,7 @@ namespace merutilm::biome {
         return way;
     }
 
-    float Obstacles::wayAround(const glm::dvec2 &at, const float yaw, const double far, const float wide, const float side) const {
+    std::optional<float> Obstacles::wayAround(const glm::dvec2 &at, const float yaw, const double far, const float wide, const float side) const {
         // rad between two directions, and how many of them on each side
         constexpr float STEP = 0.22f;
         constexpr int32_t STEPS = 9;
@@ -240,7 +240,7 @@ namespace merutilm::biome {
                 if (turn != 0.0f && openTo(turn)) return wrapped(yaw + turn);
             }
         }
-        return yaw;
+        return std::nullopt;
     }
 
     std::vector<Obstacles::Block> Obstacles::blocksIn(const uint32_t seed, const glm::ivec2 &cell) {
