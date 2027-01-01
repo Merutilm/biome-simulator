@@ -44,8 +44,8 @@ void breath() {
     vec3 v = normalize(inRelPos), l = KEY_DIR;
     float toLamp = forward(-0.9, 0.35);
 
-    // the droplets are white: only a part of the blue of the sky is left in the sum over all directions
-    vec3 sky = mix(SKY_AMBIENT, vec3(dot(SKY_AMBIENT, vec3(0.2126, 0.7152, 0.0722))), 0.6);
+    // the droplets are white, and the snow, the trees and the clouds around them are not blue: a pale grey in the shade
+    vec3 sky = mix(SKY_AMBIENT, vec3(dot(SKY_AMBIENT, vec3(0.2126, 0.7152, 0.0722))), 0.93);
     vec3 light = KEY_COLOR * 0.22 * inReach.x * forward(dot(v, l), 0.35) + sky * 2.0 * mix(0.06, 1.0, inReach.y) + inLamp * 0.45 * toLamp;
     outColor = vec4(sceneFog(light, inRelPos, scene), inKind.z * dense);
 }
