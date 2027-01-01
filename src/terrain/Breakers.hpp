@@ -25,9 +25,6 @@ namespace merutilm::biome::calc {
     /** m that the breakers add to the depth of the water under them: the higher they are, the faster they run. */
     inline float shore_lift(const float sea) { return 2.3f + 6.6f * sea; }
 
-    /** m/s of a breaker over water of this depth. */
-    inline float shore_speed(const float depth, const float sea) { return std::sqrt(9.81f * (std::max(depth, 0.0f) + shore_lift(sea))); }
-
     /** m above the sea that the highest breakers reach on a flat beach. */
     inline constexpr float shore_reach(const float sea) { return 0.4f + 2.6f * sea; }
 

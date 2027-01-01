@@ -9,11 +9,24 @@
 #include "terrain/Breakers.hpp"
 
 namespace {
+    /** m/s of the crests of calc::shore_waves over water of this depth, on a shore that rises by 6 %. */
+    float crestSpeed(const float depth, const float sea) {
+        // the crest is where the number of the waves is whole: on its way the clock and the depth make up for each other
+        constexpr float RISES = 0.06f, STEP = 0.5f;
+        const float later = (calc::shore_waves(0.0f, depth + STEP, 0.0f, sea) - calc::shore_waves(0.0f, depth - STEP, 0.0f, sea)) / (2.0f * STEP);
+        return 1.0f / (calc::shore_period(sea) * later * RISES);
+    }
+
     /** High breakers are faster and come after longer pauses, and no crest races or runs back while the sea grows or calms down. */
     void testBreakers() {
-        const float ratio = calc::shore_speed(3.0f, 1.0f) / calc::shore_speed(3.0f, 0.0f);
+        const float ratio = crestSpeed(3.0f, 1.0f) / crestSpeed(3.0f, 0.0f);
         check(calc::shore_period(0.0f) == 7.5f && calc::shore_period(1.0f) == 13.0f, "breakers every 7.5 s in calm weather, every 13 s in a storm");
-        check(ratio > 1.4f && ratio < 1.6f && calc::shore_speed(8.0f, 0.5f) > calc::shore_speed(2.0f, 0.5f), "high breakers are faster, and deep water carries them faster");
+        check(ratio > 1.4f && ratio < 1.6f && crestSpeed(8.0f, 0.5f) > crestSpeed(2.0f, 0.5f), "high breakers are faster, and deep water carries them faster");
+        for (const float sea: {0.0f, 1.0f}) {
+            const float expected = std::sqrt(9.81f * (3.0f + calc::shore_lift(sea)));
+            std::printf("       sea %.0f: %.1f m/s over 3 m of water, %.1f m/s expected\n", sea, crestSpeed(3.0f, sea), expected);
+            check(std::abs(crestSpeed(3.0f, sea) / expected - 1.0f) < 0.02f, "as fast as their height and the depth make them");
+        }
 
         check(calc::shore_thaw(-8.0f) == 0.0f && calc::shore_thaw(-6.0f) > 0.2f && calc::shore_thaw(-4.0f) == 1.0f, "no waves at a shore where the sea is frozen");
 
