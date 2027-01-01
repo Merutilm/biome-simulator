@@ -744,7 +744,7 @@ namespace merutilm::biome {
     void BiomeSimApp::updateWildlife(const float dt) {
         if (settings.graphics.animals) {
             wildlife.update(dt, sceneTime, streamer->getSeed(),
-                            {.camera = camera.position, .speed = cameraSpeed, .sun = sunDirection().y, .storm = weather.getLevel()});
+                            {.camera = camera.position, .speed = cameraSpeed, .sun = sunDirection().y, .storm = weather.getLevel(), .frightens = !debugOverlay});
             const glm::dvec2 eye = {camera.position.x, camera.position.z};
             const auto inWater = [seed = streamer->getSeed()](const glm::dvec2 at) {
                 const calc::TerrainColumn column = calc::terrain_column(glm::vec2(at), seed);

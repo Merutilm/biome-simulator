@@ -29,6 +29,9 @@ namespace merutilm::biome {
 
         // WeatherCycle::getLevel
         float storm = 0;
+
+        // false: they look at whoever walks there but do not run away (debug mode)
+        bool frightens = true;
     };
 
     /** One mammal as it is drawn. */
@@ -277,6 +280,9 @@ namespace merutilm::biome {
             // s, for which it still runs, and from where
             float alarm = 0;
             glm::dvec2 danger = {};
+
+            // whether that is a person, else a wolf
+            bool person = false;
 
             // horizontal, up the hill
             glm::dvec2 uphill = {};

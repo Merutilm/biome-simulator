@@ -675,6 +675,20 @@ namespace {
         }
         std::printf("       the herd is %.0f m away, 5 s later %.0f m, %zu steps, %zu cries\n", before, nearest(beside), steps, cries);
         check(nearest(beside) > before + 12.0 && steps > 10 && cries > 0, "a herd cries out, flees and leaves tracks");
+
+        // the same person in the debug mode: as if it had not come
+        Herds calm;
+        settle(calm, SEED, camera);
+        double farthest = 0.0;
+        for (uint32_t i = 0; i < 150; ++i) {
+            calm.update(FRAME, SEED, {.camera = beside, .speed = 9.0f, .frightens = false});
+            double least = 1e9;
+            for (const Beast &beast: calm.getBeasts()) {
+                if (beast.luck == one.luck && beast.scale == one.scale) least = std::min(least, glm::distance(beast.at, beside));
+            }
+            farthest = std::max(farthest, least);
+        }
+        check(farthest < before + 8.0, "nobody flees from who looks around in the debug mode");
         herds.clear();
         herds.update(FRAME, SEED + 1, {.camera = beside});
         check(herds.getBeasts().empty(), "another world has other animals");
