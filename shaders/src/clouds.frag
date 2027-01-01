@@ -429,7 +429,7 @@ void main() {
     vec2 centre = inUV + frames[frameSlot].jitter.xy; // the scene is jittered, the clouds are composited without it
     vec2 uv = centre + (vec2(fract(frame * 0.618034), fract(frame * 0.754878)) - 0.5) * texel;
 
-    // not jittered: the depth by which quarterBilateral tells the texels in front of the sky from those in front of a tree
+    // not jittered: the depth by which quarterLayers tells the texels in front of the sky from those in front of a tree
     float depth = quarterDepth(sceneDepth, inUV);
 
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * counted,

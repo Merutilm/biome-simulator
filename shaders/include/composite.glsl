@@ -29,54 +29,83 @@ vec3 compositeAir(vec3 scene, vec4 cloud, vec4 shafts) {
 // a texel marched up to the far mountain or the sky does not bleed onto the near ridge and the reverse
 float viewDepth(float d) { return 0.1 / max(1.0 - d, 1e-7); } // ~linear depth (near plane 0.1 m, far >> near)
 
+/** What lies in front of a depth at uv, in the two quarter resolution inputs. */
+struct QuarterLayers {
+    vec4 shafts;
+    vec4 cloud;
+
+    // the clouds in front of another depth there
+    vec4 cloudOther;
+};
+
 /**
- * The input at the nearest places around p (texels) where the scene lies about as far away as z: in rings, each twice as wide as
- * the last. a below 0: nowhere. Far away rain and clouds change little with the distance: a place several times as far counts a little.
+ * Both inputs (sum.shafts, sum.cloud) at the nearest places around p (texels) where the scene lies about as far away as z: in rings, each
+ * twice as wide as the last. False: nowhere. Far away rain and clouds change little with the distance: a place several times as far
+ * counts a little.
  */
-vec4 quarterElsewhere(sampler2D tex, vec2 p, float z) {
-    const int RINGS = 5, PLACES = 8;
-    vec2 size = vec2(textureSize(tex, 0));
-    vec4 sum = vec4(0.0);
+bool quarterElsewhere(sampler2D lightShafts, sampler2D clouds, vec2 p, float z, out QuarterLayers sum) {
+    const int RINGS = 5, PLACES = 4;
+    vec2 size = vec2(textureSize(clouds, 0));
+    sum = QuarterLayers(vec4(0.0), vec4(0.0), vec4(0.0));
     float found = 0.0;
-    for (int i = 0; i < RINGS * PLACES && (found < 0.8 || i % PLACES != 0); ++i) {
-        float angle = 0.7853982 * (float(i % PLACES) + 0.5 * float(i / PLACES));
+    [[dont_unroll]] for (int i = 0; i < RINGS * PLACES && (found < 0.8 || i % PLACES != 0); ++i) {
+        float angle = 1.5707963 * (float(i % PLACES) + 0.5 * float(i / PLACES));
         ivec2 c = ivec2(floor(p + 2.0 * exp2(float(i / PLACES)) * vec2(cos(angle), sin(angle)) + 0.5));
         if (all(greaterThanEqual(c, ivec2(0))) && all(lessThan(c, ivec2(size)))) {
             float zc = viewDepth(quarterDepth(sceneDepth, (vec2(c) + 0.5) / size));
             float w = min(z, zc) / max(z, zc);
             w = w > 0.15 ? w * w : 0.0;
-            sum += texelFetch(tex, c, 0) * w;
+            sum.shafts += texelFetch(lightShafts, c, 0) * w;
+            sum.cloud += texelFetch(clouds, c, 0) * w;
             found += w;
         }
     }
-    return found > 0.0 ? sum / found : vec4(-1.0);
+    sum.shafts /= max(found, 1e-8);
+    sum.cloud /= max(found, 1e-8);
+    return found > 0.0;
 }
 
-vec4 quarterBilateral(sampler2D tex, vec2 uv, float depth) {
+/**
+ * Both inputs for the depths of the scene at uv. other: a second depth there, or the same again. All texels are looked up once for
+ * everything.
+ */
+QuarterLayers quarterLayers(sampler2D lightShafts, sampler2D clouds, vec2 uv, float depth, float other) {
     // 3x3 low-res texels, tent weights (wider than bilinear: smooths the per-pixel march jitter), depth-weighted
-    vec2 size = vec2(textureSize(tex, 0));
+    vec2 size = vec2(textureSize(clouds, 0)), shift = 0.25 / vec2(textureSize(sceneDepth, 0));
     vec2 p = uv * size - 0.5;
     ivec2 b = ivec2(floor(p + 0.5));
-    float z = viewDepth(depth);
-    vec4 sum = vec4(0.0);
-    float wsum = 0.0;
+    vec2 z = vec2(viewDepth(depth), viewDepth(other)), weights = vec2(0.0);
+    QuarterLayers sum = QuarterLayers(vec4(0.0), vec4(0.0), vec4(0.0));
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             ivec2 c = clamp(b + ivec2(x, y), ivec2(0), ivec2(size) - 1);
             vec2 d = abs(vec2(c) - p);
             float tent = max(1.5 - d.x, 0.0) * max(1.5 - d.y, 0.0);
-            float zc = viewDepth(quarterDepth(sceneDepth, (vec2(c) + 0.5) / size));
-            float w = tent * exp(-abs(zc - z) / max(z, 1e-3) * 12.0) + tent * 1e-4;
-            sum += texelFetch(tex, c, 0) * w;
-            wsum += w;
+            float zc = viewDepth(textureLod(sceneDepth, (vec2(c) + 0.5) / size + shift, 0.0).r);
+            vec2 w = tent * (exp(-abs(zc - z) / max(z, 1e-3) * 12.0) + 1e-4);
+            vec4 cloud = texelFetch(clouds, c, 0);
+            sum.shafts += texelFetch(lightShafts, c, 0) * w.x;
+            sum.cloud += cloud * w.x;
+            sum.cloudOther += cloud * w.y;
+            weights += w;
         }
     }
+    sum.shafts /= max(weights.x, 1e-8);
+    sum.cloud /= max(weights.x, 1e-8);
+    sum.cloudOther /= max(weights.y, 1e-8);
 
     // a gap in a crown, narrower than a texel: all of them saw the leaves, and the sky behind would shine without its clouds
-    if (wsum < 0.02) {
-        vec4 elsewhere = quarterElsewhere(tex, p, z);
-        if (elsewhere.a >= 0.0) return elsewhere;
+    const float NOWHERE = 0.02;
+    bool mine = weights.x < NOWHERE;
+    QuarterLayers elsewhere;
+    if ((mine || weights.y < NOWHERE) && quarterElsewhere(lightShafts, clouds, p, mine ? z.x : z.y, elsewhere)) {
+        if (mine) {
+            sum.shafts = elsewhere.shafts;
+            sum.cloud = elsewhere.cloud;
+            if (other == depth) sum.cloudOther = elsewhere.cloud;
+        } else {
+            sum.cloudOther = elsewhere.cloud;
+        }
     }
-    return sum / max(wsum, 1e-8);
+    return sum;
 }
-

@@ -178,21 +178,13 @@ vec3 keyLightSample(vec3 lightDir) {
     return normalize(lightDir + radius * (cos(angle) * side + sin(angle) * cross(lightDir, side)));
 }
 
-/**
- * lit (0 or 1): what the ray of this pixel met, way: m to it, distance: m from the eye. In a penumbra several pixels wide: the mean of
- * the block of 2x2 pixels, four rays for one. Single pixels would leave a lattice of dots that TAA does not average away.
- */
-float softShadow(float lit, float way, float distance) {
-    const float PIXEL = 0.001;
-    vec2 block = vec2(lit, (1.0 - lit) * smoothstep(1.5, 4.0, 2.0 * KEY_LIGHT_RADIUS * way / (PIXEL * distance + 1e-4)));
-    vec2 inward = 0.5 - vec2(uvec2(gl_FragCoord.xy) & 1u);
-    block += inward.x * dFdxFine(block);
-    block += inward.y * dFdyFine(block);
-    return clamp(mix(lit, block.x, clamp(block.y / max(1.0 - block.x, 0.25), 0.0, 1.0)), 0.0, 1.0);
-}
+// For the alpha of the picture, set by sunVisibility: 1, and in a shadow 1.5 .. 2, the more the wider its soft edge is there. taa.frag
+// smooths that edge
+float shadowAlpha = 1.0;
 
 // 1 lit, 0 shadowed (see keyLightSample for the soft edges). TLAS space = relative to the camera's LOD-0 chunk origin (relPos + cameraFrac): small numbers.
 float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
+    const float PIXEL = 0.001;
     float dist = length(relPos);
     // float precision of km-scale positions plus the shading normal / facet mismatch on coarse LODs
     vec3 origin = relPos + scene.cameraFrac.xyz + n * (0.03 + dist * 2e-4) + sunDir * (0.02 + dist * 1e-4);
@@ -201,9 +193,12 @@ float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
                           keyLightSample(sunDir), 40000.0);
     while (rayQueryProceedEXT(query)) {
     }
-    bool lit = rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT;
-    float way = lit ? 0.0 : rayQueryGetIntersectionTEXT(query, true);
-    return softShadow(lit ? 1.0 : 0.0, way, dist);
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) return 1.0;
+
+    // pixels across the penumbra of what is in front of the light
+    float wide = 2.0 * KEY_LIGHT_RADIUS * rayQueryGetIntersectionTEXT(query, true) / (PIXEL * dist + 1e-4);
+    shadowAlpha = 1.5 + 0.5 * smoothstep(1.5, 4.0, wide);
+    return 0.0;
 }
 
 /**
