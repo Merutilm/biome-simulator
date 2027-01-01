@@ -27,6 +27,9 @@ namespace merutilm::biome {
         // SnowFalls::MOST
         static constexpr uint32_t MAX_SNOW = 16;
 
+        // rings of drinking animals, in water.frag
+        static constexpr uint32_t MAX_RINGS = 8;
+
         // the frames in flight still read the lists before the newest one
         static constexpr uint32_t LISTS = 4;
 
@@ -34,10 +37,12 @@ namespace merutilm::biome {
         struct Place {
             // x, upper water level, z of the middle of the lip; w: half the width (m)
             // snow: the bough, relative to the camera, and half its width
+            // rings: their middle, relative to the camera, but y: level of the water; w: 0 .. 1 how strong
             glm::vec4 lip;
 
             // xy: horizontal, into the rock; z: lower water level; w: 1 surf, 0 waterfall, -1 .. 0 waterfall, frozen by that share
             // snow: xy: drift (m/s), z: ground below the bough (m, negative), w: 2 + its age (s)
+            // rings: s since they began and since they ended, 0 .. 1 their own rhythm
             glm::vec4 direction;
         };
 
@@ -48,8 +53,8 @@ namespace merutilm::biome {
             uint32_t falls = 0;
         };
 
-        /** One list: the first element is the header, the snow from the boughs follows behind the places with water. */
-        static constexpr uint32_t STRIDE = 1 + MAX_PLACES + MAX_SNOW;
+        /** One list: the first element is the header, the snow from the boughs and the rings follow behind the places with water. */
+        static constexpr uint32_t STRIDE = 1 + MAX_PLACES + MAX_SNOW + MAX_RINGS;
         vkh::Core &core;
         vkh::BufferContext buffer{};
         uint32_t list = 0;
@@ -89,8 +94,8 @@ namespace merutilm::biome {
         /** The newest list, for the shaders that get it with their instance. */
         [[nodiscard]] uint32_t getList() const { return list; }
 
-        /** Writes the list of this frame, before its draws are recorded. sea: WeatherCycle::getSea, snow: what falls from the boughs */
-        void update(uint32_t seed, glm::vec2 camera, float sea, std::span<const Place> snow);
+        /** Writes the list of this frame, before its draws are recorded. sea: WeatherCycle::getSea, snow: what falls from the boughs, rings: in the water */
+        void update(uint32_t seed, glm::vec2 camera, float sea, std::span<const Place> snow, std::span<const Place> rings);
 
         static FallingWater &get();
 

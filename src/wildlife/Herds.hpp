@@ -30,6 +30,9 @@ namespace merutilm::biome {
 
         // WeatherCycle::getLevel
         float storm = 0;
+
+        // s, MammalRig::State::time
+        float time = 0;
     };
 
     /** One mammal as it is drawn. */
@@ -106,6 +109,22 @@ namespace merutilm::biome {
             float strength;
         };
 
+        /** A mouth that drinks, or has just done so: one ring after the other runs away from there. */
+        struct Drinker {
+            glm::dvec2 at;
+
+            // m, of the water, and m/s as the strength of Ripple
+            float level;
+            float strength;
+
+            // s, for which it has drunk, and since it stopped
+            float since;
+            float over;
+
+            // 0 .. 1, its own rhythm
+            float dice;
+        };
+
         /** Warm breath in the cold air. */
         struct Puff {
             glm::dvec3 at;
@@ -126,6 +145,9 @@ namespace merutilm::biome {
 
         static constexpr size_t MAX_BEASTS = 240;
         static constexpr size_t MAX_PUFFS = 80;
+
+        // s, after which the rings of one that has stopped are gone
+        static constexpr float RINGS_LAST = 5.0f;
 
         // s, that a puff is seen
         static constexpr float PUFF_LIFE = 1.6f;
@@ -245,6 +267,11 @@ namespace merutilm::biome {
             float busy = 0;
             float drinks = 0;
 
+            // whether its mouth or trunk is in the water now; Drinker::since and over
+            bool sips = false;
+            float since = 0;
+            float over = 1e9f;
+
             // s until it looks at the path again, or while it goes around something
             float renew = 0;
             float detour = 0;
@@ -317,8 +344,12 @@ namespace merutilm::biome {
         std::vector<Footfall> footfalls = {};
         std::vector<Cry> cries = {};
         std::vector<Ripple> ripples = {};
+        std::vector<Drinker> drinkers = {};
         std::vector<Puff> puffs = {};
         std::vector<glm::dvec2> wolves = {};
+
+        // s that whoever is there has stood still
+        float still = 0;
         NearGround land = {};
         Obstacles obstacles = {};
 
@@ -342,6 +373,9 @@ namespace merutilm::biome {
 
         /** Of the last update, where one drinks. */
         [[nodiscard]] const std::vector<Ripple> &getRipples() const { return ripples; }
+
+        /** All of the moment, as far as their rings are seen. */
+        [[nodiscard]] const std::vector<Drinker> &getDrinkers() const { return drinkers; }
 
         [[nodiscard]] const std::vector<Puff> &getPuffs() const { return puffs; }
 
@@ -380,7 +414,10 @@ namespace merutilm::biome {
         void decide(Member &member, const Herd &herd, glm::dvec2 middle, float dt, uint32_t seed, const WildlifeSurroundings &around);
 
         /** One step of DRINK: goes to the bank, looks around, drinks with a pause or two. */
-        void drink(Member &member, const Herd &herd, float dt);
+        void drink(Member &member, const Herd &herd, float dt, float time);
+
+        /** Keeps account of the rings around its mouth. away: m from the camera */
+        void ring(Member &member, const Herd &herd, float dt, double away);
 
         /** Follows the path under it, a little faster than it strolls. */
         void followPath(Member &member, float dt, uint32_t seed);

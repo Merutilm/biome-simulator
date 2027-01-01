@@ -129,6 +129,9 @@ namespace merutilm::biome {
         std::unique_ptr<NearWater> nearWater = nullptr;
         std::unique_ptr<FallingWater> fallingWater = nullptr;
         SnowFalls snowFalls = {};
+
+        // of the animals that drink, for the water
+        std::vector<FallingWater::Place> rings = {};
         std::unique_ptr<VolcanicSmoke> volcanicSmoke = nullptr;
         std::unique_ptr<Footprints> footprints = nullptr;
         std::unique_ptr<AnimalBuffer> animalBuffer = nullptr;
@@ -177,6 +180,9 @@ namespace merutilm::biome {
         void attachDlss(DlssUpscaler &upscaler);
 
     private:
+        /** The nearest mouths that drink, for the water of the next frame. */
+        void setRings(const Wildlife &wildlife, const glm::dvec3 &camera);
+
         void cmdDlss(VkCommandBuffer cbh, uint32_t frameIndex, VkExtent2D internal, glm::vec2 jitterNdc,
                      const PostSettings &post);
 
@@ -192,7 +198,8 @@ namespace merutilm::biome {
         [[nodiscard]] Footprints &getFootprints() const { return *footprints; }
 
         /** The animals of the next frame. forward: where the camera looks; time: scene time (s) */
-        void setAnimals(const Wildlife &wildlife, const glm::dvec3 &camera, const glm::vec3 &forward, const double time) const {
+        void setAnimals(const Wildlife &wildlife, const glm::dvec3 &camera, const glm::vec3 &forward, const double time) {
+            setRings(wildlife, camera);
             animalBuffer->write(wildlife.getAnimals());
             mammalBuffer->write(wildlife.getHerds().getBeasts(), camera, forward, time);
         }

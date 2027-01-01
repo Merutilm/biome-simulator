@@ -100,6 +100,10 @@ namespace merutilm::biome {
         return {-down, -down * plan.reach.top, down * (1.0f + plan.reach.top) - (plan.reach.face - rest) * glm::smoothstep(0.0f, 0.7f, share)};
     }
 
+    float MammalRig::trunkLifted(const float eats, const float drinks, const float time, const float luck) {
+        return eats * glm::smoothstep(0.25f + 0.35f * drinks, 0.65f + 0.30f * drinks, 0.5f + 0.5f * wave(0.12f * time + luck));
+    }
+
     GaitPlan MammalRig::gaitAt(const MammalPlan &plan, const float speed) {
         const std::vector<GaitPlan> &gaits = plan.gaits;
         size_t i = 0;
@@ -357,7 +361,7 @@ namespace merutilm::biome {
 
         // a trunk brings something to the mouth now and then; it hangs in the water for longer, and the head goes down with it
         const float wet = state.water - 0.06f;
-        const float lifts = plan.trunk.empty() ? 0.0f : eats * glm::smoothstep(0.25f + 0.35f * state.drinks, 0.65f + 0.30f * state.drinks, 0.5f + 0.5f * wave(0.12f * state.time + state.luck));
+        const float lifts = plan.trunk.empty() ? 0.0f : trunkLifted(eats, state.drinks, state.time, state.luck);
         if (state.drinks > 0.0f && !plan.trunk.empty()) {
             const float lacks = std::clamp(chest(plan.trunk.back()).y - wet, 0.0f, 0.3f * plan.pelvis.y);
             down = (1.0f - lifts) * state.drinks * neckDown(chest, chest(plan.muzzle()).y - lacks);

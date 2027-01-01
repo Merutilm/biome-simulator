@@ -189,6 +189,54 @@ namespace {
         check(grazes * 500 <= seen, "nobody grazes under water");
     }
 
+    /** Rings run away from the mouths and trunks that are in the water, from no others, and animals drink near someone who stands still. */
+    void testRings() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 20.0f;
+
+        // deer at a pond 20 m from someone on the ground, and elephants far below
+        uint32_t rings = 0, trunks = 0, wrong = 0, gone = 0;
+        double first = 1e9;
+        for (const bool elephants: {false, true}) {
+            const glm::dvec2 place = elephants ? glm::dvec2(-91510.0, -177805.0) : glm::dvec2(-71515.5, -39071.4);
+            const double above = elephants ? 200.0 : 1.7;
+            glm::dvec3 camera = {place.x, calc::surface_height(static_cast<float>(place.x), static_cast<float>(place.y), SEED) + above, place.y};
+            Herds herds;
+            settle(herds, SEED, camera);
+            for (uint32_t i = 0; i < 12000; ++i) {
+                const float time = FRAME * static_cast<float>(i);
+                herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f, .time = time});
+                const auto drinking = std::ranges::find_if(herds.getBeasts(), [&](const Beast &beast) { return beast.drinks > 0.5f && !planOf(beast.mammal).trunk.empty() == elephants; });
+                if (elephants && drinking != herds.getBeasts().end()) camera = {drinking->at.x, camera.y, drinking->at.z};
+                for (const Herds::Drinker &drinker: herds.getDrinkers()) {
+                    gone += drinker.over > Herds::RINGS_LAST ? 1 : 0;
+                    if (drinker.over > 0.0f || i % 5 != 0) continue;
+                    if (!elephants) first = std::min(first, static_cast<double>(time));
+
+                    // the lowest mouth or trunk beside it
+                    float lowest = 1e9f;
+                    bool trunk = false;
+                    for (const Beast &beast: herds.getBeasts()) {
+                        const MammalPlan &plan = planOf(beast.mammal);
+                        if (glm::distance(glm::dvec2(beast.at.x, beast.at.z), drinker.at) > 2.0 * beast.scale * plan.muzzle().z + 1.0) continue;
+                        const bool long0 = !plan.trunk.empty();
+                        const MammalRig::Pose pose = MammalRig::of(beast.mammal).pose(beast.stateAt(time));
+                        const float y = static_cast<float>(beast.at.y) + beast.scale * pose[static_cast<size_t>(long0 ? Bone::TRUNK_TIP : Bone::HEAD)](long0 ? plan.trunk.back() : plan.muzzle()).y;
+                        trunk = y < lowest ? long0 : trunk;
+                        lowest = std::min(lowest, y);
+                    }
+                    ++rings;
+                    trunks += trunk ? 1 : 0;
+                    wrong += lowest > drinker.level + 0.12f ? 1 : 0;
+                }
+            }
+        }
+        std::printf("       %u looks at rings, %u of trunks, %u without a mouth in the water; the first drink 20 m from someone who stands still after %.0f s\n", rings, trunks, wrong, first);
+        check(rings > 100 && trunks > 20, "rings run away from mouths and trunks");
+        check(wrong * 50 <= rings && gone == 0, "no rings without a mouth in the water");
+        check(first < 420.0, "animals drink near someone who stands still");
+    }
+
     /** A herd that is driven toward the sea, a lake or the edge of a cliff above them runs along it, not into it. */
     void testFleeing() {
         constexpr uint32_t SEED = 1337;

@@ -139,6 +139,9 @@ namespace merutilm::biome {
         /** Whether the mouth reaches water beside the feet. */
         [[nodiscard]] bool drinksStanding() const { return reaches; }
 
+        /** 0 .. 1, how far a trunk is at the mouth instead of at the ground or in the water. eats, drinks, time, luck: as in State */
+        [[nodiscard]] static float trunkLifted(float eats, float drinks, float time, float luck);
+
         /** Between two of the gaits of the plan. */
         [[nodiscard]] static GaitPlan gaitAt(const MammalPlan &plan, float speed);
 

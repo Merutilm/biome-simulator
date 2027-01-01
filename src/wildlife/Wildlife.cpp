@@ -28,7 +28,9 @@ namespace merutilm::biome {
             insects.clear();
             seed = worldSeed;
         }
-        herds.update(dt, seed, around);
+        WildlifeSurroundings now = around;
+        now.time = static_cast<float>(std::fmod(time, 10000.0));
+        herds.update(dt, seed, now);
         animals.clear();
         const glm::dvec2 eye = {around.camera.x, around.camera.z};
         flocks.settle(eye, [worldSeed](const glm::ivec2 cell) { return bornFlock(cell, worldSeed); });

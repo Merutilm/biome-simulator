@@ -29,6 +29,9 @@ namespace merutilm::biome {
         constexpr double STONES_REACH = 90.0;
         constexpr double STONES_SEEN = 14.0;
 
+        /** Beast::luck */
+        float lucky(const uint32_t dice) { return 40.0f * part(dice, 22); }
+
         /** Direction of a horizontal way as FlyCamera::yaw. */
         float toward(const glm::dvec2 &way) { return static_cast<float>(std::atan2(way.x, way.y)); }
 
@@ -383,6 +386,8 @@ namespace merutilm::biome {
         footfalls.clear();
         cries.clear();
         ripples.clear();
+        drinkers.clear();
+        still = around.speed < 0.3f ? still + dt : 0.0f;
         for (Puff &puff: puffs) puff.age += dt;
         std::erase_if(puffs, [](const Puff &puff) { return puff.age > PUFF_LIFE; });
         const glm::dvec2 eye = {around.camera.x, around.camera.z};
@@ -437,7 +442,10 @@ namespace merutilm::biome {
             herd.alarm = std::max(herd.alarm, 4.0f + 4.0f * share());
         }
         herd.alarm = std::max(herd.alarm - dt, 0.0f);
-        herd.watching = nearest < habits.watch * seen && herd.alarm <= 0.0f;
+
+        // after a while they no longer mind one that stands still
+        const float used = glm::mix(1.0f, 0.5f, glm::smoothstep(15.0f, 60.0f, still));
+        herd.watching = nearest < std::max(habits.watch * used, 1.1f * habits.flee) * seen && herd.alarm <= 0.0f;
 
         // wolves howl at night, stags roar in the twilight
         const bool time = herd.mammal == Mammal::WOLF ? around.sun < 0.0f : herd.mammal != Mammal::DEER || around.sun < 0.35f;
@@ -462,7 +470,9 @@ namespace merutilm::biome {
             }
         }
         for (Member &member: herd.members) {
+            member.sips = false;
             decide(member, herd, middle, dt, seed, around);
+            ring(member, herd, dt, glm::distance(member.at, eye));
             walk(member, herd, dt, seed, eye);
             stand(member, herd.mammal, dt, glm::distance(member.at, eye));
             breathe(member, herd, dt, glm::distance(member.at, eye));
@@ -508,7 +518,7 @@ namespace merutilm::biome {
             member.wantedLook = person;
             member.pause = 0.5f + 1.5f * own;
         } else if (member.errand == Errand::DRINK) {
-            drink(member, herd, dt);
+            drink(member, herd, dt, around.time);
             drinking = member.stage == 3 && member.wantedHead > 0.5f;
         } else if (member.errand == Errand::TRAIL && member.pause > 0.0f) {
             followPath(member, dt, seed);
@@ -553,7 +563,29 @@ namespace merutilm::biome {
         member.look = follow(member.look, std::clamp(member.wantedLook, -1.3f, 1.3f), dt, 0.45f);
     }
 
-    void Herds::drink(Member &member, const Herd &herd, const float dt) {
+    void Herds::ring(Member &member, const Herd &herd, const float dt, const double away) {
+        // m, as in water.frag
+        constexpr double RINGS_SEEN = 60.0;
+
+        // it drinks on, or begins anew once the rings of the last time are gone
+        if (member.sips && (member.over <= 0.0f || member.over > RINGS_LAST)) {
+            member.since = member.over > 0.0f ? dt : member.since + dt;
+            member.over = 0.0f;
+        } else {
+            member.over += dt;
+        }
+        if (member.over > RINGS_LAST || away > RINGS_SEEN || member.bank >= herd.banks.size()) return;
+        const Bank &bank = herd.banks[member.bank];
+        const glm::dvec2 forward = {std::sin(bank.yaw), std::cos(bank.yaw)};
+        drinkers.push_back({.at = bank.edge + (reachOut(herd.mammal) + bank.closer) * forward,
+                            .level = bank.level,
+                            .strength = std::min(0.15f * member.scale, 0.3f),
+                            .since = member.since,
+                            .over = member.over,
+                            .dice = part(member.dice, 26)});
+    }
+
+    void Herds::drink(Member &member, const Herd &herd, const float dt, const float time) {
         const Bank &bank = herd.banks[member.bank];
         const glm::dvec2 forward = {std::sin(bank.yaw), std::cos(bank.yaw)};
 
@@ -600,7 +632,11 @@ namespace merutilm::biome {
             member.errand = Errand::NONE;
             return;
         }
-        if (member.wantedHead > 0.5f && member.head > 0.95f && std::floor(member.renew / 0.7f) != std::floor((member.renew + dt) / 0.7f)) {
+
+        // no rings while a trunk is at the mouth
+        const bool lifted = !planOf(herd.mammal).trunk.empty() && MammalRig::trunkLifted(member.head, member.drinks, time, lucky(member.dice)) > 0.15f;
+        member.sips = member.wantedHead > 0.5f && member.head > 0.95f && !lifted;
+        if (member.sips && std::floor(member.renew / 0.7f) != std::floor((member.renew + dt) / 0.7f)) {
             ripples.push_back({.at = bank.edge + (reachOut(herd.mammal) + bank.closer) * forward, .level = bank.level, .strength = std::min(0.15f * member.scale, 0.3f)});
         }
     }
@@ -938,7 +974,7 @@ namespace merutilm::biome {
                                   .head = member.head,
                                   .look = member.look,
                                   .slope = member.slope,
-                                  .luck = 40.0f * part(member.dice, 22),
+                                  .luck = lucky(member.dice),
                                   .flies = glm::smoothstep(8.0f, 20.0f, herd.temperature),
                                   .alert = member.alert,
                                   .drinks = member.drinks,
