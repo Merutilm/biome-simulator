@@ -94,6 +94,17 @@ vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
     return sceneFog(color, r * (length(rel) + t), scene);
 }
 
+/** m of water above a stone behind the water point, seen along -v; MAX: none there. */
+const float STONE_DEPTH = 1.5;
+float waterOverStone(vec3 rel, vec3 v) {
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsOpaqueEXT, ROCK_RAY_MASK, rel + scene.cameraFrac.xyz, 0.0, -v, STONE_DEPTH / max(v.y, 0.3));
+    while (rayQueryProceedEXT(query)) {
+    }
+    bool none = rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT;
+    return none ? STONE_DEPTH : rayQueryGetIntersectionTEXT(query, true) * max(v.y, 0.3);
+}
+
 // Ice: inland water freezes below LAKE_FREEZES (air temperature at the water level), the sea below -7 degC as floes
 // broken by leads of open water. Matte white-blue with pressure cracks and wind-blown snow, a faint clear-coat
 // reflection; lit like the ground (RT sun shadow, cloud shadow, GI ambient). The snow has the drifts, the texture and the
@@ -387,6 +398,10 @@ void main() {
     if (!inland) alpha = mix(alpha, 1.0, smoothstep(12.0, 30.0, waterDepth));
     alpha = mix(alpha, mix(river ? 0.3 : 0.45, alpha, fresnel), (1.0 - smoothstep(0.0, river ? 1.5 : 2.5, waterDepth)) * (swamp ? 0.0 : 1.0));
 
+    // over a stone it is as clear as over the shore
+    float overStone = away < 40.0 ? mix(waterOverStone(inRelPos, v), STONE_DEPTH, smoothstep(25.0, 40.0, away)) : STONE_DEPTH;
+    alpha *= mix(0.45, 1.0, smoothstep(0.0, STONE_DEPTH, overStone));
+
     // at a cliff the water boils when a wave arrives
     float wall = 0.0;
     if (!inland && still > 1.0 && length(inRelPos) < 700.0) {
@@ -457,6 +472,12 @@ void main() {
 
     // the last centimetres are a clear film: the edge follows the ground, not the triangles that the water cuts
     if (!swamp) alpha *= smoothstep(0.0, mix(0.06, 0.15, sea), waterDepth);
+
+    // at a stone, too: it has larger triangles, torn by the small bumps that they lack
+    if (overStone < 0.15) {
+        vec2 at = inRelPos.xz + scene.cameraFrac.xz;
+        alpha *= smoothstep(0.0, 0.06, overStone - 0.035 * (0.5 + foamBubbles(at, 0.0)));
+    }
     color = sceneFog(color, inRelPos, scene);
     outColor = vec4(color, alpha);
 }

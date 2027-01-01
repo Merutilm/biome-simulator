@@ -738,7 +738,7 @@ namespace merutilm::biome {
                             shadow.blas, transform,
                             Constants::VEGETATION_INSTANCE_BIT | (species.rock ? Constants::ROCK_INSTANCE_BIT : 0u) |
                                     (glowing ? Constants::GLOW_INSTANCE_BIT : 0u) | tlasCount,
-                            Constants::VEGETATION_RAY_MASK);
+                            static_cast<uint8_t>(Constants::VEGETATION_RAY_MASK | (species.rock ? Constants::ROCK_RAY_MASK : 0u)));
                 }
             }
 
