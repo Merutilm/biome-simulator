@@ -110,6 +110,9 @@ namespace merutilm::biome {
         float mistLevel = 0;         // height of the mist in the valleys of a plateau (m), 0: none
         // m over the ground that the flood of a river carries a walker
         float floating = 0;
+
+        // 0 .. 1, how brown a flood has turned the water there
+        float waterMud = 0;
         WeatherCycle weather = {};
         FloodHistory flood = {};
         Lightning lightning = {};

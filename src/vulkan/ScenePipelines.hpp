@@ -34,6 +34,9 @@ namespace merutilm::biome {
         return static_cast<float>(view << 16 | mist);
     }
 
+    // stands for the height of the mist while the camera is in water: entirely muddy (waterMud in scene_common.glsl)
+    inline constexpr float MUD_LEVEL = 10000.0f;
+
     /** ScenePush::cameraChunk.w: the seed (bits 0-23) and how far one sees at sea level in dull weather (m, in steps of 250). */
     inline int32_t packSeedAndSight(const uint32_t seed, const float sight) {
         const auto range = static_cast<uint32_t>(std::clamp(sight / 250.0f + 0.5f, 1.0f, 255.0f));

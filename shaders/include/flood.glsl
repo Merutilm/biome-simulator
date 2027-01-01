@@ -131,4 +131,7 @@ float floodCover(FloodGround ground, float depth, float flood) {
     return smoothstep(-2.5, -1.5, depth) * smoothstep(0.0, 0.1, ground.rise * flood);
 }
 
+/** 0 .. 1, how brown the water is. */
+float floodMud(FloodGround ground, float flood) { return ground.mud * smoothstep(0.0, 0.5, flood); }
+
 #endif

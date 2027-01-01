@@ -262,7 +262,7 @@ void marineSnow(uint id, vec2 corner) {
     vec3 rel = wrapped(h, sway + vec3(0.03, -0.02 - 0.05 * g.x, 0.02) * t, SNOW_BOX);
     float d = length(rel);
     float depth = SEA_LEVEL - cameraWorld(scene).y - rel.y;
-    float fade = smoothstep(SNOW_BOX * 0.5, SNOW_BOX * 0.3, d) * smoothstep(0.2, 0.8, d) * smoothstep(0.1, 1.0, depth);
+    float fade = smoothstep(SNOW_BOX * 0.5, SNOW_BOX * 0.3, d) * smoothstep(0.2, 0.8, d) * smoothstep(0.1, 1.0, depth) * step(waterMud(scene), 0.0);
     if (fade <= 0.0) return;
     vec3 l;
     float lampDistance;

@@ -229,8 +229,8 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     if (depth < 4.0 && inland.level > p.y) {
         vec4 flood = inland.kind != WATER_NONE ? floodAt(p.xz) : DRY_LAND;
 
-        // nothing of the ground is seen through the mud of a flood (water.frag). No flood at the walls of a waterfall
-        if (textured && flood.w > 0.97 && flood.x > 0.05 && inland.level - p.y > 0.7 && inland.level - column.height > 0.3) {
+        // from above nothing of the ground is seen through the mud of a flood (water.frag). No flood at the walls of a waterfall
+        if (textured && (cameraFlags(scene) & CAMERA_IN_WATER) == 0u && flood.w > 0.97 && flood.x > 0.05 && inland.level - p.y > 0.7 && inland.level - column.height > 0.3) {
             return vec3(0.040, 0.033, 0.020) * (SKY_AMBIENT + 0.3 * KEY_COLOR);
         }
 
@@ -617,7 +617,7 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     // light absorbed on the way down through it; caves are sealed from the water
     vec3 waterAbsorb = mix(waterAbsorption(waterLevel - p.y), vec3(1.0), underground);
     if (textured && visibility * ndl > 0.0 && underground <= 0.0) {
-        if (p.y < waterLevel) visibility *= caustics(p, waterLevel, sunDir, t, relDistance) * rippleLight(chunkPos, waterLevel - p.y, sunDir, relDistance);
+        if (p.y < waterLevel) visibility *= mix(caustics(p, waterLevel, sunDir, t, relDistance) * rippleLight(chunkPos, waterLevel - p.y, sunDir, relDistance), 0.25, waterMud(scene));
     }
     vec3 surfaceAmbient = ambientIrradiance(inRelPos, n, geomN, underground) * waterAbsorb;
     // the mantle lava sea lights the cavern ceiling from below

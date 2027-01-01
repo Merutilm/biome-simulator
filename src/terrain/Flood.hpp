@@ -135,6 +135,9 @@ namespace merutilm::biome::calc {
         return glm::smoothstep(-2.5f, -1.5f, depth) * glm::smoothstep(0.0f, 0.1f, ground.rise * flood);
     }
 
+    /** 0 .. 1, how brown the water is. */
+    inline float flood_mud(const FloodGround &ground, const float flood) { return ground.mud * glm::smoothstep(0.0f, 0.5f, flood); }
+
     /** How high the rivers stand around the camera: FloodHistory. Between the corners of a lattice, so that the shaders get the same. */
     struct FloodField {
         static constexpr float CELL = 2048.0f;

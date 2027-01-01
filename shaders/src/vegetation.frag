@@ -544,7 +544,7 @@ void main() {
     float waterLevel = weed || (rock && !inCave && distance < 160.0) ? waterAround(p.xz) : grass ? SEA_LEVEL : -1e9;
     bool submerged = p.y < waterLevel;
     vec3 absorbed = submerged ? waterAbsorption(waterLevel - p.y) : vec3(1.0);
-    if (submerged) visibility *= caustics(p, waterLevel, sunDir, scene.cameraFrac.w, distance);
+    if (submerged) visibility *= mix(caustics(p, waterLevel, sunDir, scene.cameraFrac.w, distance), 0.25, waterMud(scene));
     vec3 sun = KEY_COLOR * visibility * absorbed;
     // translucency: thin leaves / blades pass warm-green light through
     vec3 direct = sun * ((mound ? roughDiffuse(n, v, sunDir) : max(ndl, 0.0)) + back * (grass ? 0.3 : 0.45) * (flower != FLOWER_NONE ? vec3(1.2) : mix(vec3(0.9, 1.1, 0.6), vec3(1.1, 0.8, 0.9), blossom)) * (grass ? 1.0 : leafTex.a));

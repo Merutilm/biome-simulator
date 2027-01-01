@@ -595,7 +595,7 @@ namespace merutilm::biome {
                          .cameraChunk = glm::ivec4(glm::ivec3(chunk), packSeedAndSight(streamer->getSeed(), settings.graphics.viewDistance)),
                          .cameraFrac = glm::vec4(glm::vec3(frac), static_cast<float>(sceneTime)),
                          .sunDir = glm::vec4(sun * (1.0f + lightning.ambient(sceneTime, camera.position)), intensity),
-                         .params = glm::vec4(packViewAndMist(settings.graphics.detailDistance, mistLevel), static_cast<float>(cameraDepth),
+                         .params = glm::vec4(packViewAndMist(settings.graphics.detailDistance, cameraFlags & CAMERA_IN_WATER ? MUD_LEVEL * waterMud : mistLevel), static_cast<float>(cameraDepth),
                                              static_cast<float>(cameraFlags |
                                                                 (moonAge << MOON_AGE_SHIFT) |
                                                                 (settings.graphics.headlamp ? RENDER_HEADLAMP : 0u) |
@@ -620,8 +620,11 @@ namespace merutilm::biome {
         const auto p = glm::vec3(camera.position);
         const calc::TerrainColumn column = calc::terrain_column({p.x, p.z}, seed);
         surfaceHeight = calc::surface_height(column, seed);
+        const float share = flood.getField().at(column.xz).x;
+        const calc::FloodGround ground = share > 0.0f ? calc::flood_ground(column, seed) : calc::FloodGround{};
         calc::TerrainColumn flooded = column;
-        flooded.water = calc::flooded_water(column, flood.getField(), seed);
+        flooded.water = calc::flooded_water(column, ground, share);
+        waterMud = calc::flood_mud(ground, share);
         waterLevel = calc::water_level(flooded, surfaceHeight, seed);
 
         // a flood does not go over one's head: where it rises one swims, as much lower in the water as without it
@@ -644,9 +647,14 @@ namespace merutilm::biome {
             }
         }
         cameraFlags = 0;
+
+        // rivers are clear: the camera counts as in the open until a flood clouds the view in them
+        constexpr float CLEAR = 0.01f;
         if (calc::terrain_density(p, seed) > 0.0f) {
             cameraFlags |= CAMERA_IN_ROCK; // LOD-0 density: what is drawn around the camera
         } else if (camera.position.y < seaLevel() && cameraDepth < 0.0) {
+            cameraFlags |= CAMERA_IN_WATER;
+        } else if (waterMud > CLEAR && waterLevel > calc::NO_WATER && camera.position.y < waterLevel && cameraDepth < 0.0) {
             cameraFlags |= CAMERA_IN_WATER;
         }
     }
