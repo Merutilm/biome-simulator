@@ -454,6 +454,9 @@ void main() {
                 if (card < 3u && !single && leafCardLayer(inKind) == MAT_NEEDLES) {
                     across = needlePlace(inUv);
                     rim = 1.4 * smoothstep(0.25, 0.90, abs(across));
+                } else if (load > 0.0 && distance < 60.0) {
+                    // broad leaves keep it one by one
+                    rim += 1.1 * chunkNoise(inRestPos + scene.cameraFrac.xyz, scene.cameraChunk.xyz, ivec3(640), 231u) * (1.0 - smoothstep(35.0, 60.0, distance));
                 }
                 float torn = 0.30 - rim + 0.45 * needles;
                 if (load > 0.0) snow = snowOpacity(load) * snowOnLeaves(load, face, torn + 0.7 * gradientNoise(pw * 0.9, 204u), distance);

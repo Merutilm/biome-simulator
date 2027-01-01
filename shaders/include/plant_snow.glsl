@@ -20,11 +20,11 @@ float snowCovered(float load, float up) {
 }
 
 /**
- * On a leaf card: it lies on the upper side, from below one sees the needles. face: normal of the card toward the eye,
- * torn: about -0.5 .. 0.5, from the texture of the card
+ * On a leaf card: it lies on the upper side, from below one sees the needles. Little snow slides off where the ground beneath is
+ * not white either. face: normal of the card toward the eye, torn: about -0.5 .. 0.5, from the texture of the card
  */
 float snowOnLeaves(float load, vec3 face, float torn, float distance) {
-    float seen = snowCovered(load, 0.12 + face.y + torn);
+    float seen = snowCovered(load, mix(-0.25, 0.12, smoothstep(0.15, 0.55, load)) + face.y + torn);
     return mix(seen, SNOW_CROWN_SHARE * load, smoothstep(SNOW_BLURRED_FROM, SNOW_BLURRED, distance));
 }
 
