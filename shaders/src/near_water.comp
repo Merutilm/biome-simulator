@@ -201,7 +201,7 @@ void sand(ivec2 slot) {
 
     // r: how damp, g: SAND_MEMORY, a: shoreClimb
     if (int(state.b) != number || state.r < 0.0) {
-        float climb = ground < 4.0 && ground > 0.0 ? shoreClimb(xz, ground) : ground;
+        float climb = ground < 4.0 && ground > 0.0 ? shoreClimb(xz, ground, CLIMB_RAYS) : ground;
         state = vec4(meanDampness(climb, frozenTrace(ShoreTrace(shoreReach(sea), scene.viewProj[2].z, scene.viewProj[2].w), thaw)), 0.0, float(number), climb);
     }
     if (abs(ground) < 4.0) {

@@ -261,7 +261,7 @@ void main() {
             float cellSize = seaCellAt(max(abs(xz.x - cam.x), abs(xz.y - cam.z))), highest = 1.05 * sheet.top + 0.15 + 0.35 * cellSize;
             if (ground > 0.0) {
                 outClimb = ground < highest && dist < SAND_REACH ? knownClimb(scene.cameraFrac.xz + xz - cam.xz) : -1.0;
-                if (outClimb < 0.0) outClimb = ground < highest ? shoreClimb(xz, ground) : ground;
+                if (outClimb < 0.0) outClimb = ground < highest ? shoreClimb(xz, ground, COARSE_CLIMB_RAYS) : ground;
             }
             float height = shoreWave(breakers, outBreakers.w, sheet, depth, -ground, outClimb, sea, share).height;
             if (ground > 0.0) {

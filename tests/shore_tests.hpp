@@ -5,7 +5,9 @@
 
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <utility>
 #include "terrain/Breakers.hpp"
 
 namespace {
@@ -118,6 +120,23 @@ namespace {
         }
         std::printf("       %u low places that a storm reaches, %u behind a ridge\n", reached, sheltered);
         check(above && reached > 20 && sheltered > 5, "waves reach the beach, not the hollows behind it");
+
+        // where the edge of the water had corners like torn paper: the climb changes along the sand as evenly as the sand itself
+        float most = 0.0f;
+        for (const auto &[seed, middle]: {std::pair{SEED, glm::vec2(-71714.0f, -50047.5f)}, std::pair{7u, glm::vec2(42136.1f, -114801.1f)}}) {
+            constexpr uint32_t SIDE = 12;
+            std::array<glm::vec2, SIDE * SIDE> known = {};
+            for (uint32_t i = 0; i < SIDE * SIDE; ++i) {
+                const glm::vec2 xz = middle + 0.25f * (glm::vec2(i % SIDE, i / SIDE) - 0.5f * SIDE);
+                const float ground = calc::surface_height(calc::terrain_column(xz, seed), seed);
+                known[i] = {ground, calc::shore_climb(xz, ground, seed)};
+                const auto jump = [&](const glm::vec2 other) { return std::abs(known[i].y - other.y) - std::abs(known[i].x - other.x); };
+                if (i % SIDE > 0) most = std::max(most, jump(known[i - 1]));
+                if (i >= SIDE) most = std::max(most, jump(known[i - SIDE]));
+            }
+        }
+        std::printf("       %.2f m more than the ground over 0.25 m at most\n", most);
+        check(most < 0.1f, "the edge of the water has no corners");
     }
 
     /** No sand, litter or grass lies in heaps where the breakers of a storm run up the beach. */

@@ -230,7 +230,7 @@ void main() {
         if (beach) {
             // on the sand the triangles carry only a skin: how much water stands there follows from how high the wave has climbed
             climb = length(inRelPos) < SAND_REACH ? knownClimb(inRelPos.xz + scene.cameraFrac.xz) : -1.0;
-            if (climb < 0.0) climb = inClimb;
+            climb = climb < 0.0 ? inClimb : mix(climb, inClimb, smoothstep(SAND_REACH - 12.0, SAND_REACH, length(inRelPos)));
 
             // the front breaks up at the bumps of the sand
             if (length(inRelPos) < 60.0) climb += 0.07 * min(sheet.top, 1.0) * gradientNoise(vec3(p.xz * 0.9, 4.3), 224u);

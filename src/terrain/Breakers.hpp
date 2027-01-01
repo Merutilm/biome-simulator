@@ -82,28 +82,32 @@ namespace merutilm::biome::calc {
      * 99: no sea near it. ground: surface_height there, > 0. Takes some milliseconds, shoreClimb
      */
     inline float shore_climb(const glm::vec2 xz, const float ground, const uint32_t seed) {
-        float least = 99.0f;
-        for (uint32_t k = 0; k < 6; ++k) {
-            const float angle = 1.0472f * static_cast<float>(k);
+        // m, a little lower than the best way where several are about as good: the least alone jumps from one to the other
+        constexpr float SOFT = 0.1f;
+        constexpr uint32_t RAYS = 24;
+        float sum = 0.0f, least = 99.0f;
+        for (uint32_t k = 0; k < RAYS; ++k) {
+            const float angle = 6.2831853f * static_cast<float>(k) / static_cast<float>(RAYS);
             const glm::vec2 way = {std::cos(angle), std::sin(angle)};
             float top = ground, before = ground, away = 0.0f;
-            bool open = false;
-            for (float r = 3.0f; r < 35.0f && !open; r = 1.45f * r + 2.6f) {
+            for (float r = 1.0f; r < 35.0f && top + 0.05f * away < std::min(least + 0.7f, 6.0f); r = 1.25f * r + 1.0f) {
                 const float there = surface_height(terrain_column(xz + r * way, seed), seed);
                 top = std::max(top, there);
 
-                // through a flat trough only some of the water gets
-                open = there < -0.3f;
-                if (there < 0.0f) {
-                    // a wall is no beach: there the water splashes and falls back
-                    const float length = glm::mix(away, r, before / (before - there));
-                    least = std::min(least, top * (1.0f + 0.8f * glm::smoothstep(0.7f, 1.6f, top / std::max(length, 0.5f))) + 0.05f * length + 4.0f * std::max(there + 0.3f, 0.0f));
-                }
+                // to the edge of the water, or to the lowest ground if there is none
+                const float length = there >= 0.0f ? r : glm::mix(away, r, before / std::max(before - there, 0.001f));
+
+                // a wall is no beach: there the water splashes and falls back. Through a flat trough only some of the water gets, over dry ground little
+                const float shoal = std::max(there + 0.3f, 0.0f);
+                const float cost = top * (1.0f + 0.8f * glm::smoothstep(0.7f, 1.6f, top / std::max(length, 0.5f))) + 0.05f * length +
+                                   (there > 0.0f ? 0.6f + 4.0f * there : 6.7f * shoal * shoal);
+                sum += std::exp(-cost / SOFT);
+                least = std::min(least, cost);
                 before = std::max(there, 0.0f);
                 away = r;
             }
         }
-        return least;
+        return sum > 0.0f ? std::max(-SOFT * std::log(sum), ground) : 99.0f;
     }
 
     /** m of water over ground that a wave reaches when it climbs so high (shoreClimb), <= 0: dry. */
