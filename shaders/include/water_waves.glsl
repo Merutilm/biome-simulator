@@ -124,11 +124,11 @@ ShoreWave shoreWave(float shift, float set, float depth, float bottom, float t, 
     float edge = 1.0 - smoothstep(0.0, 2.5, bottom);
     float highest = 0.8 * max(bottom, 0.0) + runUp * (1.0 - 0.53 * edge);
     float breaking = smoothstep(0.6, 1.0, swell / max(highest, 0.05));
-    float front = max(mix(0.40, 0.11 + 0.10 * sea, breaking), min(3.0 * share, 0.5));
+    float front = max(mix(0.40, 0.11 + 0.10 * sea, breaking), min(4.0 * share, 0.5));
     float carried = 1.0 - smoothstep(0.25, 0.6, share);
 
-    // the crest round enough for the cells
-    float since = sqrt(psi * psi + share * share) - share;
+    // the crest round enough for the cells, which cut beads out of a sharper one
+    float since = sqrt(psi * psi + 4.0 * share * share) - 2.0 * share;
     float profile = max(smoothstep(1.0 - front, 1.0, psi), exp(-4.5 * since));
     ShoreWave wave;
     wave.height = min(swell, highest) * (profile - 0.25) * carried;
