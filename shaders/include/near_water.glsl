@@ -53,6 +53,18 @@ float meanDampness(float climb, ShoreTrace trace) {
 // s: the sand remembers the last wave as exp(-time / this)
 const float SAND_MEMORY = 40.0;
 
+/**
+ * value, 0 .. 1, as the texture of 16 bit can hold it, rounded up or down by chance: the graphics card cuts the rest off, and the sand, which
+ * changes by less than that at each step, dried and forgot too fast, the more so the more pictures per second. dice: 0 .. 1, another one each time
+ */
+float storedShare(float value, float dice) {
+    if (value < 1e-4) return 0.0;
+    int exponent;
+    frexp(value, exponent);
+    float unit = ldexp(1.0, exponent - 11);
+    return unit * floor(value / unit + dice);
+}
+
 #ifdef NEAR_WATER_BINDING
 layout (set = 0, binding = NEAR_WATER_BINDING) uniform sampler2DArray nearWater;
 

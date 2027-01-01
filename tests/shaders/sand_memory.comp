@@ -1,0 +1,32 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+//
+// Created by Claude Opus 5.6 on 2027-01-02.
+//
+// How long ago the last wave was, as the sand of near_water.comp remembers it after many small steps (tests/shore_mirror.hpp).
+
+#include "scene_common.glsl"
+#include "density.glsl"
+#include "near_water.glsl"
+
+layout (local_size_x = 64) in;
+
+// s since the wave, s between two steps
+layout (std430, set = 0, binding = 0) readonly buffer Inputs { vec2 inputs[]; };
+layout (std430, set = 0, binding = 1) writeonly buffer Outputs { float outputs[]; };
+layout (push_constant) uniform Push { uint count; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    float seconds = inputs[i].x, dt = inputs[i].y, kept = 1.0;
+    int steps = int(round(seconds / dt));
+    [[dont_unroll]] for (int k = 0; k < steps; ++k) {
+        float dice = float(hashLattice(ivec3(int(i), 7, k), 225u) >> 16) / 65536.0;
+
+        // the texture cuts off whatever it cannot hold
+        kept = storedShare(storedShare(kept * exp(-dt / SAND_MEMORY), dice), 0.0);
+    }
+    outputs[i] = -SAND_MEMORY * log(kept);
+}

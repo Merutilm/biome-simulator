@@ -41,4 +41,21 @@ namespace {
         }
         differences["breakers"].finishPlace();
     }
+
+    /** near_water.comp: the sand knows how many seconds ago the last wave was, at any number of pictures per second. */
+    void compareSandMemory(const std::filesystem::path &shaders) {
+        constexpr uint32_t COUNT = 1 << 12;
+        constexpr std::array<uint32_t, 2> BINDINGS = {0, 1};
+        HeadlessCompute gpu;
+        const HeadlessCompute::Pipeline pass = gpu.createPipeline(shaders / "sand_memory.comp.spv", BINDINGS, sizeof(uint32_t));
+        const HeadlessCompute::Buffer times = gpu.createBuffer(sizeof(glm::vec2) * COUNT), ages = gpu.createBuffer(sizeof(float) * COUNT);
+        auto *input = static_cast<glm::vec2 *>(static_cast<void *>(times.mapped));
+
+        // a texel is asked for in every eighth picture, NearWater::BANDS
+        for (uint32_t i = 0; i < COUNT; ++i) input[i] = {i % 2 == 0 ? 30.0f : 90.0f, i % 4 < 2 ? 8.0f / 60.0f : 8.0f / 144.0f};
+        gpu.run(pass, BINDINGS, std::array{times, ages}, &COUNT, sizeof(COUNT), {COUNT / 64, 1, 1});
+        const auto *result = static_cast<const float *>(static_cast<const void *>(ages.mapped));
+        for (uint32_t i = 0; i < COUNT; ++i) differences["memory of the sand"].add(input[i].x, result[i], {.name = "sand"}, {input[i].x, input[i].y, 0.0f}, 2.0f);
+        differences["memory of the sand"].finishPlace();
+    }
 } // namespace
