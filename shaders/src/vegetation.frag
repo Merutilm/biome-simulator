@@ -664,7 +664,7 @@ void main() {
     if (!leaf && !grass) sky *= exposed;
 
     // near the eye: petals are lit mostly by other petals, shaded ones stay pink above a green meadow
-    if (leaf && !grass && blossom > 0.0) {
+    if (leaf && !grass && !cushion && blossom > 0.0) {
         float petals = smoothstep(1.06, 1.14, inAlbedo.b / max(inAlbedo.g, 0.02));
         sky = mix(sky, dot(sky, vec3(0.2126, 0.7152, 0.0722)) * vec3(1.07, 0.97, 1.03), 0.75 * petals * (1.0 - smoothstep(12.0, 50.0, distance)));
     }
