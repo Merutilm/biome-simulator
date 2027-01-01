@@ -452,8 +452,11 @@ void main() {
                 float needles = card < 3u ? leafTex.g / max(materialMean(leafCardLayer(inKind)).g, 0.02) - 1.0 : 0.0;
                 float rim = 0.75 * (single || card == 3u ? 0.4 : abs(2.0 * inUv.x - 1.0));
                 if (card < 3u && !single && leafCardLayer(inKind) == MAT_NEEDLES) {
-                    across = needlePlace(inUv);
-                    rim = 1.4 * smoothstep(0.25, 0.90, abs(across));
+                    float along;
+                    across = needlePlace(inUv, along);
+
+                    // toward the tip the bank gets narrower
+                    rim = 1.4 * smoothstep(0.25, 0.90, abs(across) + 0.75 * smoothstep(0.65, 1.0, along));
                 } else if (load > 0.0 && distance < 60.0) {
                     // broad leaves keep it one by one
                     rim += 1.1 * chunkNoise(inRestPos + scene.cameraFrac.xyz, scene.cameraChunk.xyz, ivec3(640), 231u) * (1.0 - smoothstep(35.0, 60.0, distance));
