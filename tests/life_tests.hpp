@@ -217,7 +217,9 @@ namespace {
                 for (const Beast &beast: herds.getBeasts()) {
                     if (off(beast) > 200.0) continue;
                     const calc::TerrainColumn column = calc::terrain_column({static_cast<float>(beast.at.x), static_cast<float>(beast.at.z)}, SEED);
-                    const float ground = calc::surface_height(column, SEED), deep = std::max(calc::water_level(column, ground, SEED), 0.0f) - ground;
+
+                    // from where it stands, not from the ground under its middle: at the edge of a cliff that is the bed of the sea already
+                    const float deep = std::max(calc::water_level(column, calc::surface_height(column, SEED), SEED), 0.0f) - static_cast<float>(beast.at.y);
                     count.runs += beast.speed > 2.5f ? 1 : 0;
                     count.sunk += deep > 0.5f * planOf(beast.mammal).pelvis.y * beast.scale + 0.15f ? 1 : 0;
                 }
