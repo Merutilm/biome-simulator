@@ -185,7 +185,18 @@ void main() {
         roughness = surf.b;
         cavity = surf.a;
     }
-    if (leaf && grass && near > 0.0) { // blades are folded along a pale midrib, the leaflets of a fern have one each
+    if (fallen && outline != OUTLINE_NEEDLES) {
+        // dry leaves are folded along the midrib and rolled up, each in its own way; the veins stand out of them
+        float fine = 1.0 - smoothstep(4.0, 9.0, distance), across = abs(uv.x), t = 2.0 * uv.y - 1.0;
+        float fold = mix(-0.35, 1.0, fract(lot * 0.618 + 0.1)), roll = mix(-1.0, 1.0, fract(lot * 0.382 + 0.3));
+        bool feathered = outline == OUTLINE_OVATE || outline == OUTLINE_OAK;
+        float rows = uv.y * 8.0 - 2.4 * across + (uv.x < 0.0 ? 0.5 : 0.0), beside = 2.0 * abs(fract(rows) - 0.5);
+        float vein = feathered ? smoothstep(0.82, 1.0, beside) * (1.0 - smoothstep(0.35, 0.55, across)) : 0.0;
+        float rib = outline == OUTLINE_PETAL || outline == OUTLINE_GINKGO ? 0.0 : 1.0 - smoothstep(0.015, 0.045, across);
+        vec2 slope = vec2(fold * (0.35 * sign(uv.x) + 0.9 * uv.x), roll * t + (feathered ? 0.30 * fine * sin(FLOWER_TURN * rows) : 0.0));
+        n = perturbNormal(n, inRelPos, inUv, vec3(-slope, 1.0));
+        albedo *= 1.0 + fine * (0.55 * rib + 0.28 * vein - 0.10) + 0.25 * (fract(lot * 0.79) - 0.5) - 0.25 * smoothstep(0.55, 0.95, abs(t));
+    } else if (leaf && grass && near > 0.0) { // blades are folded along a pale midrib, the leaflets of a fern have one each
         bool fern = (inKind & 32u) != 0u;
         float across = abs(uv.x);
         float leaflet = fract(uv.y * 13.0 - across * 1.3 + (inUv.x < 0.0 ? 0.5 : 0.0)) - 0.5; // see grass_depth.frag
@@ -376,7 +387,7 @@ void main() {
     // pieces on the ground: dull, stones and shells a little speckled, leaves blotched
     if (flower == FLOWER_NONE && ((inKind >> 12) & 15u) != 0u) {
         roughness = leaf ? 0.75 : 0.85;
-        if ((leaf || (inKind & 4u) != 0u) && near > 0.5) albedo *= 1.0 + (leaf ? 0.8 : 0.45) * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(leaf ? 6400 : 12800), 226u);
+        if ((leaf || (inKind & 4u) != 0u) && near > 0.5) albedo *= 1.0 + (leaf ? 0.40 : 0.45) * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(leaf ? 3200 : 12800), 226u);
     }
 #else
     if (inMaterial == MATERIAL_BARK && inUv.x < 1.4 && !inCave) {
