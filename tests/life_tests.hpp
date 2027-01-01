@@ -417,6 +417,35 @@ namespace {
         check(runs[1] > 50 && held[1] * 50 <= runs[1], "a herd that flees between rocks gets on");
     }
 
+    /** At a run the ground carries the body for most of the time, and the feet come down one after the other. Only a hare flies. */
+    void testGallop() {
+        bool carried = true, inTurn = true;
+        for (size_t i = 0; i < MAMMALS; ++i) {
+            const auto mammal = static_cast<Mammal>(i);
+            const MammalPlan &plan = planOf(mammal);
+            float most = 0.0f, nearest = 1.0f;
+            for (float speed = plan.gaits[1].speed; speed <= plan.gaits.back().speed; speed += 0.25f) {
+                const GaitPlan gait = MammalRig::gaitAt(plan, speed);
+                constexpr uint32_t STEPS = 500;
+                uint32_t flies = 0;
+                for (uint32_t k = 0; k < STEPS; ++k) {
+                    const float phase = static_cast<float>(k) / STEPS;
+                    flies += std::ranges::none_of(gait.starts, [&](const float start) { return phase - start - std::floor(phase - start) < gait.duty; }) ? 1 : 0;
+                }
+                most = std::max(most, static_cast<float>(flies) / STEPS);
+                if (speed < 0.7f * plan.gaits.back().speed || plan.gaits.back().bounces > 1.0f) continue;
+                for (size_t a = 0; a < 4; ++a) {
+                    for (size_t b = 0; b < a; ++b) nearest = std::min(nearest, std::abs(wrapped(6.2831853f * (gait.starts[a] - gait.starts[b]))) / 6.2831853f);
+                }
+            }
+            std::printf("       %s: up to %.0f %% of a cycle in the air, feet at least %.2f of one apart\n", plan.name.data(), 100.0f * most, nearest);
+            if (mammal != Mammal::HARE) carried = carried && most < 0.5f;
+            inTurn = inTurn && nearest > (mammal == Mammal::HARE ? 0.03f : 0.1f);
+        }
+        check(carried, "no running animal but the hare is in the air for half of the time");
+        check(inTurn, "the feet of a gallop come down one after the other");
+    }
+
     /** Near the camera each foot of a standing animal is on the ground as it is drawn, and a leg reaches it. */
     void testFeet() {
         constexpr uint32_t SEED = 1337;

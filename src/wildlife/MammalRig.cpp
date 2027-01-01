@@ -111,23 +111,35 @@ namespace merutilm::biome {
         const GaitPlan &a = gaits[i], &b = gaits[std::min(i + 1, gaits.size() - 1)];
         const float u = std::clamp((speed - a.speed) / std::max(b.speed - a.speed, 1e-3f), 0.0f, 1.0f);
 
-        // the order of the feet changes in a short time
-        const float turned = glm::smoothstep(0.3f, 0.7f, u);
+        // the order of the feet changes in a short time; into a gallop early, a fast trot would be a row of leaps
+        const bool gallops = b.bounces < 2.0f && a.bounces >= 2.0f;
+        const float turned = gallops ? glm::smoothstep(0.05f, 0.4f, u) : glm::smoothstep(0.3f, 0.7f, u);
         GaitPlan out = a;
         out.speed = speed;
         out.stride = glm::mix(a.stride, b.stride, u);
 
-        // no farther than the legs reach, and less at a run: the body flies higher then
-        const float reach = glm::mix(1.12f, 0.92f, glm::smoothstep(0.3f, 0.8f, speed / gaits.back().speed));
-        out.duty = std::min(glm::mix(a.duty, b.duty, u), reach * plan.fore.joints[1].at.y / out.stride);
+        // no farther than the legs reach. At a run they swing wide until each foot has a fifth of the cycle, so that the ground carries
+        // the body for most of the time; whole feet cannot follow so far
+        const float shoulder = plan.fore.joints[1].at.y, running = glm::smoothstep(0.3f, 0.8f, speed / gaits.back().speed);
+        const float reach = glm::mix(1.12f, 0.92f, running) * shoulder / out.stride, wide = glm::mix(1.12f, plan.hind.flat ? 1.05f : 1.35f, running) * shoulder / out.stride;
+        out.duty = std::min(glm::mix(a.duty, b.duty, u), std::max(reach, std::min(wide, 0.20f)));
         out.lift = glm::mix(a.lift, b.lift, u);
         for (size_t k = 0; k < out.starts.size(); ++k) {
             const float way = b.starts[k] - a.starts[k];
             out.starts[k] = a.starts[k] + turned * (way - std::round(way));
         }
-        out.bounce = u < 0.5f ? glm::mix(a.bounce, 0.0f, turned * 2.0f) : glm::mix(0.0f, b.bounce, turned * 2.0f - 1.0f);
-        out.bounces = u < 0.5f ? a.bounces : b.bounces;
-        out.highest = u < 0.5f ? a.highest : b.highest;
+
+        // of a gallop: the second foot of a pair comes down when the first one is about to leave, not beside it
+        for (const size_t k: {0, 2}) {
+            const float apart = out.starts[k + 1] - out.starts[k], middle = 0.5f * (out.starts[k] + out.starts[k + 1]);
+            if (std::abs(apart) > 0.25f) continue;
+            const float wider = std::copysign(std::max(std::abs(apart), 0.85f * out.duty), apart);
+            out.starts[k] = middle - 0.5f * wider;
+            out.starts[k + 1] = middle + 0.5f * wider;
+        }
+        out.bounce = turned < 0.5f ? glm::mix(a.bounce, 0.0f, turned * 2.0f) : glm::mix(0.0f, b.bounce, turned * 2.0f - 1.0f);
+        out.bounces = turned < 0.5f ? a.bounces : b.bounces;
+        out.highest = turned < 0.5f ? a.highest : b.highest;
         out.bend = glm::mix(a.bend, b.bend, u);
         out.rock = glm::mix(a.rock, b.rock, u);
         out.rise = glm::mix(a.rise, b.rise, u);
