@@ -394,8 +394,8 @@ void main() {
         // the grey sky lights it from all sides
         vec3 foamLight = KEY_COLOR * keyLit + SKY_AMBIENT * (1.0 + 2.5 * sky.overcast);
 
-        // the edge of the water on the beach
-        if (!inland && wall == 0.0) foam = max(foam, 0.9 * (1.0 - smoothstep(0.02, 0.14, waterDepth)) * smoothstep(0.0, 0.5, lace));
+        // the edge of the water on the beach, in a storm a thick and broken one
+        if (!inland && wall == 0.0) foam = max(foam, 0.9 * (1.0 - smoothstep(0.02, mix(0.14, 0.7, sea), waterDepth)) * smoothstep(0.0, 0.5, lace));
         if (wall > 0.0) foam = max(foam, 0.9 * smoothstep(0.0, 0.5, wall - 0.62 + 0.8 * lace));
 
         // foam floats in flakes with water between them; far away only their mean is left
@@ -424,7 +424,7 @@ void main() {
     }
 
     // the last centimetres are a clear film: the edge follows the ground, not the triangles that the water cuts
-    if (!swamp) alpha *= smoothstep(0.0, 0.06, waterDepth);
+    if (!swamp) alpha *= smoothstep(0.0, mix(0.06, 0.15, sea), waterDepth);
     color = sceneFog(color, inRelPos, scene);
     outColor = vec4(color, alpha);
 }
