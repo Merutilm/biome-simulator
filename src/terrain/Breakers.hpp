@@ -168,15 +168,15 @@ namespace merutilm::biome {
         /** The camera is on another coast: what the waves have wet lies far away. */
         void leave() { damp = 0.0f; }
 
-        /** time: scene time (s), sea: WeatherCycle::getSea */
-        void update(const double time, const float sea, const bool sunny) {
+        /** time: scene time (s), sea: WeatherCycle::getSea, thaw: calc::shore_thaw at the camera */
+        void update(const double time, const float sea, const bool sunny, const float thaw = 1.0f) {
             // s, more at once is another time of the world: nobody has seen the waves before it
             constexpr double JUMPED = 30.0;
             const double dt = time - last;
             last = time;
             clock = std::fmod(clock + (started ? dt : time) / calc::shore_period(sea), static_cast<double>(calc::SHORE_WAVES));
             if (clock < 0.0) clock += calc::SHORE_WAVES;
-            reach = calc::shore_reach(sea);
+            reach = thaw * calc::shore_reach(sea);
             damp = started && std::abs(dt) < JUMPED ? damp - static_cast<float>(std::max(dt, 0.0)) / drying(sunny) : 0.0f;
             if (reach >= line || damp <= 0.0f) {
                 line = reach;

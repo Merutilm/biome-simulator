@@ -35,9 +35,6 @@ struct ShoreTrace {
 /** Share of the waves that frost leaves at a shore, none where the sea freezes: shore_thaw in Breakers.hpp. temperature: of the air at the level of the sea */
 float shoreThaw(float temperature) { return smoothstep(-7.0, -5.0, temperature); }
 
-/** The same on ground that frost keeps the waves from. left: shoreThaw */
-ShoreTrace frozenTrace(ShoreTrace trace, float left) { return ShoreTrace(left * trace.reach, left * trace.line, trace.damp); }
-
 /** Without the buffer that tells it: as if the sea had always been like this. */
 ShoreTrace shoreTraceNow(float storm) { return ShoreTrace(shoreReach(smoothstep(0.55, 1.0, storm)), 0.0, 0.0); }
 

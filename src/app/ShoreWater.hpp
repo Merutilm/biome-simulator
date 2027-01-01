@@ -32,7 +32,7 @@ namespace merutilm::biome {
         [[nodiscard]] const Breakers &getBreakers() const { return breakers; }
 
         /** Once per frame. time: scene time (s), sea: WeatherCycle::getSea, sunny: the sun dries the beach, camera: its place (m) */
-        void update(double time, float sea, bool sunny, glm::vec2 camera);
+        void update(double time, float sea, bool sunny, glm::vec2 camera, uint32_t seed);
 
         /** m that the breakers raise the water at a place, over the still sea; below the ground where the beach is dry. ground: its surface_height */
         float heightAt(const calc::TerrainColumn &column, float ground, uint32_t seed);

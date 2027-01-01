@@ -9,12 +9,12 @@
 
 namespace merutilm::biome {
 
-    void ShoreWater::update(const double time, const float sea, const bool sunny, const glm::vec2 camera) {
+    void ShoreWater::update(const double time, const float sea, const bool sunny, const glm::vec2 camera, const uint32_t seed) {
         this->time = time;
         this->sea = sea;
         if (glm::distance(camera, last) > WeatherCycle::JUMPED) breakers.leave();
         last = camera;
-        breakers.update(time, sea, sunny);
+        breakers.update(time, sea, sunny, calc::shore_thaw(calc::climate_temperature_sea(camera, seed)));
     }
 
     float ShoreWater::heightAt(const calc::TerrainColumn &column, const float ground, const uint32_t seed) {
