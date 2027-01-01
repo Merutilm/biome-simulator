@@ -123,8 +123,13 @@ namespace merutilm::biome::mesh {
     }
 
     void buildNest(MeshBuilder &mb, Rng &rng, const glm::vec3 color) {
-        constexpr uint32_t SIDES = 14, TWIGS = 70, LOW = 26;
+        constexpr uint32_t SIDES = 14, TWIGS = 110, LOW = 26;
         const auto noiseSeed = static_cast<uint32_t>(rng.uniform(0, 1e6f));
+
+        // how far it bulges toward a side at a height (m), the twigs on it as well
+        const auto uneven = [noiseSeed](const glm::vec2 around, const float height) {
+            return 1.0f + 0.30f * calc::gradient_noise({around.x * 1.7f, 9.0f * height, around.y * 1.7f}, noiseSeed);
+        };
 
         // the body from the middle of the underside over the rim to the middle of the hollow: m from the axis and up
         constexpr std::array<glm::vec2, 8> PROFILE = {{{0.0f, 0.0f}, {0.055f, 0.004f}, {0.108f, 0.030f}, {0.150f, 0.085f}, {0.143f, 0.124f}, {0.108f, 0.117f}, {0.075f, 0.070f}, {0.0f, 0.052f}}};
@@ -133,9 +138,9 @@ namespace merutilm::biome::mesh {
             for (uint32_t s = 0; s < SIDES; ++s) {
                 const float angle = 2.0f * PI * static_cast<float>(s) / SIDES;
                 const glm::vec2 around = {std::cos(angle), std::sin(angle)};
-                const float uneven = 1.0f + 0.30f * calc::gradient_noise({around.x * 1.7f, 9.0f * ring.y, around.y * 1.7f}, noiseSeed);
+                const float bulge = uneven(around, ring.y) + 0.14f * calc::gradient_noise({around.x * 5.3f, 31.0f * ring.y, around.y * 5.3f}, noiseSeed);
                 const float lifted = 0.022f * calc::gradient_noise({around.x * 2.3f, 9.0f * ring.y + 4.0f, around.y * 2.3f}, noiseSeed) * std::min(ring.x / 0.1f, 1.0f);
-                points.push_back({ring.x * uneven * around.x, ring.y * (0.6f + 0.4f * uneven) + lifted, ring.x * uneven * around.y});
+                points.push_back({ring.x * bulge * around.x, ring.y * (0.6f + 0.4f * bulge) + lifted, ring.x * bulge * around.y});
             }
         }
         const std::vector<glm::vec3> normals = ringNormals(points, PROFILE.size(), SIDES);
@@ -143,7 +148,7 @@ namespace merutilm::biome::mesh {
         for (size_t i = 0; i < points.size(); ++i) {
             // lined with dry grass, dark in the depth of it and between the twigs
             const size_t ring = i / SIDES;
-            const glm::vec3 tone = ring >= 5 ? glm::vec3(0.21f, 0.165f, 0.095f) * (ring == 7 ? 0.45f : ring == 6 ? 0.6f : 0.95f) : color * 0.35f;
+            const glm::vec3 tone = ring >= 5 ? glm::vec3(0.21f, 0.165f, 0.095f) * (ring == 7 ? 0.30f : ring == 6 ? 0.45f : 0.60f) : color * 0.35f;
             mb.vertex(points[i], glm::length(normals[i]) > 0.0f ? normals[i] : glm::vec3(0, 1, 0), tone * rng.uniform(0.75f, 1.2f), VegetationMaterial::BARK);
         }
         joinRings(mb, first, PROFILE.size(), SIDES);
@@ -154,10 +159,11 @@ namespace merutilm::biome::mesh {
             const float level = low ? 0.30f * (static_cast<float>(t) + rng.uniform()) / LOW : glm::mix(0.15f, 1.0f, (static_cast<float>(t - LOW) + rng.uniform()) / (TWIGS - LOW));
 
             // some of the upper ones are stalks in the hollow
-            const bool within = !low && t % 5 == 0;
+            const bool within = !low && t % 3 == 0;
             const float height = within ? glm::mix(0.074f, 0.118f, level) : glm::mix(0.008f, 0.134f, std::sqrt(level));
-            const float ring = within ? glm::mix(0.070f, 0.102f, level) : glm::mix(0.075f, 0.156f, glm::smoothstep(0.0f, 0.6f, level));
-            const float start = rng.uniform(0, 2.0f * PI), length = rng.uniform(0.17f, 0.36f) * (within ? 0.6f : 1.0f), turn = rng.uniform() < 0.5f ? 1.0f : -1.0f;
+            const float start = rng.uniform(0, 2.0f * PI);
+            const float ring = (within ? glm::mix(0.050f, 0.102f, level) : glm::mix(0.075f, 0.156f, glm::smoothstep(0.0f, 0.6f, level))) * uneven({std::cos(start), std::sin(start)}, height);
+            const float length = rng.uniform(0.17f, 0.36f) * (within ? 0.6f : 1.0f), turn = rng.uniform() < 0.5f ? 1.0f : -1.0f;
             const float lean = rng.uniform(-0.42f, 0.42f) * (within ? 0.5f : 1.0f), bent = rng.uniform(0.35f, 1.0f), radius = rng.uniform(0.0022f, 0.0050f);
             const glm::vec3 out = {std::cos(start), 0, std::sin(start)}, beside = {-turn * out.z, lean, turn * out.x};
             const glm::vec3 middle = out * (ring + rng.uniform(-0.012f, 0.016f)) + glm::vec3(0, height, 0), way = glm::normalize(beside);

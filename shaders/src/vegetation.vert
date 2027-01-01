@@ -160,7 +160,9 @@ void main() {
     float host = inst.params.w, turned = inst.positionYaw.w;
     if (attached) {
         VegetationInstance tree = instances[uint(inst.params.w)];
-        host = tree.params.w;
+
+        // no moss on what has its own colours: fungi and nests are of this year
+        host = kind == KIND_PART && inst.foot.x == 0.0 ? 0.0 : tree.params.w;
         turned = tree.positionYaw.w;
         if (kind == KIND_TWIG) {
             float nearness = cardNearness(tree, cardFirst);

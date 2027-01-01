@@ -368,7 +368,7 @@ namespace {
         float lastHeight = 0;
         for (uint32_t variant = 0; variant < 4; ++variant) {
             const VegetationMesh mesh = generateTree(species[index], SEED, index, variant, 0);
-            small = small && mesh.triangles() < 950 && !mesh.castsShadow;
+            small = small && mesh.triangles() < 1400 && !mesh.castsShadow;
             float out = 0, in = 0, middle = 0, rim = 0;
             for (size_t t = 0; t < mesh.indices.size(); t += 3) {
                 const glm::vec3 a = mesh.vertices[mesh.indices[t]].position, b = mesh.vertices[mesh.indices[t + 1]].position, c = mesh.vertices[mesh.indices[t + 2]].position;
