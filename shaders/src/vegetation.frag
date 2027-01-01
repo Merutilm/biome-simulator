@@ -24,6 +24,11 @@ layout (set = 0, binding = 2) uniform accelerationStructureEXT tlas;
 #include "wind.glsl"
 #include "plant_snow.glsl"
 #include "trunk_water.glsl"
+#ifndef GRASS_PASS
+// not in the grass: it has the shade of each tuft from its vertices. After terrain_shading.glsl, which would shade the ground with it
+#define SHADE_BINDING 11
+#include "mammal_shades.glsl"
+#endif
 
 layout (location = 0) in vec3 inRelPos;
 layout (location = 1) in vec3 inNormal;
@@ -607,6 +612,9 @@ void main() {
 #ifdef GRASS_PASS
     // shadow of an animal
     visibility *= 1.0 - float((inKind & 16u) >> 4 | (inKind & 448u) >> 5) / 15.0;
+#else
+    float beside = 1.0;
+    if ((inKind & 1u << 31) != 0u && !inCave) visibility *= mammalShadow(scene.cameraChunk.xyz, inRestPos + scene.cameraFrac.xyz, sunDir, beside);
 #endif
 
     float lent = trunkLit * visibility * (0.45 - 0.45 * dot(geomN, trunkN));
@@ -668,6 +676,7 @@ void main() {
     sky *= absorbed * lid;
     vec3 ambient = sky + KEY_COLOR * albedo * lent;
 #ifndef GRASS_PASS
+    ambient *= beside;
     // canopy above does not hold for mounds, they are ground. Where things go into it hardly any light comes from below
     if (mound) ambient *= 1.25;
     if (inMaterial == MATERIAL_BARK && inUv.x < 0.3) ambient *= mix(0.8, 1.0, smoothstep(0.0, 0.3, inUv.x));

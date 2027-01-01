@@ -229,6 +229,35 @@ float foamBubbles(vec2 at, float t) {
            0.6 * chunkNoise(vec3(at.x, t * 0.7 * 64.0 / float(SMALL.y), at.y), chunk, SMALL, 222u);
 }
 
+/**
+ * Slope of the rings that run away from drinking animals, beyond the reach of nearRipple. rel: relative to the camera,
+ * level: m, of the water, dx, dy: how far the next pixels are (m)
+ */
+vec2 drinkRings(vec3 rel, float level, vec2 dx, vec2 dy) {
+    const float NEAREST = 11.0, FARTHEST = 60.0, SPEED = 0.85;
+    float away = length(rel);
+    int count = int(fallingPlaces[inFalls].lip.w);
+    vec2 slope = vec2(0.0);
+    if (count == 0 || away < NEAREST || away > FARTHEST) return slope;
+
+    // what is seen from afar are the longer waves
+    float wave = 0.36 * clamp(away / 13.0, 1.0, 2.6);
+    [[dont_unroll]] for (int k = 0; k < count; ++k) {
+        FallingPlace ring = fallingPlaces[inFalls + FIRST_RING + k];
+        vec2 d = rel.xz - ring.lip.xz;
+        float r = length(d), begun = SPEED * ring.direction.x, over = SPEED * ring.direction.y;
+        if (r > 5.0 || r > begun || r < over || abs(level - ring.lip.y) > 0.3) continue;
+        vec2 out0 = d / max(r, 1e-3);
+
+        // one sip is stronger than the other
+        float along = r - begun, sips = 0.6 + 0.4 * sin(3.3 * along + 6.2831853 * ring.direction.z) * sin(1.3 * along);
+        float strong = smoothstep(0.0, 0.4, begun - r) * smoothstep(over, over + 0.4, r + 1e-3 + 0.4 * step(over, 0.0)) * smoothstep(5.0, 3.0, r) * exp(-r / 2.2);
+        float resolved = 1.0 - smoothstep(0.35, 0.8, (abs(dot(dx, out0)) + abs(dot(dy, out0))) / wave);
+        slope += out0 * ring.lip.w * sips * strong * resolved * cos(6.2831853 * along / wave);
+    }
+    return slope * 1.2 * smoothstep(NEAREST, 14.0, away) * (1.0 - smoothstep(45.0, FARTHEST, away));
+}
+
 void main() {
     bool inland = inSwamp >= 0.0;
     bool swamp = inland && inSwamp >= 0.5;
@@ -382,6 +411,10 @@ void main() {
         vec3 near = nearRipple(inRelPos + scene.cameraFrac.xyz, away);
         n = normalize(n - vec3(near.x, 0.0, near.y));
         splashed = near.z;
+    }
+    if (river) {
+        vec2 rings = drinkRings(inRelPos, p.y - inLift, dx, dy);
+        n = normalize(n - vec3(rings.x, 0.0, rings.y));
     }
 
     vec3 v = normalize(-inRelPos);

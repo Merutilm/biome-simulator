@@ -42,7 +42,7 @@ struct VegetationInstance {
     vec2 lean;
     float twist;
 
-    // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion, 25-31 how high it stands
+    // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion, 25-31 how high it stands; no cushions: 31 an animal may shade it
     uint snow;
 };
 

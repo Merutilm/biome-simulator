@@ -14,12 +14,13 @@ struct FallingPlace {
 
 const int MAX_FALLING_PLACES = 48;
 
-// FallingWater::STRIDE: a header, the places with water, the snow from the boughs
-const int FALLING_STRIDE = 1 + MAX_FALLING_PLACES + 16;
+// FallingWater::STRIDE: a header, the places with water, the snow from the boughs, the rings of drinking animals
+const int FIRST_RING = 1 + MAX_FALLING_PLACES + 16;
+const int FALLING_STRIDE = FIRST_RING + 8;
 
 layout (std430, set = 0, binding = FALLING_BINDING) readonly buffer FallingPlaces { FallingPlace fallingPlaces[]; };
 
-/** Index of the header of a list, lip.x: number of falls, lip.y: of surf, lip.z: state of the sea (0 .. 1); the falls follow, then the surf. */
+/** Index of the header of a list, lip.x: number of falls, lip.y: of surf, lip.z: state of the sea (0 .. 1), lip.w: of rings; the falls follow, then the surf. */
 int fallingHeader(int list) { return list * FALLING_STRIDE; }
 
 /** How much of a waterfall is ice, 0 .. 1. */

@@ -47,27 +47,45 @@ namespace merutilm::biome {
 
     MammalRig::MammalRig(const MammalPlan &plan) : plan(plan) {
         const float lips = plan.head.back().high;
-        eating = plan.trunk.empty() ? neckDown({}, lips) : 0.0f;
         limbs = {limbOf(plan.fore, false), limbOf(plan.hind, true)};
         reaches = !plan.trunk.empty();
         if (!plan.trunk.empty() || plan.reach.browse > 0.0f) return;
+        std::array<Grazing, 13> learned = {};
 
         // the chest sinks for the rest of the way
-        float low = 0.0f, high = 0.6f * plan.pelvis.y;
-        for (int32_t i = 0; i < 16; ++i) {
-            kneeling = 0.5f * (low + high);
-            (pose({.head = 1.0f})[static_cast<size_t>(Bone::HEAD)](plan.muzzle()).y > lips ? low : high) = kneeling;
+        for (size_t k = 0; k < grazing.size(); ++k) {
+            const float slope = STEEPEST * (2.0f * static_cast<float>(k) / static_cast<float>(grazing.size() - 1) - 1.0f);
+            float low = 0.0f, high = 0.6f * plan.pelvis.y;
+            const auto mouth = [&](const float kneels) {
+                grazing.fill({.kneels = kneels});
+                return pose({.head = 1.0f, .slope = slope})[static_cast<size_t>(Bone::HEAD)](plan.muzzle());
+            };
+            for (int32_t i = 0; i < 14; ++i) {
+                const float middle = 0.5f * (low + high);
+                const glm::vec3 at = mouth(middle);
+                (at.y - slope * at.z > lips + 0.002f ? low : high) = middle;
+            }
+            learned[k] = {.kneels = high < 0.005f ? 0.0f : high, .ahead = mouth(high).z};
         }
+        grazing = learned;
         reaches = true;
     }
 
-    float MammalRig::neckDown(const Move &chest, const float height) const {
+    MammalRig::Grazing MammalRig::grazingAt(const float slope) const {
+        const float at = 0.5f * (std::clamp(slope / STEEPEST, -1.0f, 1.0f) + 1.0f) * static_cast<float>(grazing.size() - 1);
+        const size_t k = std::min(static_cast<size_t>(at), grazing.size() - 2);
+        const float u = at - static_cast<float>(k);
+        return {.kneels = glm::mix(grazing[k].kneels, grazing[k + 1].kneels, u), .ahead = glm::mix(grazing[k].ahead, grazing[k + 1].ahead, u)};
+    }
+
+    float MammalRig::neckDown(const Move &chest, const float height, const float slope) const {
         float low = 0.0f, high = plan.reach.down;
         for (int32_t i = 0; i < 14; ++i) {
             const float middle = 0.5f * (low + high);
             const glm::vec3 a = neckAngles(middle);
             const Move neck = chest * Move::about(plan.neck, pitched(a.x)), top = neck * Move::about(plan.neckTop, pitched(a.y));
-            ((top * Move::about(plan.poll, pitched(a.z)))(plan.muzzle()).y > height ? low : high) = middle;
+            const glm::vec3 mouth = (top * Move::about(plan.poll, pitched(a.z)))(plan.muzzle());
+            (mouth.y - slope * mouth.z > height ? low : high) = middle;
         }
         return high;
     }
@@ -100,6 +118,10 @@ namespace merutilm::biome {
         return {-down, -down * plan.reach.top, down * (1.0f + plan.reach.top) - (plan.reach.face - rest) * glm::smoothstep(0.0f, 0.7f, share)};
     }
 
+    float MammalRig::trunkLifted(const float eats, const float drinks, const float time, const float luck) {
+        return eats * glm::smoothstep(0.25f + 0.35f * drinks, 0.65f + 0.30f * drinks, 0.5f + 0.5f * wave(0.12f * time + luck));
+    }
+
     GaitPlan MammalRig::gaitAt(const MammalPlan &plan, const float speed) {
         const std::vector<GaitPlan> &gaits = plan.gaits;
         size_t i = 0;
@@ -107,23 +129,35 @@ namespace merutilm::biome {
         const GaitPlan &a = gaits[i], &b = gaits[std::min(i + 1, gaits.size() - 1)];
         const float u = std::clamp((speed - a.speed) / std::max(b.speed - a.speed, 1e-3f), 0.0f, 1.0f);
 
-        // the order of the feet changes in a short time
-        const float turned = glm::smoothstep(0.3f, 0.7f, u);
+        // the order of the feet changes in a short time; into a gallop early, a fast trot would be a row of leaps
+        const bool gallops = b.bounces < 2.0f && a.bounces >= 2.0f;
+        const float turned = gallops ? glm::smoothstep(0.05f, 0.4f, u) : glm::smoothstep(0.3f, 0.7f, u);
         GaitPlan out = a;
         out.speed = speed;
         out.stride = glm::mix(a.stride, b.stride, u);
 
-        // no farther than the legs reach, and less at a run: the body flies higher then
-        const float reach = glm::mix(1.12f, 0.92f, glm::smoothstep(0.3f, 0.8f, speed / gaits.back().speed));
-        out.duty = std::min(glm::mix(a.duty, b.duty, u), reach * plan.fore.joints[1].at.y / out.stride);
+        // no farther than the legs reach. At a run they swing wide until each foot has a fifth of the cycle, so that the ground carries
+        // the body for most of the time; whole feet cannot follow so far
+        const float shoulder = plan.fore.joints[1].at.y, running = glm::smoothstep(0.3f, 0.8f, speed / gaits.back().speed);
+        const float reach = glm::mix(1.12f, 0.92f, running) * shoulder / out.stride, wide = glm::mix(1.12f, plan.hind.flat ? 1.05f : 1.35f, running) * shoulder / out.stride;
+        out.duty = std::min(glm::mix(a.duty, b.duty, u), std::max(reach, std::min(wide, 0.20f)));
         out.lift = glm::mix(a.lift, b.lift, u);
         for (size_t k = 0; k < out.starts.size(); ++k) {
             const float way = b.starts[k] - a.starts[k];
             out.starts[k] = a.starts[k] + turned * (way - std::round(way));
         }
-        out.bounce = u < 0.5f ? glm::mix(a.bounce, 0.0f, turned * 2.0f) : glm::mix(0.0f, b.bounce, turned * 2.0f - 1.0f);
-        out.bounces = u < 0.5f ? a.bounces : b.bounces;
-        out.highest = u < 0.5f ? a.highest : b.highest;
+
+        // of a gallop: the second foot of a pair comes down when the first one is about to leave, not beside it
+        for (const size_t k: {0, 2}) {
+            const float apart = out.starts[k + 1] - out.starts[k], middle = 0.5f * (out.starts[k] + out.starts[k + 1]);
+            if (std::abs(apart) > 0.25f) continue;
+            const float wider = std::copysign(std::max(std::abs(apart), 0.85f * out.duty), apart);
+            out.starts[k] = middle - 0.5f * wider;
+            out.starts[k + 1] = middle + 0.5f * wider;
+        }
+        out.bounce = turned < 0.5f ? glm::mix(a.bounce, 0.0f, turned * 2.0f) : glm::mix(0.0f, b.bounce, turned * 2.0f - 1.0f);
+        out.bounces = turned < 0.5f ? a.bounces : b.bounces;
+        out.highest = turned < 0.5f ? a.highest : b.highest;
         out.bend = glm::mix(a.bend, b.bend, u);
         out.rock = glm::mix(a.rock, b.rock, u);
         out.rise = glm::mix(a.rise, b.rise, u);
@@ -349,15 +383,17 @@ namespace merutilm::biome {
     void MammalRig::bendNeck(const State &state, const float moving, const float running, Pose &pose) const {
         const ReachPlan &reach = plan.reach;
         const float eats = glm::smoothstep(0.25f, 1.0f, state.head) * (1.0f - running), calm = glm::smoothstep(0.0f, 0.25f, state.head) * (1.0f - eats);
-        float down = reach.browse > 0.0f ? 0.0f : eating;
+        const Move &chest = pose[static_cast<size_t>(Bone::CHEST)];
+
+        // the lips on the ground, as it lies there
+        float down = eats > 0.0f && reach.browse <= 0.0f && plan.trunk.empty() ? neckDown(chest, plan.head.back().high + state.turf, state.slope) : 0.0f;
 
         // the lips just under the water, wherever that is
-        const Move &chest = pose[static_cast<size_t>(Bone::CHEST)];
         if (state.drinks > 0.0f && plan.trunk.empty()) down = glm::mix(down, neckDown(chest, state.water + 0.4f * plan.head.back().high), state.drinks);
 
         // a trunk brings something to the mouth now and then; it hangs in the water for longer, and the head goes down with it
         const float wet = state.water - 0.06f;
-        const float lifts = plan.trunk.empty() ? 0.0f : eats * glm::smoothstep(0.25f + 0.35f * state.drinks, 0.65f + 0.30f * state.drinks, 0.5f + 0.5f * wave(0.12f * state.time + state.luck));
+        const float lifts = plan.trunk.empty() ? 0.0f : trunkLifted(eats, state.drinks, state.time, state.luck);
         if (state.drinks > 0.0f && !plan.trunk.empty()) {
             const float lacks = std::clamp(chest(plan.trunk.back()).y - wet, 0.0f, 0.3f * plan.pelvis.y);
             down = (1.0f - lifts) * state.drinks * neckDown(chest, chest(plan.muzzle()).y - lacks);
@@ -453,7 +489,10 @@ namespace merutilm::biome {
         const float sinks = std::min(height - std::sqrt(std::max(height * height - apart * apart, 0.25f * height * height)), ((plan.hind.flat ? 0.01f : 0.03f) + 0.05f * running) * height);
         const float bobs = moving * gait.bounce * std::cos(TWO_PI * (gait.bounces * state.phase - gait.highest));
         const float eats = glm::smoothstep(0.25f, 1.0f, state.head) * (1.0f - running);
-        const float length = plan.neck.z - plan.pelvis.z;
+
+        // where the neck alone does not reach: deeper into a hollow, less on a hump
+        const float kneels = eats > 0.0f ? grazingAt((1.0f - state.drinks) * state.slope).kneels : 0.0f;
+        const float length = plan.neck.z - plan.pelvis.z, kneeling = kneels > 0.0f ? std::max(kneels - (1.0f - state.drinks) * state.turf, 0.0f) : 0.0f;
         const float rock = moving * gait.rock * wave(state.phase - gait.starts[2] + 0.1f) - std::asin(std::min(0.75f * kneeling * eats / length, 0.5f));
         // the back closes when the hind feet come forward
         const float bend = moving * gait.bend * std::cos(TWO_PI * (state.phase - 0.5f * (gait.starts[2] + gait.starts[3]) - 0.04f));

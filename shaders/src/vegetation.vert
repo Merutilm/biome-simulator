@@ -28,7 +28,7 @@ layout (location = 2) out vec3 outAlbedo;
 layout (location = 3) flat out uint outMaterial;
 layout (location = 4) out float outHeight; // canopy occlusion term (m above the root)
 layout (location = 5) out vec2 outUv;      // leaf cards: card uv (u across, v base -> tip)
-layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, 9-14 MAT_* of the bark or the rock, 15-17 LeafShape, 18-21 moss, 22 LEAF_SINGLE, 23-28 load of snow, 29 frozen, 30 mound; mounds: 15-20 MAT_* of the ground + 1, 21 snow covers it, 23-28 how much of it is covered
+layout (location = 6) flat out uint outKind; // bits 0-1 leaf card variant (3 none), 2 rock instance, 3 grass, 4 in a cave, 5 LEAF_BLOSSOM, 6 ice, 7 crystal, 8 dry, 9-14 MAT_* of the bark or the rock, 15-17 LeafShape, 18-21 moss, 22 LEAF_SINGLE, 23-28 load of snow, 29 frozen, 30 mound, 31 beside an animal; mounds: 15-20 MAT_* of the ground + 1, 21 snow covers it, 23-28 how much of it is covered
 layout (location = 7) out vec3 outRestPos; // where the TLAS has this point: as the tree leans as a whole, without the bending of the branches
 
 layout (location = 8) out vec2 outFlow; // MF_FLOW
@@ -305,6 +305,9 @@ void main() {
         outUv = vec2(101.0, float(v.packed >> 21 & 31u) / 31.0 * SNOW_THICKEST * inst.params.x);
     } else {
         outKind |= (inst.snow >> 1 & 63u) << 23 | (inst.snow >> 7 & 1u) << 29;
+
+        // an animal may shade it
+        outKind |= (attached ? instances[uint(inst.params.w)].snow : inst.snow) & 1u << 31;
     }
 
     // the soil at the foot; a mound is of the ground around it, the brightness of its vertices is 0.5 where it is plain
@@ -319,7 +322,7 @@ void main() {
 
             // how much of the ground is covered around it: by snow (that is in the instance), by leaves where trees stand
             float trees = mix(TREE_COVER[soil & 63u], TREE_COVER[(soil >> 6) & 63u], float((soil >> 12) & 63u) / 63.0);
-            outKind |= inst.snow == 0u ? uint(63.0 * trees + 0.5) << 23 : 1u << 21;
+            outKind |= (inst.snow & 255u) == 0u ? uint(63.0 * trees + 0.5) << 23 : 1u << 21;
         }
 
         // leaves: the shading takes LEAF_REFLECTANCE off again; blades have the corner 1

@@ -253,6 +253,17 @@ namespace merutilm::biome {
                             streamer->getAccel().tlasHandles());
     }
 
+    void BiomeRenderer::setRings(const Wildlife &wildlife, const glm::dvec3 &camera) {
+        const std::vector<Herds::Drinker> &drinkers = wildlife.getHerds().getDrinkers();
+        rings.clear();
+        for (const Herds::Drinker &drinker: drinkers) {
+            rings.push_back({.lip = {drinker.at.x - camera.x, drinker.level, drinker.at.y - camera.z, drinker.strength},
+                             .direction = {drinker.since + drinker.over, drinker.over, drinker.dice, 0.0f}});
+        }
+        std::ranges::sort(rings, {}, [](const FallingWater::Place &ring) { return glm::length(glm::vec2(ring.lip.x, ring.lip.z)); });
+        if (rings.size() > FallingWater::MAX_RINGS) rings.resize(FallingWater::MAX_RINGS);
+    }
+
     void BiomeRenderer::setWisps(const Wildlife &wildlife, const glm::dvec3 &camera, const float temperature, const float humidity, const glm::vec3 sun,
                                  const float storm) const {
         // spiders sleep where it freezes
@@ -418,6 +429,7 @@ namespace merutilm::biome {
             // shadow rays: TLAS over every resident chunk, camera-chunk relative like the raster pass
             uint32_t instanceCount = streamer->writeInstances(frameIndex, glm::ivec3(scene.cameraChunk));
             if (vegetation != nullptr) {
+                vegetation->setAnimals(mammalBuffer->getBalls(), glm::normalize(glm::vec3(scene.sunDir)));
                 instanceCount += vegetation->writeFrame(
                         frameIndex, cameraPosition, glm::ivec3(scene.cameraChunk), scene.viewProj, scene.cameraFrac.w,
                         calc::gale_share(stormOf(scene)),
@@ -447,7 +459,7 @@ namespace merutilm::biome {
                                 .direction = {fall.drift, fall.ground - static_cast<float>(fall.from.y), 2.0f + fall.age}});
             }
         }
-        fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea, snow);
+        fallingWater->update(seedOf(scene), {cameraPosition.x, cameraPosition.z}, sea, snow, rings);
         volcanicSmoke->update(seedOf(scene), {cameraPosition.x, cameraPosition.z});
         surfaceCache->cmdUpdate(cbh, frameIndex, scene, *surfaceFill, *cloudShadow);
         nearWater->cmdUpdate(cbh, frameIndex, scene, sea, *nearWaterPass);

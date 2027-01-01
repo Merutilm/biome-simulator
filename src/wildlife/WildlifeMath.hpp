@@ -3,6 +3,7 @@
 //
 
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <glm/glm.hpp>
@@ -36,5 +37,19 @@ namespace merutilm::biome {
         const uint32_t dice = calc::hash_lattice({static_cast<int32_t>(slot), key, static_cast<int32_t>(luck * 1024.0f)}, 941u);
         const float x = (time - every * slot - calc::dice_share(dice, 8u, 1023u) * (every - length)) / length;
         return x > 0.0f && x < 1.0f ? x : 0.0f;
+    }
+
+    /**
+     * Whether the shadow of an animal in a ball may fall on something in another ball, or it stands beside it: mammalBeside in
+     * mammal_shades.glsl, but under the moon for every direction that the light may have. at: from the middle of the animal (m)
+     */
+    inline bool besideAnimal(const glm::vec3 &at, const float wide, const float animal, const glm::vec3 &sunDir) {
+        // in heights of the animal, as in mammal_shades.glsl; the sun lower than this gives way to the moon
+        constexpr float LONGEST = 9.0f, MOONLIT = 0.05f;
+        const float away = glm::length(at);
+        if (away < 1.6f * animal + wide) return true;
+        if (sunDir.y < MOONLIT) return away < LONGEST * animal + wide;
+        const float ahead = std::max(-glm::dot(at, sunDir), 0.0f);
+        return ahead < LONGEST * animal + wide && glm::length(at + sunDir * ahead) < animal + wide;
     }
 } // namespace merutilm::biome
