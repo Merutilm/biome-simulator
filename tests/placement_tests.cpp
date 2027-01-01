@@ -1552,7 +1552,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   testWaterStones, testWaterLevel, testWaterWeed, testRippleWaves,
 
-                                  testInsects, testFidgets, testDrinking, testFeet, testTrails, testTrailLookup, testBurrows, testNests, testWebs,
+                                  testInsects, testFidgets, testDrinking, testFleeing, testFeet, testTrails, testTrailLookup, testBurrows, testNests, testWebs,
 
                                   testWind, testTreeSway, testSnowLoad, testSnowMesh, testSnowFalls,
     };

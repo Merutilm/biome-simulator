@@ -6,6 +6,7 @@
 #pragma once
 #include <array>
 #include <cinttypes>
+#include <future>
 #include "terrain/Trails.hpp"
 #include "vegetation/BurrowPlacement.hpp"
 #include "vegetation/NestPlacement.hpp"
@@ -185,6 +186,55 @@ namespace {
         check(pairs * 1000 <= seen, "they do not stand in each other");
         check(sunk * 200 <= seen, "nobody walks on the bed of a river");
         check(grazes * 500 <= seen, "nobody grazes under water");
+    }
+
+    /** A herd that is driven toward the sea, a lake or the edge of a cliff above them runs along it, not into it. */
+    void testFleeing() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 20.0f;
+
+        // water with a herd beside it: the sea under a cliff three times, a beach, a lake, a river
+        constexpr std::array WATERS = {glm::dvec2(-157588.0, -118966.0), glm::dvec2(-181343.0, 13113.0), glm::dvec2(-41610.0, -153704.0), glm::dvec2(88166.0, -118420.0),
+                                       glm::dvec2(-38970.0, 61820.0), glm::dvec2(195625.0, -192131.0)};
+        struct Count {
+            uint32_t runs = 0, sunk = 0;
+        };
+        const auto chase = [&](const glm::dvec2 water) {
+            Herds herds;
+            Count count;
+            glm::dvec3 camera = {water.x, 300.0, water.y};
+            for (uint32_t i = 0; i < 1200; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                herds.update(FRAME, SEED, {.camera = camera, .speed = i < 200 ? 0.0f : 7.0f, .sun = 0.6f});
+                if (i < 200 || i % 5 != 0 || herds.getBeasts().empty()) continue;
+
+                // the person walks behind the one that is the closest to the water
+                const auto off = [&](const Beast &beast) { return glm::distance(glm::dvec2(beast.at.x, beast.at.z), water); };
+                const Beast &next = *std::ranges::min_element(herds.getBeasts(), {}, off);
+                const glm::dvec2 at = {next.at.x, next.at.z}, behind = at + 8.0 * glm::normalize(at - water + 1e-3);
+                if (off(next) < 200.0) camera = {behind.x, calc::surface_height(static_cast<float>(behind.x), static_cast<float>(behind.y), SEED) + 1.7, behind.y};
+                for (const Beast &beast: herds.getBeasts()) {
+                    if (off(beast) > 200.0) continue;
+                    const calc::TerrainColumn column = calc::terrain_column({static_cast<float>(beast.at.x), static_cast<float>(beast.at.z)}, SEED);
+                    const float ground = calc::surface_height(column, SEED), deep = std::max(calc::water_level(column, ground, SEED), 0.0f) - ground;
+                    count.runs += beast.speed > 2.5f ? 1 : 0;
+                    count.sunk += deep > 0.5f * planOf(beast.mammal).pelvis.y * beast.scale + 0.15f ? 1 : 0;
+                }
+            }
+            return count;
+        };
+        std::vector<std::future<Count>> chases;
+        for (const glm::dvec2 water: WATERS) chases.push_back(std::async(std::launch::async, chase, water));
+        uint32_t runs = 0, sunk = 0, places = 0;
+        for (std::future<Count> &one: chases) {
+            const Count count = one.get();
+            runs += count.runs;
+            sunk += count.sunk;
+            places += count.runs > 0 ? 1 : 0;
+        }
+        std::printf("       %u looks at running animals at %u places, %u times one was in deep water\n", runs, places, sunk);
+        check(places >= 5, "herds flee beside the water");
+        check(sunk * 500 <= runs, "nobody flees into the sea or a lake");
     }
 
     /** Near the camera each foot of a standing animal is on the ground as it is drawn, and a leg reaches it. */

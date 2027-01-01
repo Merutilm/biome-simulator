@@ -255,6 +255,9 @@ namespace merutilm::biome {
             // m walked since the ground was looked at
             float walked = 1e9f;
 
+            // where that look found no deep water and no wall
+            glm::dvec2 safe = {};
+
             // the ground was that of the mesh, not of the world
             bool drawn = false;
             float scale = 1;

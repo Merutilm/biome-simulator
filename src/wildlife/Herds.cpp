@@ -655,9 +655,10 @@ namespace merutilm::biome {
             return;
         }
 
-        // no sharper than its length allows
+        // no sharper than its length allows; rad/s
+        constexpr float TURNING = 2.8f;
         const float length = (plan.chest.z - plan.pelvis.z + 0.2f) * member.scale;
-        const float turn = wrapped(member.wantedYaw - member.yaw), fastest = std::min(member.speed / length, 2.8f) * dt;
+        const float turn = wrapped(member.wantedYaw - member.yaw), fastest = std::min(member.speed / length, TURNING) * dt;
         member.yaw = wrapped(member.yaw + std::clamp(turn, -fastest, fastest));
         const glm::dvec2 forward = {std::sin(member.yaw), std::cos(member.yaw)}, before = member.at;
         glm::dvec2 step = forward * static_cast<double>(member.speed * dt);
@@ -679,8 +680,8 @@ namespace merutilm::biome {
 
         // the last look is at the ground on which it stays
         if (looks) {
-            const bool first = member.walked > 1e8f;
-            member.walked = 0.0f;
+            const float walked = std::exchange(member.walked, 0.0f);
+            const bool first = walked > 1e8f;
             member.drawn = known;
             const auto groundAt = [&](const glm::dvec2 &at) {
                 const std::optional<Ground> mesh = known ? land.at(at) : std::nullopt;
@@ -694,19 +695,37 @@ namespace merutilm::biome {
             const float deep = toFront.water - front, deepBehind = toBehind.water - behind, wades = 0.35f * plan.pelvis.y * member.scale;
             const bool swims = deep > wades && deep >= deepBehind;
 
+            // one that runs sees the water or the edge of a cliff in time and runs along it
+            const float aside = part(member.dice, 24) < 0.5f ? 1.0f : -1.0f;
+            const glm::dvec2 soon = member.at + forward * (half + 0.7 * member.speed);
+            if (near && member.speed > 3.0f && habits.flight != Habits::Flight::CLIMB && land.knows(soon) && known) {
+                const std::optional<Ground> there = land.at(soon);
+                if (!there || there->height < 0.6f || there->water - there->height > wades) {
+                    member.wantedYaw = wrapped(member.yaw + aside * 0.9f);
+                    member.detour = 0.4f;
+                }
+            }
+
             // no way through water and up a cliff: it turns
             if (front < 0.6f || swims || std::abs(rise) > habits.steep) {
-                member.at = before;
-                const std::optional<Ground> mesh = land.at(before);
-                member.ground = mesh ? mesh->height : heightAt(before, seed);
-                member.wantedYaw = wrapped(member.yaw + (part(member.dice, 24) < 0.5f ? 1.9f : -1.9f));
+                // back to where it was, or if that is beyond the edge already, to the last place that was looked at
+                const Ground stood = groundAt(before);
+                const bool beyond = !first && (stood.height < 0.6f || stood.water - stood.height > wades) && member.deep <= wades;
+                member.at = beyond ? member.safe : before;
+                member.ground = beyond ? groundAt(member.safe).height : stood.height;
+                member.wantedYaw = wrapped(member.yaw + aside * 1.9f);
                 member.pause = 1.5f;
                 member.detour = 1.0f;
+
+                // it turns on the spot, and looks again before its next step: else it would creep on, one step between two looks
+                member.speed = std::min(member.speed, TURNING * length);
+                member.walked = halts ? 0.0f : std::min(walked, 10.0f);
             } else {
                 // where the feet are, not the bump between them
                 member.ground = 0.5f * (front + behind);
                 member.slope = first ? rise : glm::mix(member.slope, rise, 0.6f);
                 member.deep = deep;
+                member.safe = member.at;
             }
 
             // it does not stay where the others have pushed it into the water
