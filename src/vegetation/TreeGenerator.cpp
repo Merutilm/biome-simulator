@@ -511,6 +511,12 @@ namespace merutilm::biome {
             return fresh;
         }
 
+        /** Packed colour of a petal as leafBlue (vegetation_common.glsl) expects it: 1.25 - 1.44 times as much red as green, also where it is dark. */
+        uint32_t keepPink(const uint32_t packed) {
+            const uint32_t green = std::clamp(packed >> 21 & 31u, 3u, 24u), red = std::clamp(packed >> 16 & 31u, (5 * green + 3) / 4, 36 * green / 25);
+            return (packed & ~(1023u << 16)) | red << 16 | green << 21;
+        }
+
         void buildLeaves(MeshBuilder &mb, const Skeleton &sk, const TreeSpecies &s, Rng &rng, bool needles,
                          const uint32_t lod = 0) {
             if (s.leafless) return;
@@ -538,6 +544,7 @@ namespace merutilm::biome {
                                                                   1.0f, 7.0f);
             const glm::vec3 centre = {0, mb.mesh.height * 0.6f, 0};
             const Crown crown(sk, carriers);
+            const size_t firstLeaf = mb.mesh.vertices.size();
             for (const int32_t i : carriers) {
                 const Node &n = sk.nodes[i];
                 const glm::vec3 branchDir = glm::normalize(n.position - sk.nodes[n.parent].position);
@@ -577,6 +584,7 @@ namespace merutilm::biome {
                     }
                 }
             }
+            for (size_t k = firstLeaf; s.leafColor.b > s.leafColor.g && k < mb.mesh.vertices.size(); ++k) mb.mesh.vertices[k].packed = keepPink(mb.mesh.vertices[k].packed);
         }
 
         // ---------------- palm ----------------
