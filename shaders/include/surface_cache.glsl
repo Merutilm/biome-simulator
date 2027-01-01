@@ -87,6 +87,13 @@ vec2 surfaceUV(vec2 xz, int level) { return fract((xz / float(1 << level) + 0.5)
 /** baseHeight alone. */
 float surfaceHeight(vec2 xz, int level) { return textureLod(surfaceHeights, vec3(surfaceUV(xz, level), float(2 * level)), 0.0).r; }
 
+/** Slope of the ground (dh/dx, dh/dz) over two texels of a level. */
+vec2 groundSlope(vec2 xz, int level) {
+    float size = float(1 << level);
+    return vec2(surfaceHeight(xz + vec2(size, 0.0), level) - surfaceHeight(xz - vec2(size, 0.0), level),
+                surfaceHeight(xz + vec2(0.0, size), level) - surfaceHeight(xz - vec2(0.0, size), level)) / (2.0 * size);
+}
+
 /** swampStanding at a point. */
 float swampStandingAt(vec2 xz) {
     int level = surfaceLevel(xz);
