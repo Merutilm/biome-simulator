@@ -94,7 +94,7 @@ vec3 reflectedRadiance(vec3 rel, vec3 r, SkyLight sky) {
     return sceneFog(color, r * (length(rel) + t), scene);
 }
 
-/** m of water above a stone behind the water point, seen along -v; MAX: none there. */
+/** m of water above a stone behind the water point, seen along -v; STONE_DEPTH: none there. */
 const float STONE_DEPTH = 1.5;
 float waterOverStone(vec3 rel, vec3 v) {
     rayQueryEXT query;
