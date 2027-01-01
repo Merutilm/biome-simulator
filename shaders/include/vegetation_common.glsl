@@ -91,6 +91,9 @@ float leafBlue(vec3 albedo) {
 const vec3 LEAF_REFLECTANCE = vec3(0.49, 0.49, 0.50);
 const vec3 BLOSSOM_REFLECTANCE = vec3(0.72);
 
+/** uv.x of what is left of a limb; uv.y: yaw (rad) of the trunk it stands on */
+const float TRUNK_BESIDE = 200.0;
+
 /** Whether leaves are blossom or under snow (leafBlue), 0 .. 1; albedo: sqrt-stored. */
 float blossomShare(vec3 albedo) { return smoothstep(0.75, 1.0, albedo.b / max(albedo.g, 0.02)); }
 

@@ -540,12 +540,19 @@ void main() {
     float visibility = 0.0;
     float ndl = dot(n, sunDir);
     float back = leaf || flower != FLOWER_NONE ? max(-ndl, 0.0) : 0.0;
-    if ((max(ndl, 0.0) > 0.0 || back > 0.0) && KEY_ON &&
+
+    // what is left of a limb gets light from the sunlit trunk as well: from beside the stub, where its own shadow does not lie
+    bool stub = !grass && inMaterial == MATERIAL_BARK && inUv.x > 0.5 * (100.0 + TRUNK_BESIDE);
+    vec3 trunkN = stub ? vec3(sin(inUv.y), 0.0, cos(inUv.y)) : vec3(0.0);
+    float trunkLit = max(dot(trunkN, sunDir), 0.0);
+    bool away = ndl <= 0.0 && trunkLit > 0.0;
+    if ((max(ndl, 0.0) > 0.0 || back > 0.0 || trunkLit > 0.0) && KEY_ON &&
         (cameraFlags(scene) & RENDER_NO_SHADOWS) == 0u) {
         // leaves: offset along the face toward the sun so the leaf itself does not occlude its translucency.
         // From the rest position: the plants of the TLAS bend less than the drawn ones, a ray from the swaying surface would start
         // in front of and behind its own leaves in turn (flickering self-shadows)
-        visibility = sunVisibility(inRestPos, dot(geomN, sunDir) >= 0.0 ? geomN : -geomN, sunDir);
+        vec3 lit = away ? trunkN : dot(geomN, sunDir) >= 0.0 ? geomN : -geomN;
+        visibility = sunVisibility(inRestPos + (away ? 0.14 * normalize(cross(trunkN, sunDir) + 1e-4) : vec3(0.0)), lit, sunDir);
     } else if ((cameraFlags(scene) & RENDER_NO_SHADOWS) != 0u) {
         visibility = 1.0 - underground;
     }
@@ -554,6 +561,8 @@ void main() {
     // shadow of an animal
     visibility *= 1.0 - float((inKind & 16u) >> 4 | (inKind & 448u) >> 5) / 15.0;
 #endif
+
+    float lent = trunkLit * visibility * (0.45 - 0.45 * dot(geomN, trunkN));
 
     // the bumps of the bark still catch light where the trunk turns away from the sun: it fades out toward its own shadow
     if (!leaf && flower == FLOWER_NONE) visibility *= mound ? smoothstep(-0.05, 0.1, dot(geomN, sunDir)) : smoothstep(0.0, 0.25, dot(geomN, sunDir));
@@ -600,7 +609,7 @@ void main() {
         sky = mix(sky, vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))), 0.6 * smoothstep(0.08, 0.35, albedo.b) * smoothstep(60.0, 160.0, distance));
     }
     sky *= absorbed;
-    vec3 ambient = sky;
+    vec3 ambient = sky + KEY_COLOR * albedo * lent;
 #ifndef GRASS_PASS
     // canopy above does not hold for mounds, they are ground. Where things go into it hardly any light comes from below
     if (mound) ambient *= 1.25;

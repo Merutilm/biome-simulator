@@ -242,6 +242,9 @@ void main() {
         outKind |= LEAF_SINGLE;
     } else if (kind == KIND_PART && inst.foot.x > 0.0) {
         albedo *= sqrt(inst.foot.xyz);
+
+        // which way the trunk beside it looks here
+        outUv = vec2(TRUNK_BESIDE, turned + inst.positionYaw.w);
     }
 
     // no two trees have quite the same green
@@ -278,7 +281,7 @@ void main() {
         albedo = sqrt(there * 2.0) * albedo.g;
     } else if (outMaterial == 0u) {
         // what is no leaf has no texture coordinates: m above the ground instead, and its colour (packSoil)
-        outUv.x = foot;
+        if (outUv.x != TRUNK_BESIDE) outUv.x = foot;
 
         // one colour for a whole triangle: the longest reach from the lowest 1.4 m, where it is seen, to here (ground_tests.hpp)
         if (foot < SOIL_CARRIED) {
