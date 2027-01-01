@@ -37,7 +37,8 @@ struct VegetationInstance {
     // Parts: xyz colour of the bark they are made of, 0: the mesh has colours of its own
     vec4 foot;
 
-    // m sideways per m of height, rad: how the wind bends the instance of the TLAS
+    // m sideways per m of height, rad: how the wind bends the instance of the TLAS. Roots and dried puddles: GroundPatch.bend,
+    // mounds: twist is the place of their GroundRelief in the buffer
     vec2 lean;
     float twist;
 

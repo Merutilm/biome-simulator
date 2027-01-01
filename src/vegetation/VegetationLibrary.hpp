@@ -35,7 +35,8 @@ namespace merutilm::biome {
         // xy: slope of the ground, z: its height above the instance (m), w: biome 6 | biome 6 | blend 6 | moss 6 as a number; -1: no soil
         glm::vec4 foot = {0, 0, 0, -1};
 
-        // m sideways per m of height, rad: how the wind bends the instance of the TLAS
+        // m sideways per m of height, rad: how the wind bends the instance of the TLAS. Roots and dried puddles: GroundPatch::bend,
+        // mounds: twist is the place of their GroundRelief in the buffer
         glm::vec2 lean = {0, 0};
         float twist = 0;
 

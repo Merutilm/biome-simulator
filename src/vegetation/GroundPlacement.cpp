@@ -20,6 +20,9 @@ namespace merutilm::biome {
         // m: how far away the things are seen before they sink
         constexpr float MOUND_SEEN = 21.0f, ROOTS_SEEN = 20.0f, PLATES_SEEN = 26.0f;
 
+        // nothing stays at the foot of things where the ground is steeper
+        constexpr float MOUND_STEEPEST = 0.9f;
+
         uint32_t hash32(uint32_t x) {
             x ^= x >> 16;
             x *= 0x7feb352du;
@@ -200,7 +203,7 @@ namespace merutilm::biome {
                     around.scale = p.scale;
                     around.height = heap.height * lots.between(0.6f, 1.35f);
                     around.hostVariant = p.variant;
-                    add(around, xz, {1, 0}, 1.3f, 1.3f, drift ? 0.04f : 0.05f);
+                    addHeap(around, xz, stone ? 0.55f * heightOf(species, p) : 0.5f);
                 }
 
                 // closed snow buries them
@@ -259,7 +262,26 @@ namespace merutilm::biome {
                 if (!there) return;
                 heap.mound = there->kind;
                 heap.material = there->material;
-                add(heap, xz, {1, 0}, 0.9f, 0.9f, 0.045f);
+                addHeap(heap, xz, radius);
+            }
+
+            /** m, as its mesh has it. */
+            [[nodiscard]] float heightOf(const TreeSpecies &species, const Plant &p) const {
+                mesh::Rng rng(mesh::seedOf(seed, p.species, p.variant));
+                return rng.uniform(species.height.x, species.height.y) * p.scale;
+            }
+
+            /** Lays a heap on the ground, whose folds it follows. foot: m, about the radius of what stands there */
+            bool addHeap(GroundThing thing, const glm::dvec2 xz, const float foot) {
+                const std::optional<GroundPatch> patch = ground.patch(xz, {1, 0}, 1.3f, 1.3f);
+                if (!patch || glm::length(patch->slope) > MOUND_STEEPEST) return false;
+                const std::optional<GroundRelief> relief = ground.relief(xz, patch->slope, foot + MOUND_REACH);
+                if (!relief) return false;
+                thing.position = {xz.x, ground.height(xz), xz.y};
+                thing.ground = {static_cast<float>(thing.position.y), patch->slope};
+                thing.relief = *relief;
+                out.push_back(thing);
+                return true;
             }
 
             /** Lays a thing on the ground, unless that is too uneven (error: m). axis, reach, across: DrawnGround::patch */
@@ -367,6 +389,44 @@ namespace merutilm::biome {
         GroundPatch patch = {middle + term(0), {term(1), term(2)}, {term(3), term(4), term(5)}};
         for (const auto &[o, y]: samples) patch.error = std::max(patch.error, std::abs(patch.height(o) - middle - y));
         return patch;
+    }
+
+    void GroundRelief::set(const glm::ivec2 corner, const float above) {
+        const int32_t k = corner.y * ACROSS + corner.x;
+        const auto steps = static_cast<uint32_t>(std::clamp(PLANE + static_cast<int32_t>(std::lround(above / STEP)), 8, 1023));
+        uint32_t &word = heights[k / 3];
+        word = (word & ~(1023u << 10 * (k % 3))) | steps << 10 * (k % 3);
+    }
+
+    float GroundRelief::at(const glm::ivec2 corner) const {
+        const int32_t k = corner.y * ACROSS + corner.x;
+        return STEP * static_cast<float>(static_cast<int32_t>(heights[k / 3] >> 10 * (k % 3) & 1023u) - PLANE);
+    }
+
+    float GroundRelief::height(const glm::vec2 o) const {
+        const glm::vec2 place = (o + middle) / Constants::BASE_VOXEL;
+        const glm::ivec2 cell = glm::clamp(glm::ivec2(glm::floor(place)), 0, ACROSS - 2);
+        const glm::vec2 f = place - glm::vec2(cell);
+        return glm::mix(glm::mix(at(cell), at(cell + glm::ivec2(1, 0)), f.x), glm::mix(at(cell + glm::ivec2(0, 1)), at(cell + glm::ivec2(1, 1)), f.x), f.y);
+    }
+
+    std::optional<GroundRelief> DrawnGround::relief(const glm::dvec2 centre, const glm::vec2 slope, const float reach) {
+        constexpr double VOXEL = Constants::BASE_VOXEL;
+        const glm::ivec2 first = glm::ivec2(glm::floor(centre / VOXEL)) - GroundRelief::BEFORE;
+        GroundRelief relief = {.middle = glm::vec2(centre - glm::dvec2(first) * VOXEL)};
+        const float level = height(centre);
+        bool whole = std::isfinite(level);
+        for (int32_t k = 0; k < GroundRelief::ACROSS * GroundRelief::ACROSS; ++k) {
+            const glm::ivec2 at = {k % GroundRelief::ACROSS, k / GroundRelief::ACROSS};
+            const glm::vec2 o = glm::vec2(at) * Constants::BASE_VOXEL - relief.middle;
+            const float above = corner(first + at) - level - glm::dot(slope, o);
+
+            // a corner of a voxel that the heap touches
+            const bool under = glm::length(glm::max(glm::abs(o) - Constants::BASE_VOXEL, 0.0f)) < reach;
+            whole &= !under || std::isfinite(above);
+            relief.set(at, std::isfinite(above) ? above : 0.0f);
+        }
+        return whole ? std::optional(relief) : std::nullopt;
     }
 
     uint32_t groundSoil(const BiomeSample &there) {

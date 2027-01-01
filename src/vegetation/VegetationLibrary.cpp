@@ -624,6 +624,9 @@ namespace merutilm::biome {
             uint32_t id = NO_TREE;
             uint32_t parent = NO_TREE;
 
+            // of a heap: the ground under it
+            const GroundRelief *relief = nullptr;
+            float reach = 1;
         };
         static thread_local std::vector<Visible> visible;
         visible.clear();
@@ -927,6 +930,9 @@ namespace merutilm::biome {
                                 .lean = glm::vec2(thing.ground.bend),
                                 .twist = thing.ground.bend.z,
                                 .snow = snow}});
+            if (thing.part != GroundPart::MOUND) return;
+            visible.back().relief = &thing.relief;
+            visible.back().reach = std::min(1.0f, MOUND_REACH / (std::max(m.radius - 1.0f, 0.01f) * scale));
         };
 
         if (!explicitInstances.empty()) {
@@ -1014,6 +1020,21 @@ namespace merutilm::biome {
             // the tree was one too many: nothing is left of its child
             if (tree == NO_TREE) gpu[place].params.x = 0.0f;
             gpu[place].params.w = static_cast<float>(frameIndex * Constants::MAX_VEGETATION_DRAWS + (tree == NO_TREE ? place : tree));
+        }
+        // the ground under the heaps lies behind all instances, its place in VegetationInstanceGpu::twist
+        size_t last = n;
+        cursor.assign(counts.begin(), counts.end() - 1);
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t place = cursor[visible[i].mesh]++;
+            if (visible[i].relief == nullptr) continue;
+            if (last == Constants::MAX_VEGETATION_DRAWS) {
+                gpu[place].params.x = 0.0f;
+                continue;
+            }
+            GroundRelief relief = *visible[i].relief;
+            relief.reach = visible[i].reach;
+            std::memcpy(&gpu[last], &relief, sizeof(relief));
+            gpu[place].twist = static_cast<float>(frameIndex * Constants::MAX_VEGETATION_DRAWS + last++);
         }
         stats.drawn = static_cast<uint32_t>(n);
         stats.draws = static_cast<uint32_t>(frameDraws.size());

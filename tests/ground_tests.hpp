@@ -39,7 +39,7 @@ namespace {
     /** Mounds go down into the ground all around, reach their height and stay cheap. */
     void testMounds() {
         const auto &all = defaultSpecies();
-        bool shaped = true, buried = true, cheap = true;
+        bool shaped = true, buried = true, cheap = true, closed = true;
         uint32_t vertices = 0;
         for (uint32_t kind = 0; kind < static_cast<uint32_t>(MoundKind::COUNT); ++kind) {
             for (const float foot: {0.15f, 0.4f, 1.0f}) {
@@ -58,6 +58,16 @@ namespace {
                         for (uint32_t k = 0; k < sides; ++k) buried &= mesh.vertices[rim + k].position.y < -0.25f;
                         for (uint32_t k = 0; k < rim; ++k) highest = std::max(highest, mesh.vertices[k].position.y);
                         shaped &= highest > 0.35f && highest < 1.5f;
+
+                        // along each way from the middle it goes below the ground once: a dent down to it would be seen as a hole with an edge
+                        for (uint32_t k = 0; k < sides; ++k) {
+                            bool above = true;
+                            for (uint32_t ring = 0; 1 + ring * sides <= rim; ++ring) {
+                                const bool now = mesh.vertices[1 + ring * sides + k].position.y > 0.0f;
+                                closed &= above || !now;
+                                above &= now;
+                            }
+                        }
                     }
                 }
             }
@@ -71,6 +81,7 @@ namespace {
         std::printf("       %u vertices\n", vertices);
         check(shaped, "mounds and plates have their shape");
         check(buried, "the rim of a mound lies below the ground");
+        check(closed, "and nothing else of it between that and its top");
         check(cheap && vertices < 150000, "they are cheap");
 
         // a round post cut anywhere has its own radius
@@ -181,9 +192,12 @@ namespace {
                     if (thing.part == GroundPart::MUD_PLATES) fits &= steep < 0.2f;
 
                     // beside its middle: the patch against the drawn density
-                    if (i % 16 == 0) {
-                        const glm::vec2 o = {0.5f, -0.4f};
-                        const float expected = thing.ground.height(o);
+                    const bool mound = thing.part == GroundPart::MOUND;
+                    for (const glm::vec2 o: {glm::vec2(0.5f, -0.4f), glm::vec2(-1.3f, 1.5f)}) {
+                        if (i % 16 != 0 || (!mound && o.x < 0.0f)) continue;
+
+                        // a mound reaches farther, over the folds of the ground
+                        const float expected = thing.ground.height(o) + (mound ? thing.relief.height(o) : 0.0f);
                         float low = expected - 1.0f, high = expected + 1.0f;
                         for (uint32_t b = 0; b < 12; ++b) {
                             const float y = 0.5f * (low + high);

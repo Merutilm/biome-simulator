@@ -16,6 +16,7 @@
 #ifndef TERRAIN_SHADING_GLSL
 #define TERRAIN_SHADING_GLSL
 
+#include "terrain_common.glsl"
 #include "scene_common.glsl"
 #include "density.glsl"
 #include "climate.glsl"
@@ -178,17 +179,22 @@ vec3 keyLightSample(vec3 lightDir) {
 }
 
 // 1 lit, 0 shadowed (see keyLightSample for the soft edges). TLAS space = relative to the camera's LOD-0 chunk origin (relPos + cameraFrac): small numbers.
-float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
+// over: m, up to there the terrain casts no shadow on what lies over its folds
+float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir, float over) {
     float dist = length(relPos);
     // float precision of km-scale positions plus the shading normal / facet mismatch on coarse LODs
     vec3 origin = relPos + scene.cameraFrac.xyz + n * (0.03 + dist * 2e-4) + sunDir * (0.02 + dist * 1e-4);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0,
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | (over > 0.0 ? gl_RayFlagsNoOpaqueEXT : gl_RayFlagsOpaqueEXT), 0xFF, origin, 0.0,
                           keyLightSample(sunDir), 40000.0);
     while (rayQueryProceedEXT(query)) {
+        bool plant = over > 0.0 && uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)) >= VEGETATION_INSTANCE_BIT;
+        if (over > 0.0 && (plant || rayQueryGetIntersectionTEXT(query, false) > over)) rayQueryConfirmIntersectionEXT(query);
     }
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
+
+float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) { return sunVisibility(relPos, n, sunDir, 0.0); }
 
 /**
  * What a puddle mirrors along dir: the sky, or the dark side of the plants and slopes around it in the haze of their distance.

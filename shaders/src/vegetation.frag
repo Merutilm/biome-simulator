@@ -520,7 +520,8 @@ void main() {
         // leaves: offset along the face toward the sun so the leaf itself does not occlude its translucency.
         // From the rest position: the plants of the TLAS bend less than the drawn ones, a ray from the swaying surface would start
         // in front of and behind its own leaves in turn (flickering self-shadows)
-        visibility = sunVisibility(inRestPos, dot(geomN, sunDir) >= 0.0 ? geomN : -geomN, sunDir);
+        // A heap lies a hand over the ground, whose folds would throw dead straight shadows on it where the sun is low
+        visibility = sunVisibility(inRestPos, dot(geomN, sunDir) >= 0.0 ? geomN : -geomN, sunDir, mound ? 2.5 : 0.0);
     } else if ((cameraFlags(scene) & RENDER_NO_SHADOWS) != 0u) {
         visibility = 1.0 - underground;
     }

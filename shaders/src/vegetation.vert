@@ -75,6 +75,33 @@ vec3 plantSway(VegetationVertex v, VegetationInstance inst, vec2 worldXZ, float 
 
 #include "tree_details.glsl"
 
+/** m: a corner of the ground under a mound above the plane through its middle (GroundRelief in GroundPlacement.hpp). */
+float reliefCorner(uint relief, ivec2 corner) {
+    corner = clamp(corner, ivec2(0), ivec2(5));
+    int k = corner.y * 6 + corner.x, word = k / 3;
+    VegetationInstance r = instances[relief];
+    float three = word < 4 ? r.positionYaw[word] : word < 8 ? r.params[word - 4] : r.foot[word - 8];
+    return 0.005 * float(int(floatBitsToUint(three) >> uint(10 * (k % 3)) & 1023u) - 516);
+}
+
+/** The ground under a mound above that plane, from: m beside the middle. The slope is as smooth as that of the drawn ground. */
+float reliefUnder(uint relief, vec2 from, out vec2 slope) {
+    const float VOXEL = 2.0;
+    vec2 place = (from + instances[relief].lean) / VOXEL;
+    ivec2 cell = clamp(ivec2(floor(place)), ivec2(0), ivec2(4));
+    vec2 f = place - vec2(cell);
+    float height = 0.0;
+    slope = vec2(0.0);
+    [[dont_unroll]] for (int i = 0; i < 4; ++i) {
+        ivec2 side = ivec2(i & 1, i >> 1), at = cell + side;
+        float share = mix(1.0 - f.x, f.x, float(side.x)) * mix(1.0 - f.y, f.y, float(side.y));
+        height += share * reliefCorner(relief, at);
+        slope += share / (2.0 * VOXEL) * vec2(reliefCorner(relief, at + ivec2(1, 0)) - reliefCorner(relief, at - ivec2(1, 0)),
+                                              reliefCorner(relief, at + ivec2(0, 1)) - reliefCorner(relief, at - ivec2(0, 1)));
+    }
+    return height;
+}
+
 // far_plants.vert is this file with FAR_PLANTS (compile.sh), for the coarse plants of GPCVegetationOpaque: nothing lies or hangs there
 #ifdef FAR_PLANTS
 const bool FAR = true;
@@ -98,6 +125,18 @@ void main() {
     bool lying = !FAR && (kind == KIND_GROUND || kind == KIND_ROOT) && inst.foot.w >= 0.0;
     vec3 base = inst.positionYaw.xyz - scene.cameraFrac.xyz;
     vec2 from = rest.xz - base.xz;
+
+    // a mound reaches over folds of the ground: that is known by its corners
+    bool heap = lying && kind == KIND_GROUND && inst.params.y >= 256.0;
+    uint relief = heap ? uint(inst.twist) : 0u;
+    float squeezed = 1.0;
+    if (heap) {
+        // beyond the foot of a large thing it is narrower than its mesh
+        float beyond = length(v.position.xz) - 1.0;
+        squeezed = beyond > 0.0 ? instances[relief].twist : 1.0;
+        from *= (1.0 + max(beyond, 0.0) * squeezed) / (1.0 + max(beyond, 0.0));
+        rest.xz = base.xz + from;
+    }
     vec2 groundSlope = inst.foot.xy;
     float foot = FAR || inst.foot.w < 0.0 || lying || length(base) > 45.0 ? 100.0 : rest.y - base.y - inst.foot.z - dot(inst.foot.xy, from) + 3.0 * smoothstep(33.0, 45.0, length(base));
 
@@ -115,8 +154,9 @@ void main() {
             if (abs(uphill - 0.05) < 0.75) grownSlope = up * (1.2 * inst.foot.xy - from * uphill / away) / away;
             rest.y = base.y + up * grown;
         }
-        rest.y += dot(inst.foot.xy, from) + inst.lean.x * from.x * from.x + inst.lean.y * from.y * from.y + inst.twist * from.x * from.y;
-        groundSlope += 2.0 * inst.lean * from + inst.twist * from.yx;
+        vec2 bent = 2.0 * inst.lean * from + inst.twist * from.yx;
+        rest.y += dot(inst.foot.xy, from) + (heap ? reliefUnder(relief, from, bent) : 0.5 * dot(bent, from));
+        groundSlope += bent;
         float gone = smoothstep(0.0, 8.0, length(base) - mod(inst.foot.z, 64.0));
 
         rest.y -= 0.01 * floor(inst.foot.z / 64.0) * gone;
@@ -184,6 +224,8 @@ void main() {
     outNormal = rotation * normalize(unpackVegetationNormal(v.packed) / stretch);
     if (lying) {
         groundSlope += grownSlope;
+        vec2 outward = from / max(length(from), 1e-3);
+        outNormal.xz += (1.0 / squeezed - 1.0) * dot(outNormal.xz, outward) * outward;
         outNormal = normalize(outNormal * vec3(grown, 1.0, grown) - vec3(groundSlope.x, 0.0, groundSlope.y) * outNormal.y);
     }
     vec3 albedo = unpackVegetationAlbedo(v.packed);
