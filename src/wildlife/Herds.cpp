@@ -520,8 +520,8 @@ namespace merutilm::biome {
             member.wantedHead = 0.0f;
             member.wantedLook = member.wantedSpeed < 0.1f ? person : 0.0f;
             member.pause = 1.0f + 3.0f * share();
-        } else if (herd.watching && own < 0.75f) {
-            // stands still and stares
+        } else if (herd.watching && own < 0.75f && member.deep <= 0.35f * planOf(herd.mammal).pelvis.y * member.scale) {
+            // stands still and stares, unless the water rises around it
             member.wantedSpeed = 0.0f;
             member.wantedHead = 0.0f;
             member.wantedLook = person;
