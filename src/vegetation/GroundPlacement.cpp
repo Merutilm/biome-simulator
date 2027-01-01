@@ -76,6 +76,9 @@ namespace merutilm::biome {
         // share of the ground under snow from which on it shows
         constexpr float THIN_SNOW = 0.02f;
 
+        // m above the sea, as high as the waves of a storm wet the beach (meanDampness in near_water.glsl) and the heap is long
+        constexpr float WASHED = 1.7f;
+
         struct Heap {
             MoundKind kind;
             uint32_t material;
@@ -129,6 +132,13 @@ namespace merutilm::biome {
             return static_cast<uint8_t>(127.0f * std::clamp(0.5f + 0.5f * ahead, 0.0f, 1.0f) + 0.5f);
         }
 
+        /** Whether sand and other ground lie side by side there, in tongues that no heap of one of them follows. */
+        bool sandEnds(const BiomeSample &there) {
+            constexpr float TORN = 0.12f;
+            const auto sandy = [](const Biome biome) { return groundLayer(biome) == MaterialLayer::SAND || groundLayer(biome) == MaterialLayer::RED_SAND; };
+            return there.blend > TORN && sandy(there.primary) != sandy(there.secondary);
+        }
+
         /** What one cell gets. */
         class CellBuilder {
             uint32_t seed;
@@ -167,17 +177,24 @@ namespace merutilm::biome {
                 const calc::TerrainColumn column = calc::terrain_column(glm::vec2(xz), seed);
                 const float surface = calc::surface_height(column, seed);
                 if (wet(column, surface)) return;
-                const BiomeSample there = climateAt(column, surface, 1.0f / std::sqrt(1.0f + glm::dot(p.slope, p.slope)));
+                const float up = 1.0f / std::sqrt(1.0f + glm::dot(p.slope, p.slope));
+                const BiomeSample there = climateAt(column, surface, up);
                 const float snow = climate::snow_load(there, surface, column.water.heat), lot = lots.next();
-                const auto heapAt = [&](const glm::dvec2 at) { return heapOn(there, snow, lot, leavesLie(at)); };
-                const Heap heap = heapAt(xz);
+                const Heap heap = heapOn(there, snow, lot, leavesLie(xz));
+
+                // waves of a storm wash heaps away and darken the sand, a puddle would end at them
+                const bool gathers = heap.material == MaterialLayer::SNOW || (surface > Constants::SEA_LEVEL + WASHED && !sandEnds(there));
+                const auto heapAt = [&](const glm::dvec2 at) {
+                    const bool lies = gathers && (heap.material == MaterialLayer::SNOW || !(calc::rain_puddle({at.x, 0, at.y}, up, 1.0f) > 0.3f));
+                    return lies ? std::optional(heapOn(there, snow, lot, leavesLie(at))) : std::nullopt;
+                };
                 const GroundThing mound = {.position = p.position, .part = GroundPart::MOUND, .yaw = lots.next() * 6.2831853f, .mound = heap.kind,
                                            .material = heap.material, .soil = groundSoil(heapGround(there)), .variant = static_cast<uint8_t>(lots.next() * 3.999f), .seen = MOUND_SEEN,
                                            .snow = heapSnow(there, snow)};
 
                 // snow and sand gather against everything
                 const bool drift = heap.kind == MoundKind::DRIFT, hidden = !drift && deepGrass(there.blend > 0.5f ? there.secondary : there.primary);
-                if (((trunk && lots.next() < (drift ? 0.9f : 0.65f)) || (stone && lots.next() < 0.88f)) && !hidden) {
+                if (((trunk && lots.next() < (drift ? 0.9f : 0.65f)) || (stone && lots.next() < 0.88f)) && !hidden && heapAt(xz)) {
                     GroundThing around = mound;
                     around.host = p.species;
                     around.scale = p.scale;
@@ -228,7 +245,7 @@ namespace merutilm::biome {
                 }
             }
 
-            /** A heap (m) at a place in the frame of a plant. heapAt: what gathers at a place in the world */
+            /** A heap (m) at a place in the frame of a plant. heapAt: what gathers at a place in the world, if anything */
             template<typename HeapAt>
             void atFoot(const GroundThing &like, const HeapAt &heapAt, const Plant &p, const glm::vec2 at, const float radius, const float height, Lots &lots) {
                 const float c = std::cos(p.yaw), s = std::sin(p.yaw);
@@ -238,9 +255,10 @@ namespace merutilm::biome {
                 heap.height = height;
                 heap.variant = static_cast<uint8_t>(lots.next() * 3.999f);
                 const glm::dvec2 xz = glm::dvec2(p.position.x, p.position.z) + glm::dvec2(c * at.x + s * at.y, -s * at.x + c * at.y);
-                const Heap there = heapAt(xz);
-                heap.mound = there.kind;
-                heap.material = there.material;
+                const std::optional<Heap> there = heapAt(xz);
+                if (!there) return;
+                heap.mound = there->kind;
+                heap.material = there->material;
                 add(heap, xz, {1, 0}, 0.9f, 0.9f, 0.045f);
             }
 
