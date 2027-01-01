@@ -16,6 +16,7 @@
 
 #include <vulkan-helper/engine/executor/RenderPassFullscreenRecorder.hpp>
 #include <vulkan-helper/engine/executor/ScopedPipelineBarrierRecorder.hpp>
+#include <vulkan-helper/util/BarrierUtils.hpp>
 #include <vulkan-helper/util/RenderContextUtils.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <vulkan-helper/util/Constants.hpp>
@@ -110,11 +111,7 @@ namespace merutilm::biome {
         timestamps = std::make_unique<vkh::TimestampQueryPool>(wc.core, TS_COUNT);
         finishPipelineInitialization();
 
-        exposureBuffer = vkh::BufferContext::createContext(
-                wc.core, {.size = 16, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                          .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
-        vkh::BufferContext::mapMemory(wc.core, exposureBuffer);
-        std::memset(exposureBuffer.mappedMemory, 0, 16);
+        exposureBuffer = vkh::BufferContext::createMappedContext(wc.core, 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         exposurePass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCExposure>(computeConfigurators, engine, wc);
         exposurePass->bindState(exposureBuffer);
         exposurePass->setGroupCount({1, 1, 1});
@@ -134,12 +131,7 @@ namespace merutilm::biome {
         mapCloudsPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCMapClouds>(computeConfigurators, engine, wc);
         mapCloudsPass->bindImage(worldMap->getCloudImage(), worldMap->getWaterNet());
         giPass = vkh::ComputePipelineConfigurator::createComputePipeline<CPCGiUpdate>(computeConfigurators, engine, wc);
-        framesBuffer = vkh::BufferContext::createContext(
-                wc.core, {.size = FRAME_DATA_STRIDE * vkh::Constants::MAX_FRAMES_IN_FLIGHT,
-                          .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                          .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
-        vkh::BufferContext::mapMemory(wc.core, framesBuffer);
-        std::memset(framesBuffer.mappedMemory, 0, FRAME_DATA_STRIDE * vkh::Constants::MAX_FRAMES_IN_FLIGHT);
+        framesBuffer = vkh::BufferContext::createMappedContext(wc.core, FRAME_DATA_STRIDE * vkh::Constants::MAX_FRAMES_IN_FLIGHT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         cloudsGraph->clouds->bindFrames(framesBuffer);
         sceneGraph->lightning->bindFrames(framesBuffer);
         taaGraph->pass->bindFrames(framesBuffer);
@@ -170,16 +162,7 @@ namespace merutilm::biome {
         const auto barrier = [cbh](const VkImage image, const VkImageLayout from, const VkImageLayout to,
                                    const VkAccessFlags srcAccess, const VkAccessFlags dstAccess,
                                    const VkPipelineStageFlags srcStage, const VkPipelineStageFlags dstStage) {
-            const VkImageMemoryBarrier b = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                                            .srcAccessMask = srcAccess,
-                                            .dstAccessMask = dstAccess,
-                                            .oldLayout = from,
-                                            .newLayout = to,
-                                            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                            .image = image,
-                                            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-            vkCmdPipelineBarrier(cbh, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &b);
+            vkh::BarrierUtils::cmdImageMemoryBarrier(cbh, image, srcAccess, dstAccess, from, to, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, srcStage, dstStage);
         };
         // inputs: written by dlss_prep.comp (previous contents are not needed)
         for (const VkImage image: {color.image, motion.image}) {
@@ -316,43 +299,22 @@ namespace merutilm::biome {
         if (taaImagesUndefined) {
             for (const vkh::ImageContext &image: wc.getSharedImageContext().getImageContextMF(SharedImageIndices::MF_TAA)) {
                 const VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-                VkImageMemoryBarrier toTransfer = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                                                   .pNext = nullptr,
-                                                   .srcAccessMask = 0,
-                                                   .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-                                                   .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-                                                   .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                                   .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                                   .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                                   .image = image.image,
-                                                   .subresourceRange = range};
-                vkCmdPipelineBarrier(cbh, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr,
-                                     0, nullptr, 1, &toTransfer);
+                vkh::BarrierUtils::cmdImageMemoryBarrier(cbh, image.image, 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                                                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                                                         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
                 constexpr VkClearColorValue black = {{0.0f, 0.0f, 0.0f, 1.0f}};
                 vkCmdClearColorImage(cbh, image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
-                VkImageMemoryBarrier toRead = toTransfer;
-                toRead.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-                toRead.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-                toRead.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-                toRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                vkCmdPipelineBarrier(cbh, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0,
-                                     nullptr, 0, nullptr, 1, &toRead);
+                vkh::BarrierUtils::cmdImageMemoryBarrier(cbh, image.image, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                                                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                                         VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             }
 
             // the clouds pass reads the clouds and the depth of the other frame: ignored at first, but the layout must fit
             const auto toRead = [cbh](const vkh::ImageContext &image, const VkImageAspectFlags aspect) {
-                const VkImageMemoryBarrier barrier = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                                                      .pNext = nullptr,
-                                                      .srcAccessMask = 0,
-                                                      .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
-                                                      .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-                                                      .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                                      .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                                      .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                                      .image = image.image,
-                                                      .subresourceRange = {aspect, 0, 1, 0, 1}};
-                vkCmdPipelineBarrier(cbh, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0,
-                                     nullptr, 0, nullptr, 1, &barrier);
+                vkh::BarrierUtils::cmdImageMemoryBarrier(cbh, image.image, 0, VK_ACCESS_SHADER_READ_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, aspect, 0, 1, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                                                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             };
             auto &shared = wc.getSharedImageContext();
             for (const vkh::ImageContext &image: shared.getImageContextMF(SharedImageIndices::MF_CLOUDS)) toRead(image, VK_IMAGE_ASPECT_COLOR_BIT);

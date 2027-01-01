@@ -31,7 +31,7 @@ namespace merutilm::biome {
     ChunkGenerator::ChunkGenerator(vkh::Engine &engine, vkh::WindowContext &wc, DrainageBuffer &waterNet, ChunkPools &pools,
                                    const vkh::BufferContext &vertexBuffer, const vkh::BufferContext &indexBuffer) :
         engine(engine), waterNet(waterNet), pools(pools), vertexBuffer(vertexBuffer), indexBuffer(indexBuffer),
-        commandPool(engine.getCore(), vkh::QueueType::BACKGROUND_COMPUTE), blasBuilder(engine.getCore(), commandPool) {
+        commandPool(engine.getCore(), vkh::QueueType::BACKGROUND_COMPUTE), blasBuilder(engine.getCore(), commandPool, Constants::BATCH_CHUNKS) {
         vkh::Core &core = engine.getCore();
         scratchBuffer = vkh::BufferContext::createContext(
                 core, {.size = sizeof(float) * chunkScratchCount() * Constants::BATCH_CHUNKS,

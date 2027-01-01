@@ -4,10 +4,9 @@
 
 #pragma once
 #include <array>
-#include <span>
 #include <vector>
 #include <vulkan-helper/engine/Engine.hpp>
-#include <vulkan-helper/engine/context/BufferContext.hpp>
+#include <vulkan-helper/engine/buffer/ListRing.hpp>
 #include <vulkan-helper/engine/context/WindowContext.hpp>
 #include "wildlife/Herds.hpp"
 #include "wildlife/MammalMeshes.hpp"
@@ -77,19 +76,17 @@ namespace merutilm::biome {
             std::array<uint32_t, 2> light;
         };
         static_assert(sizeof(Instance) == 64 && sizeof(Rows) == 48 && sizeof(Shade) == 576, "strides of the shaders");
-        static constexpr uint32_t LISTS = 4;
         vkh::Core &core;
         MammalMeshes meshes;
         vkh::BufferContext vertices{};
         vkh::BufferContext indices{};
-        vkh::BufferContext instances{};
-        vkh::BufferContext bones{};
-        vkh::BufferContext shades{};
+        vkh::ListRing<Instance> instances;
+        vkh::ListRing<Rows> bones;
+        vkh::ListRing<Shade> shades;
         std::vector<Draw> draws = {};
 
         // around each animal of the newest list of shades: its middle in the world, w: radius (m)
         std::vector<glm::dvec4> balls = {};
-        uint32_t list = 0;
         static MammalBuffer *current;
 
     public:
@@ -106,11 +103,11 @@ namespace merutilm::biome {
 
         [[nodiscard]] const vkh::BufferContext &getIndices() const { return indices; }
 
-        [[nodiscard]] const vkh::BufferContext &getInstances() const { return instances; }
+        [[nodiscard]] const vkh::BufferContext &getInstances() const { return instances.getBuffer(); }
 
-        [[nodiscard]] const vkh::BufferContext &getBones() const { return bones; }
+        [[nodiscard]] const vkh::BufferContext &getBones() const { return bones.getBuffer(); }
 
-        [[nodiscard]] const vkh::BufferContext &getShades() const { return shades; }
+        [[nodiscard]] const vkh::BufferContext &getShades() const { return shades.getBuffer(); }
 
         [[nodiscard]] const std::vector<Draw> &getDraws() const { return draws; }
 
@@ -125,12 +122,6 @@ namespace merutilm::biome {
         static MammalBuffer &get();
 
     private:
-        /** Memory that the shaders read and the CPU writes. */
-        [[nodiscard]] vkh::BufferContext mapped(VkDeviceSize size) const;
-
-        /** Memory of the GPU with these data in it. */
-        [[nodiscard]] vkh::BufferContext uploaded(vkh::CommandPool &commandPool, std::span<const std::byte> data, VkBufferUsageFlags usage) const;
-
         /** Degree of detail for a height that looks so large (share of the distance). */
         static size_t detailFor(double looks);
 

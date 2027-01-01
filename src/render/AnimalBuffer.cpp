@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <stdexcept>
 #include "terrain/TerrainLayout.hpp"
 
@@ -14,27 +15,16 @@ namespace merutilm::biome {
 
     AnimalBuffer *AnimalBuffer::current = nullptr;
 
-    AnimalBuffer::AnimalBuffer(vkh::Engine &engine) : core(engine.getCore()) {
-        const auto mapped = [this](const VkDeviceSize size) {
-            vkh::BufferContext buffer = vkh::BufferContext::createContext(
-                    core, {.size = size,
-                           .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                           .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
-            vkh::BufferContext::mapMemory(core, buffer);
-            std::memset(buffer.mappedMemory, 0, size);
-            return buffer;
-        };
+    AnimalBuffer::AnimalBuffer(vkh::Engine &engine) : core(engine.getCore()), instances(core, CAPACITY, sizeof(Header)) {
         const AnimalMeshes meshes;
         ranges = meshes.getRanges();
         const size_t size = meshes.getVertices().size() * sizeof(AnimalVertex);
-        vertices = mapped(size);
+        vertices = vkh::BufferContext::createMappedContext(core, size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         std::memcpy(vertices.mappedMemory, meshes.getVertices().data(), size);
-        instances = mapped(sizeof(Header) + sizeof(Instance) * CAPACITY * LISTS);
         current = this;
     }
 
     AnimalBuffer::~AnimalBuffer() {
-        vkh::BufferContext::destroyContext(core, instances);
         vkh::BufferContext::destroyContext(core, vertices);
         if (current == this) current = nullptr;
     }
@@ -45,9 +35,7 @@ namespace merutilm::biome {
     }
 
     void AnimalBuffer::write(const std::vector<Animal> &animals) {
-        list = (list + 1) % LISTS;
-        auto *header = static_cast<Header *>(static_cast<void *>(instances.mappedMemory));
-        Instance *out = static_cast<Instance *>(static_cast<void *>(header + 1)) + static_cast<size_t>(list) * CAPACITY;
+        const std::span<Instance> out = instances.next();
         for (Draw &draw: draws) draw.count = 0;
         const auto total = static_cast<uint32_t>(std::min<size_t>(animals.size(), CAPACITY));
         for (uint32_t i = 0; i < total; ++i) {
@@ -60,9 +48,9 @@ namespace merutilm::biome {
                       .pose = {animal.yaw, animal.pitch, animal.roll, animal.effort},
                       .colour = {animal.colour, 2.0f * static_cast<float>(animal.pattern) + animal.folded}};
             Draw &draw = draws[kind];
-            if (draw.count == 0) draw = {.vertices = ranges[kind], .first = list * CAPACITY + i, .count = 0};
+            if (draw.count == 0) draw = {.vertices = ranges[kind], .first = instances.getFirst() + i, .count = 0};
             ++draw.count;
         }
-        *header = {.list = list, .unused = {}};
+        instances.header<Header>() = {.list = instances.getList(), .unused = {}};
     }
 } // namespace merutilm::biome

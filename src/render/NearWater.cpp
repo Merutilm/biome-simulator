@@ -32,12 +32,7 @@ namespace merutilm::biome {
                                                         .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                                         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
                                                         .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT});
-        constexpr VkDeviceSize BYTES = sizeof(glm::vec4) * SOURCES * vkh::Constants::MAX_FRAMES_IN_FLIGHT;
-        sources = vkh::BufferContext::createContext(core, {.size = BYTES,
-                                                           .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                                           .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
-        vkh::BufferContext::mapMemory(core, sources);
-        std::memset(sources.mappedMemory, 0, BYTES);
+        sources = vkh::BufferContext::createMappedContext(core, sizeof(glm::vec4) * SOURCES * vkh::Constants::MAX_FRAMES_IN_FLIGHT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         current = this;
     }
 

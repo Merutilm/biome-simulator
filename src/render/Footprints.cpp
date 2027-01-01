@@ -15,12 +15,7 @@ namespace merutilm::biome {
 
     Footprints::Footprints(vkh::Engine &engine) : core(engine.getCore()) {
         constexpr VkDeviceSize SIZE = sizeof(Header) + sizeof(Print) * CELLS * CELLS * SLOTS;
-        buffer = vkh::BufferContext::createContext(
-                core, {.size = SIZE,
-                       .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                       .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
-        vkh::BufferContext::mapMemory(core, buffer);
-        std::memset(buffer.mappedMemory, 0, SIZE);
+        buffer = vkh::BufferContext::createMappedContext(core, SIZE, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         current = this;
     }
 

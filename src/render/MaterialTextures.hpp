@@ -34,10 +34,5 @@ namespace merutilm::biome {
         [[nodiscard]] const vkh::ImageContext &getSurface() const { return surface; }
 
         static MaterialTextures &get();
-
-    private:
-        /** Array picture of BC7 blocks with their mip levels (MaterialSet), ready to be sampled. */
-        vkh::ImageContext upload(vkh::CommandPool &commandPool, VkFormat format, const MaterialSet &set,
-                                 const std::vector<std::byte> &blocks) const;
     };
 } // namespace merutilm::biome

@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vulkan-helper/engine/Engine.hpp>
+#include <vulkan-helper/engine/sync/RetireQueue.hpp>
 #include "ChunkGenerator.hpp"
 #include "RingPlanner.hpp"
 #include "TerrainAccel.hpp"
@@ -55,14 +56,6 @@ namespace merutilm::biome {
      * is finished. Chunks that are no longer needed are freed once no frame in flight can draw them any more.
      */
     class ChunkStreamer {
-        /** A chunk that is no longer drawn. */
-        struct Retired {
-            Chunk chunk;
-
-            // drawnFrames when it was drawn for the last time
-            uint64_t lastFrame;
-        };
-
         struct VisibleDraw {
             float distance2 = 0; // squared distance camera - chunk box (m^2)
             VkDrawIndexedIndirectCommand command = {};
@@ -97,10 +90,9 @@ namespace merutilm::biome {
 
         // found no space in the pools: tried again once chunks were released
         std::vector<ChunkKey> deferred = {};
-        std::vector<Retired> retired = {};
 
-        // counts writeDraws
-        uint64_t drawnFrames = 0;
+        // no longer drawn, its frames are those of writeDraws
+        vkh::RetireQueue<Chunk> retired = {};
 
         // there may be resident chunks that are not desired
         bool stale = false;

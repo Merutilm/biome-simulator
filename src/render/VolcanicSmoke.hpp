@@ -7,7 +7,7 @@
 #include <glm/glm.hpp>
 #include <vector>
 #include <vulkan-helper/engine/Engine.hpp>
-#include <vulkan-helper/engine/context/BufferContext.hpp>
+#include <vulkan-helper/engine/buffer/ListRing.hpp>
 #include "terrain/SmokePlumes.hpp"
 
 namespace vkh = merutilm::vkh;
@@ -32,12 +32,8 @@ namespace merutilm::biome {
             uint32_t unused[2];
         };
 
-        // the frames in flight go on reading the list before the newest one
-        static constexpr uint32_t LISTS = 4;
         static constexpr float DISTANCE = 50000.0f;
-        vkh::Core &core;
-        vkh::BufferContext buffer{};
-        uint32_t list = 0;
+        vkh::ListRing<SmokePlume> plumes;
         std::future<std::vector<SmokePlume>> pending = {};
         bool searched = false;
         uint32_t searchedSeed = 0;
@@ -54,7 +50,7 @@ namespace merutilm::biome {
         VolcanicSmoke(VolcanicSmoke &&) = delete;
         VolcanicSmoke &operator=(VolcanicSmoke &&) = delete;
 
-        [[nodiscard]] const vkh::BufferContext &getBuffer() const { return buffer; }
+        [[nodiscard]] const vkh::BufferContext &getBuffer() const { return plumes.getBuffer(); }
 
         /** Once per frame: starts a search when the camera has moved on, and writes the list of a finished one. */
         void update(uint32_t seed, glm::vec2 camera);
@@ -63,6 +59,6 @@ namespace merutilm::biome {
 
     private:
         /** Writes the plumes behind the list in use, then the header that switches to them. */
-        void write(const std::vector<SmokePlume> &plumes);
+        void write(const std::vector<SmokePlume> &found);
     };
 } // namespace merutilm::biome

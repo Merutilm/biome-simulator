@@ -6,7 +6,7 @@
 #include <array>
 #include <vector>
 #include <vulkan-helper/engine/Engine.hpp>
-#include <vulkan-helper/engine/context/BufferContext.hpp>
+#include <vulkan-helper/engine/buffer/ListRing.hpp>
 #include "vegetation/Webs.hpp"
 #include "wildlife/Herds.hpp"
 
@@ -44,10 +44,7 @@ namespace merutilm::biome {
             std::array<glm::vec4, 3> ends;
         };
         static_assert(sizeof(Wisp) == 112, "stride of wisps.glsl");
-        static constexpr uint32_t LISTS = 4;
-        vkh::Core &core;
-        vkh::BufferContext buffer{};
-        uint32_t list = 0;
+        vkh::ListRing<Wisp> wisps;
         uint32_t count = 0;
         static WispBuffer *current;
 
@@ -61,10 +58,10 @@ namespace merutilm::biome {
         WispBuffer(WispBuffer &&) = delete;
         WispBuffer &operator=(WispBuffer &&) = delete;
 
-        [[nodiscard]] const vkh::BufferContext &getBuffer() const { return buffer; }
+        [[nodiscard]] const vkh::BufferContext &getBuffer() const { return wisps.getBuffer(); }
 
         /** The list of this frame, as first instance and count. */
-        [[nodiscard]] uint32_t getFirst() const { return list * CAPACITY; }
+        [[nodiscard]] uint32_t getFirst() const { return wisps.getFirst(); }
 
         [[nodiscard]] uint32_t getCount() const { return count; }
 

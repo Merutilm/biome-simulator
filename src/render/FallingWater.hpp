@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 #include <vulkan-helper/engine/Engine.hpp>
-#include <vulkan-helper/engine/context/BufferContext.hpp>
+#include <vulkan-helper/engine/buffer/ListRing.hpp>
 
 namespace vkh = merutilm::vkh;
 
@@ -29,9 +29,6 @@ namespace merutilm::biome {
 
         // rings of drinking animals, in water.frag
         static constexpr uint32_t MAX_RINGS = 8;
-
-        // the frames in flight still read the lists before the newest one
-        static constexpr uint32_t LISTS = 4;
 
         /** FallingPlace in falling_water.glsl. */
         struct Place {
@@ -55,9 +52,7 @@ namespace merutilm::biome {
 
         /** One list: the first element is the header, the snow from the boughs and the rings follow behind the places with water. */
         static constexpr uint32_t STRIDE = 1 + MAX_PLACES + MAX_SNOW + MAX_RINGS;
-        vkh::Core &core;
-        vkh::BufferContext buffer{};
-        uint32_t list = 0;
+        vkh::ListRing<Place> lists;
         uint32_t snowFalls = 0;
         Found found = {};
 
@@ -78,10 +73,10 @@ namespace merutilm::biome {
         FallingWater(FallingWater &&) = delete;
         FallingWater &operator=(FallingWater &&) = delete;
 
-        [[nodiscard]] const vkh::BufferContext &getBuffer() const { return buffer; }
+        [[nodiscard]] const vkh::BufferContext &getBuffer() const { return lists.getBuffer(); }
 
         /** Index of the first place of the newest list in the buffer. */
-        [[nodiscard]] uint32_t getFirst() const { return list * STRIDE + 1; }
+        [[nodiscard]] uint32_t getFirst() const { return lists.getFirst() + 1; }
 
         /** The waterfalls come first, the places with surf behind them. */
         [[nodiscard]] uint32_t getFalls() const { return found.falls; }
@@ -92,7 +87,7 @@ namespace merutilm::biome {
         [[nodiscard]] uint32_t getSnowFalls() const { return snowFalls; }
 
         /** The newest list, for the shaders that get it with their instance. */
-        [[nodiscard]] uint32_t getList() const { return list; }
+        [[nodiscard]] uint32_t getList() const { return lists.getList(); }
 
         /**
          * Writes the list of this frame, before its draws are recorded. sea: WeatherCycle::getSea, waves: Breakers::getClock, snow: what falls from

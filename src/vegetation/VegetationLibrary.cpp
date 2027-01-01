@@ -70,8 +70,6 @@ namespace merutilm::biome {
             return std::round(15.0f * std::clamp(std::max(tree.damp * (0.35f + 0.65f * lot), least), 0.0f, 1.0f));
         }
 
-        constexpr VkMemoryPropertyFlags HOST = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-
         /**
          * Positions of a mesh as shadow rays see it: they do not look at the texture, so that a leaf card shrinks to
          * the area of its leaves. The order of the vertices stays, the triangles are the ones of the drawn mesh.
@@ -99,7 +97,7 @@ namespace merutilm::biome {
 
     VegetationLibrary::VegetationLibrary(vkh::Engine &engine, const uint32_t worldSeed) :
         engine(engine), seed(worldSeed), commandPool(engine.getCore(), vkh::QueueType::BACKGROUND_COMPUTE),
-        blasBuilder(engine.getCore(), commandPool) {
+        blasBuilder(engine.getCore(), commandPool, 1) {
         vkh::Core &core = engine.getCore();
         vertexBuffer = vkh::BufferContext::createContext(
                 core, {.size = sizeof(VegetationVertex) * VERTEX_CAPACITY,
@@ -113,12 +111,8 @@ namespace merutilm::biome {
                                 vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
                        .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                        .sharedByQueues = true});
-        instanceBuffer = vkh::BufferContext::createContext(
-                core, {.size = sizeof(VegetationInstanceGpu) * Constants::MAX_VEGETATION_DRAWS *
-                               vkh::Constants::MAX_FRAMES_IN_FLIGHT,
-                       .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                       .properties = HOST});
-        vkh::BufferContext::mapMemory(core, instanceBuffer);
+        instanceBuffer = vkh::BufferContext::createMappedContext(
+                core, sizeof(VegetationInstanceGpu) * Constants::MAX_VEGETATION_DRAWS * vkh::Constants::MAX_FRAMES_IN_FLIGHT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
         meshes.resize(meshIndex(static_cast<uint32_t>(defaultSpecies().size()), 0, 0));
         if (const char *clear = std::getenv("BIOME_SIM_CLEAR_RADIUS")) clearRadius = static_cast<float>(std::atof(clear));
         worker = std::thread([this] { workerLoop(); });
@@ -412,11 +406,8 @@ namespace merutilm::biome {
         if (generated.triangles() > 0 && generated.castsShadow) {
             vkh::Core &core = engine.getCore();
             const std::vector<glm::vec3> positions = shadowPositions(generated, defaultSpecies()[index / MESH_SLOTS / 4].leafShape);
-            vkh::BufferContext outline = vkh::BufferContext::createContext(
-                    core, {.size = sizeof(glm::vec3) * positions.size(),
-                           .usage = vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
-                           .properties = HOST});
-            vkh::BufferContext::mapMemory(core, outline);
+            const vkh::BufferContext outline = vkh::BufferContext::createMappedContext(core, sizeof(glm::vec3) * positions.size(),
+                                                                                       vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE);
             vkh::BufferContext::fill(outline, positions);
             const vkh::TriangleGeometry geometry = {
                     .vertexAddress = vkh::BufferContext::getDeviceAddress(core, outline),
@@ -452,15 +443,8 @@ namespace merutilm::biome {
 
     void VegetationLibrary::uploadMesh(const VegetationMesh &generated) {
         vkh::Core &core = engine.getCore();
-        const auto staged = [&core]<typename T>(const std::vector<T> &data) {
-            vkh::BufferContext staging = vkh::BufferContext::createContext(
-                    core, {.size = sizeof(T) * data.size(), .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT, .properties = HOST});
-            vkh::BufferContext::mapMemory(core, staging);
-            vkh::BufferContext::fill(staging, data);
-            return staging;
-        };
-        const vkh::BufferContext vertices = staged(generated.vertices);
-        const vkh::BufferContext indices = staged(generated.indices);
+        const vkh::BufferContext vertices = vkh::BufferImageContextUtils::stageData(core, std::as_bytes(std::span(generated.vertices)));
+        const vkh::BufferContext indices = vkh::BufferImageContextUtils::stageData(core, std::as_bytes(std::span(generated.indices)));
         {
             const vkh::ScopedNewCommandBufferExecutor executor(core, commandPool);
             const vkh::CommandBuffer &commandBuffer = executor.getCommandBuffer();

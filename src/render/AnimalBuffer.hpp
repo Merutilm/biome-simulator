@@ -5,7 +5,7 @@
 #pragma once
 #include <array>
 #include <vulkan-helper/engine/Engine.hpp>
-#include <vulkan-helper/engine/context/BufferContext.hpp>
+#include <vulkan-helper/engine/buffer/ListRing.hpp>
 #include "wildlife/AnimalMeshes.hpp"
 #include "wildlife/Wildlife.hpp"
 
@@ -54,13 +54,11 @@ namespace merutilm::biome {
             glm::vec4 colour;
         };
         static_assert(sizeof(Instance) == 80 && sizeof(AnimalVertex) == 32, "strides of animals.glsl and animals.vert");
-        static constexpr uint32_t LISTS = 4;
         vkh::Core &core;
-        vkh::BufferContext instances{};
+        vkh::ListRing<Instance> instances;
         vkh::BufferContext vertices{};
         std::array<AnimalMeshes::Range, ANIMAL_KINDS> ranges = {};
         std::array<Draw, ANIMAL_KINDS> draws = {};
-        uint32_t list = 0;
         static AnimalBuffer *current;
 
     public:
@@ -73,7 +71,7 @@ namespace merutilm::biome {
         AnimalBuffer(AnimalBuffer &&) = delete;
         AnimalBuffer &operator=(AnimalBuffer &&) = delete;
 
-        [[nodiscard]] const vkh::BufferContext &getInstances() const { return instances; }
+        [[nodiscard]] const vkh::BufferContext &getInstances() const { return instances.getBuffer(); }
 
         [[nodiscard]] const vkh::BufferContext &getVertices() const { return vertices; }
 

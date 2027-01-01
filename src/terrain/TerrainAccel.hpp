@@ -8,13 +8,12 @@
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/accel/AccelerationStructure.hpp>
 #include <vulkan-helper/util/Constants.hpp>
-#include "BlasBuilder.hpp"
 #include "TerrainLayout.hpp"
 
 namespace merutilm::biome {
 
     /**
-     * Top level of the ray tracing structures (the BLAS come from BlasBuilder).
+     * Top level of the ray tracing structures (the BLAS come from vkh::BlasBuilder).
      *   TLAS: one per frame in flight, rebuilt every frame from all resident chunks. Instances are translated relative
      *         to the camera's LOD-0 chunk origin, the same frame the raster pass uses, so rays need no large
      *         coordinates (fragment: origin = relPos + cameraFrac).

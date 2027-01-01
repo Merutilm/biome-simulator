@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <cstring>
 #include <stdexcept>
 #include "terrain/Breakers.hpp"
 #include "terrain/Density.hpp"
@@ -17,18 +16,9 @@ namespace merutilm::biome {
 
     FallingWater *FallingWater::current = nullptr;
 
-    FallingWater::FallingWater(vkh::Engine &engine) : core(engine.getCore()) {
-        buffer = vkh::BufferContext::createContext(
-                core, {.size = sizeof(Place) * STRIDE * LISTS,
-                       .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                       .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
-        vkh::BufferContext::mapMemory(core, buffer);
-        std::memset(buffer.mappedMemory, 0, sizeof(Place) * STRIDE * LISTS);
-        current = this;
-    }
+    FallingWater::FallingWater(vkh::Engine &engine) : lists(engine.getCore(), STRIDE) { current = this; }
 
     FallingWater::~FallingWater() {
-        vkh::BufferContext::destroyContext(core, buffer);
         if (current == this) current = nullptr;
     }
 
@@ -47,15 +37,14 @@ namespace merutilm::biome {
             searchedAt = camera;
             pending = std::async(std::launch::async, search, seed, camera);
         }
-        list = (list + 1) % LISTS;
         const uint32_t ringing = std::min(static_cast<uint32_t>(rings.size()), MAX_RINGS);
         const Place header = {.lip = {static_cast<float>(getFalls()), static_cast<float>(getSurf()), sea, waves}, .direction = {static_cast<float>(ringing), 0.0f, 0.0f, 0.0f}};
-        auto *target = static_cast<Place *>(static_cast<void *>(buffer.mappedMemory)) + STRIDE * list;
+        const std::span<Place> target = lists.next();
         target[0] = header;
-        std::ranges::copy(found.places, target + 1);
+        std::ranges::copy(found.places, target.begin() + 1);
         snowFalls = std::min(static_cast<uint32_t>(snow.size()), MAX_SNOW);
-        std::ranges::copy(snow.first(snowFalls), target + 1 + MAX_PLACES);
-        std::ranges::copy(rings.first(ringing), target + 1 + MAX_PLACES + MAX_SNOW);
+        std::ranges::copy(snow.first(snowFalls), target.begin() + 1 + MAX_PLACES);
+        std::ranges::copy(rings.first(ringing), target.begin() + 1 + MAX_PLACES + MAX_SNOW);
     }
 
     FallingWater::Found FallingWater::search(const uint32_t seed, const glm::vec2 camera) {

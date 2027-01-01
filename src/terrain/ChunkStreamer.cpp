@@ -29,7 +29,6 @@ namespace merutilm::biome {
         engine(engine), wc(wc), waterNet(waterNet),
         pools(poolTriangleCapacity(engine.getCore()), poolVertexCapacity(engine.getCore())) {
         vkh::Core &core = engine.getCore();
-        constexpr VkMemoryPropertyFlags HOST = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         vertexBuffer = vkh::BufferContext::createContext(
                 core, {.size = sizeof(PackedVertex) * static_cast<VkDeviceSize>(pools.getVertexCapacity()),
                        .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
@@ -41,16 +40,10 @@ namespace merutilm::biome {
                                 vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
                        .properties = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                        .sharedByQueues = true});
-        tableBuffer = vkh::BufferContext::createContext(core, {.size = sizeof(ChunkEntry) * Constants::MAX_CHUNK_SLOTS,
-                                                               .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                                               .properties = HOST});
-        drawBuffer = vkh::BufferContext::createContext(
-                core, {.size = sizeof(VkDrawIndexedIndirectCommand) * Constants::MAX_CHUNK_SLOTS *
-                               vkh::Constants::MAX_FRAMES_IN_FLIGHT,
-                       .usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-                       .properties = HOST});
-        vkh::BufferContext::mapMemory(core, tableBuffer);
-        vkh::BufferContext::mapMemory(core, drawBuffer);
+        tableBuffer = vkh::BufferContext::createMappedContext(core, sizeof(ChunkEntry) * Constants::MAX_CHUNK_SLOTS, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        drawBuffer = vkh::BufferContext::createMappedContext(
+                core, sizeof(VkDrawIndexedIndirectCommand) * Constants::MAX_CHUNK_SLOTS * vkh::Constants::MAX_FRAMES_IN_FLIGHT,
+                VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
 
         accel = std::make_unique<TerrainAccel>(engine);
         generator = std::make_unique<ChunkGenerator>(engine, wc, waterNet, pools, vertexBuffer, indexBuffer);
@@ -78,12 +71,11 @@ namespace merutilm::biome {
         for (Chunk &chunk: resident | std::views::values) {
             destroy(chunk);
         }
-        for (Retired &r: retired) {
-            destroy(r.chunk);
+        for (Chunk &chunk: retired.takeAll()) {
+            destroy(chunk);
         }
         resident.clear();
         sunk.clear();
-        retired.clear();
         desired.clear();
         queue.clear();
         deferred.clear();
@@ -258,7 +250,7 @@ namespace merutilm::biome {
                 stats.trianglesPerLevel[std::max(key.level, 0)] -= chunk.range.triangles;
                 --stats.meshedPerLevel[std::max(key.level, 0)];
                 --stats.meshed;
-                retired.push_back({chunk, drawnFrames});
+                retired.retire(chunk);
             }
             if (transitionCode(key.holeRelation) != Constants::NO_TRANSITION) --stats.transitionChunks;
             sunk.erase(key);
@@ -283,14 +275,11 @@ namespace merutilm::biome {
     }
 
     bool ChunkStreamer::freeRetired() {
-        const auto unused = [this](const Retired &r) { return drawnFrames >= r.lastFrame + vkh::Constants::MAX_FRAMES_IN_FLIGHT; };
-        const auto kept = std::partition(retired.begin(), retired.end(), unused);
-        for (auto it = retired.begin(); it != kept; ++it) {
-            destroy(it->chunk);
+        std::vector<Chunk> unused = retired.takeUnused();
+        for (Chunk &chunk: unused) {
+            destroy(chunk);
         }
-        const bool any = kept != retired.begin();
-        retired.erase(retired.begin(), kept);
-        return any;
+        return !unused.empty();
     }
 
     void ChunkStreamer::destroy(Chunk &chunk) {
@@ -449,7 +438,7 @@ namespace merutilm::biome {
 
     uint32_t ChunkStreamer::writeDraws(const uint32_t frameIndex, const glm::mat4 &viewProjRelative,
                                        const glm::dvec3 &camera) {
-        ++drawnFrames;
+        retired.nextFrame();
 
         // frustum planes (Gribb-Hartmann), Vulkan clip space 0 <= z <= w
         const glm::mat4 &m = viewProjRelative;

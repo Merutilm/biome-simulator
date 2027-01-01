@@ -7,11 +7,10 @@
 #include <future>
 #include <mutex>
 #include <optional>
-#include <utility>
-#include <vector>
 #include <glm/glm.hpp>
 #include <vulkan-helper/engine/Engine.hpp>
 #include <vulkan-helper/engine/context/BufferContext.hpp>
+#include <vulkan-helper/engine/sync/RetireQueue.hpp>
 #include "../terrain/WaterNet.hpp"
 
 namespace vkh = merutilm::vkh;
@@ -49,8 +48,8 @@ namespace merutilm::biome {
         bool byFrames;
         std::optional<Staged> next = std::nullopt;
 
-        // copied by frames that may still be in flight: how many frames ago
-        std::vector<std::pair<vkh::BufferContext, uint32_t>> copied = {};
+        // copied by frames that may still be in flight
+        vkh::RetireQueue<vkh::BufferContext> copied = {};
 
         // held while the buffer is replaced and while another queue than that of the frames reads it
         std::mutex mutex = {};

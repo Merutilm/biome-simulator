@@ -6,26 +6,15 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstring>
 #include <stdexcept>
 
 namespace merutilm::biome {
 
     VolcanicSmoke *VolcanicSmoke::current = nullptr;
 
-    VolcanicSmoke::VolcanicSmoke(vkh::Engine &engine) : core(engine.getCore()) {
-        constexpr VkDeviceSize SIZE = sizeof(Header) + sizeof(SmokePlume) * MAX_PLUMES * LISTS;
-        buffer = vkh::BufferContext::createContext(
-                core, {.size = SIZE,
-                       .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                       .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
-        vkh::BufferContext::mapMemory(core, buffer);
-        std::memset(buffer.mappedMemory, 0, SIZE);
-        current = this;
-    }
+    VolcanicSmoke::VolcanicSmoke(vkh::Engine &engine) : plumes(engine.getCore(), MAX_PLUMES, sizeof(Header)) { current = this; }
 
     VolcanicSmoke::~VolcanicSmoke() {
-        vkh::BufferContext::destroyContext(core, buffer);
         if (current == this) current = nullptr;
     }
 
@@ -45,10 +34,8 @@ namespace merutilm::biome {
         }
     }
 
-    void VolcanicSmoke::write(const std::vector<SmokePlume> &plumes) {
-        list = (list + 1) % LISTS;
-        auto *header = static_cast<Header *>(static_cast<void *>(buffer.mappedMemory));
-        std::ranges::copy(plumes, static_cast<SmokePlume *>(static_cast<void *>(header + 1)) + static_cast<size_t>(list) * MAX_PLUMES);
-        *header = {.list = list, .count = static_cast<uint32_t>(plumes.size()), .unused = {}};
+    void VolcanicSmoke::write(const std::vector<SmokePlume> &found) {
+        std::ranges::copy(found, plumes.next().begin());
+        plumes.header<Header>() = {.list = plumes.getList(), .count = static_cast<uint32_t>(found.size()), .unused = {}};
     }
 } // namespace merutilm::biome

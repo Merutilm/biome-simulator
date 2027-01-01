@@ -8,10 +8,10 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <cstring>
+#include <span>
 #include <vulkan-helper/engine/executor/ScopedNewCommandBufferExecutor.hpp>
 #include <vulkan-helper/engine/executor/ScopedPipelineBarrierRecorder.hpp>
-#include <vulkan-helper/util/Constants.hpp>
+#include <vulkan-helper/util/BufferImageContextUtils.hpp>
 #include "terrain/Drainage.hpp"
 
 namespace merutilm::biome {
@@ -32,9 +32,7 @@ namespace merutilm::biome {
     DrainageBuffer::~DrainageBuffer() {
         if (pending.valid()) vkh::BufferContext::destroyContext(engine.getCore(), pending.get().staging);
         if (next) vkh::BufferContext::destroyContext(engine.getCore(), next->staging);
-        for (auto &[staging, frames]: copied) {
-            vkh::BufferContext::destroyContext(engine.getCore(), staging);
-        }
+        vkh::BufferContext::destroyContext(engine.getCore(), copied.takeAll());
         vkh::BufferContext::destroyContext(engine.getCore(), buffer);
     }
 
@@ -88,22 +86,14 @@ namespace merutilm::biome {
     }
 
     DrainageBuffer::Staged DrainageBuffer::stage(const WaterNet &net) const {
-        const size_t size = net.words.size() * sizeof(glm::uvec4);
-        if (size > buffer.bufferSize) {
+        if (net.words.size() * sizeof(glm::uvec4) > buffer.bufferSize) {
             std::printf("[water] the net at %d, %d does not fit into its buffer\n", net.centre.x, net.centre.y);
             WaterNet none = WaterNet::none();
             none.centre = net.centre;
             none.seed = net.seed;
             return stage(none);
         }
-        vkh::Core &core = engine.getCore();
-        Staged staged = {.centre = net.centre, .seed = net.seed, .staging = vkh::BufferContext::createContext(
-                core, {.size = size,
-                       .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                       .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT})};
-        vkh::BufferContext::mapMemory(core, staged.staging);
-        std::memcpy(staged.staging.mappedMemory, net.words.data(), size);
-        return staged;
+        return {.centre = net.centre, .seed = net.seed, .staging = vkh::BufferImageContextUtils::stageData(engine.getCore(), std::as_bytes(std::span(net.words)))};
     }
 
     void DrainageBuffer::upload(Staged &net) {
@@ -118,13 +108,11 @@ namespace merutilm::biome {
     }
 
     void DrainageBuffer::cmdUpload(const VkCommandBuffer cbh) {
-        for (auto &[staging, frames]: copied) {
-            if (++frames > vkh::Constants::MAX_FRAMES_IN_FLIGHT) vkh::BufferContext::destroyContext(engine.getCore(), staging);
-        }
-        std::erase_if(copied, [](const auto &c) { return c.second > vkh::Constants::MAX_FRAMES_IN_FLIGHT; });
+        copied.nextFrame();
+        vkh::BufferContext::destroyContext(engine.getCore(), copied.takeUnused());
         if (!next) return;
         cmdCopy(cbh, *next);
-        copied.emplace_back(next->staging, 0);
+        copied.retire(next->staging);
         next.reset();
     }
 

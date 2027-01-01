@@ -9,7 +9,7 @@
 #include <vulkan-helper/engine/Engine.hpp>
 #include "../render/DrainageBuffer.hpp"
 #include "../vulkan/TerrainComputePipelines.hpp"
-#include "BlasBuilder.hpp"
+#include <vulkan-helper/engine/accel/BlasBuilder.hpp>
 #include "ChunkKey.hpp"
 #include "ChunkPools.hpp"
 
@@ -71,7 +71,7 @@ namespace merutilm::biome {
         const vkh::BufferContext &vertexBuffer;
         const vkh::BufferContext &indexBuffer;
         vkh::CommandPool commandPool;
-        BlasBuilder blasBuilder;
+        vkh::BlasBuilder blasBuilder;
         std::vector<std::unique_ptr<vkh::PipelineConfigurator>> computeConfigurators = {};
         CPCChunkDensity *densityPass = nullptr;
         CPCChunkExtract *extractPass = nullptr;

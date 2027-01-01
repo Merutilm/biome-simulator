@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
+#include <span>
 #include <stdexcept>
 #include "terrain/TerrainLayout.hpp"
 
@@ -20,19 +20,9 @@ namespace merutilm::biome {
 
     WispBuffer *WispBuffer::current = nullptr;
 
-    WispBuffer::WispBuffer(vkh::Engine &engine) : core(engine.getCore()) {
-        constexpr VkDeviceSize SIZE = sizeof(Wisp) * CAPACITY * LISTS;
-        buffer = vkh::BufferContext::createContext(
-                core, {.size = SIZE,
-                       .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                       .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
-        vkh::BufferContext::mapMemory(core, buffer);
-        std::memset(buffer.mappedMemory, 0, SIZE);
-        current = this;
-    }
+    WispBuffer::WispBuffer(vkh::Engine &engine) : wisps(engine.getCore(), CAPACITY) { current = this; }
 
     WispBuffer::~WispBuffer() {
-        vkh::BufferContext::destroyContext(core, buffer);
         if (current == this) current = nullptr;
     }
 
@@ -42,8 +32,7 @@ namespace merutilm::biome {
     }
 
     void WispBuffer::write(const std::vector<Herds::Puff> &puffs, const std::vector<Web> &webs, const glm::dvec3 &camera, const float dew, const float storm) {
-        list = (list + 1) % LISTS;
-        Wisp *out = static_cast<Wisp *>(static_cast<void *>(buffer.mappedMemory)) + static_cast<size_t>(list) * CAPACITY;
+        const std::span<Wisp> out = wisps.next();
         count = 0;
         const auto add = [&](const glm::dvec3 &at, const int32_t kind, const float radius, const glm::vec4 &across, const glm::vec4 &up, const std::array<glm::vec4, 3> &ends) {
             const glm::dvec3 chunk = glm::floor(at / static_cast<double>(Constants::CHUNK_SIZE0));

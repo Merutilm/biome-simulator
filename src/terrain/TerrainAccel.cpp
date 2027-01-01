@@ -16,12 +16,9 @@ namespace merutilm::biome {
         for (uint32_t i = 0; i < vkh::Constants::MAX_FRAMES_IN_FLIGHT; ++i) {
             tlas[i] = vkh::AccelerationStructureContext::createContext(core, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
                                                                        sizes.accelerationStructureSize);
-            tlasScratch[i] = BlasBuilder::createScratch(core, sizes.buildScratchSize);
-            instanceBuffers[i] = vkh::BufferContext::createContext(
-                    core, {.size = sizeof(VkAccelerationStructureInstanceKHR) * Constants::MAX_TLAS_INSTANCES,
-                           .usage = vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE,
-                           .properties = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT});
-            vkh::BufferContext::mapMemory(core, instanceBuffers[i]);
+            tlasScratch[i] = vkh::AccelerationStructureUtils::createScratch(core, sizes.buildScratchSize);
+            instanceBuffers[i] = vkh::BufferContext::createMappedContext(core, sizeof(VkAccelerationStructureInstanceKHR) * Constants::MAX_TLAS_INSTANCES,
+                                                                         vkh::AccelerationStructureUtils::GEOMETRY_INPUT_USAGE);
         }
     }
 
@@ -64,7 +61,7 @@ namespace merutilm::biome {
         vkh::AccelerationStructureUtils::cmdBuildTlas(core, cbh,
                                                       vkh::BufferContext::getDeviceAddress(core, instanceBuffers[frameIndex]),
                                                       instanceCount, TLAS_FLAGS, tlas[frameIndex],
-                                                      BlasBuilder::scratchAddress(core, tlasScratch[frameIndex]));
+                                                      vkh::AccelerationStructureUtils::getScratchAddress(core, tlasScratch[frameIndex]));
         {
             vkh::ScopedPipelineBarrierRecorder barrier(cbh);
             barrier.cmdMemoryBarrier(VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,

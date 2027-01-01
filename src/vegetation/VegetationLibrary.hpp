@@ -12,8 +12,8 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <vulkan-helper/engine/accel/BlasBuilder.hpp>
 #include <vulkan-helper/engine/Engine.hpp>
-#include "../terrain/BlasBuilder.hpp"
 #include "GroundPlacement.hpp"
 #include "NearCards.hpp"
 #include "SnowHost.hpp"
@@ -251,7 +251,7 @@ namespace merutilm::biome {
         // one thread at a time puts meshes into the pools: the mesh worker, or the lineup
         std::mutex uploadMutex = {};
         vkh::CommandPool commandPool;
-        BlasBuilder blasBuilder;
+        vkh::BlasBuilder blasBuilder;
         uint32_t verticesUsed = 0;
         uint32_t indicesUsed = 0;
 
