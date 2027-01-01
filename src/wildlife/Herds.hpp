@@ -29,6 +29,9 @@ namespace merutilm::biome {
 
         // WeatherCycle::getLevel
         float storm = 0;
+
+        // FloodHistory::getField
+        calc::FloodField flood = {};
     };
 
     /** One mammal as it is drawn. */
@@ -251,6 +254,9 @@ namespace merutilm::biome {
             // cycles, and 0 .. 1 after a run
             float breath = 0;
             float effort = 0;
+
+            // s that it has stood while the rivers are high, since it looked at its feet
+            float stood = 0;
 
             // m walked since the ground was looked at
             float walked = 1e9f;

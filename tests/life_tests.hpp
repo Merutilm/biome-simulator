@@ -240,6 +240,38 @@ namespace {
         check(sunk * 500 <= runs, "nobody flees into the sea or a lake");
     }
 
+    /** When the river beside a herd rises, all of it leaves the land that the water covers. */
+    void testRisingRiver() {
+        constexpr uint32_t SEED = 1337;
+        constexpr float FRAME = 1.0f / 20.0f;
+        constexpr std::array PLACES = {glm::vec2(-7939.0f, 35587.0f), glm::vec2(3378.0f, 25422.0f)};
+
+        // s, in which the river rises as in a storm, and in which the last ones may find a way out
+        constexpr float RISES = 300.0f, LEAVES = 40.0f;
+        uint32_t seen = 0, reached = 0, sunk = 0;
+        for (const glm::vec2 place: PLACES) {
+            Herds herds;
+            const glm::dvec3 camera = {place.x, calc::surface_height(place.x, place.y, SEED) + 30.0, place.y};
+            settle(herds, SEED, camera);
+            calc::FloodField flood = {.first = glm::ivec2(glm::floor(place / calc::FloodField::CELL)) - 1};
+            std::vector<glm::dvec2> homes;
+            for (const Beast &beast: herds.getBeasts()) homes.emplace_back(beast.at.x, beast.at.z);
+            for (float time = 0; time < RISES + LEAVES; time += FRAME) {
+                flood.corners.fill(glm::vec2(std::min(time / RISES, 1.0f)));
+                herds.update(FRAME, SEED, {.camera = camera, .speed = 0, .sun = 0.6f, .flood = flood});
+            }
+            const auto depthAt = [&](const glm::dvec2 at) { return NearGround::lookAt(at, SEED, flood).water - NearGround::lookAt(at, SEED).height; };
+            for (const glm::dvec2 home: homes) reached += depthAt(home) > 0.3f;
+            for (const Beast &beast: herds.getBeasts()) {
+                if (glm::distance(glm::dvec2(beast.at.x, beast.at.z), glm::dvec2(camera.x, camera.z)) > 100.0) continue;
+                ++seen;
+                sunk += depthAt({beast.at.x, beast.at.z}) > 0.5f * planOf(beast.mammal).pelvis.y * beast.scale + 0.2f;
+            }
+        }
+        std::printf("       %u animals beside rising rivers, the water reached the places of %u, %u stand in it\n", seen, reached, sunk);
+        check(seen > 10 && reached > 0 && sunk * 20 <= seen, "animals leave the land that a flood covers");
+    }
+
     /** Calm animals on broken, steep ground find a way on: nobody turns round and round on the same spot. */
     void testCircling() {
         constexpr uint32_t SEED = 1337;

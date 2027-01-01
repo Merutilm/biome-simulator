@@ -371,7 +371,7 @@ namespace merutilm::biome {
         for (Puff &puff: puffs) puff.age += dt;
         std::erase_if(puffs, [](const Puff &puff) { return puff.age > PUFF_LIFE; });
         const glm::dvec2 eye = {around.camera.x, around.camera.z};
-        land.update(seed);
+        land.update(seed, around.flood);
         close.settle(eye, [seed](const glm::ivec2 cell) { return born(cell, false, seed); });
         wide.settle(eye, [seed](const glm::ivec2 cell) { return born(cell, true, seed); });
         for (SettledCells<Herd> *cells: {&close, &wide}) {
@@ -436,8 +436,11 @@ namespace merutilm::biome {
         if (herd.thirst <= 0.0f && herd.alarm <= 0.0f && !herd.watching) {
             herd.thirst = 120.0f + 180.0f * share();
             uint32_t next = 0;
+
+            // the banks of a flooded river lie below its water
+            const bool risen = around.flood.at(glm::vec2(middle)).x > 0.1f;
             for (Member &member: herd.members) {
-                if (part(member.dice, 1) >= 0.25f && next < herd.banks.size() && herd.temperature > -3.0f) {
+                if (part(member.dice, 1) >= 0.25f && next < herd.banks.size() && herd.temperature > -3.0f && !risen) {
                     member.errand = Errand::DRINK;
                     member.bank = next++;
                     member.stage = 0;
@@ -651,7 +654,13 @@ namespace merutilm::biome {
         const bool halts = member.speed < 0.02f && member.wantedSpeed <= 0.0f && member.walked < 1e8f;
         if (halts) member.speed = 0.0f;
         const double off = glm::distance(member.at, eye);
-        if (halts && member.walked <= 0.0f && (member.drawn || off > DRAWN_REACH)) {
+
+        // while the rivers are high one that stands looks at its feet from time to time
+        constexpr float PATIENCE = 2.0f;
+        member.stood = halts && off < DRAWN_REACH && !land.getFlood().dry() ? member.stood + dt : 0.0f;
+        const bool minds = member.stood > PATIENCE;
+        if (minds) member.stood = 0.0f;
+        if (halts && !minds && member.walked <= 0.0f && (member.drawn || off > DRAWN_REACH)) {
             member.height = follow(member.height, member.ground, dt, 0.2f);
             return;
         }
@@ -686,7 +695,7 @@ namespace merutilm::biome {
             member.drawn = known;
             const auto groundAt = [&](const glm::dvec2 &at) {
                 const std::optional<Ground> mesh = known ? land.at(at) : std::nullopt;
-                return mesh ? *mesh : NearGround::lookAt(at, seed);
+                return mesh ? *mesh : NearGround::lookAt(at, seed, land.getFlood());
             };
             const Ground toFront = groundAt(ahead), toBehind = groundAt(astern);
             const float front = toFront.height, behind = toBehind.height;
