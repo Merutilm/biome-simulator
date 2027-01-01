@@ -117,7 +117,7 @@ namespace merutilm::biome {
                 if (stone.position.y > ground + 0.3f) return;
                 stone.slope = glm::vec2(calc::surface_height(xz.x + 1.5f, xz.y, seed) - ground, calc::surface_height(xz.x, xz.y + 1.5f, seed) - ground) / 1.5f;
                 stone.ground = static_cast<float>(ground - stone.position.y);
-                stone.soil = groundSoil(climate::sample(climate::climate_column(xz, seed), column.height, 1.0f / std::sqrt(1.0f + glm::dot(stone.slope, stone.slope)), column.water));
+                stone.soil = groundSoil(climate::sample(climate::climate_column(xz, seed), ground, 1.0f / std::sqrt(1.0f + glm::dot(stone.slope, stone.slope)), column.water));
             }
         };
 

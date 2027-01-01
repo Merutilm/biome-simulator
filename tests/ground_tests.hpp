@@ -197,6 +197,36 @@ namespace {
         check(steepLogs > 3 && along < 0.3f && hangs < 0.3f, "logs lie across the slope and do not hang in the air");
     }
 
+    /** On a red coast the noise lifts the ground out of the beach: heaps and plants take the soil that is drawn there, not the one of the height before the noise. */
+    void testSoilOfDrawnHeight() {
+        constexpr uint32_t SEED = 1337;
+        uint32_t mounds = 0, plants = 0, other = 0;
+        const glm::ivec2 middle = glm::floor(glm::vec2(-142523.0f, -271823.0f) / static_cast<float>(PLANT_CELL));
+        for (int32_t k = 0; k < 9; ++k) {
+            const glm::ivec2 cell = middle + glm::ivec2(k % 3 - 1, k / 3 - 1);
+            const climate::ClimateColumn local = climate::climate_column((glm::vec2(cell) + 0.5f) * static_cast<float>(PLANT_CELL), SEED);
+            const auto strange = [&](const uint32_t soil, const glm::dvec3 foot, const glm::vec2 slope) {
+                const calc::TerrainColumn column = calc::terrain_column({static_cast<float>(foot.x), static_cast<float>(foot.z)}, SEED);
+                const float up = 1.0f / std::sqrt(1.0f + glm::dot(slope, slope)), height = calc::surface_height(column, SEED);
+
+                // beside a border either of both may be the stronger one
+                return std::ranges::none_of(std::array{-0.3f, 0.3f}, [&](const float d) { return static_cast<uint32_t>(climate::sample(local, height + d, up, column.water).primary) == (soil & 63u); });
+            };
+            for (const Plant &p: placePlants(SEED, cell, true)) {
+                if (p.soil == UINT32_MAX) continue;
+                ++plants;
+                other += strange(p.soil, p.position, p.slope) ? 1 : 0;
+            }
+            for (const GroundThing &thing: placeGroundThings(SEED, cell)) {
+                if (thing.part != GroundPart::MOUND) continue;
+                ++mounds;
+                other += strange(thing.soil, thing.position, thing.ground.slope) ? 1 : 0;
+            }
+        }
+        std::printf("       %u mounds and %u plants on a red coast, %u with the soil of another height\n", mounds, plants, other);
+        check(mounds > 5 && plants > 20 && other * 50 <= mounds + plants, "the soil at a foot is the one that is drawn there");
+    }
+
     /** A plane and a bowl are found again. */
     void testDrawnGround() {
         DrawnGround ground(1337);

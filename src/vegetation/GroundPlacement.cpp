@@ -127,7 +127,8 @@ namespace merutilm::biome {
             }
 
         private:
-            [[nodiscard]] BiomeSample climateAt(const calc::TerrainColumn &column, const float up) const { return climate::sample(local, column.height, up, column.water); }
+            /** surface: m, of the drawn ground as in the shader of the terrain: it may lie metres above column.height, and a beach ends at 2 m */
+            [[nodiscard]] BiomeSample climateAt(const calc::TerrainColumn &column, const float surface, const float up) const { return climate::sample(local, surface, up, column.water); }
 
             [[nodiscard]] static bool wet(const calc::TerrainColumn &column, const float y) {
                 return y < Constants::SEA_LEVEL + 0.5f || (column.water.kind != calc::InlandWater::NONE && column.water.weight > 0.0f && y < column.water.level + 0.35f);
@@ -142,9 +143,10 @@ namespace merutilm::biome {
                 const bool stone = species.archetype == TreeArchetype::ROCK, hewn = species.archetype == TreeArchetype::HEWN_STONE, log = species.archetype == TreeArchetype::LOG;
                 if (p.soil == UINT32_MAX || species.seaFloor || species.afloat || !(trunk || stone || hewn || log)) return;
                 const calc::TerrainColumn column = calc::terrain_column(glm::vec2(xz), seed);
-                if (wet(column, calc::surface_height(column, seed))) return;
-                const BiomeSample there = climateAt(column, 1.0f / std::sqrt(1.0f + glm::dot(p.slope, p.slope)));
-                const float snow = climate::snow_load(there, column.height, column.water.heat), lot = lots.next();
+                const float surface = calc::surface_height(column, seed);
+                if (wet(column, surface)) return;
+                const BiomeSample there = climateAt(column, surface, 1.0f / std::sqrt(1.0f + glm::dot(p.slope, p.slope)));
+                const float snow = climate::snow_load(there, surface, column.water.heat), lot = lots.next();
                 const auto heapAt = [&](const glm::dvec2 at) { return heapOn(there, snow, lot, leavesLie(at)); };
                 const Heap heap = heapAt(xz);
                 const GroundThing mound = {.position = p.position, .part = GroundPart::MOUND, .yaw = lots.next() * 6.2831853f, .mound = heap.kind,
@@ -192,7 +194,7 @@ namespace merutilm::biome {
                 }
 
                 // lintels lie on other stones
-                if (hewn && p.position.y < calc::surface_height(column, seed) + 0.3f) {
+                if (hewn && p.position.y < surface + 0.3f) {
                     const glm::vec2 half = 0.5f * species.footprint * p.scale;
                     for (uint32_t k = 0; k < 8; ++k) {
                         const bool broad = k % 4 < 2;
@@ -249,10 +251,12 @@ namespace merutilm::biome {
                 const calc::TerrainColumn column = calc::terrain_column(glm::vec2(at), seed);
                 const float dx = ground.height(at + glm::dvec2(1, 0)) - ground.height(at - glm::dvec2(1, 0)), dz = ground.height(at + glm::dvec2(0, 1)) - ground.height(at - glm::dvec2(0, 1));
                 const float up = 2.0f / std::sqrt(4.0f + dx * dx + dz * dz);
-                const BiomeSample there = climateAt(column, up);
 
                 // NaN: neither
-                if (!(calc::rain_puddle({at.x, 0, at.y}, up, 1.0f) > 0.35f) || !driesUp(there.primary) || wet(column, calc::surface_height(column, seed))) return false;
+                if (!(calc::rain_puddle({at.x, 0, at.y}, up, 1.0f) > 0.35f)) return false;
+                const float surface = calc::surface_height(column, seed);
+                const BiomeSample there = climateAt(column, surface, up);
+                if (!driesUp(there.primary) || wet(column, surface)) return false;
                 return up > 0.985f && add({.part = GroundPart::MUD_PLATES, .yaw = lots.next() * 6.2831853f, .scale = lots.between(0.75f, 1.25f), .material = MaterialLayer::CRACKED,
                             .soil = groundSoil(there), .variant = static_cast<uint8_t>(lots.next() * 3.999f), .seen = PLATES_SEEN},
                            at, {1, 0}, 1.6f, 1.6f, 0.03f);

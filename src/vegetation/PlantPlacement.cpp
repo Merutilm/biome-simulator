@@ -162,7 +162,9 @@ namespace merutilm::biome {
             plant.slope = glm::vec2(sx, sz) / 1.5f;
             if (species.archetype == TreeArchetype::LOG && !liesDown(plant, seed)) return std::nullopt;
             plant.ground = 0.25f;
-            if (!marine && !species.afloat) plant.soil = groundSoil(climate);
+
+            // the ground around it has the soil of its drawn height (biomeSample in the shader of the terrain)
+            if (!marine && !species.afloat) plant.soil = groundSoil(climate::sample(local, y, 1.0f / std::sqrt(1.0f + glm::dot(plant.slope, plant.slope)), column.water));
 
             // what stands in the sea or floats there stays wet
             if (!marine && !species.afloat) {
