@@ -300,7 +300,7 @@ namespace merutilm::biome {
             float hemmed = 0;
 
             // s that it has stood while the rivers are high, since it looked at its feet
-            float stood = 0;
+            float waited = 0;
 
             // m walked since the ground was looked at
             float walked = 1e9f;

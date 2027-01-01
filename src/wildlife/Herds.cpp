@@ -716,9 +716,9 @@ namespace merutilm::biome {
 
         // while the rivers are high one that stands looks at its feet from time to time
         constexpr float PATIENCE = 2.0f;
-        member.stood = halts && off < DRAWN_REACH && !land.getFlood().dry() ? member.stood + dt : 0.0f;
-        const bool restless = member.stood > PATIENCE;
-        if (restless) member.stood = 0.0f;
+        member.waited = halts && off < DRAWN_REACH && !land.getFlood().dry() ? member.waited + dt : 0.0f;
+        const bool restless = member.waited > PATIENCE;
+        if (restless) member.waited = 0.0f;
         if (halts && !restless && member.walked <= 0.0f && (member.drawn || off > DRAWN_REACH) && member.clear == minds) {
             member.height = follow(member.height, member.ground, dt, 0.2f);
             return;
