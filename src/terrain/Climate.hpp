@@ -82,6 +82,22 @@ namespace merutilm::biome {
             }
         }
 
+        /**
+         * Lays a third biome over a sample that shows two: of the three shares the two largest stay, less the third one, so that
+         * nothing jumps where two of them change places.
+         */
+        inline void overlay_third(BiomeSample &s, const Biome biome, const float weight) {
+            if (s.blend <= 0.0f || weight <= 0.0f || biome == s.primary || biome == s.secondary) {
+                overlay(s, biome, weight);
+                return;
+            }
+            const float first = (1.0f - weight) * (1.0f - s.blend), second = (1.0f - weight) * s.blend;
+            const float least = std::min(weight, second), middle = std::max(std::min(weight, first), second);
+            if (weight > second) s.secondary = weight > first ? s.primary : biome;
+            if (weight > first) s.primary = biome;
+            s.blend = (middle - least) / std::max(std::max(weight, first) + middle - 2.0f * least, 1e-5f);
+        }
+
         // m, the coast has become the open sea there
         inline constexpr float DEEP_WATER = 40.0f;
 
@@ -167,7 +183,7 @@ namespace merutilm::biome {
                 if (bank.primary != Biome::COAST) consider(bank.primary, share * (1.0f - bank.blend));
             }
             consider(Biome::EXTREME, glm::smoothstep(7800.0f, 8200.0f, height));
-            overlay(s, rule, w);
+            overlay_third(s, rule, w);
 
             // along the coast one kind of beach turns into the other
             if (rule == edge.primary && w >= 0.5f && edge.blend > s.blend) {
@@ -190,7 +206,7 @@ namespace merutilm::biome {
          */
         inline float snow_load(const BiomeSample &there, const float height, const float heat) {
             const auto share = [&there](const Biome biome) {
-                if (there.primary == biome) return 1.0f - there.blend;
+                if (there.primary == biome) return there.secondary == Biome::ALPINE ? 1.0f : 1.0f - there.blend;
                 if (there.secondary != biome) return 0.0f;
                 return there.primary == Biome::ALPINE ? 1.0f : there.blend;
             };

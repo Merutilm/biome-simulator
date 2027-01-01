@@ -50,6 +50,22 @@ void overlayBiome(inout BiomeSample s, uint biome, float weight) {
     }
 }
 
+/**
+ * Lays a third biome over a sample that shows two: of the three shares the two largest stay, less the third one, so that nothing jumps
+ * where two of them change places.
+ */
+void overlayThird(inout BiomeSample s, uint biome, float weight) {
+    if (s.blend <= 0.0 || weight <= 0.0 || biome == s.primary || biome == s.secondary) {
+        overlayBiome(s, biome, weight);
+        return;
+    }
+    float first = (1.0 - weight) * (1.0 - s.blend), second = (1.0 - weight) * s.blend;
+    float least = min(weight, second), middle = max(min(weight, first), second);
+    if (weight > second) s.secondary = weight > first ? s.primary : biome;
+    if (weight > first) s.primary = biome;
+    s.blend = (middle - least) / max(max(weight, first) + middle - 2.0 * least, 1e-5);
+}
+
 uint zoneKind(uint zone) { return zone % ZONE_YOUNG; }
 
 /** Share of the zones with a flag (ZONE_YOUNG or ZONE_SWAMPY). */
@@ -138,7 +154,7 @@ BiomeSample biomeSample(float height, float upY, float temperatureSea, float hum
     }
     c = smoothstep(7800.0, 8200.0, height);
     if (c > w) { w = c; rule = BIOME_EXTREME; }
-    overlayBiome(s, rule, w);
+    overlayThird(s, rule, w);
 
     // along the coast one kind of beach turns into the other
     if (rule == edge.primary && w >= 0.5 && edge.blend > s.blend) {
@@ -255,9 +271,9 @@ vec3 canopyColor(uint biome) {
     return vec3(0.10, 0.15, 0.045);
 }
 
-/** Share of a biome in the rock at a point; the cliffs count as alpine, with the biome of the zone in second place. */
+/** Share of a biome in the rock at a point; the cliffs count as alpine, beside the biome of the zone. */
 float groundShare(BiomeSample s, uint biome) {
-    if (s.primary == biome) return 1.0 - s.blend;
+    if (s.primary == biome) return s.secondary == BIOME_ALPINE ? 1.0 : 1.0 - s.blend;
     if (s.secondary != biome) return 0.0;
     return s.primary == BIOME_ALPINE ? 1.0 : s.blend;
 }
