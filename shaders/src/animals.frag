@@ -45,7 +45,7 @@ vec3 insectColour(uint kind, uint pattern, vec2 at, float reach, bool under) {
         return mix(mix(back, chest, step(0.02, at.y)), vec3(0.018, 0.015, 0.013), step(0.30, at.y));
     }
     if (kind == DRAGONFLY) {
-        vec3 own = pattern == 0u ? vec3(0.045, 0.12, 0.22) : pattern == 1u ? vec3(0.070, 0.095, 0.030) : vec3(0.24, 0.045, 0.018);
+        vec3 own = pattern == 0u ? vec3(0.050, 0.24, 0.46) : pattern == 1u ? vec3(0.16, 0.24, 0.045) : vec3(0.46, 0.070, 0.022);
         float joints = smoothstep(0.55, 0.9, sin(at.y * 85.0)) * (1.0 - smoothstep(-0.10, -0.05, at.y));
 
         // dark stripes on the chest, large brown eyes
@@ -99,11 +99,17 @@ void main() {
     // a little more: it is interpolated
     uint kind = uint(inBody.w + 0.005);
     bool fish = kind == 1u, insect = kind >= BUTTERFLY, wing = insect && inBody.y > 0.5, clear = wing && (kind == BEE || kind == DRAGONFLY);
-    float reach = inBody.y - 1.0, spread = 0.0;
+    float reach = inBody.y - 1.0, spread = 0.0, edge = 0.0, glint = 0.0;
     if (clear) {
         // glass between dark threads: most of it is not there, and the eye sees the mean of the frames
-        float edge = max(smoothstep(0.86, 0.94, reach), smoothstep(0.75, 0.95, abs(sin(atan(inBody.z - 0.1, abs(inBody.x)) * 24.0))));
-        spread = kind == BEE ? 0.17 : mix(0.22, 0.70, edge);
+        float ray = atan(inBody.z - 0.1, abs(inBody.x)) * 24.0;
+        edge = max(smoothstep(0.86, 0.94, reach), smoothstep(0.75, 0.95, abs(sin(ray))));
+        spread = kind == BEE ? 0.17 : mix(0.16, 0.55, edge);
+
+        // the fields between the threads are bent: now this one, now that one shines in the sun
+        vec3 field = normalize(n + 0.14 * vec3(sin(floor(ray / 3.14159) * 2.4), 0.0, cos(floor(ray / 3.14159) * 3.9 + floor(reach * 7.0))));
+        glint = KEY_ON ? pow(abs(dot(field, normalize(v + KEY_DIR))), 60.0) : 0.0;
+        spread = mix(spread, 0.85, glint);
         if (interleavedGradientNoise(gl_FragCoord.xy, mod(floor(scene.cameraFrac.w * 60.0), 64.0)) > spread) discard;
     }
 
@@ -113,7 +119,7 @@ void main() {
     float roughness = fish ? 0.35 : 0.8;
     if (insect) {
         albedo = insectColour(kind, uint(fract(inBody.w) * 8.0), inBody.xz, wing ? reach : -1.0, dot(inNormal, v) < 0.0);
-        if (clear) albedo = vec3(0.10, 0.095, 0.085);
+        if (clear) albedo = mix(vec3(0.42, 0.43, 0.40), vec3(0.055, 0.045, 0.035), edge);
         roughness = clear ? 0.25 : kind == DRAGONFLY ? 0.35 : 0.8;
     } else if (distance < 60.0) {
         // rows of feathers and scales
@@ -136,6 +142,7 @@ void main() {
     vec3 sun = KEY_COLOR * visibility * absorbed;
     vec3 color = albedo * (sun * (ndl + through) + ambientIrradiance(inRelPos, n, n, 0.0) * absorbed);
     color += sun * ndl * ggxSpecular(n, v, sunDir, roughness, vec3(fish ? 0.12 : 0.03)) * (fish ? 1.0 : 0.4);
+    color += sun * glint * vec3(0.9, 1.0, 0.95);
     color += headlampLight(inRelPos, inRelPos, n, n, v, albedo, roughness, vec3(0.04), 0.0) * absorbed;
     if (fish) color = submergedView(color, inRelPos, p, absorbed, scene);
     outColor = vec4(sceneFog(color, inRelPos, scene), 1.0);

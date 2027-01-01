@@ -174,7 +174,7 @@ namespace merutilm::biome {
         switch (kind) {
             // honeybee, bumblebee
             case AnimalKind::BEE: return own * (pattern == 0 ? 0.016f : 0.025f);
-            case AnimalKind::DRAGONFLY: return own * 0.082f;
+            case AnimalKind::DRAGONFLY: return own * 0.100f;
             case AnimalKind::MOTH: return own * 0.045f;
 
             // white, brimstone, blue, orange, brown
