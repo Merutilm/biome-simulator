@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <stdexcept>
+#include "terrain/Breakers.hpp"
 #include "terrain/Density.hpp"
 #include "terrain/Waterfalls.hpp"
 
@@ -89,7 +90,9 @@ namespace merutilm::biome {
             const glm::vec2 xz = (middle + glm::vec2(k % (2 * RINGS + 1) - RINGS, k / (2 * RINGS + 1) - RINGS)) * SPACING;
             const calc::Cliff cliff = calc::terrain_column(xz, seed).cliff;
             const bool inSea = !cliff.fall && cliff.rise > 15.0f && cliff.low < -2.0f && std::abs(cliff.line.distance) < SPACING;
-            if (!inSea) continue;
+
+            // nor does the ice of a frozen sea fly up
+            if (!inSea || calc::shore_thaw(calc::climate_temperature_sea(xz, seed)) < 0.5f) continue;
             const glm::vec2 inward = cliff.line.inward, line = xz - inward * cliff.line.distance;
 
             // the wall leans in and out: its face at the water

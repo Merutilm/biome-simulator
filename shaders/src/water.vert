@@ -40,7 +40,7 @@ layout (location = 10) out float outClimb;
 
 // shoreShift and shoreSet of the sea: wider than the cells, a pixel need not compute them
 layout (location = 9) out vec4 outBreakers;
-layout (location = 5) out float outRiver; // inland grid: river / lake weight (drawn above 0.5); sea: share of the waves that a river leaves
+layout (location = 5) out float outRiver; // inland grid: river / lake weight (drawn above 0.5); sea: share of the breakers that a river and the frost leave
 
 float gridCoordinate(int i, float radius) {
     float u = float(i) / float(GRID_QUADS / 2) - 1.0; // -1 .. 1
@@ -240,7 +240,10 @@ void main() {
             // no breakers at the foot of a wall
             if (depth > 0.0) near *= smoothstep(-9.0, -4.0, lowest);
         }
-        near *= left;
+
+        // the ice of a frozen sea lies still at the shore: no breakers, and nothing runs up the beach
+        float shore = depth < shoreDepth(sea) ? left * shoreThaw(column.temperature) : left;
+        near *= shore;
         outBreakers = vec4(shoreShift(xz), shoreSet(xz, scene.cameraFrac.w));
         float storm = left * stormShare(depth, sea);
         WaveSum waves = seaWaves(xz, scene.cameraFrac.w, left * fade * smoothstep(0.5, SHORE_DEPTH, depth), storm, dist);
@@ -277,7 +280,7 @@ void main() {
         }
         world = vec3(xz.x, SEA_LEVEL, xz.y) + waves.offset;
         outSwamp = -1.0;
-        outRiver = left;
+        outRiver = shore;
         outShare = share;
     }
     vec3 rel = world - cam;

@@ -20,7 +20,8 @@ namespace merutilm::biome {
         if (ground > HIGHEST || column.height < -DEEPEST || column.cliff.rise > CLIFF) return 0.0f;
 
         // shoreAtRiver
-        const float left = column.water.kind == calc::InlandWater::NONE ? 1.0f : 1.0f - glm::smoothstep(0.2f, 0.6f, column.water.weight);
+        const float beside = column.water.kind == calc::InlandWater::NONE ? 1.0f : 1.0f - glm::smoothstep(0.2f, 0.6f, column.water.weight);
+        const float left = beside * calc::shore_thaw(calc::climate_temperature_sea(column.xz, seed));
         if (left <= 0.0f) return 0.0f;
         const float climb = ground > 0.0f ? climbAt(column.xz, ground, seed) : 0.0f;
         return left * calc::shore_height(column.xz, -column.height, ground, climb, static_cast<float>(time), breakers.getClock(), sea);

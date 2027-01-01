@@ -497,9 +497,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
         bog *= stays;
     }
 #ifdef FOOTPRINT_BINDING
-    vec3 shore = shoreDampness(p, chunkPos, relDistance, ShoreTrace(uintBitsToFloat(printHeader.y), uintBitsToFloat(printHeader.z), uintBitsToFloat(printHeader.w)));
+    vec3 shore = shoreDampness(p, chunkPos, relDistance, frozenTrace(ShoreTrace(uintBitsToFloat(printHeader.y), uintBitsToFloat(printHeader.z), uintBitsToFloat(printHeader.w)), shoreThaw(column.temperature)));
 #else
-    vec3 shore = shoreDampness(p, chunkPos, relDistance, shoreTraceNow(stormLevel(scene)));
+    vec3 shore = shoreDampness(p, chunkPos, relDistance, frozenTrace(shoreTraceNow(stormLevel(scene)), shoreThaw(column.temperature)));
 #endif
     float film = shore.y;
 

@@ -15,6 +15,8 @@ namespace {
         check(calc::shore_period(0.0f) == 7.5f && calc::shore_period(1.0f) == 13.0f, "breakers every 7.5 s in calm weather, every 13 s in a storm");
         check(ratio > 1.4f && ratio < 1.6f && calc::shore_speed(8.0f, 0.5f) > calc::shore_speed(2.0f, 0.5f), "high breakers are faster, and deep water carries them faster");
 
+        check(calc::shore_thaw(-8.0f) == 0.0f && calc::shore_thaw(-6.0f) > 0.2f && calc::shore_thaw(-4.0f) == 1.0f, "no waves at a shore where the sea is frozen");
+
         // over some hours, from calm to storm and back
         constexpr double STEP = 0.1;
         Breakers breakers;

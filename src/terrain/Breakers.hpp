@@ -31,6 +31,9 @@ namespace merutilm::biome::calc {
     /** m above the sea that the highest breakers reach on a flat beach. */
     inline float shore_reach(const float sea) { return 0.4f + 2.6f * sea; }
 
+    /** Share of the waves that frost leaves at a shore, none where the sea freezes: shoreThaw. temperature: of the air at the level of the sea */
+    inline float shore_thaw(const float temperature) { return glm::smoothstep(-7.0f, -5.0f, temperature); }
+
     /** Breakers that have come to a place, a whole number when one arrives. shift: shore_shift, depth: of the still water, < 0 on the beach */
     inline float shore_waves(const float shift, const float depth, const float clock, const float sea) {
         // s by which they come later over a bottom that lies 1 m higher, at the edge of the water, on a shore that rises by 6 %
