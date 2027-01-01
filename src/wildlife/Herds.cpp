@@ -736,9 +736,11 @@ namespace merutilm::biome {
             if (front < 0.6f || swims || std::abs(rise) > habits.steep) {
                 // back to where it was, or if that is beyond the edge already, to the last place that was looked at
                 const Ground stood = groundAt(before);
-                const bool beyond = !first && (stood.height < 0.6f || stood.water - stood.height > wades) && member.deep <= wades;
+                const bool beyond = !first && (stood.height < 0.6f || stood.water - stood.height > wades || stood.height < member.stood - habits.steep * (length + walked)) && member.deep <= wades;
                 member.at = beyond ? member.safe : before;
-                member.ground = beyond ? groundAt(member.safe).height : stood.height;
+
+                // its feet may stand on both sides of a notch in the edge of a cliff: not down there
+                member.ground = beyond ? member.stood : stood.height;
 
                 // one that flees turns away from the edge at once, a calm one only as far as it has to: else it would walk in circles
                 member.wantedYaw = wrapped(member.yaw + aside * (herd.alarm > 0.0f ? 1.9f : 0.5f));
@@ -754,6 +756,7 @@ namespace merutilm::biome {
                 member.slope = first ? rise : glm::mix(member.slope, rise, 0.6f);
                 member.deep = deep;
                 member.safe = member.at;
+                member.stood = member.ground;
             }
 
             // it does not stay where the others have pushed it into the water
