@@ -87,7 +87,10 @@ const vec3 MOSS_COLOR = vec3(0.075, 0.115, 0.035);
  */
 float barkMoss(vec3 p, vec3 n, float height, float amount, float torn) {
     float north = -n.z / max(length(n.xz), 0.2);
-    float place = 0.38 + 0.30 * north + 0.28 * exp(-max(height, 0.0) / 1.6) + 0.35 * max(n.y, 0.0) - 0.12 * smoothstep(2.0, 9.0, height) +
+
+    // where the trunk goes over into its roots the surfaces face every way: it grows there by place, without a seam at the joint
+    float turned = mix(0.25, 1.0, smoothstep(0.05, 0.90, height)) * (0.30 * north + 0.35 * max(n.y, 0.0));
+    float place = 0.38 + turned + 0.28 * exp(-max(height, 0.0) / 1.6) - 0.12 * smoothstep(2.0, 9.0, height) +
                   0.45 * gradientNoise(p * vec3(2.2, 1.1, 2.2), 220u) + 0.25 * torn;
 
     // narrow: in a wide one the bumps of the layer would stand as pillows
