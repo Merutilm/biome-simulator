@@ -418,6 +418,32 @@ namespace {
         check(runs[1] > 50 && held[1] * 50 <= runs[1], "a herd that flees between rocks gets on");
     }
 
+    /** Each plant on a point of which the shadow of an animal falls is marked, and hardly any that is far away from it. */
+    void testAnimalShades() {
+        std::minstd_rand random(5u);
+        std::uniform_real_distribution<float> any(-1.0f, 1.0f);
+        const auto vector = [&] { return glm::vec3(any(random), any(random), any(random)); };
+        uint32_t shaded = 0, missed = 0, marked = 0;
+        constexpr uint32_t COUNT = 400000;
+        for (uint32_t i = 0; i < COUNT; ++i) {
+            glm::vec3 sun = glm::normalize(vector() + glm::vec3(0, 0.9f, 0));
+            sun.y = std::abs(sun.y);
+            const float animal = 0.9f + 0.7f * any(random), wide = 2.2f + 2.0f * any(random);
+            const glm::vec3 at = 20.0f * vector() * glm::vec3(1, 0.25f, 1), point = at + wide * vector() / std::sqrt(3.0f);
+            const bool mark = besideAnimal(at, wide, animal, sun);
+            marked += mark ? 1 : 0;
+
+            // as mammalShadow in mammal_shades.glsl looks at a point
+            const float ahead = std::max(-glm::dot(point, sun), 0.0f);
+            const bool falls = (ahead < 9.0f * animal && glm::length(point + sun * ahead) < animal) || glm::length(point) < 1.58f * animal;
+            shaded += falls ? 1 : 0;
+            missed += falls && !mark ? 1 : 0;
+        }
+        std::printf("       %u of %u places beside an animal, %u not marked; %.1f %% of all plants marked\n", shaded, COUNT, missed, 100.0 * marked / COUNT);
+        check(shaded > 500 && missed == 0, "every plant that an animal shades is marked");
+        check(marked * 2 < COUNT, "plants far away from an animal are not marked");
+    }
+
     /** At a run the ground carries the body for most of the time, and the feet come down one after the other. Only a hare flies. */
     void testGallop() {
         bool carried = true, inTurn = true;

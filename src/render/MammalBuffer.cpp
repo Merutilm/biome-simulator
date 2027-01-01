@@ -123,6 +123,7 @@ namespace merutilm::biome {
         const double farthest = seen.empty() ? 0.0 : seen[std::min<size_t>(shading, SHADED) - (shading > 0 ? 1 : 0)].away;
         std::ranges::stable_sort(seen, {}, &Seen::body);
         draws.clear();
+        balls.clear();
         size_t last = MAMMALS * MammalMeshes::DETAILS;
         uint32_t shaded = 0;
         Instance *out = within<Instance>(instances) + static_cast<size_t>(list) * CAPACITY;
@@ -151,7 +152,11 @@ namespace merutilm::biome {
                 draws.push_back({.body = meshes.rangeOf(beast.mammal, last % MammalMeshes::DETAILS), .first = list * CAPACITY + static_cast<uint32_t>(i), .count = 0});
             }
             ++draws.back().count;
-            if (shading > 0 && seen[i].away <= farthest && shaded < SHADED) shadow[shaded++] = shadeOf(beast, rig, pose);
+            if (shading > 0 && seen[i].away <= farthest && shaded < SHADED) {
+                const Shade shade = shadeOf(beast, rig, pose);
+                shadow[shaded++] = shade;
+                balls.emplace_back(glm::dvec3(shade.chunk) * static_cast<double>(Constants::CHUNK_SIZE0) + glm::dvec3(shade.ball), static_cast<double>(shade.ball.w));
+            }
         }
         header->list = list;
         header->count = shaded;

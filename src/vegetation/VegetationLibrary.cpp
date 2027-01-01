@@ -25,6 +25,7 @@
 #include "NestPlacement.hpp"
 #include "RuinPlacement.hpp"
 #include "WaterStonePlacement.hpp"
+#include "../wildlife/WildlifeMath.hpp"
 
 namespace merutilm::biome {
 
@@ -973,6 +974,22 @@ namespace merutilm::biome {
                 visible.push_back({glm::length(card.centre), meshIndex(twigSpecies(card.shape), card.first / 4 % 4, card.lengths < TWIG_LOD0_REACH ? 0 : 1), gpu});
                 visible.back().parent = card.tree;
             }
+        }
+
+        // near plants on which the shadow of an animal may fall. Twigs and parts ask their tree, cushions have no room for it
+        constexpr float SHADED_PLANTS = 60.0f;
+        for (Visible &one: visible) {
+            if (animals.empty() || one.distance > SHADED_PLANTS || one.parent != NO_TREE || (one.gpu.snow & 1u << 24) != 0) continue;
+            const Mesh &m = meshes[one.mesh];
+
+            // mounds and roots have other numbers in the place of the stretch
+            const float scale = one.gpu.params.x, high = m.height * scale * (one.gpu.params.z < static_cast<float>(InstanceKind::GROUND) ? std::max(one.gpu.params.w, 1.0f) : 1.0f);
+            const glm::vec3 middle = glm::vec3(one.gpu.positionYaw) + glm::vec3(0.0f, 0.5f * high, 0.0f);
+            const float wide = glm::length(glm::vec2(0.5f * high, m.radius * scale));
+            const bool beside = std::ranges::any_of(animals, [&](const glm::dvec4 &ball) {
+                return besideAnimal(middle - glm::vec3(glm::dvec3(ball) - chunkOrigin), wide, static_cast<float>(ball.w), animalSun);
+            });
+            if (beside) one.gpu.snow |= 1u << 31;
         }
 
         // near to far: the depth pass then rejects most of the hidden leaves before it cuts out their shapes

@@ -39,7 +39,7 @@ namespace merutilm::biome {
         glm::vec2 lean = {0, 0};
         float twist = 0;
 
-        // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion, 25-31 how high it stands
+        // bits 0-6 load of snow, 7 frozen, 8-23 boughs that have shed theirs, 24 cushion, 25-31 how high it stands; no cushions: 31 an animal may shade it
         uint32_t snow = 0;
     };
     static_assert(sizeof(VegetationInstanceGpu) == 64);
@@ -285,6 +285,10 @@ namespace merutilm::biome {
         std::vector<Draw> frameDraws = {};
         std::vector<SnowHost> snowHosts = {};
         BareBoughs bareBoughs = {};
+
+        // setAnimals
+        std::vector<glm::dvec4> animals = {};
+        glm::vec3 animalSun = {0, 1, 0};
         Stats stats = {};
 
         // what grows on the trees that have come near, by a number of the tree
@@ -375,6 +379,12 @@ namespace merutilm::biome {
 
         /** Boughs without cushions, from the next writeFrame on. */
         void setBareBoughs(const BareBoughs &boughs) { bareBoughs = boughs; }
+
+        /** Balls around the animals near the camera (x, y, z, radius) and the direction of the sun, for the plants that they shade in the next frame. */
+        void setAnimals(const std::vector<glm::dvec4> &balls, const glm::vec3 &sunDir) {
+            animals = balls;
+            animalSun = sunDir;
+        }
 
         [[nodiscard]] const vkh::BufferContext &getVertexBuffer() const { return vertexBuffer; }
 

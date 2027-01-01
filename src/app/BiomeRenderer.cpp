@@ -429,6 +429,7 @@ namespace merutilm::biome {
             // shadow rays: TLAS over every resident chunk, camera-chunk relative like the raster pass
             uint32_t instanceCount = streamer->writeInstances(frameIndex, glm::ivec3(scene.cameraChunk));
             if (vegetation != nullptr) {
+                vegetation->setAnimals(mammalBuffer->getBalls(), glm::normalize(glm::vec3(scene.sunDir)));
                 instanceCount += vegetation->writeFrame(
                         frameIndex, cameraPosition, glm::ivec3(scene.cameraChunk), scene.viewProj, scene.cameraFrac.w,
                         calc::gale_share(stormOf(scene)),
