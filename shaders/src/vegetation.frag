@@ -344,6 +344,16 @@ void main() {
         float mottle = gradientNoise(pw * 1.1, 207u) * 0.5 + 0.5;
         albedo *= (0.93 + 0.12 * fibre) * (0.9 + 0.2 * mottle);
         roughness = 0.6;
+
+        // near the eye: fungi of trees are dull and velvety above, below they have fine pores
+        if (!grass && !inCave && distance < 7.0) {
+            float fine = 1.0 - smoothstep(4.0, 7.0, distance), below = smoothstep(0.1, -0.4, geomN.y);
+            float grain = chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(9600, 19200, 9600), 227u), patchy = chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(2560), 228u);
+            float pores = smoothstep(0.05, 0.45, chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(32000), 229u)) * (1.0 - smoothstep(1.5, 3.0, distance));
+            albedo *= 1.0 + fine * mix(0.55 * grain + 0.45 * patchy, 0.20 * patchy - 0.45 * pores, below);
+            n = normalize(n + 0.25 * fine * (1.0 - below) * vec3(grain, 0.0, patchy));
+            roughness = mix(0.6, 0.85, fine);
+        }
     } else if (leaf) {
         // foliage: clump-scale hue / brightness variation (sun-bleached vs deep), fine speckle on untextured leaves
         float clump = gradientNoise(pw * 0.33, 204u) * 0.5 + 0.5;
