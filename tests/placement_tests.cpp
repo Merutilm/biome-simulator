@@ -1298,6 +1298,11 @@ namespace {
         check(sites > 0 && stones > 0, "there are ruins");
         check(grounded, "the stones of the ruins touch the ground or lie on the others");
         check(clear, "no trees in the ruins");
+
+        // close above the sea, where the noise lifts the ground into the snow
+        uint32_t snowy = 0;
+        for (const Plant &p: placeRuins(1337, glm::ivec2(glm::floor(glm::dvec2(97408.5, -82476.4) / PLANT_CELL)))) snowy += p.snow > 100 ? 1 : 0;
+        check(snowy > 0, "a ruin on snow carries snow");
     }
 } // namespace
 
