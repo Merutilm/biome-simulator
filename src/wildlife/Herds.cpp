@@ -372,6 +372,7 @@ namespace merutilm::biome {
         std::erase_if(puffs, [](const Puff &puff) { return puff.age > PUFF_LIFE; });
         const glm::dvec2 eye = {around.camera.x, around.camera.z};
         land.update(seed);
+        surge = 2.6f * glm::smoothstep(0.4f, 1.0f, around.storm);
         close.settle(eye, [seed](const glm::ivec2 cell) { return born(cell, false, seed); });
         wide.settle(eye, [seed](const glm::ivec2 cell) { return born(cell, true, seed); });
         for (SettledCells<Herd> *cells: {&close, &wide}) {
@@ -711,8 +712,11 @@ namespace merutilm::biome {
                 }
             }
 
+            // in a storm it goes only up the beach, as far as the waves run
+            const bool surf = !halts && front < 0.6f + surge && front < behind - 0.1f;
+
             // no way through water and up a cliff: it turns
-            if (front < 0.6f || swims || std::abs(rise) > habits.steep) {
+            if (front < 0.6f || surf || swims || std::abs(rise) > habits.steep) {
                 // back to where it was, or if that is beyond the edge already, to the last place that was looked at
                 const Ground stood = groundAt(before);
                 const bool beyond = !first && (stood.height < 0.6f || stood.water - stood.height > wades) && member.deep <= wades;

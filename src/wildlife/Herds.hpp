@@ -314,6 +314,9 @@ namespace merutilm::biome {
         std::vector<glm::dvec2> wolves = {};
         NearGround land = {};
 
+        // m, how much farther up the beach the waves run than in calm weather
+        float surge = 0;
+
     public:
         /** Forgets all of them, as in another world. */
         void clear();
