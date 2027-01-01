@@ -236,9 +236,10 @@ void main() {
         vec4 tints[4] = vec4[4](vec4(albedo, 1.0), vec4(covering, 1.0), vec4(0.0), vec4(0.0));
         vec3 texturePos = chunkPos;
 
-        // ripples and cracks go on in the ground around a heap, whose tiles are shuffled: the same ones, drawn by their shares instead
-        // of mixed. The sampling of the ground itself would cost every other plant time (measured), and nobody sees it in leaves or moss
-        if (heap && (below == MAT_SAND || below == MAT_RED_SAND || below == MAT_CRACKED)) {
+        // ripples, cracks and the cushions of moss go on in the ground around a heap, whose tiles are shuffled: the same ones, drawn by
+        // their shares instead of mixed. The sampling of the ground itself would cost every other plant time (measured), and nobody
+        // sees it in leaves
+        if (heap && (below == MAT_SAND || below == MAT_RED_SAND || below == MAT_CRACKED || below == MAT_MOSS)) {
             vec2 tiles = materialTilesPerChunk(below);
             Tiling tiling = stochasticTiling(chunkPos.xz * tiles / 64.0, scene.cameraChunk.xz * ivec2(tiles));
             float lot = interleavedGradientNoise(gl_FragCoord.xy, floor(scene.cameraFrac.w * 60.0)) * dot(tiling.weights, vec3(1.0));
