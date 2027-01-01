@@ -190,6 +190,9 @@ void main() {
         float rib = 1.0 - smoothstep(0.05, 0.18, fern ? min(across, abs(leaflet)) : across);
         albedo *= 1.0 + near * (0.35 * rib - 0.12);
     }
+    // side of a bank of snow on a stone or a log; how dark the hollows of the snow texture make it in the mean
+    float bankSide = 0.0, hollows = 1.0;
+
     // procedural world-space variation (trees are static)
     if (crystal) {
         // clear, with the light deep inside: the edges and the tips are brighter
@@ -249,7 +252,7 @@ void main() {
         vec3 tilePos = texturePos;
 
         // a mound has its shape already
-        float nearby = mound ? 1.0 - smoothstep(3.0, 5.0, distance) : 1.0 - smoothstep(6.0, 10.0, distance);
+        float nearby = (inKind & SNOW_BANK) == SNOW_BANK ? 0.0 : mound ? 1.0 - smoothstep(3.0, 5.0, distance) : 1.0 - smoothstep(6.0, 10.0, distance);
         if (nearby > 0.0) {
             float strength = heap ? smoothstep(0.45, 0.7, max(weights.x, weights.y)) : 0.7;
             Relief relief = reliefOf(weights.y > weights.x ? layers.y : layers.x, tilePos, n, dFdx(inRelPos), dFdy(inRelPos), scene.cameraChunk.xyz, strength * nearby, false);
@@ -264,8 +267,28 @@ void main() {
         cavity = srf.ao;
         float uneven = 1.0;
 
+        // one deep hollow of the texture on every stone and drift of a place would be known again: they keep little of it
+        if (snowy > 0.0) {
+            // the mean of those, and of the finer ones that the texture gets near the eye
+            hollows = textureLod(matSurface, vec3(0.5, 0.5, float(MAT_SNOW)), 16.0).a;
+            float texels = min(length(dFdx(inRelPos)), length(dFdy(inRelPos))) * float(textureSize(matAlbedo, 0).x) * materialTilesPerChunk(MAT_SNOW).y / 64.0;
+            hollows *= mix(1.0, hollows, texDetail * (1.0 - smoothstep(0.2, 0.7, texels)));
+
+            // but at the rim of a drift they go on as in the snow around it, or its outline would be seen. Low sun shows only their slopes
+            float even = snowy * (heap && (inKind & 32u) == 0u ? smoothstep(-0.05, 0.50, inHeight) : 1.0);
+            albedo = mix(albedo, SNOW_ALBEDO, 0.75 * even);
+            n = normalize(mix(n, geomN, (heap ? 0.35 * snowy + 0.55 * even : 0.65 * snowy)));
+            cavity = mix(cavity, hollows, 0.75 * even);
+        }
+
         // the ridges of the snow around a drift go on over it
         if (snowy > 0.0) n = snowRelief(chunkPos, scene.cameraChunk.xyz, n, 0.11 * snowy, distance, uneven);
+
+        // on the sides of a stone or a log they would be drawn out to stripes: see below
+        if (heap && (inKind & 32u) != 0u) {
+            bankSide = 1.0 - smoothstep(0.84, 0.97, geomN.y);
+            uneven = mix(uneven, 1.0, bankSide);
+        }
         if (snowy < 1.0 && (!inCave || dry)) n = surfaceRelief(chunkPos, scene.cameraChunk.xyz, n, heap ? 0.22 * (1.0 - snowy) : basalt || mound ? 0.18 : 0.45, heap ? 0.0 : 1.0, distance, uneven);
 #ifndef GRASS_PASS
         if (heap) albedo *= mix(1.0, uneven, 0.5);
@@ -380,6 +403,20 @@ void main() {
     }
 #endif
 
+    // whether a piece lies on the ground there (ground_pieces.glsl)
+    bool piece = false;
+#ifdef GRASS_PASS
+    // twigs, leaves and stones on snow are half buried: some under it, others with a bit of it on them
+    piece = flower == FLOWER_NONE && ((inKind >> 12) & 15u) != 0u && ((inKind >> 12) & 15u) != 15u;
+    float snowfall = piece ? float((inKind >> 16) & 255u) / 255.0 : 0.0;
+    if (snowfall > 0.0) {
+        float lies = chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(320), 240u) + 0.5 * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(2048), 241u);
+        float buried = snowfall * smoothstep(-0.06, 0.10, lies + 0.10 * snowfall);
+        albedo = mix(albedo, SNOW_ALBEDO, buried);
+        roughness = mix(roughness, 0.9, buried);
+    }
+#endif
+
     // how much snow a shower lays on the plants where the ground stays green
     float powder = 0.0;
     if (!inCave) {
@@ -405,7 +442,7 @@ void main() {
 
         if (grass && inKind >> 16 != 0u) {
             // rime whitens the ends and the edges first, dew is a grey breath
-            float dew = float((inKind >> 16) & 255u) / 255.0 * (1.0 - wet), frost = float(inKind >> 24) / 255.0 * (1.0 - wet);
+            float dew = piece ? 0.0 : float((inKind >> 16) & 255u) / 255.0 * (1.0 - wet), frost = float(inKind >> 24) / 255.0 * (1.0 - wet);
             float share = leaf ? frost * (mix(0.35, 1.0, smoothstep(0.1, 0.9, inUv.y)) + 0.35 * smoothstep(0.55, 0.95, abs(inUv.x))) : 0.6 * frost;
             albedo = mix(mix(albedo, vec3(0.40, 0.45, 0.44), 0.30 * dew * (leaf ? mix(0.5, 1.0, inUv.y) : 0.6)), vec3(0.70, 0.76, 0.84), min(share, 0.75));
             roughness = mix(roughness, 0.8, share);
@@ -426,17 +463,26 @@ void main() {
         }
     }
 
-    if (!grass && leaf && inKind == SNOW_CUSHION) {
-        // from below one sees the needles that carry it
-        bool under = dot(geomN, inRelPos) > 0.0;
-        albedo = under ? SNOW_UNDERSIDE : SNOW_ALBEDO;
+    // cushions in the crowns and the sides of the banks have the same grains and small hollows near the eye
+    bool cushion = !grass && leaf && inKind == SNOW_CUSHION;
+    if (cushion || bankSide > 0.0) {
+        float lit;
+        vec3 bumpy = snowBumps(geomN, inAlbedo, inUv.y, distance, lit);
+        if (cushion) {
+            // from below one sees the needles that carry it
+            bool under = dot(geomN, inRelPos) > 0.0;
+            albedo = under ? SNOW_UNDERSIDE : SNOW_ALBEDO;
+            roughness = 0.9;
+            n = bumpy;
+            cavity = lit;
 
-        // grains and small hollows near the eye
-        roughness = 0.9;
-        n = snowBumps(geomN, inAlbedo, inUv.x, distance, cavity);
-
-        // too thick for much light from behind, which would be green
-        leafTex.a = 0.1;
+            // too thick for much light from behind, which would be green
+            leafTex.a = 0.1;
+        } else {
+            n = normalize(mix(n, bumpy, bankSide));
+            albedo = mix(albedo, SNOW_ALBEDO, bankSide);
+            cavity = mix(cavity, hollows * lit, bankSide);
+        }
     }
 
     // the last layer: snow. Not on what the ground lays against the foot of a plant, that has its own
@@ -520,7 +566,8 @@ void main() {
         // leaves: offset along the face toward the sun so the leaf itself does not occlude its translucency.
         // From the rest position: the plants of the TLAS bend less than the drawn ones, a ray from the swaying surface would start
         // in front of and behind its own leaves in turn (flickering self-shadows)
-        visibility = sunVisibility(inRestPos, dot(geomN, sunDir) >= 0.0 ? geomN : -geomN, sunDir);
+        // A heap lies a hand over the ground, whose folds would throw dead straight shadows on it where the sun is low
+        visibility = sunVisibility(inRestPos, dot(geomN, sunDir) >= 0.0 ? geomN : -geomN, sunDir, mound && (inKind & 32u) == 0u ? 2.5 : 0.0);
     } else if ((cameraFlags(scene) & RENDER_NO_SHADOWS) != 0u) {
         visibility = 1.0 - underground;
     }
@@ -594,7 +641,7 @@ void main() {
     color += lamp;
     if (grass && inKind >> 16 != 0u && distance < 30.0) {
         // drops hang at the blades, crystals of ice stand on them; the points stay on the blade in the wind
-        float dew = float((inKind >> 16) & 255u) / 255.0, frost = float(inKind >> 24) / 255.0;
+        float dew = piece ? 0.0 : float((inKind >> 16) & 255u) / 255.0, frost = float(inKind >> 24) / 255.0;
         vec3 at = inRestPos + scene.cameraFrac.xyz, halfway = normalize(v + sunDir);
         bool drops = dew > frost;
         float against = smoothstep(0.2, 0.95, dot(-v, sunDir));

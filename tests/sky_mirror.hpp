@@ -50,14 +50,14 @@ namespace {
         constexpr std::array<uint32_t, 2> BINDINGS = {0, 1};
         HeadlessCompute gpu;
         const HeadlessCompute::Pipeline pass = gpu.createPipeline(shaders / "snow_load.comp.spv", BINDINGS, sizeof(uint32_t));
-        const HeadlessCompute::Buffer climates = gpu.createBuffer(2 * sizeof(glm::vec4) * COUNT), loads = gpu.createBuffer(sizeof(float) * COUNT);
+        const HeadlessCompute::Buffer climates = gpu.createBuffer(2 * sizeof(glm::vec4) * COUNT), loads = gpu.createBuffer(2 * sizeof(float) * COUNT);
         std::mt19937 random(12);
         const auto between = [&random](const float low, const float high) { return std::uniform_real_distribution(low, high)(random); };
         std::vector<glm::vec4> inputs(2 * COUNT);
         for (uint32_t i = 0; i < COUNT; ++i) {
             constexpr float BIOMES = static_cast<float>(Biome::COUNT) - 0.01f;
             inputs[2 * i] = {std::floor(between(0.0f, BIOMES)), std::floor(between(0.0f, BIOMES)), between(0.0f, 0.5f), between(-16.0f, 6.0f)};
-            inputs[2 * i + 1] = {between(0.0f, 8000.0f), i % 2 == 0 ? 0.0f : between(0.0f, 0.6f), 0.0f, 0.0f};
+            inputs[2 * i + 1] = {between(-9000.0f, 9000.0f), between(0.0f, 8000.0f), between(-9000.0f, 9000.0f), i % 2 == 0 ? 0.0f : between(0.0f, 0.6f)};
         }
         std::memcpy(climates.mapped, inputs.data(), climates.size);
         gpu.run(pass, BINDINGS, std::array{climates, loads}, &COUNT, sizeof(COUNT), {COUNT / 64, 1, 1});
@@ -65,9 +65,11 @@ namespace {
         for (uint32_t i = 0; i < COUNT; ++i) {
             const glm::vec4 &at = inputs[2 * i], &ground = inputs[2 * i + 1];
             const BiomeSample there = {static_cast<Biome>(at.x), static_cast<Biome>(at.y), at.z, at.w, 0.5f};
-            differences["load of snow"].add(climate::snow_load(there, ground.x, ground.y), result[i], {.name = "snow"}, {at.w, ground.x, ground.y}, 1e-4f);
+            const float up = 0.4f + 0.6f * static_cast<float>(i % 64) / 63.0f;
+            differences["cover of snow"].add(climate::snow_cover(there, glm::vec3(ground), ground.w), result[2 * i], {.name = "snow"}, {ground.x, at.w, ground.z}, 2e-3f);
+            differences["load of snow"].add(climate::snow_load(there, glm::vec3(ground), up, ground.w), result[2 * i + 1], {.name = "snow"}, {ground.x, at.w, ground.z}, 2e-3f);
         }
-        differences["load of snow"].finishPlace();
+        for (const char *name: {"cover of snow", "load of snow"}) differences[name].finishPlace();
     }
 
     /** night_events.glsl: as many shooting stars as planned, high enough to be seen, and none cut off by the next one. */

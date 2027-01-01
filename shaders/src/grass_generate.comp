@@ -142,7 +142,7 @@ void main() {
     if (n.y < 0.62) pieces = 0.0;
 
     // most of them are under the snow, single ones have fallen on it
-    pieces *= 1.0 - 0.9 * snowLoad(bs, world.y, inland.heat);
+    pieces *= 1.0 - 0.9 * snowLoad(bs, world, n.y, inland.heat);
     bool weed = weedDepth > 0.35;
     if (weed) {
         // in beds with open bottom between them, a hand below the surface

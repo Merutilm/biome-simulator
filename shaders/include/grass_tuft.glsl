@@ -71,7 +71,7 @@ struct SeenTuft {
     float change;
     vec2 way;
 
-    // 0 .. 1, as the bits 16-23 and 24-31 of outKind want them
+    // dew (of a piece on the ground: snow) and frost, 0 .. 1, as the bits 16-23 and 24-31 of outKind want them
     uint rime;
 
     // windForce now (x) and FLOW_STEP ago (y)

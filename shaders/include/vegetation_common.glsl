@@ -37,7 +37,8 @@ struct VegetationInstance {
     // Parts: xyz colour of the bark they are made of, 0: the mesh has colours of its own
     vec4 foot;
 
-    // m sideways per m of height, rad: how the wind bends the instance of the TLAS
+    // m sideways per m of height, rad: how the wind bends the instance of the TLAS. Roots and dried puddles: GroundPatch.bend,
+    // mounds: twist is the place of their GroundRelief in the buffer
     vec2 lean;
     float twist;
 
@@ -109,6 +110,10 @@ const float SNOW_THICKEST = 0.16;
 
 // outKind of the cushions: neither a card nor blossom
 const uint SNOW_CUSHION = 3u | 1u << 5;
+
+// snow on a stone or a log: bits 5 and 30 (mound), all MAT_SNOW under a full cover of snow
+const uint SNOW_BANK = 4u | 1u << 5 | 4u << 9 | 5u << 15 | 1u << 21 | 63u << 23 | 1u << 30;
+
 /** Colour of the soil at the foot and the share of moss there, as a number that stays exact when it is interpolated between equal values. */
 // m above the ground up to which the vertices of a trunk know the soil
 const float SOIL_CARRIED = 5.0;

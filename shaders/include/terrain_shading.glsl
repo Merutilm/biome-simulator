@@ -16,6 +16,7 @@
 #ifndef TERRAIN_SHADING_GLSL
 #define TERRAIN_SHADING_GLSL
 
+#include "terrain_common.glsl"
 #include "scene_common.glsl"
 #include "density.glsl"
 #include "climate.glsl"
@@ -178,17 +179,22 @@ vec3 keyLightSample(vec3 lightDir) {
 }
 
 // 1 lit, 0 shadowed (see keyLightSample for the soft edges). TLAS space = relative to the camera's LOD-0 chunk origin (relPos + cameraFrac): small numbers.
-float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) {
+// over: m, up to there the terrain casts no shadow on what lies over its folds
+float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir, float over) {
     float dist = length(relPos);
     // float precision of km-scale positions plus the shading normal / facet mismatch on coarse LODs
     vec3 origin = relPos + scene.cameraFrac.xyz + n * (0.03 + dist * 2e-4) + sunDir * (0.02 + dist * 1e-4);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0,
+    rayQueryInitializeEXT(query, tlas, gl_RayFlagsTerminateOnFirstHitEXT | (over > 0.0 ? gl_RayFlagsNoOpaqueEXT : gl_RayFlagsOpaqueEXT), 0xFF, origin, 0.0,
                           keyLightSample(sunDir), 40000.0);
     while (rayQueryProceedEXT(query)) {
+        bool plant = over > 0.0 && uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false)) >= VEGETATION_INSTANCE_BIT;
+        if (over > 0.0 && (plant || rayQueryGetIntersectionTEXT(query, false) > over)) rayQueryConfirmIntersectionEXT(query);
     }
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
+
+float sunVisibility(vec3 relPos, vec3 n, vec3 sunDir) { return sunVisibility(relPos, n, sunDir, 0.0); }
 
 /**
  * What a puddle mirrors along dir: the sky, or the dark side of the plants and slopes around it in the haze of their distance.
@@ -262,6 +268,9 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
     float slope = 1.0 - clamp(n.y, 0.0, 1.0);
     float relDistance = length(relPos);
 
+    // how fast the slope changes (1 / m)
+    float bends = textured ? max(abs(dFdx(n.y)) / max(length(dpdx), 1e-4), abs(dFdy(n.y)) / max(length(dpdy), 1e-4)) : 0.0;
+
     // ---- material weights: biome ground (two nearest biomes), slope rock, snow, litter / silt ----
     bool deep = underground >= 1.0; // bare strata: every surface material below has weight 0
     BiomeSample bs = BiomeSample(BIOME_OCEAN, BIOME_OCEAN, 0.0, 0.0, 0.0);
@@ -273,7 +282,17 @@ vec3 shadeTerrainEx(vec3 relPos, vec3 n, vec3 dpdx, vec3 dpdy, bool textured, ou
 
         // no snow under water
         if (inland.weight > 0.5 && inland.level > p.y) melted = 1.0;
-        bs = meltedGround(biomeSample(p.y, n.y, column.temperature, column.humidity, column.zone, column.water), melted);
+
+        // the triangles of the ground are so large that the border of bare rock and snow, which follows its slope (scree in biomeSample),
+        // is dead straight: torn by some decimetres, where the slope changes slowly as well as at a fold. Only there, the noise costs time
+        float torn = 0.0, reach = 0.035 + 0.6 * min(bends, 0.3);
+        if (textured && relDistance < 60.0 && column.temperature - 0.0065 * p.y < 4.0 && abs(n.y - 0.93) < 0.03 + 0.7 * reach) {
+            vec3 chunkPos = relPos + scene.cameraFrac.xyz;
+            float ragged = 0.0;
+            [[dont_unroll]] for (int k = 0; k < 2; ++k) ragged += (k == 0 ? 1.0 : 0.4) * chunkNoise(chunkPos, scene.cameraChunk.xyz, ivec3(k == 0 ? 96 : 384), 242u + uint(k));
+            torn = ragged * reach * (1.0 - smoothstep(40.0, 60.0, relDistance));
+        }
+        bs = meltedGround(biomeSample(p.y, n.y + torn, column.temperature, column.humidity, column.zone, column.water), melted);
         GroundNoise noise = groundNoise(p, relDistance);
         tint0 = biomeGround(bs.primary, noise, relDistance);
         tint1 = biomeGround(bs.secondary, noise, relDistance);

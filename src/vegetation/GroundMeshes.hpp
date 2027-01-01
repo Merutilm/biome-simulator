@@ -25,6 +25,9 @@ namespace merutilm::biome {
     /** Radii (m) of the things at whose foot the three sizes of a mound lie: up to the first, up to the second, larger. */
     static constexpr std::array<float, 2> MOUND_SIZES = {0.25f, 0.60f};
 
+    /** m, as far as a mound goes at most beyond the foot of a thing: its mesh grows with the radius of that, what gathers does not. */
+    static constexpr float MOUND_REACH = 1.6f;
+
     /** Index in defaultSpecies() of the mound around a thing of a radius (m). */
     uint32_t moundSpecies(MoundKind kind, float foot);
 

@@ -173,11 +173,12 @@ namespace merutilm::biome {
             if (species.archetype == TreeArchetype::LOG && !liesDown(plant, seed)) return std::nullopt;
 
             // the ground around it has the soil of its drawn height (biomeSample in the shader of the terrain)
-            if (!marine && !species.afloat) plant.soil = groundSoil(climate::sample(local, y, 1.0f / std::sqrt(1.0f + glm::dot(plant.slope, plant.slope)), column.water));
-
-            // what stands in the sea or floats there stays wet
+            // and the snow of that; what stands in the sea or floats there stays wet
             if (!marine && !species.afloat) {
-                plant.snow = static_cast<uint8_t>(127.0f * climate::snow_load(climate, y, column.water.heat) + 0.5f);
+                const float up = 1.0f / std::sqrt(1.0f + glm::dot(plant.slope, plant.slope));
+                const BiomeSample ground = climate::sample(local, y, up, column.water);
+                plant.soil = groundSoil(ground);
+                plant.snow = static_cast<uint8_t>(127.0f * climate::snow_load(ground, {xz.x, y, xz.y}, up, column.water.heat) + 0.5f);
                 plant.frozen = climate.temperature < climate::SNOWFALL;
             }
 

@@ -66,7 +66,7 @@ namespace merutilm::biome {
                 const glm::vec2 xz = site.centre;
                 const calc::TerrainColumn column = calc::terrain_column(xz, seed);
                 const BiomeSample there = climate::sample(climate::climate_column(xz, seed), column.height, 1.0f, column.water);
-                snow = static_cast<uint8_t>(127.0f * climate::snow_load(there, column.height, column.water.heat) + 0.5f);
+                snow = static_cast<uint8_t>(127.0f * climate::snow_load(there, {xz.x, column.height, xz.y}, 1.0f, column.water.heat) + 0.5f);
                 frozen = there.temperature < climate::SNOWFALL;
             }
 

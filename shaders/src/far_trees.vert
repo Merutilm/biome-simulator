@@ -166,7 +166,7 @@ void main() {
     vec3 leaves = sqrt(tree.color.rgb);
     leaves.b = leafBlue(leaves);
     vec3 crown = leaves * leaves * mix(LEAF_REFLECTANCE, BLOSSOM_REFLECTANCE, blossomShare(leaves));
-    float load = snowLoad(bs, ground, column.heat);
+    float load = snowLoad(bs, vec3(xz.x, ground, xz.y), 1.0, column.heat);
     outCrown = vec4(crown, tree.size.w);
     outSnow = load * snowOpacity(load);
     outRight = right;

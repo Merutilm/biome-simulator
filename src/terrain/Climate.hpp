@@ -201,18 +201,35 @@ namespace merutilm::biome {
         inline Biome drawn_biome(const BiomeSample &s, const float random) { return random < s.blend ? s.secondary : s.primary; }
 
         /**
-         * Snow that lies on the trees and the stones of a place, 0 .. 1, as much as on the ground around them. height: of the
-         * ground, heat: InlandWater::heat. The same as snowLoad in climate.glsl.
+         * Share of the ground under snow, 0 .. 1, as the shader of the terrain has it on level ground. p: on the ground (world), heat:
+         * InlandWater::heat. The same as snowCoverAt in climate.glsl.
          */
-        inline float snow_load(const BiomeSample &there, const float height, const float heat) {
+        inline float snow_cover(const BiomeSample &there, const glm::vec3 p, const float heat) {
             const auto share = [&there](const Biome biome) {
                 if (there.primary == biome) return there.secondary == Biome::ALPINE ? 1.0f : 1.0f - there.blend;
                 if (there.secondary != biome) return 0.0f;
                 return there.primary == Biome::ALPINE ? 1.0f : there.blend;
             };
-            const float load = std::max(1.0f - glm::smoothstep(-11.0f, -6.0f, there.temperature), 0.92f * share(Biome::SNOWY_TAIGA));
-            return load * (1.0f - 0.9f * share(Biome::VOLCANIC)) * (1.0f - 0.7f * share(Biome::POLAR_DESERT)) *
-                   (1.0f - 0.6f * glm::smoothstep(4000.0f, 6000.0f, height)) * (1.0f - glm::smoothstep(0.10f, 0.45f, heat));
+            float cover = std::max(1.0f - glm::smoothstep(-11.0f, -6.0f, there.temperature), 0.92f * share(Biome::SNOWY_TAIGA));
+            if (cover <= 0.0f) return 0.0f;
+            const float volcanic = share(Biome::VOLCANIC), dry = share(Biome::POLAR_DESERT);
+            if (volcanic > 0.0f) cover *= 1.0f - volcanic * glm::mix(0.75f, 1.0f, glm::smoothstep(0.35f, 0.65f, calc::gradient_noise({p.x / 26.0f, p.z / 26.0f, 9.8f}, 162u) * 0.5f + 0.5f));
+            if (dry > 0.0f) {
+                cover *= 1.0f - dry * glm::smoothstep(-0.30f, 0.05f, calc::gradient_noise({p.x / 34.0f, p.z / 34.0f, 8.3f}, 158u) +
+                                                                             0.4f * calc::gradient_noise({p.x / 7.0f, p.z / 7.0f, 8.7f}, 159u));
+            }
+            return cover * (1.0f - 0.6f * glm::smoothstep(4000.0f, 6000.0f, p.y)) * (1.0f - glm::smoothstep(0.10f, 0.45f, heat));
+        }
+
+        /**
+         * Snow that lies on the trees and the stones of a place, 0 .. 1. The ground shows the material that is ahead of the others, so
+         * that a third of snow is hardly seen on it: then these carry hardly any either. up: height of the normal of the ground. The
+         * same as snowLoad in climate.glsl.
+         */
+        inline float snow_load(const BiomeSample &there, const glm::vec3 p, const float up, const float heat) {
+            const float cover = snow_cover(there, p, heat), rock = glm::smoothstep(0.35f, 0.55f, 1.0f - up);
+            const float ahead = cover * (1.0f - 0.5f * rock) - std::max((1.0f - cover) * (1.0f - rock) * std::max(1.0f - there.blend, there.blend), rock);
+            return cover * glm::smoothstep(-0.5f, 0.2f, ahead);
         }
 
         // deg C, below it rain falls as snow (particles.vert)
