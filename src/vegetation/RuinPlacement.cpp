@@ -65,8 +65,11 @@ namespace merutilm::biome {
                 site(site), seed(seed), out(out), random(site.hash) {
                 const glm::vec2 xz = site.centre;
                 const calc::TerrainColumn column = calc::terrain_column(xz, seed);
-                const BiomeSample there = climate::sample(climate::climate_column(xz, seed), column.height, 1.0f, column.water);
-                snow = static_cast<uint8_t>(127.0f * climate::snow_load(there, column.height, column.water.heat) + 0.5f);
+
+                // of the drawn ground, which the noise moves by metres: where the snow begins the stones are as white as what they stand on
+                const float surface = calc::surface_height(column, seed);
+                const BiomeSample there = climate::sample(climate::climate_column(xz, seed), surface, 1.0f, column.water);
+                snow = static_cast<uint8_t>(127.0f * climate::snow_load(there, surface, column.water.heat) + 0.5f);
                 frozen = there.temperature < climate::SNOWFALL;
             }
 
