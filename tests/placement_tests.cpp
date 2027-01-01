@@ -1569,7 +1569,7 @@ int main(const int32_t argc, const char *const *argv) {
 
                                   testTrodden, testRime,
 
-                                  testLeafTwigs, testNearCards, testTreeParts, testBrokenLimbs, testPoolSize,
+                                  testLeafTwigs, testNearCards, testTreeParts, testBrokenLimbs, testBlossoms, testPoolSize,
 
                                   testWaterStones, testWaterLevel, testWaterWeed, testRippleWaves,
 

@@ -54,9 +54,15 @@ namespace merutilm::biome {
         // the trunk from below the ground up, as far as it is thick
         std::vector<Point> trunk = {};
 
-        // on boughs away from the trunk (radius above 5 cm), and where a branch 2 - 6 cm thick divides
+        // on boughs away from the trunk (radius above 5 cm)
         std::vector<Point> limbs = {};
-        std::vector<Point> forks = {};
+
+        /** Where the branches hold a nest of a size without running through it (NestPlacement.hpp); at: the middle of its underside. */
+        struct Seat {
+            glm::vec3 at;
+            float size;
+        };
+        std::vector<Seat> seats = {};
 
         // height of the lowest branch (m)
         float clear = 0;

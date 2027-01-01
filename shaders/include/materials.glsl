@@ -58,9 +58,11 @@ const int MAT_BIRCH_BARK = 32;
 // leaf cards of the shapes from OAK on, single leaves of two shapes each (LeafTwig.hpp)
 const int MAT_LEAF_CARDS = 33;
 const int MAT_LEAF_ATLAS = 38;
+const int MAT_BLOSSOMS = 42;
 
 /** Layer of the leaf card of a kind. */
 int leafCardLayer(uint kind) {
+    if ((kind & LEAF_BLOSSOM) != 0u) return MAT_BLOSSOMS;
     int shape = int((kind >> LEAF_SHAPE_SHIFT) & 7u);
     return shape < 3 ? MAT_LEAF_BROAD + shape : MAT_LEAF_CARDS + shape - 3;
 }

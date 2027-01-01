@@ -132,63 +132,61 @@ namespace merutilm::biome {
             }
         }
 
+        /** How a kind of bracket fungus is coloured, from the wood to the rim, and how thick it is. */
+        struct ShelfStyle {
+            std::array<glm::vec3, 4> zones;
+            float thick;
+
+            // how much the zones differ
+            float banded;
+        };
+
         /** A single shelf of a bracket fungus. across: its breadth lies along this. */
-        void addShelf(MeshBuilder &mb, Rng &rng, const uint32_t lod, const glm::vec3 at, const glm::vec3 out, const glm::vec3 up, const float size) {
+        void addShelf(MeshBuilder &mb, Rng &rng, const uint32_t lod, const ShelfStyle &style, const glm::vec3 at, const glm::vec3 out, const glm::vec3 up, const float size) {
             const glm::vec3 across = glm::normalize(glm::cross(up, out));
-            const uint32_t turns = lod == 0 ? 8 : lod == 1 ? 5 : 3;
+            const uint32_t turns = lod == 0 ? 11 : lod == 1 ? 5 : 3;
 
-            // zones of growth: dark at the wood, a pale rim
-            struct Zone {
-                float reach, height;
-                glm::vec3 color;
+            // from the bark over the top, each year a step lower, around the thick rim and along the underside back to the bark; shade: of the grooves
+            struct Ring {
+                float reach, height, shade;
             };
-            static constexpr std::array<Zone, 8> ZONES = {{{0.0f, 0.46f, {0.050f, 0.044f, 0.040f}}, {0.38f, 0.43f, {0.090f, 0.078f, 0.066f}}, {0.52f, 0.36f, {0.042f, 0.034f, 0.028f}},
-                                                           {0.64f, 0.34f, {0.125f, 0.100f, 0.078f}}, {0.76f, 0.24f, {0.052f, 0.037f, 0.027f}}, {0.86f, 0.20f, {0.165f, 0.100f, 0.055f}},
-                                                           {0.95f, 0.10f, {0.210f, 0.140f, 0.080f}}, {1.0f, 0.02f, {0.400f, 0.360f, 0.300f}}}};
-            constexpr uint32_t LAST = 7;
+            static constexpr std::array<Ring, 15> FULL = {{{0.0f, 0.66f, 0.70f}, {0.14f, 0.50f, 0.85f}, {0.34f, 0.440f, 1.0f}, {0.39f, 0.385f, 0.66f}, {0.58f, 0.330f, 1.05f}, {0.63f, 0.275f, 0.66f},
+                                                           {0.79f, 0.215f, 1.05f}, {0.84f, 0.165f, 0.75f}, {0.95f, 0.100f, 1.0f}, {1.0f, 0.02f, 1.05f}, {0.99f, -0.07f, 1.0f}, {0.92f, -0.125f, 1.0f},
+                                                           {0.60f, -0.150f, 0.92f}, {0.28f, -0.230f, 0.75f}, {0.0f, -0.48f, 0.50f}}};
+            static constexpr std::array<Ring, 6> COARSE = {{{0.0f, 0.60f, 0.75f}, {0.50f, 0.36f, 0.9f}, {0.94f, 0.11f, 0.95f}, {1.0f, -0.03f, 1.0f}, {0.88f, -0.13f, 0.95f}, {0.0f, -0.44f, 0.55f}}};
+            const std::span<const Ring> rings = lod == 0 ? std::span<const Ring>(FULL) : std::span<const Ring>(COARSE);
+            const float deep = size * rng.uniform(0.70f, 1.05f), light = rng.uniform(0.8f, 1.15f), phase = rng.uniform(0, 2 * PI), droop = rng.uniform(-0.03f, 0.12f);
+            const float waves = rng.uniform(0.05f, 0.14f), tilt = rng.uniform(-0.12f, 0.12f), sunk = 0.005f + 0.25f * size;
+            const auto place = [&](const Ring &ring, const float a) {
+                const float wave = 1.0f + waves * std::sin(2.0f * a + phase) + 0.5f * waves * std::sin(5.0f * a + 2.0f * phase);
+                const float reach = ring.reach * wave, height = (ring.height * style.thick - droop * ring.reach * ring.reach) + 0.035f * ring.reach * std::sin(3.0f * a + 1.7f * phase);
 
-            // how far the rim goes down: the ends are blunt
-            constexpr float RIM = 0.13f;
-            const uint32_t count = lod == 0 ? LAST + 1 : lod == 1 ? 3 : 2;
-            const float deep = size * rng.uniform(0.75f, 1.05f), light = rng.uniform(0.8f, 1.15f), phase = rng.uniform(0, 2 * PI);
-            const auto place = [&](const Zone &zone, const float a, const float height) {
-                const float wave = 1.0f + 0.12f * std::sin(2.0f * a + phase) + 0.07f * std::sin(5.0f * a + 2.0f * phase);
-                const float reach = zone.reach * wave;
-
-                // the foot of the shelf lies in the wood and is nearly as broad as the shelf
-                return at + across * (size * std::max(reach, 0.65f * wave) * std::cos(a)) + out * (deep * reach * std::sin(a) - 0.06f) + up * (size * height);
+                // arched above, broad below; the foot of the shelf lies in the wood
+                const float breadth = wave * (ring.height > 0.0f ? std::max(std::pow(ring.reach, 0.55f), 0.20f) : std::max(ring.reach, 0.80f));
+                return at + across * (size * breadth * std::cos(a)) + out * (deep * reach * std::sin(a) - sunk) + up * (size * (height + tilt * std::cos(a)));
             };
+            constexpr glm::vec3 PALE = {0.34f, 0.29f, 0.215f};
             uint32_t previous = 0;
-            for (uint32_t z = 0; z < count; ++z) {
-                const Zone &zone = ZONES[z * LAST / (count - 1)];
+            for (size_t r = 0; r < rings.size(); ++r) {
+                const Ring &ring = rings[r], &before = rings[r > 0 ? r - 1 : 0], &after = rings[std::min(r + 1, rings.size() - 1)];
+                const float rise = (after.height - before.height) * style.thick, run = after.reach - before.reach;
+
+                // the last ring that looks up is the rim: from there on it is pale
+                const bool under = ring.height < 0.0f;
+                const float u = std::min(ring.reach, 1.0f) * 2.999f;
+                const glm::vec3 top = glm::mix(style.zones[static_cast<size_t>(u)], style.zones[static_cast<size_t>(u) + 1], glm::smoothstep(0.35f, 0.65f, u - std::floor(u)));
+                const glm::vec3 color = (under ? PALE : top) * (under ? ring.shade : 1.0f + style.banded * (ring.shade - 1.0f)) * light;
                 const auto first = static_cast<uint32_t>(mb.mesh.vertices.size());
                 for (uint32_t j = 0; j <= turns; ++j) {
                     const float a = PI * static_cast<float>(j) / static_cast<float>(turns);
-                    const glm::vec3 n = up + (across * std::cos(a) + out * std::sin(a)) * (0.25f + 0.5f * zone.reach);
-                    mb.vertex(place(zone, a, zone.height), n, zone.color * light * rng.uniform(0.92f, 1.08f), VegetationMaterial::FLESH);
+                    const glm::vec3 radial = glm::normalize(across * std::cos(a) + out * (std::sin(a) + 0.15f));
+                    mb.vertex(place(ring, a), glm::normalize(radial * -rise + up * (run + 1e-4f)), color * rng.uniform(0.90f, 1.10f), VegetationMaterial::FLESH);
                 }
-                for (uint32_t j = 0; z > 0 && j < turns; ++j) {
+                for (uint32_t j = 0; r > 0 && j < turns; ++j) {
                     mb.triangle(previous + j, first + j, first + j + 1);
                     mb.triangle(previous + j, first + j + 1, previous + j + 1);
                 }
                 previous = first;
-            }
-
-            // the rim, then the pale underside runs back to the wood
-            const auto under = static_cast<uint32_t>(mb.mesh.vertices.size());
-            for (uint32_t j = 0; j <= turns; ++j) {
-                const float a = PI * static_cast<float>(j) / static_cast<float>(turns);
-                const glm::vec3 n = -up + 0.3f * (across * std::cos(a) + out * std::sin(a));
-                mb.vertex(place(ZONES[LAST], a, -RIM), n, glm::vec3(0.29f, 0.265f, 0.225f) * light, VegetationMaterial::FLESH);
-                mb.vertex(place(ZONES[0], a, -0.40f), n, glm::vec3(0.12f, 0.105f, 0.085f) * light, VegetationMaterial::FLESH);
-            }
-            for (uint32_t j = 0; j < turns; ++j) {
-                mb.triangle(previous + j, under + 2 * j, under + 2 * j + 2);
-                mb.triangle(previous + j, under + 2 * j + 2, previous + j + 1);
-            }
-            for (uint32_t j = 0; j < turns; ++j) {
-                mb.triangle(under + 2 * j, under + 2 * j + 1, under + 2 * j + 3);
-                mb.triangle(under + 2 * j, under + 2 * j + 3, under + 2 * j + 2);
             }
         }
 
@@ -347,16 +345,26 @@ namespace merutilm::biome {
         MeshBuilder mb;
         std::swap(mb.mesh, mesh);
         Rng rng(seed);
-        const uint32_t shelves = 2 + static_cast<uint32_t>(rng.uniform(0, 4.99f));
+
+        // old tinder fungi, red-belted ones, thin ones with many zones
+        static constexpr std::array<ShelfStyle, 3> STYLES = {{{{{{0.060f, 0.055f, 0.050f}, {0.095f, 0.080f, 0.066f}, {0.140f, 0.108f, 0.078f}, {0.255f, 0.205f, 0.145f}}}, 1.15f, 1.0f},
+                                                              {{{{0.052f, 0.043f, 0.038f}, {0.085f, 0.050f, 0.036f}, {0.200f, 0.088f, 0.040f}, {0.330f, 0.250f, 0.145f}}}, 1.0f, 0.8f},
+                                                              {{{{0.085f, 0.070f, 0.056f}, {0.140f, 0.105f, 0.073f}, {0.115f, 0.090f, 0.072f}, {0.320f, 0.275f, 0.205f}}}, 0.55f, 1.5f}}};
+        const ShelfStyle &style = STYLES[static_cast<size_t>(rng.uniform(0, 2.999f))];
+        const uint32_t shelves = 3 + static_cast<uint32_t>(rng.uniform(0, 4.99f));
         const glm::vec3 across = glm::normalize(glm::cross(up, out));
         float y = 0;
         for (uint32_t k = 0; k < shelves; ++k) {
-            const float own = size * rng.uniform(0.045f, 0.12f) * (k == 0 ? 1.15f : 1.0f);
-            const glm::vec3 place = at + up * y + across * (size * rng.uniform(-0.09f, 0.09f));
-            addShelf(mb, rng, lod, place, out, glm::normalize(up + 0.12f * across * rng.uniform(-1, 1)), own);
+            // one or two are old and large, most are small
+            const float lot = rng.uniform(), own = size * (k == 0 ? rng.uniform(0.095f, 0.145f) : glm::mix(0.028f, 0.115f, lot * lot));
 
-            // above each other like steps
-            y += own * rng.uniform(0.75f, 1.5f);
+            // scattered over the bark, which bends away to the sides
+            const float aside = size * rng.uniform(-0.11f, 0.11f) * (k == 0 ? 0.3f : 1.0f);
+            const glm::vec3 place = at + up * y + across * aside - out * (aside * aside / (0.4f * size));
+            addShelf(mb, rng, lod, style, place, glm::normalize(out + across * (3.0f * aside / size)), glm::normalize(up + 0.14f * across * rng.uniform(-1, 1)), own);
+
+            // here two side by side, there a gap
+            y += own * (rng.uniform() < 0.3f ? rng.uniform(0.15f, 0.45f) : rng.uniform(0.7f, 2.2f));
         }
         std::swap(mb.mesh, mesh);
     }

@@ -41,8 +41,8 @@ namespace merutilm::biome::mesh {
     void buildBurrow(MeshBuilder &mb, Rng &rng, glm::vec3 color, uint32_t variant, uint32_t lod);
 
     /**
-     * A nest of a bird, a cup of bent twigs 0.36 m across: the middle of its underside at the origin, no shadow of its own. Some 900
-     * triangles.
+     * A nest of a bird, a cup 0.36 m across, woven of dry stalks with bent twigs around it: the middle of its underside at the origin,
+     * no shadow of its own. Some 1400 triangles.
      */
     void buildNest(MeshBuilder &mb, Rng &rng, glm::vec3 color);
 } // namespace merutilm::biome::mesh

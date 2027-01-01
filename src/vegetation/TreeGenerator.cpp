@@ -7,6 +7,7 @@
 // parallel-transport frames along branch chains. Leaves: small opaque polygons (no alpha test: RT shadows stay opaque).
 
 #include "TreeGenerator.hpp"
+#include "NestPlacement.hpp"
 #include "GroundMeshes.hpp"
 #include "MeshBuilder.hpp"
 #include "SnowMesh.hpp"
@@ -341,17 +342,15 @@ namespace merutilm::biome {
             }
 
             // evenly over the crown
-            std::vector<TrunkForm::Point> limbs, forks;
+            std::vector<TrunkForm::Point> limbs;
             for (const Node &node: sk.nodes) {
                 const float away = glm::length(glm::vec2(node.position.x, node.position.z));
                 if (node.radius > 0.05f && node.radius < 0.25f && away > 1.0f && node.position.y > 3.5f) limbs.push_back({node.position, node.radius});
-                if (node.radius > 0.02f && node.radius < 0.06f && node.children.size() > 1) forks.push_back({node.position, node.radius});
             }
             constexpr size_t MOST = 12;
-            for (const auto &[all, some]: {std::pair{&limbs, &form.limbs}, std::pair{&forks, &form.forks}}) {
-                const size_t count = std::min(all->size(), MOST);
-                for (size_t k = 0; k < count; ++k) some->push_back((*all)[k * all->size() / count]);
-            }
+            const size_t count = std::min(limbs.size(), MOST);
+            for (size_t k = 0; k < count; ++k) form.limbs.push_back(limbs[k * limbs.size() / count]);
+            form.seats = nestSeats(species, sk);
         }
 
         /** Tubes along chains: each node continues with its thickest child; other children start new chains. */
@@ -512,6 +511,12 @@ namespace merutilm::biome {
             return fresh;
         }
 
+        /** Packed colour of a petal as leafBlue (vegetation_common.glsl) expects it: 1.25 - 1.44 times as much red as green, also where it is dark. */
+        uint32_t keepPink(const uint32_t packed) {
+            const uint32_t green = std::clamp(packed >> 21 & 31u, 3u, 24u), red = std::clamp(packed >> 16 & 31u, (5 * green + 3) / 4, 36 * green / 25);
+            return (packed & ~(1023u << 16)) | red << 16 | green << 21;
+        }
+
         void buildLeaves(MeshBuilder &mb, const Skeleton &sk, const TreeSpecies &s, Rng &rng, bool needles,
                          const uint32_t lod = 0) {
             if (s.leafless) return;
@@ -539,6 +544,7 @@ namespace merutilm::biome {
                                                                   1.0f, 7.0f);
             const glm::vec3 centre = {0, mb.mesh.height * 0.6f, 0};
             const Crown crown(sk, carriers);
+            const size_t firstLeaf = mb.mesh.vertices.size();
             for (const int32_t i : carriers) {
                 const Node &n = sk.nodes[i];
                 const glm::vec3 branchDir = glm::normalize(n.position - sk.nodes[n.parent].position);
@@ -578,6 +584,7 @@ namespace merutilm::biome {
                     }
                 }
             }
+            for (size_t k = firstLeaf; s.leafColor.b > s.leafColor.g && k < mb.mesh.vertices.size(); ++k) mb.mesh.vertices[k].packed = keepPink(mb.mesh.vertices[k].packed);
         }
 
         // ---------------- palm ----------------
@@ -2430,7 +2437,7 @@ namespace merutilm::biome {
     }
 
     bool opensTwigs(const TreeSpecies &species) {
-        // blossom has its outline from blossomAt, not from the card
+        // blossoms have cards of their own (MAT_BLOSSOMS)
         const bool blossom = species.leafColor.b > species.leafColor.g;
         return species.archetype == TreeArchetype::SPACE_COLONIZATION && species.leafShape != LeafShape::NEEDLES && !species.leafless && !blossom;
     }

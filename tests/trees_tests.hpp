@@ -233,6 +233,26 @@ namespace {
         check(leafy * 10 > trees * 7, "the crowns are still there");
     }
 
+    /** Every leaf of a tree in flower is drawn as a blossom: leafBlue in vegetation_common.glsl tells it by red and green. */
+    void testBlossoms() {
+        using namespace merutilm::biome;
+        const std::vector<TreeSpecies> &species = defaultSpecies();
+        uint32_t kinds = 0, petals = 0, green = 0;
+        for (uint32_t k = 0; k < species.size(); ++k) {
+            if (species[k].archetype != TreeArchetype::SPACE_COLONIZATION || species[k].leafColor.b <= species[k].leafColor.g) continue;
+            ++kinds;
+            for (uint32_t lod = 0; lod < 3; ++lod) {
+                for (const VegetationVertex &v: generateTree(species[k], 1337, k, 0, lod).vertices) {
+                    if (v.packed >> 30 != static_cast<uint32_t>(VegetationMaterial::LEAF)) continue;
+                    const float ratio = static_cast<float>(v.packed >> 16 & 31u) / static_cast<float>(v.packed >> 21 & 31u);
+                    ++(ratio >= 1.25f && ratio <= 1.45f ? petals : green);
+                }
+            }
+        }
+        std::printf("       %u corners of petals in %u kinds\n", petals, kinds);
+        check(kinds > 0 && petals > 0 && green == 0, "trees in flower have no green cards");
+    }
+
     /** Every mesh of the library fits into its buffers at the same time. */
     void testPoolSize() {
         using namespace merutilm::biome;

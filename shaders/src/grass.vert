@@ -200,7 +200,7 @@ void main() {
 
         // corners of a leaf: base, side, tip, side, middle
         uint corner = card & 7u;
-        outUv = !blade ? vec2(0.0) : vec2(corner == 1u ? 1.0 : corner == 3u ? -1.0 : 0.0, corner == 0u ? 0.0 : corner == 2u ? 1.0 : 0.5);
+        outUv = !blade ? vec2(0.0) : vec2(corner == 1u ? 1.0 : corner == 3u ? -1.0 : 0.0, (corner == 0u ? 0.0 : corner == 2u ? 1.0 : 0.5) + 4.0 * floor(shade * 15.99));
         outKind = 3u | 8u | (blade ? pieceOutline(kind, biome, (t.ground >> 24) & 3u) : OUTLINE_SOLID) << 12;
         if ((kind >= PIECE_PEBBLES && kind <= PIECE_SNAILS) || kind == PIECE_CONES || kind == PIECE_BARK) outKind |= 4u;
 

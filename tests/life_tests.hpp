@@ -499,6 +499,7 @@ namespace {
         // in how many trees, and does each lie on wood
         uint32_t trees = 0, nests = 0, large = 0;
         bool held = true;
+        float closest = 1e9f, farthest = 0;
         for (const char *name: {"참나무", "단풍나무", "소나무", "고사목", "야자수"}) {
             const auto kind = static_cast<uint32_t>(std::ranges::find(species, std::string(name), &TreeSpecies::name) - species.begin());
             const VegetationMesh tree = generateTree(species[kind], SEED, kind, 1, 0);
@@ -510,12 +511,22 @@ namespace {
                 if (!nest) continue;
                 ++nests;
                 large += nest->size > 1.5f ? 1 : 0;
-                held = held && nest->at.y > 0.2f * height && nest->at.y < 0.95f * height &&
-                       std::ranges::any_of(tree.form.forks, [&](const TrunkForm::Point &fork) { return glm::distance(fork.at, nest->at) < 0.18f * nest->size + fork.radius; });
+                held = held && nest->at.y > 0.2f * height && nest->at.y < 0.95f * height;
+
+                // how close the next wood is, 1: at the wall of the nest
+                float nearest = 1e9f;
+                for (const VegetationVertex &v: tree.vertices) {
+                    if (v.packed >> 30 != static_cast<uint32_t>(VegetationMaterial::BARK)) continue;
+                    nearest = std::min(nearest, glm::length((v.position - nest->at - glm::vec3(0, 0.072f * nest->size, 0)) / (nest->size * glm::vec3(0.16f, 0.076f, 0.16f))));
+                }
+                closest = std::min(closest, nearest);
+                farthest = std::max(farthest, nearest);
             }
         }
-        std::printf("       %u nests in %u trees, %u of them large\n", nests, trees, large);
+        std::printf("       %u nests in %u trees, %u of them large, the next wood at %.2f - %.2f of its wall\n", nests, trees, large, closest, farthest);
         check(held && nests > trees / 40 && nests < trees / 10 && large > 0, "some trees carry a nest in a fork");
+        check(closest > 0.85f, "no branch runs through a nest");
+        check(farthest < 2.0f, "every nest lies on wood");
     }
 
     /** Webs hang where something holds them, few of them. */

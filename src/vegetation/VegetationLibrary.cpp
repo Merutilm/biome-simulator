@@ -870,7 +870,7 @@ namespace merutilm::biome {
 
                     // little snow falls through its twigs
                     host.gpu.snow = in.snow * in.snow / 127u | (in.frozen ? 128u : 0u);
-                    if (size > 0.0f) addChild(host, nestSpecies(), nest->variant, 0, nest->at, nest->turn, size / in.scale, 0.0f, 1.0f);
+                    if (size > 0.0f) addChild(host, nestSpecies(), nest->variant, 0, nest->at, nest->turn, size, 0.0f, 1.0f);
                 }
             }
 
